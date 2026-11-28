@@ -1,88 +1,76 @@
-Reported: 2026-11-28 02:39 ET · dev 36d197b · main e93b265 · re: adding a meal adds its ingredients; un-plan; progress feedback; offline; Review ingredients; Cooked it beside "Everything's in" · prompt: none (asked directly in Claude Code)
+Reported: 2026-11-28 15:50 ET · dev 1c9e548 · main e93b265 · re: Part A search ranking + search layout + placeholders + test-house cleanup on exp/one-add; Part B frame fix to dev · prompt: none (pasted directly in Claude Code)
 
-# Adding a meal now adds its ingredients, and all six items are built. Pushed to exp/one-add (head 24a6f7f). The preview has rebuilt, every harness check passes on it, and the test house is clean. dev and main are unchanged.
+# Both parts are done and green. exp/one-add is at dfa0d8e: the preview rebuilt and the full harness set passes on it. dev is at 1c9e548 (7921254 alone): the deployment is READY and picker-frame passes 12/12 on dev.ourprovisions.velayo.ai. main is untouched (e93b265).
 
-**Headline:** item 5 (Review ingredients) is built with one compromise. An exact version needs a small server change; see item 5.
+**Headline:** the 320-wide placeholder fit took a layout change (see Placeholders). Neither placeholder fit at 320 before it.
 
-**New head:** `exp/one-add` = `24a6f7f`
-**Preview:** https://ourprovisions-git-exp-one-add-dan-valeyos-projects.vercel.app
-- **Bundle:** `main.dd06d72a.js` (deployment `dpl_8ZdTwJaHLuzAHurnCeSNv9NhHuNd`, READY, built from `24a6f7f`)
-- **Build tag on the alias:** "dev · 24a6f7f", with `op-one-add:on`.
+## Part A: exp/one-add (flag on; flag off unchanged)
+- **`15d6be4` search ranking, kept as built.** A name matches when the typed text starts one of its words. Ranked: exact, then the name starts with it, then a later word does; A–Z within each. Meal types still match (word start, after the names).
+- **`b9181bb` search layout, both feeders.**
+  - **List:** the matches come first; the "+ Add '{query}'" row comes after them, or alone when there are none. The row is one line: teal +, the name, and at the right end a small collapsed aisle pill ("Produce ▾", label only).
+  - **The pill** opens the aisles in a small sheet over the feeder, with the current aisle ticked. There is no inline grid anymore.
+  - **Under 3 characters:** no pill. The add takes the guess (always Other at that length; a pick made earlier is ignored).
+  - **Return:** adds an exact match, otherwise creates. (Unchanged.)
+  - **Meals:** the matches come first, then the one-line "Create '{query}' as a new meal" row. There is no create row when the typed text is a meal's exact name.
+  - **Both feeders:** the rail, with its filter chips, is hidden while the query is non-empty, and returns when the field is cleared.
+  - **One choice I made:** while typing, the Meals search covers the whole library, ignoring a type chip or filter you can no longer see. The List search already worked this way.
+- **`0a46ceb` placeholders:** List "Type anything to add", Meals "Type a meal to add".
+  - **At 320 they didn't fit.** The field had about 115px for text: the two 46px tools and 12px gaps take the rest. "Type anything to add" needs about 154px at 17px.
+  - **Below 360 wide, the feeders' field changes:** 8px gaps, tighter side padding, and the placeholder at 14px (127px). The typed text stays at 17px, so iOS doesn't zoom on focus.
+  - **Chrome's clear button:** Chrome also kept room for the field's built-in clear "x" while the field was empty. It's now hidden until there's text.
+  - **Screenshots of both at 320:** `qa/one-add/ph-list-320.png` and `ph-meals-320.png` (local, untracked).
+- **`30d1be0` harness:**
+  - `return-add`: updated for the new row position. It also checks the rail hiding, the collapsed pill and its sheet, no pill under 3, and the placeholder fit.
+  - `search-rank`: adds the Meals layout checks and the placeholder fit.
+  - `lib.placeholderFit`: measures the text's real width against the field's content box.
+- **`dfa0d8e` cleanup tool:** `local/cleanup-flagoff.js`.
+- **Test-house cleanup:** six leftover "Flagoff Zucchini …" items (80196, 27774, 23917, 79212, 13131, 60039) were deleted with the app's own delete (`delete_custom_catalog_item`, the call Browse's Delete makes), as the test account. Read back: 0 rows. `flagoff-extra.js` leaves one more on every run; the new script clears them.
 
-## The items (flag on; flag off unchanged throughout)
-1. **`d0b5713`: adding a meal adds its ingredients.**
-   - **The doors:** the Meals feeder's +, the recipe view's "+ Add to This Week", and a meal saved from the feeder.
-   - **The path:** all go through the existing `add_meal_to_list`. It puts the meal on This Week and adds every ingredient not marked on hand (on-hand ones skipped). With nothing left to buy, it reads "Everything's in".
-   - A meal with no ingredients stays "Nothing to shop for". Client-only, no migration.
-   - **Fix found by the harness: `d1137ad`.** A meal whose ingredients were all on hand, planned fresh, never reached "Everything's in". The server's ready stamp needs the meal already on This Week, and the add put it there afterwards. It is now placed first, then added.
-2. **`2673856`: un-planning from the feeder** (the ✓ tapped again) takes the meal off This Week and takes off only what that meal added that is still unchecked.
-   - **The list can reliably tell.** `add_meal_to_list` records each meal's share per item (migration 039, `list_item_meals.quantity_contributed`). The existing remove path (`takeMealOffList`, used by This Week's ⋯ Remove) subtracts exactly that share.
-   - So an item another planned meal needs, or a person added, keeps the rest of its quantity and stays. Checked or in-cart items are never touched; only their link to the meal is released.
-   - The ✓ now un-plans in every state. Before, it worked only while nothing was on the list, and with automatic adding that would leave no way back.
-   - **Fix found by the harness: `65eaa1f`.** Deleting a meal from its recipe view, opened from the Meals feeder, left the feeder hidden, along with the bottom nav, until a reload. It came from my move onto the full-screen layer.
-3. **`b9a41c9`: feedback.** Done is plain again.
-   - **The subtitle** arrives as "What do we need?" / "What sounds good?" (no counts). After adds this visit it becomes, in teal after a small outlined check-circle, "N item(s) added" / "N meal(s) added" (singular at 1). Undos count down to the arrival line at 0.
-   - **The toasts on close:** "N added" for items; "N meals added · M items on the list" for meals, where M is the items those meals actually put on the list (an un-plan takes its meal's items out of M). With M = 0 (all on hand) it reads "N meals added" alone.
-   - **The "Option 3" mockup** was neither in the repo nor on `origin/handoff`, so the line follows your description.
-4. **`fdc511f`: offline.** If the app is offline when a meal is planned (its connectivity hold, or the browser reports offline), the meal goes on This Week with nothing added, and its card shows the existing "Add to list" button. That's the only case for the button, besides meals planned before this change.
-   - **Caveat:** with no network at all, the plan itself fails, as it always has; nothing about planning is queued offline.
-5. **`ecebf87`: Review ingredients**, under the This Week card's ⋯ for a meal with on-hand ingredients.
-   - It opens the existing on-hand sheet. "Buy it" items go on the list through the **list's own add**, not `add_meal_to_list`, because that adds every other ingredient again.
-   - **The compromise:** recording one item's link to the meal needs a server change. The app can't write that link itself (the security rules deliberately block that update, migration 041), and the server function has no "only these items" mode.
-   - **So a reviewed item behaves like one a person added:** un-planning leaves it, and its row carries no meal tag. Also, a meal at "Everything's in" stays at that mark after a Review add.
-   - **The exact version:** a small migration (an "only these ingredient ids" mode on `add_meal_to_list`). Your call.
-6. **`125d68e`: "Cooked it" back beside "✓ Everything's in",** on This Week and on Home's ON DECK (with Switch). It no longer lives only in ⋯; ⋯ keeps Cooked it for a planned meal, as before. "On the list" still has no button.
-- **Harness only: `24a6f7f`.** `week-card.js` now expects the mark straight away; the "Add to list" → mark sequence is the offline case.
+**Tests**
+- **Jest:** 1418/1418 with the flag off, and 1418/1418 with it on (ASK + ONE_ADD).
+- **Push:** exp/one-add only, 24a6f7f → dfa0d8e (the five commits above, the range checked first).
+  - **git ls-remote before:** dev 36d197b, main e93b265.
+  - **After:** dev 36d197b, main e93b265, both unchanged.
+- **Preview:** `dpl_7wxxhw5yF8xM2MdEakftsHafKoVA`, READY, built from dfa0d8e.
+  - Bundle `main.77987f40.js` (was `main.dd06d72a.js`).
+  - The app on the alias shows the build tag "dev · dfa0d8e".
 
-## Tests
-- **Jest:** 1412/1412 with the flag off, and 1412/1412 with the flag on (ASK + ONE_ADD), at the head. Each commit was also run in both builds.
-- **Harness against the preview (`24a6f7f`, Cody Test, dev DB):**
+**Full harness set on the preview:**
 
 | Check | Result |
 |---|---|
-| `meal-auto-add` (new, see below) | 24/24 |
-| `done-count` (updated: Done plain; "What do we need?" → "3 items added" → undo → "2 items added"; "2 added"; a new visit's arrival; 1 → back) | 7/7 |
-| `week-card` (updated) | 4/4 |
-| `new-meal` (the meal progress line; the feeder back after a delete) | 14/14 |
-| `feeder-rail` | 17/17 |
-| `return-add` | 14/14 |
-| `home-card` | 10/10 |
-| `meal-sections` | 15/15 |
-| `landscape-tip` | 11/11 |
-| `rail-rule` | 12/12 |
-| `picker-frame` | 12/12 |
-| `results-titles` | 9/9 |
-| `one-add` | 35/35 |
+| search-rank | 17/17 |
+| return-add | 20/20 |
+| meal-auto-add | 24/24 |
+| feeder-rail | 17/17 |
+| home-card | 10/10 |
+| done-count | 7/7 |
+| week-card | 4/4 |
+| new-meal | 14/14 |
+| meal-sections | 15/15 |
+| landscape-tip | 11/11 |
+| rail-rule | 12/12 |
+| picker-frame | 12/12 |
+| results-titles | 9/9 |
+| one-add | 35/35 |
 
-- **`meal-auto-add` steps** (real meals made through the app):
-  1. **All on hand:** nothing added; "✓ Everything's in" with Cooked it on This Week and Home's ON DECK.
-  2. **Plan:** Apples goes on the list; the card shows "✓ On the list"; the line reads "1 meal added".
-  3. **Un-plan:** its own Apples leaves; the line goes back to the arrival line; no toast.
-  4. **Shared and person-added, in one visit:** a person adds Carrots, then B (Bananas), then C (Apples, Bananas, Carrots). The line reads "1 meal added" → "2 meals added". Un-plan C → Apples leaves; Bananas (B's) and Carrots (the person's) stay at 1; the line reads "1 meal added". Re-plan C → "2 meals added" and its items are back. The toast reads "2 meals added · 4 items on the list".
-  5. **Offline** (the tab's browser reports offline): planned, nothing added, "Add to list"; back online the tap adds it and the mark shows.
-  6. **Review:** Garlic + Lemons with Lemons on hand → Garlic added, Lemons skipped. ⋯ "Review ingredients" → the sheet lists Lemons → Buy it → Lemons on the list, Garlic not added twice.
-  - Everything was tidied through the app's own Remove and Delete.
-  - **Not covered by the harness:** the "checked items stay" rule is covered by the existing remove path's tests, and the recipe view door is covered by Jest's source check, as it uses the same handler.
-- **Cleanup read-back:** Cody Test House has 0 live list rows, 0 live meals, 0 open placements, 0 harness catalog items and 0 open trips.
-  - Two failed local runs had left test meals with nothing on the list ("Auto Shared/Three omkh", "Auto All In wk5f").
-  - I closed their placements and soft-deleted them as the test account (the same writes the app's Remove and Delete make) and read them back as gone.
+- **Test house read back afterwards:** 0 live list rows, 0 live meals, 0 open placements, 0 custom catalog items, 0 open shopping sessions.
 
-## Pushed (exp/one-add only, 94ce65f → 24a6f7f)
-- `d0b5713` add ingredients
-- `2673856` un-plan
-- `65eaa1f` feeder back after a delete
-- `b9a41c9` feedback
-- `fdc511f` offline
-- `ecebf87` Review ingredients
-- `125d68e` Cooked it
-- `d1137ad` all-on-hand fix
-- `24a6f7f` harness
-
-The pre-push range was exactly these nine commits.
-
-## dev / main (git ls-remote)
-- **Before:** dev `36d197b`, main `e93b265`
-- **After:** dev `36d197b`, main `e93b265`. Both are unchanged.
+## Part B: frame fix to dev
+- **The cherry-pick:** 7921254 onto dev on its own, as `1c9e548`. Its diff matches 7921254's (only the line offsets differ): `ItemSearchView.js` CSS plus `local/picker-frame.js`. Nothing else from exp/one-add.
+- **Checks before the push:**
+  - Jest on dev: 1360/1360 with Ask off, and 1360/1360 with Ask on.
+  - `CI=true` build: compiled successfully.
+- **Push:** dev only, 36d197b → 1c9e548 (the range was exactly that one commit).
+  - **main before and after:** e93b265, unchanged.
+- **Deployment:** `dpl_DZRPcjj6DDWZC8hR6widUNscb7yi`, READY, built from 1c9e548.
+  - dev.ourprovisions.velayo.ai serves its bundle, `main.3ec0d614.js`.
+  - The build tag reads "dev · 1c9e548".
+- **picker-frame on dev.ourprovisions.velayo.ai: 12/12.**
+  - **Desktop 1280×800:** the layer takes the frame's box (425,24 430×752, radius 22), still a body child.
+  - **Phone portrait 390×844:** full screen, no radius, as before.
+  - **Sideways 844×390:** the frame is live behind it, but the layer is full screen with no radius, as before.
 
 ## Not done, by instruction
-- **`7921254` is not on dev.** It waits for your iPhone check.
+- **main is untouched.** Prod gets the frame fix at the next promotion.
+- **No SESSION END.**
