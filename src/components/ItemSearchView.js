@@ -32,7 +32,9 @@ import { COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH } from "../nav";
 // frame, window.scrollTo(0, 0) if offsetTop is still > 0 (three tries per pan).
 //
 // NO DRAG LEAKS OUT OF THE VIEW (IMG_6891): a non-passive touchmove listener prevents the default unless the
-// touch started inside the list AND the list can scroll in the drag's direction.
+// touch started inside the list AND the list can scroll in the drag's direction — or the touch started in a
+// sideways scroller inside the view (a feeder's rail), the drag is mostly sideways, and that scroller can still
+// move that way.
 
 // The visible area as the view's box, or null when it is the whole screen at the top.
 const visibleBox = () => {
@@ -124,18 +126,43 @@ export function ItemSearchView({ search, onClose, query, onQuery, label, input =
     const view = viewRef.current;
     if (!open || !view) return undefined;
     let list = null;
-    let lastY = 0;
+    let rail = null;      // a sideways scroller the touch started in (a feeder's rail)
+    let axis = null;      // "x" | "y", fixed by the drag's first clear movement
+    let lastY = 0, lastX = 0, startX = 0, startY = 0;
     const onStart = (e) => {
       const t = e.touches && e.touches[0];
       const inList = e.target && e.target.closest ? e.target.closest(".ask-search-list") : null;
       list = inList && view.contains(inList) ? inList : null;
-      lastY = t ? t.clientY : 0;
+      rail = null;
+      for (let el = e.target; el && el !== view && el !== list && el.nodeType === 1; el = el.parentElement) {
+        const ox = window.getComputedStyle(el).overflowX;
+        if ((ox === "auto" || ox === "scroll") && el.scrollWidth - el.clientWidth > 1) { rail = el; break; }
+      }
+      axis = null;
+      lastY = startY = t ? t.clientY : 0;
+      lastX = startX = t ? t.clientX : 0;
     };
     const onMove = (e) => {
       const t = e.touches && e.touches[0];
       const y = t ? t.clientY : lastY;
+      const x = t ? t.clientX : lastX;
       const dy = y - lastY;
+      const dx = x - lastX;
       lastY = y;
+      lastX = x;
+      if (!axis && (Math.abs(x - startX) > 3 || Math.abs(y - startY) > 3)) axis = Math.abs(x - startX) > Math.abs(y - startY) ? "x" : "y";
+      // A SIDEWAYS DRAG ON A RAIL (2026-11-28, Dan's iPhone): the rail sits outside the list, so this guard used to
+      // cancel it and the rail never moved. A mostly-sideways drag that started in a sideways scroller inside the
+      // view scrolls it while it can still go that way; nothing else changes (the page behind still can't move).
+      // Not yet clear which way: let it be (iOS drops the whole gesture's scroll if its first move is cancelled; the
+      // rail's own touch-action: pan-x already keeps a vertical pan from starting there).
+      if (rail && !axis) return;
+      if (rail && axis === "x" && e.touches.length === 1) {
+        const maxX = rail.scrollWidth - rail.clientWidth;
+        const canX = dx > 0 ? rail.scrollLeft > 0 : dx < 0 ? rail.scrollLeft < maxX - 1 : maxX > 1;
+        if (!canX && e.cancelable) e.preventDefault();
+        return;
+      }
       let allowed = false;
       if (list && e.touches.length === 1) {
         const max = list.scrollHeight - list.clientHeight;
