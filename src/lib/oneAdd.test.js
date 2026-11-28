@@ -92,7 +92,7 @@ describe("R1/R2 — Plan is This Week only; Meals opens from + Add as the Meals 
     expect(APP).not.toContain("meal-head");
     expect(APP).toContain('<span className="lib-new-text"><span className="lib-new-t">Ask the Galley</span><span className="lib-new-s">Not sure what to cook? Get ideas.</span></span>');
     expect(APP).toContain('onAskGalley: () => setMealSheet({ mode: "create", meal: null, name: "", planOnSave: true, galley: true })');
-    expect(APP).toContain('placeholder: "Type a meal, or scroll and tap"');
+    expect(APP).toContain('placeholder: "Type a meal to add"');
     expect(APP).toContain('<span className="pick-main"><span className="pick-name">Create <b>“{newName}”</b> as a new meal</span></span>');
     expect(APP).toContain('onNewMeal: (name, occasion = []) => setMealSheet({ mode: "create", meal: null, name, occasion, planOnSave: true })');
     expect(APP).toContain('if (mealSheet.mode === "create" && mealSheet.planOnSave && typeof ok === "string") await handlePlanMeal(ok);');
@@ -141,7 +141,7 @@ describe("the search create's aisle guess", () => {
 
 describe("the List feeder's search create (flag on)", () => {
   test("placeholder; the teal + Add row first with the guessed aisle as a pill; return adds; + New {aisle} item", () => {
-    expect(APP).toContain('placeholder: feeder ? "Type anything, or scroll and tap" : "Type, or scroll and tap"');
+    expect(APP).toContain('placeholder: feeder ? "Type anything to add" : "Type, or scroll and tap"');
     expect(APP).toContain('<span className="pick-main"><span className="pick-name">Add <b>“{q}”</b></span></span>');
     expect(APP).toContain("const guessed = offerAdd ? guessAisle(q, items, { skip: [STAPLES_CATEGORY] }) : null;");
     expect(APP).toContain("onSubmit={feeder ? submit : null}");

@@ -88,7 +88,7 @@ const HEADED = `Harness Stew ${stamp}`;
     const gal = await p.evaluate(() => { const c = document.querySelector(".modal .op-galley"); if (!c) return null; const r = c.getBoundingClientRect(); return { onScreen: r.top >= 0 && r.top < innerHeight - 40, name: document.querySelector('.modal input.modal-input[placeholder="Taco Night"]')?.value, suspended: !!document.querySelector(".meals-feeder.open.suspended") }; });
     check("✨ Ask the Galley opens the new-meal sheet at the Galley (on screen), the layer stepped aside", !!gal && gal.onScreen && gal.name === "" && gal.suspended, JSON.stringify(gal));
     await p.evaluate(() => [...document.querySelectorAll(".modal .modal-cancel")].find((e) => /Cancel/.test(e.textContent))?.click()); await sleep(800);
-    check("the placeholder reads \"Type a meal, or scroll and tap\"", (await p.$eval(field, (i) => i.placeholder)) === "Type a meal, or scroll and tap");
+    check("the placeholder reads \"Type a meal to add\"", (await p.$eval(field, (i) => i.placeholder)) === "Type a meal to add");
     await p.evaluate(() => { const h = [...document.querySelectorAll(".meals-feeder .meal-section .pick-aisle")].find((e) => e.querySelector(".pick-aisle-name")?.textContent.trim() === "No type yet"); h?.querySelector("button.pick-aisle-new")?.click(); }); await sleep(900);
     check("(a) the new-meal sheet opens empty", (await sheetName()) === "", JSON.stringify(await sheetName()));
     await p.click('.modal input.modal-input[placeholder="Taco Night"]'); await p.type('.modal input.modal-input[placeholder="Taco Night"]', HEADED, { delay: 15 });

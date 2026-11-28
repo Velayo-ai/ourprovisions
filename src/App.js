@@ -1140,7 +1140,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
     <ItemSearchView search={search} onClose={close} query={query} onQuery={setQuery} label="Add to our list" title="Add to our list"
       subtitle={feeder ? <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" /> : null}
       onSubmit={feeder ? submit : null}
-      input={{ className: "modal-input", placeholder: feeder ? "Type anything, or scroll and tap" : "Type, or scroll and tap", name: "list-pick-search", ariaLabel: "Type to find an item" }}
+      input={{ className: "modal-input", placeholder: feeder ? "Type anything to add" : "Type, or scroll and tap", name: "list-pick-search", ariaLabel: "Type to find an item" }}
       listTestId="list-picker" className={`item-picker${feeder ? " feeder" : ""}`}
       fieldAside={feeder ? (
         <>
@@ -3846,7 +3846,7 @@ function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate,
       <ItemSearchView search={feeder.search} onClose={() => { setQuery(""); feeder.onDone(); }} query={query} onQuery={setQuery}
         label="Add to this week" title="Add to this week"
         subtitle={<FeederProgress n={feeder.added || 0} noun="meal" arrival="What sounds good?" />}
-        input={{ className: "modal-input", placeholder: "Type a meal, or scroll and tap", name: "meals-feeder-search", ariaLabel: "Search our meals" }}
+        input={{ className: "modal-input", placeholder: "Type a meal to add", name: "meals-feeder-search", ariaLabel: "Search our meals" }}
         listTestId="meals-feeder" className="meals-feeder" fieldAside={aside} tools={tools}
         suspended={!!(feeder.suspended || typeFor || draft)}>
         {body}

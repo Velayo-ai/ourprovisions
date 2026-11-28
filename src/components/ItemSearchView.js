@@ -253,6 +253,17 @@ export const ITEM_SEARCH_CSS = `
 }
 .item-search-field input { flex: 1 1 auto; min-width: 0; margin: 0; height: 52px; padding-left: 42px; border-radius: 16px; border: 1.5px solid #d8bf94; background: #fff;
   font-size: calc(17px * var(--op-text-scale, 1)); }
+/* One add: the feeders' placeholders ("Type anything to add", "Type a meal to add") fit whole on a narrow phone
+   (320): tighter gaps and side padding, and a smaller placeholder. The typed text stays 17 (iOS zooms under 16).
+   The native clear button keeps its room even while the field is empty (Chrome); it's out until there's text. */
+.item-picker.feeder .item-search-field input:placeholder-shown::-webkit-search-cancel-button,
+.meals-feeder .item-search-field input:placeholder-shown::-webkit-search-cancel-button { display: none; }
+@media (max-width: 359px) {
+  .item-picker.feeder .item-search-field, .meals-feeder .item-search-field { gap: 8px; }
+  .item-picker.feeder .item-search-glass, .meals-feeder .item-search-glass { left: 26px; }
+  .item-picker.feeder .item-search-field input, .meals-feeder .item-search-field input { padding-left: 36px; padding-right: 8px; }
+  .item-picker.feeder .item-search-field input::placeholder, .meals-feeder .item-search-field input::placeholder { font-size: calc(14px * var(--op-text-scale, 1)); }
+}
 `;
 
 export default ItemSearchView;

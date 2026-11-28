@@ -59,4 +59,16 @@ const clickText = (page, re, scope = "button") => page.evaluate((src, flags, sco
 
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: false });
 
-module.exports = { ROOT, ENV_FILE, OUT, PROFILE, PORT, CHROME, UA, DEV_URL, VIEWPORT, env, sleep, log, connect, firstPage, bodyText, clickText, shot };
+// A field's placeholder against the room it has: its width in the field's own font (canvas) vs the content box.
+// The field must be empty. { w, avail, ph } — it fits untruncated when w <= avail.
+const placeholderFit = (p, sel) => p.evaluate((sel) => {
+  const i = document.querySelector(sel); const cs = getComputedStyle(i); const ps = getComputedStyle(i, "::placeholder");
+  // the text's real width: a hidden span in the placeholder's own font (the loaded web font, not a canvas fallback)
+  const sp = document.createElement("span");
+  sp.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font:${ps.fontStyle} ${ps.fontWeight} ${ps.fontSize} ${ps.fontFamily};letter-spacing:${ps.letterSpacing}`;
+  sp.textContent = i.placeholder; document.body.appendChild(sp);
+  const w = sp.getBoundingClientRect().width; sp.remove();
+  return { w: Math.ceil(w), font: `${ps.fontSize} ${ps.fontFamily}`, avail: Math.floor(i.getBoundingClientRect().width - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), ph: i.placeholder,
+    box: { width: Math.round(i.getBoundingClientRect().width), pl: cs.paddingLeft, pr: cs.paddingRight, vw: innerWidth } };
+}, sel);
+module.exports = { placeholderFit, ROOT, ENV_FILE, OUT, PROFILE, PORT, CHROME, UA, DEV_URL, VIEWPORT, env, sleep, log, connect, firstPage, bodyText, clickText, shot };
