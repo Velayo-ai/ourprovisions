@@ -1,38 +1,43 @@
-Reported: 2026-11-28 17:49 ET · dev 1c9e548 · main e93b265 · re: Home — card headings one step below the greeting, Playfair regular; the empty LIST card's subtitle · prompt: none (pasted directly in Claude Code)
+Reported: 2026-11-28 18:03 ET · dev 1c9e548 · main e93b265 · re: both View & filter sheets — no list/grid choice, one ORGANIZE label, Meals type chips as aisle chips with no All, no + New meal · prompt: none (asked directly in Claude Code)
 
-# Done on exp/one-add (d356962): the greeting is Home's largest text, both card headings sit one step below it in Playfair regular, and the empty LIST card has its subtitle. The preview rebuilt and the full harness set passes on it. dev and main are unchanged.
+# Done on exp/one-add (255c4b2), as its own push after the Home one (d356962, relay b3282ef), which had already gone out. The preview rebuilt and the full harness set passes on it. dev and main are unchanged.
 
 ## The change (flag on; flag off unchanged)
-- **Sizes:**
-  - **Greeting:** 22.4 → 28 ("Good evening, Cody"), keeping its rate on the text-size setting.
-  - **Card headings:** stay at 24 and drop from bold to Playfair regular. That covers "Let's build our list.", "What sounds good?", the with-items states like "N things to get", and a meal's name on ON DECK.
-  - **Before:** the headings (24 bold) were bigger than the greeting.
-- **Flag off:** both rules apply only under the flag-on marker (`.app-root[data-op-one-add="op-one-add:on"]`), so flag-off Home is untouched.
-- **The empty LIST card's subtitle:** "Everyone in the house can add to it.", in the meal card's subtitle style (`.deck-status`: Lato 14.7, the same colour and line height). It shows only on the empty card.
-- **The landscape tip:** when it shows, it takes the subtitle's place. The tip stays where it was, beside "+ Add items" ("+ Add items · or turn your phone sideways for our staples"), because its "or …" wording reads as a continuation of the button. Moved under the heading it would read oddly.
-- **Larger text sizes:** with the text-size setting up, the greeting still outgrows the headings (28 at rate 0.4 against 24 at rate 0.5). The headings would only catch up at a text scale of 6.
+- **Both sheets:** the list/grid choice is gone ("Show items as" / "Show meals as", "A list · A grid"); the toolbar toggles it. The first section is one label, ORGANIZE, in the sheet's section-label style.
+  - **List:** By category / A–Z. With the flag on, the card reads "A–Z" instead of "Alphabetically", to match Meals. Flag off keeps "Organize items" / "Alphabetically".
+  - **Meals:** By type / A–Z.
+  - **Applying:** a pick applies at once, as before.
+- **Meals sheet:**
+  - **Type chips:** they use the List sheet's aisle-chip style (`cat-pill`, glyph + name, the same "on" state). There's no "All" chip; none selected means all.
+  - **Picking:** a tap picks one type and a second tap clears it. It stays one type at a time, the rail's rule.
+  - **Manage:** the section and its "+ New meal" are gone. That was the section's only item, so the sheet is now Organize → Filter (From, History, Type) → Clear / Show N meals. "+ New meal" stays in the feeder itself.
+- **The List sheet's Filter and Manage sections are unchanged.**
+- **Screenshots:** `qa/one-add/sheet-list.png` and `qa/one-add/sheet-meals.png` (local, untracked).
 
 ## Harness
-- **`home-card` (16/16):**
-  - Empty: the subtitle's text, in the meal card's subtitle style (or absent while the tip shows).
-  - Empty and with items: the greeting (28px) is bigger than every card heading (24px, weight 400, Playfair) and than every other visible text on Home.
-  - With items: no subtitle.
-- **`landscape-tip` (13/13):** the subtitle is absent while the tip shows, and back once the tip stops (after 3 shows).
-- **Screenshot:** `qa/one-add/home-headings.png` (local, untracked).
+- **`local/view-filter.js` (new, 10/10):**
+  - **List:** no list/grid choice; the first label ORGANIZE (uppercase) with By category / A–Z; then Filter and Manage; A–Z applies at once.
+  - **Meals,** on faked reads (8 meals, all eight types; writes aborted):
+    - no list/grid choice; ORGANIZE with By type / A–Z; no Manage and no "+ New meal";
+    - the type chips have exactly the List sheet's aisle-chip class, with a glyph, one per type, no "All", none selected;
+    - a tap on Lunch turns it on and "Show" counts 1 of 8; a second tap clears it and the count is back to 8.
+- **Updated:** `one-add`'s sheet shapes (List: Organize → Filter → Manage; Meals: Organize → Filter) and `meal-sections`' wording ("Organize offers By type / A–Z").
+- **Jest:** the Meals sheet render (order, no grid/list, no Manage or New meal, chip markup, picked state) and the List sheet's source (the ORGANIZE label, "A–Z", the flag-off label kept).
 
 ## Tests
-- **Jest:** 1420/1420 with the flag off, and 1420/1420 with it on.
-- **Push:** exp/one-add only, 9d1d2a9 → d356962 (one commit).
+- **Jest:** 1422/1422 with the flag off, and 1422/1422 with it on.
+- **Push:** exp/one-add only, d356962 → 255c4b2 (one commit).
   - **git ls-remote before:** dev 1c9e548, main e93b265.
   - **After:** dev 1c9e548, main e93b265, both unchanged.
-- **Preview:** `dpl_CwywBAervyYDSvUYid9g9N82qDAp`, READY, built from d356962.
-  - Bundle `main.36ef0b74.js`.
-  - The app on the alias shows the build tag "dev · d356962".
+- **Preview:** `dpl_BvHqu1oQTVWPagH1BJmdbVsM91bG`, READY, built from 255c4b2.
+  - Bundle `main.e176e011.js`.
+  - The app on the alias shows the build tag "dev · 255c4b2".
 
 **Full harness set on the preview:**
 
 | Check | Result |
 |---|---|
+| view-filter | 10/10 |
 | home-card | 16/16 |
 | landscape-tip | 13/13 |
 | rail-swipe | 10/10 |
@@ -49,7 +54,5 @@ Reported: 2026-11-28 17:49 ET · dev 1c9e548 · main e93b265 · re: Home — car
 | results-titles | 9/9 |
 | one-add | 35/35 |
 
+- **one-add's Meals sheet step** is skipped there because the test house has no meals. `view-filter` covers that sheet on faked reads.
 - **Test house read back afterwards:** 0 live list rows, 0 live meals, 0 open placements, 0 custom catalog items, 0 open shopping sessions.
-
-## Next
-The View & filter sheets prompt arrived after this push had gone out. As asked, it follows as its own push and relay report.
