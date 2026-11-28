@@ -600,3 +600,16 @@ describe("the feeders' search layout (flag on)", () => {
     expect(APP).toContain("? <>{body}{(!shown.some((m) => wordRank(m.name, q) === 0) && createRow) || emptyLine}</>");
   });
 });
+
+describe("Home: the greeting is the largest text; card headings one step below; the empty list card's subtitle (flag on)", () => {
+  const { HOME_LIST_EMPTY_SUB } = require("./oneAdd");
+  test("greeting 28, headings 24 Playfair regular — scoped to the flag-on marker", () => {
+    expect(APP).toContain('.app-root[data-op-one-add="op-one-add:on"] .home-greeting { font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4)); }');
+    expect(APP).toContain('.app-root[data-op-one-add="op-one-add:on"] .deck-title { font-weight: 400; }');
+    expect(APP).toContain(".deck-title { margin: 0; font-family: 'Playfair Display', serif; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.5)); font-weight: 700;");
+  });
+  test("the empty LIST card: \"Everyone in the house can add to it.\" in the deck's subtitle style, unless the tip shows", () => {
+    expect(HOME_LIST_EMPTY_SUB).toBe("Everyone in the house can add to it.");
+    expect(APP).toContain('{empty && !tip && <p className="deck-status">{HOME_LIST_EMPTY_SUB}</p>}');
+  });
+});

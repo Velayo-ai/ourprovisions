@@ -30,6 +30,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     list: document.querySelector(".list-landscape-tip")?.textContent.trim() || null,
     listIcon: !!document.querySelector(".list-landscape-tip .tip-rotate"),
     home: document.querySelector(".home-list-card .home-list-tip")?.textContent.trim() || null,
+    homeSub: document.querySelector(".home-list-card .deck-body .deck-status")?.textContent.trim() || null,
     // the card's action line: the button, then the tip beside it (two elements; the layout's gap spaces them)
     homeLine: (() => { const a = document.querySelector(".home-list-card .deck-actions"); return a ? [...a.children].map((e) => e.textContent.replace(/\s+/g, " ").trim()).join(" ") : null; })(),
     emptyList: !!document.querySelector(".list-guide"), emptyHome: document.querySelector(".home-list-card .deck-title")?.textContent.trim() === "Let's build our list.",
@@ -44,13 +45,15 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     check("… one show counted", (await record())?.shows === 1, JSON.stringify(await record()));
     await go("#/home"); t = await tips();
     check("Home's empty list card: \"+ Add items · or turn your phone sideways for our staples\"", t.emptyHome && t.homeLine === "+ Add items · or turn your phone sideways for our staples", JSON.stringify(t));
+    check("… and the tip takes the subtitle's place (no \"Everyone in the house can add to it.\")", !t.homeSub, JSON.stringify(t.homeSub));
     check("… the same record: two shows", (await record())?.shows === 2, JSON.stringify(await record()));
     await go("#/shop"); t = await tips();
     check("the List again: the third show", !!t.list && (await record())?.shows === 3, JSON.stringify(await record()));
     await go("#/home"); t = await tips();
-    const homeAfter = t.home;
+    const homeAfter = t.home, subAfter = t.homeSub;
     await go("#/shop"); t = await tips();
     check("after 3 shows: neither Home nor the List shows it", !homeAfter && !t.list && (await record())?.shows === 3, JSON.stringify({ home: homeAfter, list: t.list, rec: await record() }));
+    check("… and Home's card has its subtitle back: \"Everyone in the house can add to it.\"", subAfter === "Everyone in the house can add to it.", JSON.stringify(subAfter));
 
     // the first landscape use ends it
     await reset(); await load("#/shop");

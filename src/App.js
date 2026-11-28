@@ -73,7 +73,7 @@ import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER } from './lib/featureFlags';
 import { routeView, helmDoors, listStatusLine, addedToastText, progressText, mealsAddedToast, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
-  LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible } from './lib/oneAdd';
+  LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible } from './lib/oneAdd';
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
@@ -1576,6 +1576,8 @@ function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible = false
       <div className="deck-eyebrow">List</div>
       <div className="deck-body">
         <h3 className="deck-title">{title}</h3>
+        {/* Empty: the meal card's subtitle style. The landscape tip (beside + Add items) takes its place when it shows. */}
+        {empty && !tip && <p className="deck-status">{HOME_LIST_EMPTY_SUB}</p>}
       </div>
       <div className="deck-actions">
         {empty
@@ -11047,6 +11049,10 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck-title { margin: 0; font-family: 'Playfair Display', serif; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.5)); font-weight: 700; line-height: 1.15; color: #2C1A0E; overflow-wrap: anywhere; }
         .deck-status { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(14.7px * var(--op-text-scale)); line-height: 1.45; color: #6E5A4A; }
         .deck.cooked .deck-title { opacity: 0.55; }
+        /* One add: the greeting is Home's largest text (≈28); the card headings sit one step below it (24),
+           Playfair regular. */
+        .app-root[data-op-one-add="op-one-add:on"] .home-greeting { font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4)); }
+        .app-root[data-op-one-add="op-one-add:on"] .deck-title { font-weight: 400; }
         .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 16px; }
         /* Primary: espresso outline (Add to list); teal fill ONLY for Cooked it — the household finished something; deep sand (--op-add) for
            Add a meal, the same as both of Plan's add buttons. */

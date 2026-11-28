@@ -1,7 +1,10 @@
 // One add: Home's list card (flag on). Empty list → LIST / "Let's build our list." + "+ Add items", which opens the List
 // feeder (focused, on List, so Done lands on Our list). With items → "N things to get" + "Open list" → List.
 // The card sits near the top: above the On deck card, in its style; the old list line is gone. Adds two items
-// through the feeder and takes them back off (stepper −). Flag-on build, signed in; local or `remote`.
+// through the feeder and takes them back off (stepper −). Empty, the card's subtitle "Everyone in the house can add
+// to it." in the meal card's subtitle style (or the landscape tip in its place). In both states the greeting is
+// Home's largest text: bigger than every card heading (Playfair regular) and every other text on the page.
+// Flag-on build, signed in; local or `remote`.
 const lib = require("../lib.js");
 const nav = require("../oneadd-nav.js");
 const REMOTE = process.argv[2] === "remote";
@@ -11,6 +14,26 @@ const { sleep, log, connect, firstPage } = lib;
 let checks = 0, fails = 0;
 const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`); };
 
+// The greeting against every card heading and every other text on Home (computed font sizes, px).
+const sizes = (p) => p.evaluate(() => {
+  const g = document.querySelector(".home .home-greeting");
+  const px = (e) => parseFloat(getComputedStyle(e).fontSize);
+  const heads = [...document.querySelectorAll(".home .deck-title")].map((e) => ({ text: e.textContent.trim(), px: px(e), weight: getComputedStyle(e).fontWeight, family: getComputedStyle(e).fontFamily }));
+  let other = { text: null, px: 0 };
+  for (const e of document.querySelectorAll(".home *")) {
+    if (e === g || g.contains(e) || e.offsetParent === null) continue;
+    if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    if (px(e) > other.px) other = { text: e.textContent.trim().slice(0, 40), px: px(e) };
+  }
+  return { greeting: g && { text: g.textContent.trim(), px: px(g) }, heads, other };
+});
+const sizeCheck = async (p, state) => {
+  const s = await sizes(p);
+  check(`${state}: the greeting (${s.greeting?.px}px) is bigger than every card heading; headings Playfair regular, ≈24`,
+    !!s.greeting && s.heads.length >= 2 && s.heads.every((h) => h.px < s.greeting.px && h.weight === "400" && /Playfair/.test(h.family) && Math.abs(h.px - 24) <= 1) && Math.abs(s.greeting.px - 28) <= 1,
+    JSON.stringify(s.heads.map((h) => `${h.text} ${h.px}px ${h.weight}`)));
+  check(`${state}: … and the largest text on the page`, !!s.greeting && s.other.px < s.greeting.px, JSON.stringify(s.other));
+};
 const readCard = (p) => p.evaluate(() => {
   const c = document.querySelector(".home .home-list-card");
   if (!c) return null;
@@ -41,6 +64,15 @@ const readCard = (p) => p.evaluate(() => {
     check("the card sits near the top: first card, above On deck, the meal card's style; no list line", !!c && c.firstCard && c.sameStyle && !c.listLine, JSON.stringify(c));
     if (c && c.title === "Let's build our list.") {
       const look = await p.evaluate(() => { const t = document.querySelector(".home .home-list-card .deck-title"), d = [...document.querySelectorAll(".home .deck .deck-title")].find((e) => e !== t), e = document.querySelector(".home .home-list-card .deck-eyebrow"); const f = (x) => x && `${getComputedStyle(x).fontFamily.split(",")[0]} ${getComputedStyle(x).fontWeight} ${getComputedStyle(x).fontSize}`; return { title: f(t), deck: f(d), eyebrowShown: e && e.innerText.trim() }; });
+      const sub = await p.evaluate(() => {
+        const c = document.querySelector(".home .home-list-card"), s = c.querySelector(".deck-body .deck-status");
+        const m = [...document.querySelectorAll(".home .deck")].find((e) => e !== c)?.querySelector(".deck-status");
+        const st = (e) => e && (({ fontSize, fontFamily, color, lineHeight }) => ({ fontSize, fontFamily, color, lineHeight }))(getComputedStyle(e));
+        return { text: s?.textContent.trim() || null, tip: !!c.querySelector(".home-list-tip"), style: st(s), meal: st(m) };
+      });
+      if (sub.tip) check("empty, the landscape tip showing: it takes the subtitle's place", sub.text === null, JSON.stringify(sub));
+      else check("empty: the subtitle \"Everyone in the house can add to it.\" in the meal card's subtitle style", sub.text === "Everyone in the house can add to it." && !!sub.meal && JSON.stringify(sub.style) === JSON.stringify(sub.meal), JSON.stringify(sub));
+      await sizeCheck(p, "empty");
       check("empty: LIST / \"Let's build our list.\" (the deck's title style, as \"What sounds good?\") + \"+ Add items\"", c.button === "+ Add items" && look.eyebrowShown === "LIST" && !!look.title && look.title === look.deck, JSON.stringify({ c, look }));
       const hl = await p.evaluate(() => {
         const c = document.querySelector(".home .home-list-card"), d = [...document.querySelectorAll(".home .deck")].find((e) => e !== c), b = c.querySelector(".deck-actions button");
@@ -61,6 +93,8 @@ const readCard = (p) => p.evaluate(() => {
     c = await readCard(p);
     const n = c && Number((c.title.match(/^(\d+) things? to get$/) || [])[1]);
     check("with items: \"N things to get\" + \"Open list\"", !!c && n >= 2 && c.button === "Open list", JSON.stringify(c));
+    check("with items: no subtitle", await p.evaluate(() => !document.querySelector(".home .home-list-card .deck-body .deck-status")));
+    await sizeCheck(p, "with items");
     const sand = await p.evaluate(() => { const c = document.querySelector(".home .home-list-card"), d = [...document.querySelectorAll(".home .deck")].find((e) => e !== c); return { hl: c.classList.contains("hl"), card: getComputedStyle(c).backgroundColor, deck: getComputedStyle(d).backgroundColor }; });
     check("with items: sand, like ON DECK (no highlight)", !sand.hl && sand.card === sand.deck, JSON.stringify(sand));
     await p.evaluate(() => document.querySelector(".home .home-list-card .deck-actions button").click()); await sleep(1200);
