@@ -1,52 +1,49 @@
-Reported: 2026-11-28 17:16 ET · dev 1c9e548 · main e93b265 · re: bug — the feeder rail doesn't scroll sideways on iPhone (preview dfa0d8e, installed app) · prompt: none (asked directly in Claude Code)
+Reported: 2026-11-28 17:49 ET · dev 1c9e548 · main e93b265 · re: Home — card headings one step below the greeting, Playfair regular; the empty LIST card's subtitle · prompt: none (pasted directly in Claude Code)
 
-# Fixed on exp/one-add (9d1d2a9): a finger now scrolls the rail sideways in both feeders, and the page behind still can't move. The preview rebuilt and the full harness set passes on it. dev and main are unchanged.
+# Done on exp/one-add (d356962): the greeting is Home's largest text, both card headings sit one step below it in Playfair regular, and the empty LIST card has its subtitle. The preview rebuilt and the full harness set passes on it. dev and main are unchanged.
 
-## The cause
-The cause was the item search layer's touch guard ("no drag leaks out of the view", built for the Ask search). It cancelled every touchmove that didn't start inside the results list. Both feeders' rails sit above the list (in the view's tools row), so every finger drag on a rail was cancelled. The rail's own `touch-action: pan-x` was fine; the JavaScript guard was the blocker.
+## The change (flag on; flag off unchanged)
+- **Sizes:**
+  - **Greeting:** 22.4 → 28 ("Good evening, Cody"), keeping its rate on the text-size setting.
+  - **Card headings:** stay at 24 and drop from bold to Playfair regular. That covers "Let's build our list.", "What sounds good?", the with-items states like "N things to get", and a meal's name on ON DECK.
+  - **Before:** the headings (24 bold) were bigger than the greeting.
+- **Flag off:** both rules apply only under the flag-on marker (`.app-root[data-op-one-add="op-one-add:on"]`), so flag-off Home is untouched.
+- **The empty LIST card's subtitle:** "Everyone in the house can add to it.", in the meal card's subtitle style (`.deck-status`: Lato 14.7, the same colour and line height). It shows only on the empty card.
+- **The landscape tip:** when it shows, it takes the subtitle's place. The tip stays where it was, beside "+ Add items" ("+ Add items · or turn your phone sideways for our staples"), because its "or …" wording reads as a continuation of the button. Moved under the heading it would read oddly.
+- **Larger text sizes:** with the text-size setting up, the greeting still outgrows the headings (28 at rate 0.4 against 24 at rate 0.5). The headings would only catch up at a text scale of 6.
 
-## The fix (`ItemSearchView.js`, the guard only)
-- **On touchstart:** the guard notes whether the touch began in a sideways scroller inside the view (each feeder's `.cat-rail`). The search stops at the list, so the list's rule stays exactly as it was.
-- **The drag's direction** is fixed by its first clear movement (over 3px). A mostly sideways drag on a rail is allowed while the rail can still move that way, and cancelled at its ends.
-- **Before the direction is clear,** a touch on a rail isn't cancelled. iOS drops a whole gesture's scrolling if its first touchmove is cancelled. The rail's `touch-action: pan-x` already stops a vertical pan from starting there.
-- **Everything else is as before:** vertical drags outside the list are cancelled, and the page behind never moves. The keyboard rule (focus inside the first tap) and the view-follows-the-visible-area rule are untouched.
-- **Not behind the flag:** it's the shared layer's code. Its behaviour changes only when a touch starts in a sideways scroller inside the layer, and today only the feeders' rails are that. The flag-off picker and the Ask search have none, so their behaviour is unchanged.
-
-## Harness: `local/rail-swipe.js` (new)
-- **How it drives the rail:** real touch events (CDP `Input.dispatchTouchEvent`: touchStart, 12 touchMoves, touchEnd) in a 320-wide mobile viewport with hasTouch. No mouse wheel.
-- **Per feeder:**
-  - the rail overflows and starts at scrollLeft 0;
-  - a leftward finger swipe grows scrollLeft, and a rightward one brings it back;
-  - vertical swipes on the rail and on the title bar leave the page put (scrollY 0, the layer's top unchanged);
-  - a finger swipe up in the list still scrolls the list.
-- **The Meals half** fakes the meals reads (16 meals, all eight types) so its type rail shows and overflows. Writes are aborted.
-- **It catches the bug:** against the unfixed preview (dfa0d8e) it scored 4/8, with scrollLeft stuck at 0 in both feeders. On the fix it scores 10/10, twice locally and once on the preview.
-- **On the preview:** List rail 0 → 212 → 0 (max 500); Meals rail 0 → 180 → 0 (max 386); list swipe-up 0 → 325 in both.
+## Harness
+- **`home-card` (16/16):**
+  - Empty: the subtitle's text, in the meal card's subtitle style (or absent while the tip shows).
+  - Empty and with items: the greeting (28px) is bigger than every card heading (24px, weight 400, Playfair) and than every other visible text on Home.
+  - With items: no subtitle.
+- **`landscape-tip` (13/13):** the subtitle is absent while the tip shows, and back once the tip stops (after 3 shows).
+- **Screenshot:** `qa/one-add/home-headings.png` (local, untracked).
 
 ## Tests
-- **Jest:** 1418/1418 with the flag off, and 1418/1418 with it on (ASK + ONE_ADD).
-- **Push:** exp/one-add only, dfa0d8e → 9d1d2a9 (one commit, the range checked first).
+- **Jest:** 1420/1420 with the flag off, and 1420/1420 with it on.
+- **Push:** exp/one-add only, 9d1d2a9 → d356962 (one commit).
   - **git ls-remote before:** dev 1c9e548, main e93b265.
   - **After:** dev 1c9e548, main e93b265, both unchanged.
-- **Preview:** `dpl_BZRzPa4TN6kZQs7VY3b7ShZ48H8Y`, READY, built from 9d1d2a9.
-  - Bundle `main.8e270c36.js` (was `main.77987f40.js`).
-  - The app on the alias shows the build tag "dev · 9d1d2a9".
+- **Preview:** `dpl_CwywBAervyYDSvUYid9g9N82qDAp`, READY, built from d356962.
+  - Bundle `main.36ef0b74.js`.
+  - The app on the alias shows the build tag "dev · d356962".
 
 **Full harness set on the preview:**
 
 | Check | Result |
 |---|---|
+| home-card | 16/16 |
+| landscape-tip | 13/13 |
 | rail-swipe | 10/10 |
 | search-rank | 17/17 |
 | return-add | 20/20 |
 | meal-auto-add | 24/24 |
 | feeder-rail | 17/17 |
-| home-card | 10/10 |
 | done-count | 7/7 |
 | week-card | 4/4 |
 | new-meal | 14/14 |
 | meal-sections | 15/15 |
-| landscape-tip | 11/11 |
 | rail-rule | 12/12 |
 | picker-frame | 12/12 |
 | results-titles | 9/9 |
@@ -54,6 +51,5 @@ The cause was the item search layer's touch guard ("no drag leaks out of the vie
 
 - **Test house read back afterwards:** 0 live list rows, 0 live meals, 0 open placements, 0 custom catalog items, 0 open shopping sessions.
 
-## Owed
-- **Your iPhone check of the rail swipe** in the installed app on the preview. Headless Chrome emulates touch; it isn't iOS Safari.
-- **The fix is on exp/one-add only.** dev's flag-off build has no rail inside the layer, so dev doesn't need it until One add lands there.
+## Next
+The View & filter sheets prompt arrived after this push had gone out. As asked, it follows as its own push and relay report.
