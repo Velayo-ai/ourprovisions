@@ -64,6 +64,30 @@ export function mealsAddedToast(n, m) {
   return m > 0 ? `${meals} · ${m} item${m === 1 ? "" : "s"} on the list` : meals;
 }
 
+// THE FEEDERS' SEARCH (both feeders): a name matches when the typed text starts one of its words ("Oa" → Oat,
+// Oatmeal raisin cookies; "cook" → Oatmeal raisin cookies); a match inside a word ("Dish soap" for "Oa") doesn't
+// show. Ranked: an exact name first, then names that start with the text, then names where a later word does;
+// A–Z within each. Words split on anything but a letter or a digit (an apostrophe stays in its word: "Dan's").
+// The text may run across words ("raisin co"). wordRank → 0 exact, 1 starts, 2 a later word, null no match.
+const searchNorm = (s) => String(s || "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+export function wordRank(name, query) {
+  const q = searchNorm(query);
+  if (!q) return null;
+  const n = searchNorm(name);
+  if (n === q) return 0;
+  if (n.startsWith(q)) return 1;
+  return n.includes(` ${q}`) ? 2 : null;
+}
+// The matching items, ranked; `rankOf(item)` may widen the match (a meal's type words, ranked after the names).
+export function rankedMatches(items, query, { nameOf = (it) => it.name, rankOf = null } = {}) {
+  const rank = rankOf || ((it) => wordRank(nameOf(it), query));
+  return (items || [])
+    .map((it) => ({ it, r: rank(it) }))
+    .filter((x) => x.r !== null && x.r !== undefined)
+    .sort((a, b) => a.r - b.r || String(nameOf(a.it)).localeCompare(String(nameOf(b.it))))
+    .map((x) => x.it);
+}
+
 // The List feeder's search create (Dan's household test): a typed name with no exact match is added from a
 // "+ Add '{query}'" row whose aisle is GUESSED from the household's own catalog and shown as a pill that can
 // be changed before adding. The guess: the aisle of the catalog item sharing the most words with the typed

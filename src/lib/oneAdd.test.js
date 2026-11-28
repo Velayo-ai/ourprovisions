@@ -555,3 +555,31 @@ describe("R5 — one add control, one ✓ mark (this build's flag)", () => {
     expect(APP).toContain('if (mealSheet.mode === "create" && mealSheet.planOnSave && typeof ok === "string") await handlePlanMeal(ok);');
   });
 });
+
+describe("the feeders' search: word starts, ranked", () => {
+  const { wordRank, rankedMatches } = require("./oneAdd");
+  const items = ["Dish soap", "Oatmeal raisin cookies", "Oat milk", "Oats", "Goat cheese", "Dan's oat bars", "7-Up"].map((name) => ({ name }));
+  const names = (q) => rankedMatches(items, q).map((i) => i.name);
+  test("\"Oa\": names starting with it, then a later word; mid-word matches don't show", () => {
+    expect(names("Oa")).toEqual(["Oat milk", "Oatmeal raisin cookies", "Oats", "Dan's oat bars"]);
+    expect(names("oa")).not.toContain("Dish soap");
+    expect(names("oa")).not.toContain("Goat cheese");
+  });
+  test("a later word: \"cook\" → Oatmeal raisin cookies; across words; an exact name first", () => {
+    expect(names("cook")).toEqual(["Oatmeal raisin cookies"]);
+    expect(names("raisin co")).toEqual(["Oatmeal raisin cookies"]);
+    expect(names("oats")).toEqual(["Oats"]);
+    expect(rankedMatches([{ name: "Oats" }, { name: "Oat" }, { name: "Bran oat" }], "oat").map((i) => i.name)).toEqual(["Oat", "Oats", "Bran oat"]);
+  });
+  test("punctuation splits words; an apostrophe stays in its word; blank matches nothing", () => {
+    expect(names("up")).toEqual(["7-Up"]);
+    expect(names("s")).toEqual(["Dish soap"]);   // soap, not "Dan's" or "Oats"
+    expect(wordRank("Dan's oat bars", "dans")).toBe(1);
+    expect(wordRank("Oats", "  ")).toBeNull();
+  });
+  test("both feeders use it; flag off keeps the substring search", () => {
+    expect(APP).toContain("const results = q ? (feeder ? rankedMatches(items, q) : filterItems(items, q)) : [];");
+    expect(APP).toContain("&& (isFeeder ? (!q || mealRank(m) !== null) : matchesQuery(m, q))");
+    expect(APP).toContain("if (q) body = box(rankedMatches(shown, q, { nameOf: (m) => displayTitle(m.name), rankOf: mealRank }).map((m) => cardOf.get(m.id)));");
+  });
+});

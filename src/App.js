@@ -72,7 +72,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER } from './lib/featureFlags';
-import { routeView, helmDoors, listStatusLine, addedToastText, progressText, mealsAddedToast, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, railCategoryTap,
+import { routeView, helmDoors, listStatusLine, addedToastText, progressText, mealsAddedToast, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible } from './lib/oneAdd';
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
@@ -1085,7 +1085,8 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
   // GUESSED from the household's catalog (guessAisle), shown as a pill: tap it for every aisle (the Ask create
   // card's pills) and pick another before adding. The return key does the same; with an exact match it adds
   // that item. After an add the field empties and keeps the focus, for the next name.
-  const results = q ? filterItems(items, q) : [];
+  // The feeder's search matches word starts, ranked (rankedMatches); the flag-off picker keeps its substring.
+  const results = q ? (feeder ? rankedMatches(items, q) : filterItems(items, q)) : [];
   const exact = q ? results.find((it) => normalizeSearchName(it.name) === normalizeSearchName(q)) : null;
   const hidden = q ? hiddenFor(q) : null;
   const offerAdd = !!feeder && !!q && !exact && !hidden;
@@ -3776,11 +3777,19 @@ function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate,
   }, [filters.from, fromMembers]);
 
   const q = query.trim().toLowerCase();
+  // ONE ADD: the feeder's search is the List feeder's — word starts, ranked (wordRank); a meal's type words
+  // ("dessert", "snacks") still find it, ranked after the names. The flag-off library keeps matchesQuery.
+  const isFeeder = !!feeder;
+  const mealRank = useCallback((m) => {
+    const r = wordRank(m.name, q);
+    if (r !== null) return r;
+    return (m.occasion || []).some((o) => [o, OCCASION_WORD[o], OCCASION_PILL[o]].some((w) => wordRank(w, q) !== null)) ? 3 : null;
+  }, [q]);
   const passes = useCallback((m, f, o) => (o === "all" || (m.occasion || []).includes(o))
-    && matchesQuery(m, q)
+    && (isFeeder ? (!q || mealRank(m) !== null) : matchesQuery(m, q))
     && (!f.from || m.created_by === f.from)
     && (!f.made || !!madeBefore?.has(m.id))
-    && (!f.ours || !m.household_id || m.household_id === householdId), [q, madeBefore, householdId]);
+    && (!f.ours || !m.household_id || m.household_id === householdId), [q, madeBefore, householdId, isFeeder, mealRank]);
   const shown = useMemo(() => meals.filter((m) => passes(m, filters, occ)), [meals, filters, occ, passes]);
   const countFor = (f) => meals.filter((m) => passes(m, f, f.occ || occ)).length;
   const activeCount = (filters.from ? 1 : 0) + (filters.made ? 1 : 0) + (filters.ours ? 1 : 0);
@@ -3997,9 +4006,9 @@ function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate,
     // By type: one section per type in the app's fixed order (a meal under its first type, the one its card
     // names), "No type yet" last; with a rail chip picked, everything shown sits under that one. Each header has
     // "+ New {type} meal" (the type prefilled), "+ New meal" on "No type yet". A–Z: letter headers and one
-    // "+ New meal" at the top. A search is one flat set, as the List feeder's.
+    // "+ New meal" at the top. A search is one flat set, as the List feeder's, ranked (exact, starts, a later word).
     let body;
-    if (q) body = box(cardList);
+    if (q) body = box(rankedMatches(shown, q, { nameOf: (m) => displayTitle(m.name), rankOf: mealRank }).map((m) => cardOf.get(m.id)));
     else if (organize === "alpha") {
       const sorted = [...shown].sort((a, b) => displayTitle(a.name).localeCompare(displayTitle(b.name)));
       body = (
