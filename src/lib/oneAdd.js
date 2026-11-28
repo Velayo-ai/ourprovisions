@@ -98,6 +98,8 @@ export function rankedMatches(items, query, { nameOf = (it) => it.name, rankOf =
 const guessWords = (s) => String(s || "").toLowerCase().split(/[^a-z0-9]+/)
   .filter((w) => w.length >= 3)
   .map((w) => (w.endsWith("ies") ? `${w.slice(0, -3)}y` : w.endsWith("oes") ? w.slice(0, -2) : w.endsWith("ss") ? w : w.endsWith("s") ? w.slice(0, -1) : w));
+// The create row's aisle pill shows from this many typed characters; below it, no pill and no guess shown.
+export const AISLE_PILL_MIN = 3;
 export function guessAisle(query, items, { fallback = "Other", skip = [] } = {}) {
   const q = new Set(guessWords(query));
   if (!q.size) return fallback;

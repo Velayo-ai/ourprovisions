@@ -145,12 +145,11 @@ describe("the List feeder's search create (flag on)", () => {
     expect(APP).toContain('<span className="pick-main"><span className="pick-name">Add <b>“{q}”</b></span></span>');
     expect(APP).toContain("const guessed = offerAdd ? guessAisle(q, items, { skip: [STAPLES_CATEGORY] }) : null;");
     expect(APP).toContain("onSubmit={feeder ? submit : null}");
-    expect(APP).toContain("{addCard}");
+    expect(APP).toContain("createSlot={feeder ? addCard : (");
     expect(APP).toContain("long={`＋ New ${categoryRailLabel(sec.rawName)} item`} short=\"＋ New item\"");
     expect(APP).toContain("{short ? shortLabel : long}");
     expect(APP).toContain("const res = await addSearchedItem(rawCategory || \"Other\", text, pickOpts(flag));");
-    // the quick picker (flag off) keeps its create row at the end
-    expect(APP).toContain("createSlot={feeder ? null : (");
+    expect(APP).toContain("createSlot={feeder ? addCard : (");   // the feeder's + Add row after the matches; flag off its create row
   });
 });
 
@@ -581,5 +580,23 @@ describe("the feeders' search: word starts, ranked", () => {
     expect(APP).toContain("const results = q ? (feeder ? rankedMatches(items, q) : filterItems(items, q)) : [];");
     expect(APP).toContain("&& (isFeeder ? (!q || mealRank(m) !== null) : matchesQuery(m, q))");
     expect(APP).toContain("if (q) body = box(rankedMatches(shown, q, { nameOf: (m) => displayTitle(m.name), rankOf: mealRank }).map((m) => cardOf.get(m.id)));");
+  });
+});
+
+describe("the feeders' search layout (flag on)", () => {
+  const { AISLE_PILL_MIN } = require("./oneAdd");
+  test("List: the matches first, then the one-line + Add row; the pill collapsed (a small sheet, no inline grid); none under 3", () => {
+    expect(AISLE_PILL_MIN).toBe(3);
+    expect(APP).toContain("const showPill = offerAdd && q.length >= AISLE_PILL_MIN;");
+    expect(APP).toContain("const aisleNow = offerAdd ? ((showPill && pickedAisle) || guessed) : null;");
+    expect(APP).toContain('<div className="pick-aisle-sheet" role="dialog" aria-label="Choose an aisle"');
+    expect(APP).not.toContain('aria-label="Aisle for the new item"');
+    expect(APP).not.toContain(".pick-addcard .cat-grid");
+  });
+  test("both feeders: the rail steps away while the query is non-empty; Meals searches the whole library, create after the matches", () => {
+    expect(APP).toContain("tools={feeder && !q ? <>{feeder.rail}{feeder.hint}</> : null}");
+    expect(APP).toContain('q ? null : <div className="feeder-rail meals-rail">{activeChips}{rail}</div>,');
+    expect(APP).toContain("const searchAll = isFeeder && !!q;");
+    expect(APP).toContain("? <>{body}{(!shown.some((m) => wordRank(m.name, q) === 0) && createRow) || emptyLine}</>");
   });
 });

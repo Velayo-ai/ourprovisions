@@ -72,7 +72,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER } from './lib/featureFlags';
-import { routeView, helmDoors, listStatusLine, addedToastText, progressText, mealsAddedToast, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, railCategoryTap,
+import { routeView, helmDoors, listStatusLine, addedToastText, progressText, mealsAddedToast, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible } from './lib/oneAdd';
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
@@ -1080,18 +1080,21 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
       </>
     );
   };
-  // ONE ADD — the feeder's create path is search (Dan's household test). With no exact match (and no hidden
-  // one), the first row is a teal "+ Add “{query}”" that creates the item and puts it on the list, in an aisle
-  // GUESSED from the household's catalog (guessAisle), shown as a pill: tap it for every aisle (the Ask create
-  // card's pills) and pick another before adding. The return key does the same; with an exact match it adds
-  // that item. After an add the field empties and keeps the focus, for the next name.
+  // ONE ADD — the feeder's create path is search (Dan's household test). The matches list first; with no exact
+  // match (and no hidden one) the teal "+ Add “{query}”" row comes after them (alone when there are none). It is
+  // one line: the + and the name, and at its right end a small collapsed pill with the aisle GUESSED from the
+  // household's catalog (guessAisle). The pill opens the aisles in a small sheet over the feeder, never an inline
+  // grid; pick another before adding. Under 3 characters there's no pill and no guess shown: the add takes the
+  // guess (Other, at that length). The return key adds an exact match, otherwise creates. After an add the field
+  // empties and keeps the focus, for the next name. While the query is non-empty the rail steps away.
   // The feeder's search matches word starts, ranked (rankedMatches); the flag-off picker keeps its substring.
   const results = q ? (feeder ? rankedMatches(items, q) : filterItems(items, q)) : [];
   const exact = q ? results.find((it) => normalizeSearchName(it.name) === normalizeSearchName(q)) : null;
   const hidden = q ? hiddenFor(q) : null;
   const offerAdd = !!feeder && !!q && !exact && !hidden;
   const guessed = offerAdd ? guessAisle(q, items, { skip: [STAPLES_CATEGORY] }) : null;
-  const aisleNow = offerAdd ? (pickedAisle || guessed) : null;
+  const showPill = offerAdd && q.length >= AISLE_PILL_MIN;
+  const aisleNow = offerAdd ? ((showPill && pickedAisle) || guessed) : null;
   const aisleOf = (raw) => (feeder?.aisles || []).find((c) => c.rawName === raw) || { rawName: raw, label: categoryRailLabel(raw), glyph: categoryGlyph(raw) };
   const cleared = () => { setQuery(""); setPickedAisle(null); setAislePick(false); };
   const done = (r) => { answer(r); if (r && (r.kind === "added" || r.kind === "renewed" || r.kind === "revealed")) cleared(); };
@@ -1108,23 +1111,29 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
         <span className="pick-mark on" aria-hidden="true">+</span>
         <span className="pick-main"><span className="pick-name">Add <b>“{q}”</b></span></span>
       </button>
-      <div className="pick-addcard-aisle">
-        <span className="pick-addcard-in">in</span>
-        <button type="button" className={`cat-pill on pick-aisle-pill${aislePick ? " open" : ""}`} aria-expanded={aislePick} onMouseDown={keepFocus}
-          aria-label={`Aisle: ${aisleOf(aisleNow).label}. Change the aisle`} onClick={() => setAislePick((v) => !v)}>
-          <span className="cat-em">{aisleOf(aisleNow).glyph}</span>{aisleOf(aisleNow).label}<span className="pick-aisle-caret" aria-hidden="true">▾</span>
+      {showPill && (
+        <button type="button" className="pick-aisle-pill" aria-haspopup="dialog" aria-expanded={aislePick} onMouseDown={keepFocus}
+          aria-label={`Aisle: ${aisleOf(aisleNow).label}. Change the aisle`} onClick={() => setAislePick(true)}>
+          <span className="pick-aisle-pill-label">{aisleOf(aisleNow).label}</span><span className="pick-aisle-caret" aria-hidden="true">▾</span>
         </button>
-      </div>
-      {aislePick && (
-        <div className="cat-grid" role="group" aria-label="Aisle for the new item">
+      )}
+    </div>
+  );
+  // The aisle choices: a small sheet over the feeder (above the keyboard — the view follows the visible area).
+  const aisleSheet = showPill && aislePick && (
+    <div className="pick-aisle-sheet-back" onMouseDown={keepFocus} onClick={() => setAislePick(false)}>
+      <div className="pick-aisle-sheet" role="dialog" aria-label="Choose an aisle" onClick={(e) => e.stopPropagation()}>
+        <div className="pick-aisle-sheet-head">Add “{q}” to</div>
+        <div className="pick-aisle-sheet-list">
           {(feeder.aisles || []).map((cat) => (
-            <button key={cat.rawName} type="button" className={`cat-pill${cat.rawName === aisleNow ? " on" : ""}`} onMouseDown={keepFocus}
-              onClick={() => { setPickedAisle(cat.rawName); setAislePick(false); }}>
-              <span className="cat-em">{cat.glyph}</span>{cat.label}
+            <button key={cat.rawName} type="button" className={`pick-aisle-opt${cat.rawName === aisleNow ? " on" : ""}`} aria-pressed={cat.rawName === aisleNow}
+              onMouseDown={keepFocus} onClick={() => { setPickedAisle(cat.rawName); setAislePick(false); }}>
+              <span className="cat-em" aria-hidden="true">{cat.glyph}</span><span className="pick-aisle-opt-label">{cat.label}</span>
+              {cat.rawName === aisleNow && <span className="pick-aisle-opt-tick" aria-hidden="true">✓</span>}
             </button>
           ))}
         </div>
-      )}
+      </div>
     </div>
   );
   return (
@@ -1142,16 +1151,20 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
           {feeder.sheetButton}
         </>
       ) : null}
-      tools={feeder ? <>{feeder.rail}{feeder.hint}</> : null}
+      tools={feeder && !q ? <>{feeder.rail}{feeder.hint}</> : null}
       suspended={suspended}
-      overlay={toast && (
-        <div className="pick-toast" role="status">
-          <span className="pick-toast-text">{toast.text}</span>
-        </div>
+      overlay={(toast || aisleSheet) && (
+        <>
+          {aisleSheet}
+          {toast && (
+            <div className="pick-toast" role="status">
+              <span className="pick-toast-text">{toast.text}</span>
+            </div>
+          )}
+        </>
       )}>
       {q ? (
         <>
-          {addCard}
           <SearchResultsList
             query={query}
             results={results}
@@ -1160,7 +1173,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
             showCount={false}
             noResultsLine={!feeder}
             renderRow={row}
-            createSlot={feeder ? null : (
+            createSlot={feeder ? addCard : (
               <button type="button" className="pick-row pick-create" onMouseDown={keepFocus}
                 onClick={() => once(`new:${q}`, async () => answer(await onCreate(q)))}>
                 <span className="pick-main"><span className="pick-name">+ Add <b>“{q}”</b> as a new item</span></span>
@@ -3790,7 +3803,10 @@ function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate,
     && (!f.from || m.created_by === f.from)
     && (!f.made || !!madeBefore?.has(m.id))
     && (!f.ours || !m.household_id || m.household_id === householdId), [q, madeBefore, householdId, isFeeder, mealRank]);
-  const shown = useMemo(() => meals.filter((m) => passes(m, filters, occ)), [meals, filters, occ, passes]);
+  // While typing in the feeder the rail (and its filter chips) step away, so the search looks at the whole
+  // library — a chip you can't see never narrows it (the List feeder's search is the whole catalog too).
+  const searchAll = isFeeder && !!q;
+  const shown = useMemo(() => meals.filter((m) => passes(m, searchAll ? NO_LIB_FILTERS : filters, searchAll ? "all" : occ)), [meals, filters, occ, passes, searchAll]);
   const countFor = (f) => meals.filter((m) => passes(m, f, f.occ || occ)).length;
   const activeCount = (filters.from ? 1 : 0) + (filters.made ? 1 : 0) + (filters.ours ? 1 : 0);
   const fromMember = filters.from ? fromMembers.find((mb) => mb.id === filters.from) : null;
@@ -3847,7 +3863,7 @@ function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate,
     );
     return feeder ? feederShell(node) : node;
   }
-  // The no-match row (one add): a search that finds nothing offers to make it.
+  // The create row (one add): a search with no exact name offers to make it — after the matches, alone when none.
   const newName = query.trim();
   const createRow = feeder?.onNewMeal && isSignedIn && newName ? (
     <button type="button" className="pick-row pick-create meal-create" onMouseDown={keepFocus} onClick={() => feeder.onNewMeal(newName)}>
@@ -4042,9 +4058,11 @@ function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate,
       ));
     }
     return feederShell(
-      <div className="lib oneadd">{verbs}{galleyCard}{shown.length === 0 && createRow ? createRow : emptyLine}{body}{createTile}</div>,
+      <div className="lib oneadd">{verbs}{galleyCard}{q
+        ? <>{body}{(!shown.some((m) => wordRank(m.name, q) === 0) && createRow) || emptyLine}</>
+        : <>{emptyLine}{body}</>}{createTile}</div>,
       aside,
-      <div className="feeder-rail meals-rail">{activeChips}{rail}</div>,
+      q ? null : <div className="feeder-rail meals-rail">{activeChips}{rail}</div>,
       sheets,
     );
   }
@@ -11555,17 +11573,32 @@ function ProvisionsApp({ scrollRootRef }) {
         .pick-aisle { position: relative; }
         .pick-aisle-measure { position: absolute; visibility: hidden; pointer-events: none; white-space: nowrap; left: 0; top: 0; }
         .pick-aisle-new { white-space: nowrap; }
-        /* The search create (one add): the teal "+ Add “…”" row, then "in" + the guessed aisle as a pill (tap: every aisle). */
-        .pick-addcard { margin: 4px 0 10px; padding: 0 0 12px; border-bottom: 1px solid #EADFCF; }
-        .pick-add-new { border-bottom: none; }
-        .pick-add-new .pick-name { color: #0A776D; font-weight: 400; }
+        /* The search create (one add): one line after the matches — the teal "+ Add “…”", and at its right end the
+           guessed aisle as a small collapsed pill (tap: the aisles in a small sheet). */
+        .pick-addcard { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; border-top: 1px solid #EADFCF; }
+        .pick-addcard:first-child { border-top: none; }
+        .pick-addcard .pick-add-new { flex: 1 1 auto; min-width: 0; border-bottom: none; }
+        .pick-add-new .pick-name { color: #0A776D; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .pick-add-new .pick-name b { font-weight: 700; color: #0A776D; }
         .pick-add-new .pick-mark.on { font-size: 22px; }
-        .pick-addcard-aisle { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
-        .pick-addcard-in { font: 400 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60; }
-        .pick-aisle-pill { display: inline-flex; }
+        .pick-aisle-pill { flex: none; display: inline-flex; align-items: center; max-width: 42%; min-height: 32px; padding: 4px 10px 4px 12px;
+          border: 1.5px solid #D8C8B0; border-radius: 999px; background: #fff; cursor: pointer;
+          font: 700 calc(13px * var(--op-text-scale)) 'Lato', sans-serif; color: #5A3E26; }
+        .pick-aisle-pill-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .pick-aisle-caret { margin-left: 6px; font-size: 0.7em; opacity: 0.8; }
-        .pick-addcard .cat-grid { margin-top: 10px; }
+        .pick-aisle-sheet-back { position: absolute; inset: 0; z-index: 2; display: flex; align-items: flex-end; background: rgba(44,26,14,0.28); }
+        .pick-aisle-sheet { width: 100%; max-height: 55%; display: flex; flex-direction: column; background: #FAF4EC; border-radius: 18px 18px 0 0;
+          box-shadow: 0 -6px 24px rgba(44,26,14,0.18); padding: 14px 16px 10px; }
+        .pick-aisle-sheet-head { font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60; margin: 0 0 6px;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pick-aisle-sheet-list { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+        .pick-aisle-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 4px; border: none;
+          border-bottom: 1px solid #EADFCF; background: none; cursor: pointer; text-align: left;
+          font: 400 calc(15px * var(--op-text-scale)) 'Lato', sans-serif; color: #2C1A0E; }
+        .pick-aisle-opt:last-child { border-bottom: none; }
+        .pick-aisle-opt-label { flex: 1 1 auto; }
+        .pick-aisle-opt.on { font-weight: 700; }
+        .pick-aisle-opt-tick { color: #0A776D; font-weight: 700; }
         .pick-empty { padding: 24px 4px; font: italic 400 calc(15px * var(--op-text-scale)) 'Playfair Display', serif; color: #8a7a60; }
         .pick-empty-note .pick-empty { margin: 0; padding: 24px 4px 6px; }
         .pick-empty-link { border: none; background: none; padding: 10px 4px; cursor: pointer; font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif;
@@ -11615,7 +11648,9 @@ function ProvisionsApp({ scrollRootRef }) {
         .meals-feeder .ask-search-list { padding-top: 8px; padding-bottom: 96px; }
         /* "✨ Ask the Galley" above the sections (a dashed full-width card), the A–Z top link, the sections, and the
            search's no-match create row. */
-        .meals-feeder .meal-create { margin: 0 0 12px; }
+        .meals-feeder .meal-create { margin: 8px 0 12px; border-top: 1px solid #EADFCF; }
+        .meals-feeder .lib.oneadd > .meal-create:first-child { border-top: none; }
+        .meals-feeder .meal-create .pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .meals-feeder .meal-az-top { display: flex; justify-content: flex-end; margin: 0 0 2px; }
         .meals-feeder .meal-section .pick-aisle { margin-top: 12px; }
         .meals-feeder .meal-section .pick-letter { margin-top: 14px; }
