@@ -6,7 +6,7 @@
 //     where the long one won't fit), at 390 and 320 wide
 //   - "+ New Dinner meal" opens the new-meal sheet with Dinner picked; Cancel
 //   - a rail chip: everything shown under that one section
-//   - View & filter → View: "By type" / "A–Z"; A–Z = letter headers and one "+ New meal" at the top
+//   - View & filter → Organize: "By type" / "A–Z"; A–Z = letter headers and one "+ New meal" at the top
 // Flag-on build, signed in; local or `remote`.
 const lib = require("../lib.js");
 const REMOTE = process.argv[2] === "remote";
@@ -91,7 +91,7 @@ const ORDER = ["Dinner", "Breakfast", "Lunch", "Appetizers", "Dessert", "Drinks"
     // View & filter → A–Z
     await p.evaluate(() => document.querySelector('.meals-feeder .pick-tool[aria-label^="View and filter"]')?.click()); await sleep(700);
     const opts = await p.evaluate(() => [...document.querySelectorAll('[role=dialog][aria-label="View and filter"] [role=radiogroup][aria-labelledby="meals-organize"] [role=radio]')].map((e) => e.querySelector("span")?.textContent.trim()));
-    check("View & filter → View offers \"By type\" / \"A–Z\"", JSON.stringify(opts) === JSON.stringify(["By type", "A–Z"]), JSON.stringify(opts));
+    check("View & filter → Organize offers \"By type\" / \"A–Z\"", JSON.stringify(opts) === JSON.stringify(["By type", "A–Z"]), JSON.stringify(opts));
     await p.evaluate(() => [...document.querySelectorAll('[role=dialog][aria-label="View and filter"] [role=radio]')].find((e) => /^A–Z/.test(e.textContent.trim()))?.click()); await sleep(300);
     await p.evaluate(() => document.querySelector(".modal-overlay")?.click()); await sleep(600);
     s = await read();

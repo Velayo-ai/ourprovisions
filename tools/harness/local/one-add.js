@@ -29,11 +29,12 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   const sheetShape = () => p.evaluate(() => {
     const d = document.querySelector('[role=dialog][aria-label="View and filter"]');
     if (!d) return null;
-    const lbls = [...d.querySelectorAll(".lib-sheet-lbl")].map((e) => e.textContent.trim()).filter((t) => ["View", "Filter", "Manage"].includes(t));
+    const lbls = [...d.querySelectorAll(".lib-sheet-lbl")].map((e) => e.textContent.trim()).filter((t) => ["View", "Organize", "Filter", "Manage"].includes(t));
     const btns = [...d.querySelectorAll(".lib-sheet-btns button")].map((e) => e.innerText.trim());
     return { h2: d.querySelector("h2")?.innerText.trim(), lbls, btns };
   });
-  const shapeOk = (sh, noun) => !!sh && sh.h2 === "View & filter" && JSON.stringify(sh.lbls) === JSON.stringify(["View", "Filter", "Manage"]) && sh.btns[0] === "Clear" && new RegExp("^Show [0-9]+ " + noun + "s?$").test(sh.btns[1] || "");
+  // Organize first (no list / grid choice — the toolbar toggles it); Meals has no Manage (+ New meal lives in the feeder)
+  const shapeOk = (sh, noun, lbls) => !!sh && sh.h2 === "View & filter" && JSON.stringify(sh.lbls) === JSON.stringify(lbls) && sh.btns[0] === "Clear" && new RegExp("^Show [0-9]+ " + noun + "s?$").test(sh.btns[1] || "");
 
   // ── Step 0 reads: the build, the doors ──
   await p.goto(BASE + "#/home", { waitUntil: "networkidle2" }); await p.reload({ waitUntil: "networkidle2" }); await sleep(3500);
@@ -71,7 +72,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   if (await p.$('.meals-feeder .pick-tool[aria-label^="View and filter"]')) {
     await p.evaluate(() => document.querySelector('.meals-feeder .pick-tool[aria-label^="View and filter"]')?.click()); await sleep(600);
     const ms = await sheetShape();
-    check("V6 Meals: View & filter — View → Filter → Manage → Clear / Show N meals", shapeOk(ms, "meal"), JSON.stringify(ms));
+    check("V6 Meals: View & filter — Organize → Filter → Clear / Show N meals", shapeOk(ms, "meal", ["Organize", "Filter"]), JSON.stringify(ms));
     await p.evaluate(() => document.querySelector(".modal-overlay")?.click()); await sleep(500);
   } else log("SKIP  V6 Meals: this place has no meals, so no tools or sheet (Jest renders the sheet; local/feeder-rail.js fakes meals for the layer)");
   await p.evaluate(() => document.querySelector(".meals-feeder .item-search-done").click()); await sleep(800);
@@ -167,7 +168,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   // V6 the List feeder's View & filter: the feeder steps aside; Staples narrows the count live; Show brings it back
   await p.click('.item-picker .pick-tool[aria-label="View and filter"]'); await sleep(700);
   const ls = await sheetShape();
-  check("V6 List: View & filter — View → Filter → Manage → Clear / Show N items", shapeOk(ls, "item"), JSON.stringify(ls));
+  check("V6 List: View & filter — Organize → Filter → Manage → Clear / Show N items", shapeOk(ls, "item", ["Organize", "Filter", "Manage"]), JSON.stringify(ls));
   check("V6 … the feeder steps aside for it", await p.evaluate(() => !!document.querySelector(".item-picker.open.suspended")));
   const before = ls ? parseInt(ls.btns[1].replace(/\D+/g, ""), 10) : NaN;
   await p.evaluate(() => [...document.querySelectorAll('[role=dialog][aria-label="View and filter"] .lib-sw')].find((e) => /Staples/.test(e.innerText))?.click()); await sleep(400);

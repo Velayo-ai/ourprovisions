@@ -2478,9 +2478,11 @@ function OccasionRail({ present, value, onChange }) {
 // these three in the draft only — never the occasion or the search. The count
 // on Show is the live grid count with the draft applied (occasion and search
 // included), so a chip that would return nothing says so before it does.
-// ONE ADD (R4, flag-on hosts pass `oneAdd`): the Meals feeder's ONE sheet, "View & filter" — View (grid / list,
-// applied at once) → Filter (From, History, and Type: the occasion, in the draft like the rest) → Manage (+ New
-// meal) → Clear / Show N meals. Without it, Filter meals as above. oneAdd = { libView, onToggleView, present, onCreate }.
+// ONE ADD (R4, flag-on hosts pass `oneAdd`): the Meals feeder's ONE sheet, "View & filter" — Organize (By type /
+// A–Z, applied at once; grid / list is the toolbar's toggle, not here) → Filter (From, History, and Type: the
+// List sheet's aisle chips, no "All" — none selected is all; in the draft like the rest) → Clear / Show N meals.
+// No Manage: "+ New meal" lives in the feeder itself. Without it, Filter meals as above. oneAdd = { present,
+// organize, onOrganize }.
 export function LibraryFilterSheet({ draft, setDraft, fromMembers, countFor, onShow, onClose, oneAdd = null }) {
   const n = countFor(draft);
   return (
@@ -2490,17 +2492,9 @@ export function LibraryFilterSheet({ draft, setDraft, fromMembers, countFor, onS
         <h2>{oneAdd ? "View & filter" : "Filter meals"}</h2>
         {oneAdd && (
           <>
-            <div className="lib-sheet-lbl">View</div>
-            <div role="radiogroup" aria-label="Show meals as" style={{ display: "flex", gap: "8px" }}>
-              {[{ key: "grid", name: "A grid" }, { key: "list", name: "A list" }].map((o) => (
-                <button key={o.key} type="button" role="radio" aria-checked={oneAdd.libView === o.key}
-                  className={`cat-pill${oneAdd.libView === o.key ? " on" : ""}`} style={{ flex: "1 1 0", justifyContent: "center" }}
-                  onClick={() => { if (oneAdd.libView !== o.key) oneAdd.onToggleView(); }}>{o.name}</button>
-              ))}
-            </div>
             {oneAdd.onOrganize && (
               <>
-                <span className="modal-label" id="meals-organize" style={{ display: "block", marginTop: "14px" }}>Organize meals</span>
+                <span className="lib-sheet-lbl" id="meals-organize" style={{ display: "block" }}>Organize</span>
                 {/* The List feeder's radio cards (name + a line under it). */}
                 <div role="radiogroup" aria-labelledby="meals-organize" style={{ display: "flex", gap: "8px" }}>
                   {[
@@ -2518,7 +2512,7 @@ export function LibraryFilterSheet({ draft, setDraft, fromMembers, countFor, onS
                 </div>
               </>
             )}
-            <div className="lib-sheet-lbl" style={{ borderTop: "1px solid #e8ddd0", paddingTop: "16px", marginTop: "20px" }}>Filter</div>
+            <div className="lib-sheet-lbl" style={oneAdd.onOrganize ? { borderTop: "1px solid #e8ddd0", paddingTop: "16px", marginTop: "20px" } : undefined}>Filter</div>
           </>
         )}
         <div className="lib-sheet-lbl">From</div>
@@ -2551,23 +2545,19 @@ export function LibraryFilterSheet({ draft, setDraft, fromMembers, countFor, onS
         {oneAdd && oneAdd.present.length > 0 && (
           <>
             <div className="lib-sheet-lbl">Type</div>
-            <div className="lib-chips" role="radiogroup" aria-label="Type">
-              {[["all", "All"], ...oneAdd.present.map((k) => [k, OCCASION_PILL[k]])].map(([k, label]) => {
-                const on = (draft.occ || "all") === k;
+            {/* The List sheet's aisle chips (cat-pill, glyph + name). No "All": none selected is all; a tap on the
+                selected one clears it. One type at a time (the rail's rule). */}
+            <div className="meal-type-chips" role="group" aria-label="Type" style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+              {oneAdd.present.map((k) => {
+                const on = draft.occ === k;
                 return (
-                  <button key={k} type="button" role="radio" aria-checked={on} className={`lib-chef${on ? " on" : ""}`}
-                    onClick={() => setDraft({ ...draft, occ: k })}>{label}</button>
+                  <button key={k} type="button" aria-pressed={on} className={`cat-pill${on ? " on" : ""}`}
+                    onClick={() => setDraft({ ...draft, occ: on ? "all" : k })}>
+                    <span className="cat-em">{OCCASION_GLYPH[k]}</span>{OCCASION_PILL[k]}
+                  </button>
                 );
               })}
             </div>
-          </>
-        )}
-        {oneAdd && oneAdd.onCreate && (
-          <>
-            <div className="lib-sheet-lbl" style={{ borderTop: "1px solid #e8ddd0", paddingTop: "16px", marginTop: "20px" }}>Manage</div>
-            <button type="button" className="cat-pill cat-pill-new" onClick={() => { onClose(); oneAdd.onCreate(); }}>
-              <span className="cat-em">+</span>New meal
-            </button>
           </>
         )}
         <div className="lib-sheet-btns">
@@ -3978,7 +3968,7 @@ function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate,
             setDraft(null);
           }}
           onClose={() => setDraft(null)}
-          oneAdd={ONE_ADD_ENABLED ? { libView, onToggleView: toggleLibView, present, onCreate: isSignedIn ? onCreate : null, organize, onOrganize: feeder ? setOrganize : null } : null}
+          oneAdd={ONE_ADD_ENABLED ? { present, organize, onOrganize: feeder ? setOrganize : null } : null}
         />
       )}
     </>
@@ -13870,30 +13860,20 @@ function ProvisionsApp({ scrollRootRef }) {
           <div className="modal op-anchor-top" role="dialog" aria-modal="true" aria-label="View and organize" {...(ONE_ADD_ENABLED ? { "aria-label": "View and filter" } : {})} onClick={(e) => e.stopPropagation()}
             style={{ maxHeight: "calc(100dvh - 40px - var(--op-inset-top, 0px))", overflowY: "auto" }}>
             <SheetClose onClose={closeOrganize} />
-            {/* ONE ADD (R4): the feeder's ONE sheet, "View & filter" — View (layout, organize) → Filter (Staples,
-                aisles) → Manage (your categories, your asks, + New item) → Clear / Show N items. Changes apply as
-                they are made (as View & organize's always have); Show closes. Flag off: View & organize as it was. */}
+            {/* ONE ADD (R4): the feeder's ONE sheet, "View & filter" — Organize (By category / A–Z; list / grid is
+                the toolbar's toggle, not here) → Filter (Staples, aisles) → Manage (your categories, your asks,
+                + New item) → Clear / Show N items. Changes apply as they are made (as View & organize's always
+                have); Show closes. Flag off: View & organize as it was. */}
             {ONE_ADD_ENABLED ? <h2>View &amp; filter</h2> : <h2>View &amp; organize</h2>}
-            {ONE_ADD_ENABLED && (
-              <div className="modal-field" style={{ marginTop: "18px" }}>
-                <span className="lib-sheet-lbl" style={{ marginTop: 0 }}>View</span>
-                <span className="modal-label" id="feeder-layout">Show items as</span>
-                <div role="radiogroup" aria-labelledby="feeder-layout" style={{ display: "flex", gap: "8px" }}>
-                  {[{ key: "list", name: "A list" }, { key: "grid", name: "A grid" }].map((o) => (
-                    <button key={o.key} type="button" role="radio" aria-checked={feederLayout === o.key}
-                      className={`cat-pill${feederLayout === o.key ? " on" : ""}`} style={{ flex: "1 1 0", justifyContent: "center" }}
-                      onClick={() => chooseFeederLayout(o.key)}>{o.name}</button>
-                  ))}
-                </div>
-              </div>
-            )}
             <div className="modal-field" style={{ marginTop: "18px" }}>
-              <span className="modal-label" id="browse-view">Organize items</span>
+              {ONE_ADD_ENABLED
+                ? <span className="lib-sheet-lbl" id="browse-view" style={{ display: "block", marginTop: 0 }}>Organize</span>
+                : <span className="modal-label" id="browse-view">Organize items</span>}
               {/* The same radio cards as the shelf sheet's "How it looks" (name + a line under it). */}
               <div role="radiogroup" aria-labelledby="browse-view" style={{ display: "flex", gap: "8px" }}>
                 {[
                   { key: "category", name: "By category", sub: "Produce, dairy, pantry, and more" },
-                  { key: "alpha", name: "Alphabetically", sub: "All items from A to Z" },
+                  { key: "alpha", name: ONE_ADD_ENABLED ? "A–Z" : "Alphabetically", sub: "All items from A to Z" },
                 ].map((o) => (
                   <button key={o.key} type="button" role="radio" aria-checked={browseOrganize === o.key}
                     className={`cat-pill${browseOrganize === o.key ? " on" : ""}`}

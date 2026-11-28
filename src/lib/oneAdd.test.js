@@ -479,14 +479,33 @@ describe("R4 — one sheet per feeder: View & filter", () => {
   const { LibraryFilterSheet } = require("../App");
   const base = { draft: { from: null, made: false, ours: false, occ: "all" }, setDraft: () => {}, fromMembers: [], countFor: () => 3, onShow: () => {}, onClose: () => {} };
   const order = (html, words) => words.map((w) => html.indexOf(`>${w}<`));
-  test("Meals, flag-on host: View → Filter → Manage, then Clear / Show N meals", () => {
-    const html = renderToStaticMarkup(React.createElement(LibraryFilterSheet, { ...base, oneAdd: { libView: "grid", onToggleView: () => {}, present: ["dinner"], onCreate: () => {} } }));
+  test("Meals, flag-on host: Organize → Filter, then Clear / Show N meals; no grid/list, no Manage, no + New meal", () => {
+    const html = renderToStaticMarkup(React.createElement(LibraryFilterSheet, { ...base, oneAdd: { present: ["dinner", "lunch"], organize: "type", onOrganize: () => {} } }));
     expect(html).toContain("<h2>View &amp; filter</h2>");
-    const [v, f, m, c, s] = order(html, ["View", "Filter", "Manage", "Clear", "Show 3 meals"]);
-    expect(v).toBeGreaterThan(0);
-    expect(v < f && f < m && m < c && c < s).toBe(true);
+    const [o, f, c, s] = order(html, ["Organize", "Filter", "Clear", "Show 3 meals"]);
+    expect(o).toBeGreaterThan(0);
+    expect(o < f && f < c && c < s).toBe(true);
+    expect(html).not.toContain("A grid");
+    expect(html).not.toContain("A list");
+    expect(html).not.toContain(">Manage<");
+    expect(html).not.toContain("New meal");
     expect(html).toContain(">Type<");
-    expect(html).toContain("New meal");
+  });
+  test("Meals type chips: the List sheet's aisle chips (cat-pill, glyph + name), no All; none selected = all", () => {
+    const html = renderToStaticMarkup(React.createElement(LibraryFilterSheet, { ...base, oneAdd: { present: ["dinner", "lunch"], organize: "type", onOrganize: () => {} } }));
+    const chips = html.slice(html.indexOf('class="meal-type-chips"'));
+    expect(chips).toContain('aria-pressed="false" class="cat-pill"><span class="cat-em">🍽️</span>Dinner</button>');
+    expect(chips).not.toContain(">All<");
+    expect(chips).not.toContain('class="cat-pill on"');
+    const picked = renderToStaticMarkup(React.createElement(LibraryFilterSheet, { ...base, draft: { ...base.draft, occ: "lunch" }, oneAdd: { present: ["dinner", "lunch"], organize: "type", onOrganize: () => {} } }));
+    expect(picked).toContain('aria-pressed="true" class="cat-pill on"><span class="cat-em">🥪</span>Lunch</button>');
+    expect(APP).toContain('onClick={() => setDraft({ ...draft, occ: on ? "all" : k })}>');
+  });
+  test("List, flag on: one ORGANIZE label (By category / A–Z), no \"Show items as\"; flag off keeps Organize items / Alphabetically", () => {
+    expect(APP).toContain('? <span className="lib-sheet-lbl" id="browse-view" style={{ display: "block", marginTop: 0 }}>Organize</span>');
+    expect(APP).toContain(': <span className="modal-label" id="browse-view">Organize items</span>}');
+    expect(APP).toContain('{ key: "alpha", name: ONE_ADD_ENABLED ? "A–Z" : "Alphabetically", sub: "All items from A to Z" },');
+    expect(APP).not.toContain("Show items as");
   });
   test("Meals, no oneAdd: Filter meals as before", () => {
     const html = renderToStaticMarkup(React.createElement(LibraryFilterSheet, base));
