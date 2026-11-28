@@ -1,9 +1,13 @@
 // One add: the List feeder's search create (Dan's household test), on the dev DB as the test account.
-//   - placeholder "Type anything, or scroll and tap"
-//   - a name with no exact match: the FIRST row is the teal "+ Add “{name}”", its aisle guessed from the
-//     household's catalog ("… apples" → Produce) as a pill; RETURN creates it in that aisle and puts it on the
-//     list, the field empties and keeps the focus
-//   - the pill changes the aisle: a name with no guess shows "Other"; pick Household; the teal row adds it there
+//   - placeholder "Type anything to add"
+//   - the placeholder fits on one line at 320 wide (measured in the field's own font)
+//   - while the query is non-empty the rail is gone; it returns when the field is cleared
+//   - matches first, the "+ Add “{query}”" row after them (one line); under 3 characters no aisle pill
+//   - a name with no match: the "+ Add" row alone, its aisle guessed from the household's catalog ("… apples" →
+//     Produce) as a small collapsed pill at the row's right end; RETURN creates it in that aisle and puts it on
+//     the list, the field empties and keeps the focus
+//   - the pill opens the aisles in a small sheet (never an inline grid): a name with no guess shows "Other";
+//     pick Household; the sheet closes; the teal row adds it there
 //   - an exact match: no "+ Add" row; RETURN adds that item
 //   - the section links read "+ New {aisle} item", or "+ New item" where the long form would wrap — never a
 //     wrapped link, at 390 and at 320 wide
@@ -39,10 +43,19 @@ const PICKED = `Zorbly ${stamp}w`;
   };
   const searchState = () => p.evaluate((sel) => {
     const list = document.querySelector(".item-picker .ask-search-list");
-    const first = list && [...list.querySelectorAll(".pick-row")][0];
+    const rows = list ? [...list.querySelectorAll(".pick-row")] : [];
+    const first = rows[0];
     const card = document.querySelector(".item-picker .pick-addcard");
+    const pill = card?.querySelector(".pick-aisle-pill");
+    const ab = card?.querySelector(".pick-add-new")?.getBoundingClientRect(), pb = pill?.getBoundingClientRect();
     return {
       firstIsAdd: !!first && first.classList.contains("pick-add-new"),
+      lastIsAdd: rows.length > 0 && rows[rows.length - 1].classList.contains("pick-add-new"),
+      matches: rows.filter((r) => !r.classList.contains("pick-add-new")).length,
+      oneLine: !!ab && (!pb || (Math.abs((ab.top + ab.bottom) / 2 - (pb.top + pb.bottom) / 2) < 12 && pb.left > ab.left)),
+      pillRight: !!pb && !!card && card.getBoundingClientRect().right - pb.right < 8,
+      rail: !!document.querySelector(".item-picker .feeder-rail"),
+      grid: !!document.querySelector(".item-picker .ask-search-list .cat-grid"),
       add: card ? card.querySelector(".pick-add-new .pick-name")?.textContent.replace(/\s+/g, " ").trim() : null,
       mark: card ? card.querySelector(".pick-add-new .pick-mark")?.textContent.trim() : null,
       aisle: card ? card.querySelector(".pick-aisle-pill")?.textContent.replace("▾", "").replace(/\s+/g, " ").trim() : null,
@@ -53,12 +66,30 @@ const PICKED = `Zorbly ${stamp}w`;
   let exactName = null;
   try {
     await nav.openFeeder(p, BASE);
-    check("placeholder \"Type anything, or scroll and tap\"", (await p.$eval(field, (i) => i.placeholder)) === "Type anything, or scroll and tap");
+    check("placeholder \"Type anything to add\"", (await p.$eval(field, (i) => i.placeholder)) === "Type anything to add");
+    await p.setViewport({ width: 320, height: 700, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(1500);
+    const fit = await lib.placeholderFit(p, field);
+    check("320 wide: the placeholder fits the field, untruncated", fit.w <= fit.avail, JSON.stringify(fit));
+    await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(500);
+
+    // the rail steps away while typing; matches first, the + Add row after; under 3 characters no pill
+    let st = await searchState();
+    check("an empty field: the rail shows", st.rail, JSON.stringify(st));
+    await type("ch");
+    st = await searchState();
+    check("\"ch\": the rail is gone while typing", !st.rail, JSON.stringify(st));
+    check("\"ch\": the matches first, the \"+ Add “ch”\" row after them, one line, no aisle pill (under 3)", st.matches > 0 && st.lastIsAdd && !st.firstIsAdd && st.add === "Add “ch”" && st.aisle == null && st.oneLine, JSON.stringify(st));
+    await type("chi");
+    st = await searchState();
+    check("\"chi\": still after the matches; now the collapsed aisle pill at the row's right end, on the same line", st.matches > 0 && st.lastIsAdd && !!st.aisle && st.oneLine && st.pillRight && !st.grid, JSON.stringify(st));
+    await type("");
+    st = await searchState();
+    check("the field cleared: the rail is back", st.rail, JSON.stringify(st));
 
     // a guessable name, added with RETURN
     await type(GUESSED);
-    let st = await searchState();
-    check("no exact match: the first row is the teal \"+ Add “…”\", the aisle guessed as a pill (Produce)", st.firstIsAdd && st.mark === "+" && st.add === `Add “${GUESSED}”` && /Produce$/.test(st.aisle || ""), JSON.stringify(st));
+    st = await searchState();
+    check("no match: the teal \"+ Add “…”\" row alone, the aisle guessed as a collapsed pill (Produce ▾)", st.firstIsAdd && st.matches === 0 && st.mark === "+" && st.add === `Add “${GUESSED}”` && st.aisle === "Produce" && st.oneLine && !st.grid, JSON.stringify(st));
     await p.keyboard.press("Enter"); await sleep(2500);
     st = await searchState();
     const g = await catalogRow(GUESSED); if (g) made.push(g);
@@ -70,11 +101,17 @@ const PICKED = `Zorbly ${stamp}w`;
     st = await searchState();
     check("a name with nothing to go on: the pill reads Other", /Other$/.test(st.aisle || ""), JSON.stringify(st));
     await p.evaluate(() => document.querySelector(".item-picker .pick-aisle-pill").click()); await sleep(400);
-    const pills = await p.evaluate(() => [...document.querySelectorAll(".item-picker .pick-addcard .cat-grid .cat-pill")].map((e) => e.textContent.trim()));
-    check("the pill opens every aisle (the Ask create card's pills: the household's aisles + Other)", pills.length >= 3 && pills.some((t) => /Household/.test(t)) && pills.some((t) => /Other/.test(t)), JSON.stringify(pills));
-    await p.evaluate(() => [...document.querySelectorAll(".item-picker .pick-addcard .cat-grid .cat-pill")].find((e) => /Household/.test(e.textContent))?.click()); await sleep(300);
+    const sheet = await p.evaluate(() => {
+      const sh = document.querySelector('.item-picker .pick-aisle-sheet[role="dialog"]');
+      const r = sh?.getBoundingClientRect();
+      return sh && { opts: [...sh.querySelectorAll(".pick-aisle-opt")].map((e) => e.textContent.replace("✓", "").trim()), on: sh.querySelector(".pick-aisle-opt.on")?.textContent.replace("✓", "").trim(),
+        inlineGrid: !!document.querySelector(".item-picker .ask-search-list .cat-grid"), bottom: Math.round(innerHeight - r.bottom), height: Math.round(r.height) };
+    });
+    check("the pill opens the aisles in a small sheet (the household's aisles + Other, Other ticked), no inline grid", !!sheet && sheet.opts.length >= 3 && sheet.opts.some((t) => /Household/.test(t)) && sheet.opts.some((t) => /Other/.test(t)) && /Other/.test(sheet.on || "") && !sheet.inlineGrid && sheet.height < 844 * 0.6, JSON.stringify(sheet));
+    await p.evaluate(() => [...document.querySelectorAll(".item-picker .pick-aisle-opt")].find((e) => /Household/.test(e.textContent))?.click()); await sleep(300);
     st = await searchState();
-    check("… picking Household changes the pill", /Household$/.test(st.aisle || ""), JSON.stringify(st));
+    const sheetGone = !(await p.$(".item-picker .pick-aisle-sheet"));
+    check("… picking Household closes the sheet and changes the pill", sheetGone && st.aisle === "Household", JSON.stringify(st));
     await p.evaluate(() => document.querySelector(".item-picker .pick-add-new").click()); await sleep(2500);
     const w = await catalogRow(PICKED); if (w) made.push(w);
     check("the teal row adds it in the picked aisle, on the list", !!w && w.category === "Household" && await onList(w.id), JSON.stringify(w));

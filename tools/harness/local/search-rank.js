@@ -7,6 +7,9 @@
 //   meals  four meals made through the Meals feeder (no ingredients, so nothing goes on the list): "Oat Bake",
 //          "Oatmeal Cookies", "Big Oat Bowl", "Goat Stew" (+ a tag) → "oa" shows Oat Bake, Oatmeal Cookies, Big Oat
 //          Bowl in that order and not Goat Stew; "cook" → Oatmeal Cookies; "bowl" → Big Oat Bowl.
+//   layout the Meals feeder: the rail is gone while typing and back when cleared; the one-line "Create “…” as a
+//          new meal" row comes after the matches, and not at all for an exact name; the placeholder "Type a meal
+//          to add" fits at 320 wide.
 // Tidy: ⋯ Remove → the app's delete (recipe → Edit → Delete meal); the DB read back. Flag-on build, signed in;
 // local or `remote`. Writes only through the app.
 const lib = require("../lib.js");
@@ -87,10 +90,29 @@ const expected = (names, q) => names.map((n) => ({ n, r: tier(n, q) })).filter((
     await setField(MEAL_IN, "bowl"); await sleep(700);
     got = (await mealNames()).filter((n) => n.endsWith(tag));
     check(`Meals "bowl": Big Oat Bowl`, JSON.stringify(got) === JSON.stringify([M.bowl]), JSON.stringify(got));
+    const layout = () => p.evaluate(() => {
+      const cards = [...document.querySelectorAll(".meals-feeder .lib-gcard, .meals-feeder .lib-row")];
+      const cr = document.querySelector(".meals-feeder .meal-create");
+      const last = cards[cards.length - 1];
+      const nm = cr?.querySelector(".pick-name");
+      return { rail: !!document.querySelector(".meals-feeder .feeder-rail"), cards: cards.length, create: cr ? cr.textContent.replace(/\s+/g, " ").trim() : null,
+        afterMatches: !!cr && (!last || !!(last.compareDocumentPosition(cr) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        oneLine: !!nm && nm.getBoundingClientRect().height < parseFloat(getComputedStyle(nm).fontSize) * 2 && nm.scrollWidth <= nm.clientWidth + 1 };
+    });
+    await setField(MEAL_IN, "oa"); await sleep(700);
+    let lay = await layout();
+    check(`Meals "oa": the rail is gone while typing; "Create “oa” as a new meal" after the matches, one line`, !lay.rail && lay.cards >= 3 && lay.create === "Create “oa” as a new meal" && lay.afterMatches && lay.oneLine, JSON.stringify(lay));
     await setField(MEAL_IN, M.bake.toLowerCase()); await sleep(700);
     got = (await mealNames()).filter((n) => n.endsWith(tag));
-    check(`Meals exact "${M.bake.toLowerCase()}": that meal first`, got[0] === M.bake, JSON.stringify(got));
-    await setField(MEAL_IN, "");
+    lay = await layout();
+    check(`Meals exact "${M.bake.toLowerCase()}": that meal first, no create row`, got[0] === M.bake && lay.create === null, JSON.stringify({ got, lay }));
+    await setField(MEAL_IN, ""); await sleep(600);
+    lay = await layout();
+    check("Meals: the field cleared, the rail is back", lay.rail, JSON.stringify(lay));
+    await p.setViewport({ width: 320, height: 700, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(1500);
+    const fit = await lib.placeholderFit(p, MEAL_IN);
+    check("Meals at 320 wide: \"Type a meal to add\" fits the field, untruncated", fit.ph === "Type a meal to add" && fit.w <= fit.avail, JSON.stringify(fit));
+    await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(400);
   } catch (e) {
     check("the walk ran to the end", false, e.message);
   } finally {
