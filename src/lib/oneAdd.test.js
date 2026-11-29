@@ -62,7 +62,7 @@ describe("R1 — the empty List's entry cards", () => {
   test("Browse our staples retires with the flag on; Add items and Plan a meal stay", () => {
     expect(APP).toContain('{!ONE_ADD_ENABLED && row("browse", hasStaples ? "Browse our staples" : "Browse the aisles"');
     expect(APP).toContain('{row("add", "Add items",');
-    expect(APP).toContain(`{row("plan", "Plan a meal", ONE_ADD_ENABLED ? "Build or choose a meal, and we'll add what it needs." : "I know what I want to cook.", onPlan)}`);
+    expect(APP).toContain(`{row("plan", "Plan a meal", ONE_ADD_ENABLED ? PLAN_SUB : "I know what I want to cook.", onPlan)}`);
   });
 });
 
@@ -256,7 +256,7 @@ describe("Home's meal card, nothing on deck", () => {
     const html = renderToStaticMarkup(React.createElement(OnDeckCard, { boardMeals: [], boardCards: [], placements: {}, rows: {}, mealById: {}, cookedIds: new Set(), holdNight: false, onAdd: () => {} }));
     if (ONE_ADD_ENABLED) {
       expect(html).toContain(">+ Add a meal</button>");
-      expect(html).toContain("Build or choose a meal, and we&#x27;ll add what it needs.");
+      expect(html).toContain("Build or choose a meal, then add what it needs to the list.");
     } else {
       expect(html).toContain(">Add a meal</button>");
       expect(html).toContain("Plan a meal and we&#x27;ll turn it into your list.");
@@ -290,13 +290,12 @@ describe("the feeders' progress: Done plain, the subtitle counts, the toasts", (
     expect(APP).toContain('subtitle={<FeederProgress n={feeder.added || 0} noun="meal" arrival="What sounds good?" />}');
     expect(APP).not.toContain("doneLabel={");
   });
-  test("toasts: \"N added\" for items; \"N meals added · M items on the list\" for meals", () => {
-    expect(mealsAddedToast(0, 3)).toBeNull();
-    expect(mealsAddedToast(1, 1)).toBe("1 meal added · 1 item on the list");
-    expect(mealsAddedToast(2, 5)).toBe("2 meals added · 5 items on the list");
-    expect(mealsAddedToast(1, 0)).toBe("1 meal added");
+  test("toasts: \"N added\" for items; \"N meals added to this week\" for meals (no item count)", () => {
+    expect(mealsAddedToast(0)).toBeNull();
+    expect(mealsAddedToast(1)).toBe("1 meal added to this week");
+    expect(mealsAddedToast(3)).toBe("3 meals added to this week");
     expect(APP).toContain("if (ONE_ADD_ENABLED) { const text = addedToastText(added); if (text) showToast(text); }");
-    expect(APP).toContain("const text = mealsAddedToast(addedIds.length, addedIds.reduce((sum, id) => sum + (mealsItemsRef.current.get(id) || 0), 0));");
+    expect(APP).toContain("const text = mealsAddedToast(addedIds.length);");
   });
 });
 
@@ -328,8 +327,45 @@ describe("This Week cards: the button before, the teal mark after", () => {
     expect(html).toContain('class="board-cook"');
     if (ONE_ADD_ENABLED) expect(html).toContain("✓</span>Everything&#x27;s in</div>");
   });
-  test("a planned meal with no ingredients keeps \"Nothing to shop for\"", () => {
-    expect(board(meal("d", "Pizza", []))).toContain("Nothing to shop for");
+  test("a planned meal with no ingredients: \"No ingredients yet\" + \"Add ingredients\", never Add to list (flag on); flag off: \"Nothing to shop for\"", () => {
+    if (ONE_ADD_ENABLED) {
+      const onEditMeal = () => {};
+      const html = renderToStaticMarkup(React.createElement(PlanBoard, {
+        meals: [meal("d", "Pizza", [])], rows: {}, placements: { d: { sortOrder: 0 } }, mealById: {}, cookedIds: new Set(),
+        onOpen: () => {}, onSkip: () => {}, onCooked: () => {}, onLockIn: () => {}, onSeeList: () => {}, onReorder: () => {}, busyMealId: null, onEditMeal,
+      }));
+      expect(html).toContain('<div class="board-line">No ingredients yet</div>');
+      expect(html).toContain(">Add ingredients</button>");
+      expect(html).not.toContain(">Add to list</button>");
+      expect(html).not.toContain("Nothing to shop for");
+    } else expect(board(meal("d", "Pizza", []))).toContain("Nothing to shop for");
+  });
+  test("on the list with nothing to tap: ⋯ rides the mark's row — no actions row under the mark (flag on)", () => {
+    const html = board(meal("b", "Curry", [1]), { rows: { b: { total: 2, bought: 0 } } });
+    if (ONE_ADD_ENABLED) {
+      expect(html).toMatch(/<div class="board-mark-row"><div class="board-mark">[\s\S]*?On the list<\/div><span class="board-actions-gap"><\/span><button type="button" class="board-more"/);
+      expect(html).not.toContain('class="board-actions"');
+    } else expect(html).toContain('class="board-actions"');
+    // Ready keeps its row: Cooked it and ⋯
+    const ready = board(meal("c", "Soup", [1]), { placements: { c: { readyAt: "2026-11-28T00:00:00Z" } } });
+    expect(ready).toContain('class="board-actions"');
+  });
+  test("the quiet line under the mark: \"M we already have · Review\" and ×, while onHand counts it (flag on)", () => {
+    const onHand = { countFor: (id) => (id === "b" ? 2 : 0), onReview: () => {}, onDismiss: () => {} };
+    const html = renderToStaticMarkup(React.createElement(PlanBoard, {
+      meals: [meal("b", "Curry", [1])], rows: { b: { total: 2, bought: 0 } }, placements: { b: { sortOrder: 0 } }, mealById: {}, cookedIds: new Set(),
+      onOpen: () => {}, onSkip: () => {}, onCooked: () => {}, onLockIn: () => {}, onSeeList: () => {}, onReorder: () => {}, busyMealId: null, onHand,
+    }));
+    if (ONE_ADD_ENABLED) {
+      expect(html).toContain('<span class="onhand-note-text">2 we already have ·</span><button type="button" class="onhand-review">Review</button><button type="button" class="onhand-dismiss" aria-label="Dismiss">×</button>');
+    } else expect(html).not.toContain("onhand-note");
+    // not on the list yet → no line, whatever the count
+    const before = renderToStaticMarkup(React.createElement(PlanBoard, {
+      meals: [meal("b", "Curry", [1])], rows: {}, placements: { b: { sortOrder: 0 } }, mealById: {}, cookedIds: new Set(),
+      onOpen: () => {}, onSkip: () => {}, onCooked: () => {}, onLockIn: () => {}, onSeeList: () => {}, onReorder: () => {}, busyMealId: null, onHand,
+    }));
+    expect(before).not.toContain("onhand-note");
+    expect(APP).toContain('const BOARD_CONTROLS = ".board-x, .board-cook, .board-lock, .board-see, .board-more, .board-menu, .onhand-note";');
   });
 });
 
@@ -380,7 +416,8 @@ describe("Review ingredients (This Week card ⋯)", () => {
     expect(APP).toContain("{onReview && (m.meal_ingredients || []).some((mi) => mi.on_hand) && (");
     expect(APP).toContain(">Review ingredients</button>");
     expect(APP).toContain("onReview={ONE_ADD_ENABLED ? openIngredientReview : null}");
-    expect(APP).toContain("mealId, review: true, allOnHand: false,");
+    expect(APP).toContain("mealId: ms[0].id, mealIds: ms.map((m) => m.id), review: true, allOnHand: false,");
+    expect(APP).toContain("const openIngredientReview = useCallback((mealId) => openOnHandReview([mealId]), [openOnHandReview]);");
     expect(APP).toContain("for (const it of chosen) await adjustQty(it.name, Math.max(1, Math.round(it.quantity_per_serving)), it.category || undefined);");
   });
 });
@@ -560,8 +597,14 @@ describe("R5 — one add control, one ✓ mark (this build's flag)", () => {
     expect(APP).toContain('aria-label="One fewer"');
     expect(APP).toContain('if (status === "on" && fresh.has(item.id) && !feeder) {');
   });
-  test("adding a meal adds its ingredients: every plan door goes through addMealToList (flag on); flag off: planMeal + the toast", () => {
+  test("plan, then add: planning only places the meal (flag on, AUTO_ADD_INGREDIENTS off); the add-on-plan path kept behind it; flag off: planMeal + the toast", () => {
+    const { AUTO_ADD_INGREDIENTS } = require("./oneAdd");
+    expect(AUTO_ADD_INGREDIENTS).toBe(false);
     const fn = APP.slice(APP.indexOf("  const handlePlanMeal = useCallback(async (mealId) => {"), APP.indexOf("  const onBoardIds = useMemo("));
+    // the first thing the flag-on branch does: plan only, and return
+    expect(fn).toMatch(/if \(ONE_ADD_ENABLED\) \{[\s\S]*?if \(!AUTO_ADD_INGREDIENTS\) \{\s+await planMeal\(mealId\);\s+mealsItemsRef\.current\.set\(mealId, 0\);\s+return 0;\s+\}/);
+    expect(fn.indexOf("if (!AUTO_ADD_INGREDIENTS) {")).toBeLessThan(fn.indexOf("const count = await addMealToList(mealId, 1, []);"));
+    // the auto-add code is still there, not deleted
     expect(fn).toMatch(/if \(ONE_ADD_ENABLED\) \{[\s\S]*?const count = await addMealToList\(mealId, 1, \[\]\);/);
     // place first, then add (the 064 stamp needs the open placement)
     expect(fn).toMatch(/await planMeal\(mealId\);\s+const count = await addMealToList\(mealId, 1, \[\]\);/);
@@ -630,5 +673,106 @@ describe("Home: the greeting is the largest text; card headings one step below; 
   test("the empty LIST card: \"Everyone in the house can add to it.\" in the deck's subtitle style, unless the tip shows", () => {
     expect(HOME_LIST_EMPTY_SUB).toBe("Everyone in the house can add to it.");
     expect(APP).toContain('{empty && !tip && <p className="deck-status">{HOME_LIST_EMPTY_SUB}</p>}');
+  });
+});
+
+describe("plan, then add: the bulk card, the skipped-items toast, the review, the drag hint (flag on)", () => {
+  const oa = require("./oneAdd");
+  test("copy: the bulk card, the plan subtitle, no ingredients", () => {
+    expect(oa.BULK_ADD_MIN).toBe(2);
+    expect(oa.BULK_ADD_TITLE).toBe("Add ingredients to our list");
+    expect(oa.bulkAddSub(2)).toBe("2 meals ready to shop for");
+    expect(oa.PLAN_SUB).toBe("Build or choose a meal, then add what it needs to the list.");
+    expect(oa.NO_INGREDIENTS_LINE).toBe("No ingredients yet");
+  });
+  test("the bulk card: at 2+ waiting meals (stillToAdd excludes no-ingredient meals), one tap runs lockInAll", () => {
+    expect(APP).toContain("{ONE_ADD_ENABLED && isSignedIn && boardStats.stillToAdd.length >= BULK_ADD_MIN && (");
+    expect(APP).toContain('<button type="button" className="plan-bulk" disabled={lockingAll} onClick={handleLockInAll}>');
+    expect(APP).toContain('{lockingAll ? "Adding…" : bulkAddSub(boardStats.stillToAdd.length)}');
+    expect(APP).toContain("const stillToAdd = cards.filter((m) => isPlanned(m) && (m.meal_ingredients || []).length > 0).map((m) => m.id);");
+    // the subtitle's own "add to the list →" link steps aside for the card (flag on)
+    expect(APP).toContain("{boardSubtitle.link > 0 && !ONE_ADD_ENABLED && (isSignedIn ? (");
+  });
+  test("skipped on-hand items are never silent: \"Added N\" / \"Added N · skipped M we have\" + Review", () => {
+    expect(oa.addedSkippedToast(5, 0)).toBe("Added 5");
+    expect(oa.addedSkippedToast(3, 2)).toBe("Added 3 · skipped 2 we have");
+    expect(oa.skippedLine(2)).toBe("2 we already have");
+    // one meal: no question first; bulk: one combined review over every meal it added
+    expect(APP).toContain('showToast(addedSkippedToast(count || 0, skipped), skipped > 0 ? { label: "Review", onClick: () => openOnHandReview([mealId]) } : null);');
+    expect(APP).toContain('showToast(addedSkippedToast(items, skipped), skipped > 0 ? { label: "Review", onClick: () => openOnHandReview(ids) } : null);');
+  });
+  test("skippedOnHand: live on-hand ingredients, one per item across meals, the larger quantity", () => {
+    const ing = (id, on, q = 1) => ({ catalog_item_id: id, on_hand: on, quantity_per_serving: q, catalog_items: { name: id.toUpperCase(), category: "Dairy" } });
+    const a = { meal_ingredients: [ing("butter", true), ing("eggs", false), ing("flour", true, 2)] };
+    const b = { meal_ingredients: [ing("butter", true, 3), ing("milk", false)] };
+    expect(oa.skippedOnHand([a, b])).toEqual([
+      { catalog_item_id: "butter", name: "BUTTER", category: "Dairy", quantity_per_serving: 3 },
+      { catalog_item_id: "flour", name: "FLOUR", category: "Dairy", quantity_per_serving: 2 },
+    ]);
+    expect(oa.skippedOnHand([{ meal_ingredients: [ing("x", false)] }, null])).toEqual([]);
+  });
+  test("the review sheet: several meals read \"have\"; with nothing to buy its confirm reads Done", () => {
+    const React = require("react");
+    const { renderToStaticMarkup } = require("react-dom/server");
+    const { OnHandPrompt } = require("../App");
+    const prompt = { review: true, many: true, mealName: "2 meals", allOnHand: false, items: [{ catalog_item_id: "b", name: "Butter", quantity_per_serving: 1 }], choices: { b: "skip" } };
+    const html = renderToStaticMarkup(React.createElement(OnHandPrompt, { prompt, onChoose: () => {}, onCancel: () => {}, onConfirm: () => {} }));
+    expect(html).toContain("<strong>2 meals</strong> have ingredients you marked as on hand.");
+    expect(html).toContain('<button class="modal-confirm">Done</button>');
+    const buy = renderToStaticMarkup(React.createElement(OnHandPrompt, { prompt: { ...prompt, choices: { b: "include" } }, onChoose: () => {}, onCancel: () => {}, onConfirm: () => {} }));
+    expect(buy).toContain('<button class="modal-confirm">Add to list</button>');
+    // the add's own prompt (not review) is unchanged
+    const add = renderToStaticMarkup(React.createElement(OnHandPrompt, { prompt: { ...prompt, review: false, many: false, mealName: "Pizza", allOnHand: true }, onChoose: () => {}, onCancel: () => {}, onConfirm: () => {} }));
+    expect(add).toContain("<strong>Pizza</strong> has ingredients");
+    expect(add).toContain('<button class="modal-confirm">I have everything</button>');
+  });
+  test("reviewed or dismissed, per placement: the store; a re-plan (new planned_at) shows the line again", () => {
+    const m = new Map();
+    const st = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) };
+    expect(oa.onHandSeenRead(st)).toEqual({});
+    oa.onHandSeenWrite(st, { a: "2026-11-28T00:00:00Z" });
+    expect(oa.onHandSeenRead(st)).toEqual({ a: "2026-11-28T00:00:00Z" });
+    const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+    expect(oa.onHandSeenRead(broken)).toEqual({});
+    expect(oa.onHandSeenWrite(broken, {})).toBe(false);
+    expect(APP).toContain('if (seenAt && seenAt === (placements[mealId]?.plannedAt || "seen")) return 0;');
+    expect(APP).toContain("markOnHandSeen(onHandPrompt.mealIds || [mealId]);");
+  });
+  test("the drag hint: until the household's first reorder (this phone, or the board out of planned order), then never", () => {
+    const m = new Map();
+    const st = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) };
+    expect(oa.reorderedRead(st, "h1")).toBe(false);
+    oa.reorderedWrite(st, "h1");
+    expect(oa.reorderedRead(st, "h1")).toBe(true);
+    expect(oa.reorderedRead(st, "h2")).toBe(false);
+    const p = (sortOrder, plannedAt, extra = {}) => ({ sortOrder, plannedAt, ...extra });
+    expect(oa.boardOrderMoved({ a: p(0, "2026-11-28T01:00:00Z"), b: p(1, "2026-11-28T02:00:00.5+00:00") })).toBe(false);
+    expect(oa.boardOrderMoved({ a: p(1, "2026-11-28T01:00:00Z"), b: p(0, "2026-11-28T02:00:00Z") })).toBe(true);
+    // closed placements and ones with no planned_at don't count
+    expect(oa.boardOrderMoved({ a: p(1, "2026-11-28T01:00:00Z", { cookedAt: "x" }), b: p(0, "2026-11-28T02:00:00Z"), c: p(2, null) })).toBe(false);
+    expect(APP).toContain("const showDragHint = boardReady && !showWelcome && !boardBanner && boardMeals.length >= 2 && !(ONE_ADD_ENABLED && (reorderedHere || orderMoved));");
+    expect(APP).toContain("onReorder={reorderBoardOA}");
+    expect(APP).toContain("try { await reorderBoardOA(ids); } finally { setDeckSwitching(false); }");
+  });
+  test("Home's deck: no ingredients → \"No ingredients yet\" + Add ingredients (the editor); on the list → the quiet line", () => {
+    const React = require("react");
+    const { renderToStaticMarkup } = require("react-dom/server");
+    const { ONE_ADD_ENABLED } = require("./featureFlags");
+    const { OnDeckCard } = require("../App");
+    const base = { cookedIds: new Set(), mealById: {}, busyMealId: null, switching: false, holdNight: false,
+      onAdd: () => {}, onView: () => {}, onLockIn: () => {}, onCooked: () => {}, onSkip: () => {}, onSwitch: () => {} };
+    const none = { id: "n", name: "Pizza", kind: "meal", meal_ingredients: [] };
+    const html = renderToStaticMarkup(React.createElement(OnDeckCard, { ...base, boardMeals: [none], boardCards: [none], placements: { n: { sortOrder: 0 } }, rows: {}, onEdit: () => {} }));
+    const curry = { id: "c", name: "Curry", kind: "meal", meal_ingredients: [{ id: 1 }] };
+    const listed = renderToStaticMarkup(React.createElement(OnDeckCard, { ...base, boardMeals: [curry], boardCards: [curry], placements: { c: { sortOrder: 0 } }, rows: { c: { total: 2, bought: 0 } },
+      onHand: { countFor: () => 3, onReview: () => {}, onDismiss: () => {} } }));
+    if (ONE_ADD_ENABLED) {
+      expect(html).toContain('<p class="deck-status">No ingredients yet</p>');
+      expect(html).toContain(">Add ingredients</button>");
+      expect(html).not.toContain(">Cooked it</button>");
+      expect(listed).toContain("3 we already have ·</span>");
+    } else {
+      expect(html).toContain("Nothing to shop for");
+    }
   });
 });

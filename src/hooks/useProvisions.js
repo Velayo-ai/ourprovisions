@@ -5181,12 +5181,14 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const lockInAll = useCallback(async (mealIds) => {
     let added = 0;
     let readyOnHand = 0;
+    let items = 0;   // the ingredients the adds processed (add_meal_to_list's counts), for "Added N"
     for (const id of mealIds || []) {
       const count = await addMealToList(id, 1);
+      items += count || 0;
       if (count > 0) added += 1;
       else if (placementsRef.current[id]?.readyAt) readyOnHand += 1;
     }
-    return { added, readyOnHand };
+    return { added, readyOnHand, items };
   }, [addMealToList]);
 
   const fetchMealProvenance = useCallback(async () => {

@@ -1,7 +1,8 @@
 // One add: This Week's meal card — the button before, the teal mark after (flag on). On the dev DB as the test
 // account, through the app only: a meal is made in the Meals feeder (search → "Create “…” as a new meal", one
-// ingredient: Apples; saved, it goes on This Week and its ingredients on the list). On This Week its card shows the
-// teal mark "On the list" and no button — no Planned chip, no "Not on the list yet"; Home's ON DECK the same.
+// ingredient: Apples; saved, it goes on This Week — plan, then add: nothing on the list yet). Its card shows "Add to
+// list" alone — no Planned chip, no "Not on the list yet" — and Home's ON DECK the same; the tap → the teal mark "On
+// the list" and no button, on both.
 // Tidy: ⋯ → Remove (and take its items off the list), then the app's delete (recipe → Edit → Delete meal);
 // the DB read back: no live meal, no open placement, nothing on the list. Flag-on build, signed in; local or `remote`.
 // ("Everything's in" — the all-on-hand / wrapped-up state — is Jest's: src/lib/oneAdd.test.js.)
@@ -59,13 +60,19 @@ const NAME = `Week Card ${Date.now().toString(36).slice(-5)}`;
     made = true;
     await p.evaluate(() => document.querySelector(".meals-feeder .item-search-done")?.click()); await sleep(1500);
 
-    // Adding a meal adds its ingredients: the card has the mark at once (the "Add to list" button is the offline /
-    // pre-change case — local/meal-auto-add.js checks it).
+    // Plan, then add: planned only — the card's one button is "Add to list" (no Planned chip, no line, no mark).
+    const c0 = await card();
+    const db0 = await dbRead();
+    check("planned → on This Week, nothing on the list: \"Add to list\" alone — no Planned chip, no \"Not on the list yet\", no mark",
+      !!c0 && c0.buttons.join() === "Add to list" && !c0.mark && !c0.chip && !c0.line && db0.open === 1 && db0.listRows === 0, JSON.stringify({ c0, db0 }));
+    const d0 = await deck();
+    check("Home's ON DECK the same: \"Add to list\", no mark (label ON DECK)", !!d0 && d0.eyebrow === "ON DECK" && d0.title === NAME && !d0.mark && !d0.status && d0.buttons[0] === "Add to list", JSON.stringify(d0));
+    await p.evaluate((name) => [...document.querySelectorAll(".board-card")].find((e) => e.querySelector(".board-card-title")?.textContent.trim() === name)?.querySelector(".board-lock")?.click(), NAME);
+    await sleep(3500);
     const c = await card();
-    check("planned → its ingredients on the list at once: the teal mark \"On the list\", no button, no Planned chip, no \"Not on the list yet\"",
-      !!c && c.mark === "✓On the list" && c.buttons.length === 0 && !c.chip && !c.line, JSON.stringify(c));
+    check("the tap → the teal mark \"On the list\", no button", !!c && c.mark === "✓On the list" && c.buttons.length === 0 && !c.chip && !c.line, JSON.stringify(c));
     const d = await deck();
-    check("Home's ON DECK: the same mark, no button (label ON DECK)", !!d && d.eyebrow === "ON DECK" && d.title === NAME && d.mark === "✓On the list" && !d.status && d.buttons.length === 0, JSON.stringify(d));
+    check("Home's ON DECK: the same mark, no button", !!d && d.mark === "✓On the list" && !d.status && !d.buttons.includes("Add to list"), JSON.stringify(d));
     const db = await dbRead();
     check("the DB: the meal on This Week, its ingredient on the list", db.live === 1 && db.open === 1 && db.listRows >= 1, JSON.stringify(db));
   } catch (e) {

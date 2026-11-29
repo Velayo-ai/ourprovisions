@@ -73,7 +73,9 @@ import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER } from './lib/featureFlags';
 import { routeView, helmDoors, listStatusLine, addedToastText, progressText, mealsAddedToast, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
-  LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible } from './lib/oneAdd';
+  LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
+  AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
+  onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved } from './lib/oneAdd';
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
@@ -1242,7 +1244,7 @@ export function ListGuide({ hasStaples, onAdd, onBrowse, onPlan, tip = null }) {
       <p className="list-guide-ask">What do we need?</p>
       {row("add", "Add items", ONE_ADD_ENABLED ? "Search, or pick from our aisles and staples." : "I know what we need.", onAdd, true)}
       {!ONE_ADD_ENABLED && row("browse", hasStaples ? "Browse our staples" : "Browse the aisles", "Remind me what we might need.", onBrowse)}
-      {row("plan", "Plan a meal", ONE_ADD_ENABLED ? "Build or choose a meal, and we'll add what it needs." : "I know what I want to cook.", onPlan)}
+      {row("plan", "Plan a meal", ONE_ADD_ENABLED ? PLAN_SUB : "I know what I want to cook.", onPlan)}
       {tip}
       <p className="list-guide-foot">One list for everyone in your household.<br />At the store, check things off here.</p>
     </div>
@@ -1461,9 +1463,24 @@ function HomeWelcome({ signUpInitialValues, ready }) {
 // copy only — meal names live in .deck-title / .deck-status, which are not on
 // the allow-list, and no allow-listed element has household text in its
 // aria-label either. The body tap target (.deck-body) is masked.
+// ONE ADD — skipped on-hand items are never silent: the card's quiet line under its mark, "M we already have ·
+// Review" (the on-hand sheet) with × to dismiss, until reviewed or dismissed (App keeps that per placement). Its own
+// events stop at the line, so a tap never opens the recipe or starts a board drag (.onhand-note is a board control).
+function oaStorage() { try { return typeof window !== "undefined" ? window.localStorage : null; } catch { return null; } }
+export function OnHandNote({ count, onReview, onDismiss }) {
+  return (
+    <div className="onhand-note" onClick={(e) => e.stopPropagation()}>
+      <span className="onhand-note-text">{skippedLine(count)} ·</span>
+      <button type="button" className="onhand-review" onClick={(e) => { e.stopPropagation(); onReview(); }}>Review</button>
+      <button type="button" className="onhand-dismiss" aria-label="Dismiss" onClick={(e) => { e.stopPropagation(); onDismiss(); }}>×</button>
+    </div>
+  );
+}
+// onHand (one add): { countFor(mealId) → M (0 = no line), onReview(mealId), onDismiss(mealId) }; onEdit (one add): the
+// recipe editor, for "Add ingredients" on a planned meal with none.
 export function OnDeckCard({
   boardMeals, boardCards, placements, rows, mealById, cookedIds, busyMealId, switching, holdNight,
-  onAdd, onView, onLockIn, onCooked, onSkip, onSwitch, onLeftovers, onOut, onOther, afterglow,
+  onAdd, onView, onLockIn, onCooked, onSkip, onSwitch, onLeftovers, onOut, onOther, afterglow, onEdit = null, onHand = null,
 }) {
   // Row 0 — the afterglow reads the RENDERED list: boardMeals has already
   // dropped the cooked meal, boardCards keeps it until the next load.
@@ -1497,7 +1514,7 @@ export function OnDeckCard({
         <div className="deck-body">
           <h3 className="deck-title">What sounds good?</h3>
           {/* One add: the empty List's "Plan a meal" line, and "+ Add" like the list card's button. */}
-          <p className="deck-status">{ONE_ADD_ENABLED ? "Build or choose a meal, and we'll add what it needs." : "Plan a meal and we'll turn it into your list."}</p>
+          <p className="deck-status">{ONE_ADD_ENABLED ? PLAN_SUB : "Plan a meal and we'll turn it into your list."}</p>
         </div>
         <div className="deck-actions">
           <button type="button" className="deck-primary add" onClick={onAdd}>{ONE_ADD_ENABLED ? "+ Add a meal" : "Add a meal"}</button>
@@ -1514,9 +1531,15 @@ export function OnDeckCard({
   // once added → the teal mark "On the list" (no button) or "Everything's in" + Cooked it. Switch stays beside any.
   const oaMark = ONE_ADD_ENABLED && !st.noShop && (st.toBuy || st.ready) ? (st.ready ? "Everything's in" : "On the list") : null;
   const showLine = !(ONE_ADD_ENABLED && (st.canAdd || st.toBuy || st.ready));
+  // One add: a planned meal with no ingredients reads "No ingredients yet" with "Add ingredients" (the recipe editor).
+  const noIngr = ONE_ADD_ENABLED && st.planned && !st.canAdd;
+  const lineText = noIngr ? NO_INGREDIENTS_LINE : st.line;
+  const skipped = oaMark && onHand ? onHand.countFor(m.id) : 0;
   let primary = null;
   if (st.noShop || st.toBuy || (oaMark && !st.ready)) {
     primary = null;                                   // D9 / D4 (one add: the mark instead; Ready keeps Cooked it)
+  } else if (noIngr && onEdit) {
+    primary = <button type="button" className="deck-primary" disabled={busy} onClick={() => { if (!busy) onEdit(m); }}>Add ingredients</button>;
   } else if (st.ready || !st.canAdd) {
     // Ready (row 3) — and a planned meal with nothing to shop for (row 6).
     primary = <button type="button" className="deck-primary teal" disabled={busy} onClick={() => { if (!busy) onCooked(m.id); }}>Cooked it</button>;
@@ -1542,8 +1565,9 @@ export function OnDeckCard({
         >
           {/* Display casing only (displayTitle, visual v2 D11) — the meal branch; a held night's title is its label. */}
           <h3 className="deck-title">{displayTitle(st.title)}</h3>
-          {st.line && showLine && <p className="deck-status">{st.line}</p>}
+          {lineText && showLine && <p className="deck-status">{lineText}</p>}
           {oaMark && <div className="board-mark deck-mark"><span className="board-mark-tick" aria-hidden="true">✓</span>{oaMark}</div>}
+          {skipped > 0 && <OnHandNote count={skipped} onReview={() => onHand.onReview(m.id)} onDismiss={() => onHand.onDismiss(m.id)} />}
         </div>
       )}
       {(primary || st.noShop || canSwitch) && (
@@ -2037,12 +2061,12 @@ function PlanWelcome({ firstMeal, onAdd, children }) {
 // works; the slide transitions are off.
 const BOARD_PRESS_MS = 350;
 const BOARD_SLOP_PX = 8;
-const BOARD_CONTROLS = ".board-x, .board-cook, .board-lock, .board-see, .board-more, .board-menu";
+const BOARD_CONTROLS = ".board-x, .board-cook, .board-lock, .board-see, .board-more, .board-menu, .onhand-note";
 
 
 // onReview (one add): ⋯ → "Review ingredients" on a meal with ingredients marked on hand — the on-hand sheet, to add
 // the ones its plan skipped.
-export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen, onSkip, onCooked, onLockIn, onSeeList, onReorder, busyMealId, afterglow, onReview = null }) {
+export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen, onSkip, onCooked, onLockIn, onSeeList, onReorder, busyMealId, afterglow, onReview = null, onEditMeal = null, onHand = null }) {
   // A card cooked THIS board load stays in place, muted, until the next load
   // (cookedIds, owned by App). It is not in the queue: no drag, no number, no
   // rail word, excluded from upNext / counts / numbering.
@@ -2165,6 +2189,20 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
         // A cooked card opens the recipe view too (ruling 2026-10-16: the recipe is
         // still worth reading after the cook); only a held night has nothing to open.
         const open = () => { if (!noShop) onOpen(m); };
+        // One add: a planned meal with no ingredients → "No ingredients yet" + "Add ingredients" (never Add to list).
+        const noIngr = ONE_ADD_ENABLED && planned && !canAdd;
+        // One add, on the list and nothing to tap but ⋯: the ⋯ rides the mark's row, so no empty band under the mark.
+        const moreInMark = ONE_ADD_ENABLED && toBuy;
+        const skipped = ONE_ADD_ENABLED && (toBuy || ready) && onHand ? onHand.countFor(m.id) : 0;
+        const more = (
+          <button
+            type="button"
+            className="board-more"
+            aria-labelledby={`board-verb-more board-title-${m.id}`}
+            aria-expanded={menuFor === m.id}
+            onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === m.id ? null : m.id); }}
+          >⋯</button>
+        );
         return (
           <div
             key={m.id}
@@ -2217,10 +2255,14 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
               {/* ONE ADD (flag on): ingredients not on the list → the "Add to list" button alone (no "Not on the list
                   yet"); once added → the teal mark "On the list" and no button; "Everything's in" (all on hand, or
                   wrapped up) → the mark AND Cooked it beside it. A planned meal with no ingredients keeps its line. */}
-              {line && !(ONE_ADD_ENABLED && (canAdd || toBuy || ready)) && <div className="board-line">{line}</div>}
+              {line && !(ONE_ADD_ENABLED && (canAdd || toBuy || ready)) && <div className="board-line">{noIngr ? NO_INGREDIENTS_LINE : line}</div>}
               {ONE_ADD_ENABLED && (toBuy || ready) && (
-                <div className="board-mark"><span className="board-mark-tick" aria-hidden="true">✓</span>{ready ? "Everything's in" : "On the list"}</div>
+                <div className="board-mark-row">
+                  <div className="board-mark"><span className="board-mark-tick" aria-hidden="true">✓</span>{ready ? "Everything's in" : "On the list"}</div>
+                  {moreInMark && <><span className="board-actions-gap" />{more}</>}
+                </div>
               )}
+              {skipped > 0 && <OnHandNote count={skipped} onReview={() => onHand.onReview(m.id)} onDismiss={() => onHand.onDismiss(m.id)} />}
               {/* Cooked this load: the card mutes in place; the button reads ✓ Cooked
                   (teal outline, disabled). It leaves on the next board load. */}
               {cooked && (
@@ -2233,8 +2275,16 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
               {cooked && afterglow && afterglow.cookIdFor(m.id) && (
                 <BoardAfterglow mealId={m.id} cookId={afterglow.cookIdFor(m.id)} ag={afterglow} />
               )}
-              {!noShop && !cooked && (
+              {!noShop && !cooked && !moreInMark && (
               <div className="board-actions">
+                {noIngr && onEditMeal && (
+                  <button
+                    type="button"
+                    className="board-lock board-ingr"
+                    disabled={busy}
+                    onClick={(e) => { e.stopPropagation(); if (!busy) onEditMeal(m); }}
+                  >Add ingredients</button>
+                )}
                 {canAdd && (
                   <button
                     type="button"
@@ -2261,13 +2311,7 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
                   >Cooked it</button>
                 )}
                 <span className="board-actions-gap" />
-                <button
-                  type="button"
-                  className="board-more"
-                  aria-labelledby={`board-verb-more board-title-${m.id}`}
-                  aria-expanded={menuFor === m.id}
-                  onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === m.id ? null : m.id); }}
-                >⋯</button>
+                {more}
               </div>
               )}
               {/* ⋯ — Remove, Cooked it (Planned only), Open recipe. Remove is the
@@ -5871,7 +5915,7 @@ export function OnHandPrompt({ prompt, onChoose, onCancel, onConfirm }) {
         <h2>Already on hand</h2>
         <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14),
           color: "#5c4a36", lineHeight: 1.5, marginBottom: "14px" }}>
-          <strong>{prompt.mealName}</strong> has ingredients you marked as on hand.
+          <strong>{prompt.mealName}</strong> {prompt.many ? "have" : "has"} ingredients you marked as on hand.
           Need to buy any of them this time?
         </div>
 
@@ -5918,7 +5962,7 @@ export function OnHandPrompt({ prompt, onChoose, onCancel, onConfirm }) {
             Edit Meal sheet's own Cancel/Save footer uses. */}
         <div className="modal-actions">
           <button className="modal-cancel" onClick={onCancel}>Cancel</button>
-          <button className="modal-confirm" onClick={onConfirm}>{haveEverything ? "I have everything" : "Add to list"}</button>
+          <button className="modal-confirm" onClick={onConfirm}>{haveEverything ? "I have everything" : prompt.review && !anyBuy ? "Done" : "Add to list"}</button>
         </div>
       </div>
     </div>
@@ -6543,7 +6587,19 @@ function ProvisionsApp({ scrollRootRef }) {
   // The drag hint earns its line only once there is an order to change: two
   // or more open cards, and no banner in its place. The head's bottom margin
   // follows it (8px to the hint, else 20px to the first card / banner).
-  const showDragHint = boardReady && !showWelcome && !boardBanner && boardMeals.length >= 2;
+  // One add: only until the household's first reorder, then never (lib/oneAdd boardOrderMoved / reordered*): a
+  // reorder seen on this phone, or a board whose order disagrees with the planned order (a reorder elsewhere).
+  const [reorderedHere, setReorderedHere] = useState(false);
+  useEffect(() => { setReorderedHere(!!household?.id && reorderedRead(oaStorage(), household.id)); }, [household?.id]);
+  const orderMoved = ONE_ADD_ENABLED && boardReady && boardOrderMoved(placements);
+  useEffect(() => {
+    if (orderMoved && household?.id && !reorderedHere) { reorderedWrite(oaStorage(), household.id); setReorderedHere(true); }
+  }, [orderMoved, household?.id, reorderedHere]);
+  const reorderBoardOA = useCallback((ids) => {
+    if (ONE_ADD_ENABLED && household?.id) { reorderedWrite(oaStorage(), household.id); setReorderedHere(true); }
+    return reorderBoard(ids);
+  }, [reorderBoard, household?.id]);
+  const showDragHint = boardReady && !showWelcome && !boardBanner && boardMeals.length >= 2 && !(ONE_ADD_ENABLED && (reorderedHere || orderMoved));
   const [editingPrice, setEditingPrice] = useState(null);
   const [priceInput, setPriceInput] = useState("");
   const [editModalItem, setEditModalItem] = useState(null);
@@ -6748,8 +6804,8 @@ function ProvisionsApp({ scrollRootRef }) {
     const ids = boardMeals.map((m) => m.id);
     [ids[0], ids[1]] = [ids[1], ids[0]];
     setDeckSwitching(true);
-    try { await reorderBoard(ids); } finally { setDeckSwitching(false); }
-  }, [boardMeals, reorderBoard, deckSwitching]);
+    try { await reorderBoardOA(ids); } finally { setDeckSwitching(false); }
+  }, [boardMeals, reorderBoardOA, deckSwitching]);
 
   // Plan (library): the placement only — the one door out of the library. The
   // toast names the meal and carries no action (v1.1 A7: the week line is the
@@ -6775,6 +6831,13 @@ function ProvisionsApp({ scrollRootRef }) {
     setPlanningMealId(mealId);
     try {
       if (ONE_ADD_ENABLED) {
+        // PLAN, THEN ADD (Dan, 2026-11-28): planning only puts the meal on This Week; its card then shows "Add to
+        // list" (or This Week's bulk card does it for 2+). The add-on-plan path below stays, behind the constant.
+        if (!AUTO_ADD_INGREDIENTS) {
+          await planMeal(mealId);
+          mealsItemsRef.current.set(mealId, 0);
+          return 0;
+        }
         // Offline (the connectivity hold, or the browser says so): plan it only — its card then shows "Add to list",
         // today's behaviour, for when the signal is back. The button appears only then (or for meals planned before).
         if (offline || (typeof navigator !== "undefined" && navigator.onLine === false)) {
@@ -6813,8 +6876,8 @@ function ProvisionsApp({ scrollRootRef }) {
   const closeMealsFeeder = () => {
     const before = mealsVisitRef.current || new Set();
     const addedIds = [...onBoardIds].filter((id) => !before.has(id));
-    // "N meals added · M items on the list" — M from the plans themselves (add_meal_to_list's count)
-    const text = mealsAddedToast(addedIds.length, addedIds.reduce((sum, id) => sum + (mealsItemsRef.current.get(id) || 0), 0));
+    // "N meals added to this week" — planning adds no items (AUTO_ADD_INGREDIENTS off)
+    const text = mealsAddedToast(addedIds.length);
     mealsVisitRef.current = null;
     mealsFeeder.hide();
     if (text) showToast(text);
@@ -6926,11 +6989,66 @@ function ProvisionsApp({ scrollRootRef }) {
   //   { mealId, mealName, items: [...], choices: { [catalogItemId]: 'include'|'skip'|'remove' } }
   const [onHandPrompt, setOnHandPrompt] = useState(null);
 
+  // ONE ADD — the review of what an add skipped: the existing on-hand sheet (review mode), every skipped item at
+  // "I have it", "Buy it" puts it on the list (confirmOnHandPrompt's review branch). One meal (the toast's Review,
+  // the card's quiet line, ⋯ Review ingredients) or several (the bulk card's one combined review).
+  const openOnHandReview = useCallback((mealIds) => {
+    const ms = (mealIds || []).map((id) => (meals || []).find((m) => m.id === id)).filter(Boolean);
+    const items = skippedOnHand(ms);
+    if (items.length === 0) return;
+    setOnHandPrompt({
+      mealId: ms[0].id, mealIds: ms.map((m) => m.id), review: true, allOnHand: false,
+      mealName: ms.length === 1 ? (ms[0].name || "this meal") : `${ms.length} meals`, many: ms.length > 1,
+      items,
+      choices: Object.fromEntries(items.map((it) => [it.catalog_item_id, "skip"])),
+    });
+  }, [meals]);
+  // Reviewed or dismissed, per placement (its planned_at), on this phone: the card's quiet line stops showing.
+  const [onHandSeen, setOnHandSeen] = useState(() => onHandSeenRead(oaStorage()));
+  const markOnHandSeen = useCallback((mealIds) => {
+    setOnHandSeen((prev) => {
+      const next = { ...prev };
+      (mealIds || []).forEach((id) => { next[id] = placements[id]?.plannedAt || "seen"; });
+      onHandSeenWrite(oaStorage(), next);
+      return next;
+    });
+  }, [placements]);
+  // The card's M: what an add skipped (live on-hand ingredients), while the meal is on the list and not yet seen.
+  const onHandNotes = useMemo(() => {
+    if (!ONE_ADD_ENABLED) return null;
+    return {
+      countFor: (mealId) => {
+        const meal = mealById[mealId];
+        if (!meal || isNoShop(meal)) return 0;
+        const seenAt = onHandSeen[mealId];
+        if (seenAt && seenAt === (placements[mealId]?.plannedAt || "seen")) return 0;
+        return skippedOnHand([meal]).length;
+      },
+      onReview: (mealId) => openOnHandReview([mealId]),
+      onDismiss: (mealId) => markOnHandSeen([mealId]),
+    };
+  }, [mealById, onHandSeen, placements, openOnHandReview, markOnHandSeen]);
+
   const handleAddMealToList = useCallback(async (mealId) => {
     // The ingredients are already in memory from loadMeals — no fetch, so the
     // no-on-hand path costs nothing and behaves exactly as it did before.
     const meal = (meals || []).find((m) => m.id === mealId);
     const onHand = (meal?.meal_ingredients || []).filter((mi) => mi.on_hand);
+
+    // ONE ADD: no question first. The add skips what's marked on hand (add_meal_to_list's default) and says so:
+    // "Added N · skipped M we have" with Review (the on-hand sheet) — just "Added N" when nothing was skipped.
+    if (ONE_ADD_ENABLED) {
+      setAddingMealId(mealId);
+      try {
+        const count = await addMealToList(mealId, 1);
+        await refreshProvenance();
+        const skipped = skippedOnHand([meal]).length;
+        showToast(addedSkippedToast(count || 0, skipped), skipped > 0 ? { label: "Review", onClick: () => openOnHandReview([mealId]) } : null);
+      } finally {
+        setAddingMealId(null);
+      }
+      return;
+    }
 
     if (onHand.length === 0) {
       setAddingMealId(mealId);
@@ -6962,29 +7080,14 @@ function ProvisionsApp({ scrollRootRef }) {
       })),
       choices: Object.fromEntries(onHand.map((mi) => [mi.catalog_item_id, "skip"])),
     });
-  }, [meals, addMealToList, refreshProvenance, showToast, addedToast, _listRows]);
+  }, [meals, addMealToList, refreshProvenance, showToast, addedToast, _listRows, openOnHandReview]);
 
   // ONE ADD — "Review ingredients" (This Week card ⋯): the existing on-hand sheet, every on-hand ingredient at its
   // default "I have it". Its confirm adds the "Buy it" ones through the LIST's own add (adjustQty), not
   // add_meal_to_list — that would add every other ingredient a second time, and recording a single item's meal link
   // needs a server change (list_item_meals has no client UPDATE policy, by design — 041). So a reviewed item sits on
   // the list as one a person added: un-planning the meal leaves it.
-  const openIngredientReview = useCallback((mealId) => {
-    const meal = (meals || []).find((m) => m.id === mealId);
-    const onHand = (meal?.meal_ingredients || []).filter((mi) => mi.on_hand);
-    if (onHand.length === 0) return;
-    setOnHandPrompt({
-      mealId, review: true, allOnHand: false,
-      mealName: meal?.name || "this meal",
-      items: onHand.map((mi) => ({
-        catalog_item_id: mi.catalog_item_id,
-        name: mi.catalog_items?.name || "Unknown item",
-        category: mi.catalog_items?.category || null,
-        quantity_per_serving: Number(mi.quantity_per_serving) || 1,
-      })),
-      choices: Object.fromEntries(onHand.map((mi) => [mi.catalog_item_id, "skip"])),
-    });
-  }, [meals]);
+  const openIngredientReview = useCallback((mealId) => openOnHandReview([mealId]), [openOnHandReview]);
 
   // Create/edit sheet. `mealSheet` is null when closed, otherwise
   // { mode: 'create' | 'edit', meal } — one piece of state drives both modes.
@@ -7939,14 +8042,20 @@ function ProvisionsApp({ scrollRootRef }) {
       const rowsBefore = _listRows?.current;
       // { added, readyOnHand }: readyOnHand = the meals 064 stamped ready (every ingredient
       // on hand), counted from the placement reload inside the hook (SPEC_all_on_hand).
-      const { added: n, readyOnHand: m } = await lockInAll(ids);
+      const { added: n, readyOnHand: m, items } = await lockInAll(ids);
       await refreshProvenance();
+      if (ONE_ADD_ENABLED) {
+        // The bulk card: "Added N · skipped M we have" over every meal it added, with ONE combined review.
+        const skipped = skippedOnHand(ids.map((id) => (meals || []).find((x) => x.id === id)).filter(Boolean)).length;
+        showToast(addedSkippedToast(items, skipped), skipped > 0 ? { label: "Review", onClick: () => openOnHandReview(ids) } : null);
+        return;
+      }
       const line = m > 0 ? addAllOnHandLine(n, m) : addedToast(`${n} meal${n === 1 ? "" : "s"}`, rowsBefore);
       showToast(line, { label: "List", onClick: () => goToDoor("list") });
     } finally {
       setLockingAll(false);
     }
-  }, [boardStats, lockInAll, refreshProvenance, showToast, addedToast, _listRows, goToDoor]);
+  }, [boardStats, lockInAll, refreshProvenance, showToast, addedToast, _listRows, goToDoor, meals, openOnHandReview]);
 
   // Defined here, below showToast, rather than beside handleAddMealToList where it
   // logically belongs: it needs showToast, and CI=true turns no-use-before-define
@@ -7959,6 +8068,7 @@ function ProvisionsApp({ scrollRootRef }) {
     if (onHandPrompt.review) {
       // Review ingredients: the chosen items onto the list (the list's own add), one write each.
       setOnHandPrompt(null);
+      markOnHandSeen(onHandPrompt.mealIds || [mealId]);
       const chosen = onHandPrompt.items.filter((it) => includeIds.includes(it.catalog_item_id));
       for (const it of chosen) await adjustQty(it.name, Math.max(1, Math.round(it.quantity_per_serving)), it.category || undefined);
       await refreshProvenance();
@@ -7980,7 +8090,7 @@ function ProvisionsApp({ scrollRootRef }) {
     } finally {
       setAddingMealId(null);
     }
-  }, [onHandPrompt, addMealToList, refreshProvenance, showToast, addedToast, _listRows, adjustQty]);
+  }, [onHandPrompt, addMealToList, refreshProvenance, showToast, addedToast, _listRows, adjustQty, markOnHandSeen]);
 
 
   const budgetNum = household?.budget_goal ? parseFloat(household.budget_goal) : null;
@@ -10405,6 +10515,23 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck-primary.hl-add { border-color: #13877C; background: #13877C; color: #fff; }
         .board-mark-tick { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #13877C; color: #fff; font-size: 12px; }
         .board-actions { display: flex; align-items: center; gap: 2px; margin-top: 3px; }
+        /* One add: the mark's row carries ⋯ when there's nothing else to tap (no empty band under the mark). */
+        .board-mark-row { display: flex; align-items: center; gap: 2px; min-height: 30px; }
+        /* The quiet line: what the add skipped, "M we already have · Review" and × (until reviewed or dismissed). */
+        .onhand-note { display: flex; align-items: center; flex-wrap: wrap; gap: 0 2px; font-family: 'Lato', sans-serif; font-size: calc(13px * var(--op-text-scale)); color: #8a7a60; cursor: default; }
+        .onhand-review { border: none; background: transparent; padding: 4px 4px; min-height: 32px; color: #8A5F3A; font: 700 calc(13px * var(--op-text-scale)) 'Lato', sans-serif; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+        .onhand-dismiss { border: none; background: transparent; width: 32px; height: 32px; padding: 0 0 2px; color: #b5a58f; font: 300 1.1rem 'Lato', sans-serif; line-height: 1; cursor: pointer; }
+        .onhand-dismiss:hover, .onhand-review:hover { color: #6f5a45; }
+        .deck .onhand-note { margin-top: 4px; }
+        /* This Week's bulk card (one add): "Add ingredients to our list" · "{N} meals ready to shop for" · chevron. Deep sand = adding things. */
+        .plan-bulk { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; margin: 0 0 12px; padding: 12px 14px 12px 16px; text-align: left; cursor: pointer;
+                     background: #fff; border: 2px solid var(--op-add); border-radius: 12px; box-shadow: 0 3px 10px rgba(44,26,14,0.13); color: #2C1A0E; }
+        .plan-bulk:disabled { opacity: .6; cursor: default; }
+        .plan-bulk:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .plan-bulk-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+        .plan-bulk-title { font-family: 'Playfair Display', serif; font-size: calc(1.02rem * (1 + (var(--op-text-scale) - 1) * 0.5)); font-weight: 700; line-height: 1.2; }
+        .plan-bulk-sub { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; line-height: 1.25; }
+        .plan-bulk-chev { flex: none; color: #8A5F3A; }
         .board-actions-gap { flex: 1; }
         /* One primary per state. Add to list / See on list: espresso outline. Cooked it: teal fill — the household finished something. */
         .board-lock, .board-see, .board-cook { flex: none; border-radius: 999px; padding: 6px 12px; cursor: pointer; white-space: nowrap;
@@ -12943,6 +13070,7 @@ function ProvisionsApp({ scrollRootRef }) {
               onOut: () => setNoShopSheet({ kind: "out", name: "", fromMealIds: [] }),
               onOther: () => setNoShopSheet({ kind: "other", name: "", fromMealIds: [] }),
               afterglow: boardAfterglow,   // the same "How was it?" + "Add a meal photo" as the board (no thumbnail on Home)
+              ...(ONE_ADD_ENABLED ? { onEdit: (m) => setMealSheet({ mode: "edit", meal: m }), onHand: onHandNotes } : {}),
             }}
             // One add: the list's card near the top. + Add items opens the List feeder inside the tap (its keyboard
             // rule), on List, so Done lands on Our list.
@@ -12989,8 +13117,8 @@ function ProvisionsApp({ scrollRootRef }) {
               className={`board${showDragHint ? " with-hint" : ""}`}
               subtitle={boardReady && !showWelcome ? (
                 <>
-                  {boardSubtitle.head}{boardSubtitle.tail}
-                  {boardSubtitle.link > 0 && (isSignedIn ? (
+                  {boardSubtitle.head}{ONE_ADD_ENABLED && boardSubtitle.link > 0 ? "" : boardSubtitle.tail}
+                  {boardSubtitle.link > 0 && !ONE_ADD_ENABLED && (isSignedIn ? (
                     <button type="button" className="plan-addall" disabled={lockingAll} onClick={handleLockInAll}>
                       {lockingAll ? "adding…" : "add to the list →"}
                     </button>
@@ -13014,6 +13142,17 @@ function ProvisionsApp({ scrollRootRef }) {
               </PlanWelcome>
             ) : (
               <>
+                {/* ONE ADD — the bulk card: 2+ meals on This Week with ingredients not on the list. One tap adds all of
+                    them (on-hand skipped, the toast says so); with nothing left waiting it's gone. */}
+                {ONE_ADD_ENABLED && isSignedIn && boardStats.stillToAdd.length >= BULK_ADD_MIN && (
+                  <button type="button" className="plan-bulk" disabled={lockingAll} onClick={handleLockInAll}>
+                    <span className="plan-bulk-text">
+                      <span className="plan-bulk-title">{BULK_ADD_TITLE}</span>
+                      <span className="plan-bulk-sub">{lockingAll ? "Adding…" : bulkAddSub(boardStats.stillToAdd.length)}</span>
+                    </span>
+                    <svg className="plan-bulk-chev" viewBox="0 0 10 16" width="10" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m2 2 6 6-6 6" /></svg>
+                  </button>
+                )}
                 {boardBanner === "stocked" ? (
                   <div className="plan-banner stocked" role="status">
                     <span className="plan-banner-check" aria-hidden="true">✓</span>
@@ -13044,8 +13183,10 @@ function ProvisionsApp({ scrollRootRef }) {
                   onCooked={handleCookedMeal}
                   onLockIn={handleAddMealToList}
                   onSeeList={() => goToDoor("list")}
-                  onReorder={reorderBoard}
+                  onReorder={reorderBoardOA}
                   onReview={ONE_ADD_ENABLED ? openIngredientReview : null}
+                  onEditMeal={ONE_ADD_ENABLED ? (m) => setMealSheet({ mode: "edit", meal: m }) : null}
+                  onHand={onHandNotes}
                   busyMealId={busyMealId || addingMealId}
                   afterglow={boardAfterglow}
                 />
@@ -13676,7 +13817,7 @@ function ProvisionsApp({ scrollRootRef }) {
         <OnHandPrompt
           prompt={onHandPrompt}
           onChoose={(catalogItemId, key) => setOnHandPrompt((prev) => prev && ({ ...prev, choices: { ...prev.choices, [catalogItemId]: key } }))}
-          onCancel={() => setOnHandPrompt(null)}
+          onCancel={() => { if (onHandPrompt.review) markOnHandSeen(onHandPrompt.mealIds || [onHandPrompt.mealId]); setOnHandPrompt(null); }}
           onConfirm={confirmOnHandPrompt}
         />
       )}

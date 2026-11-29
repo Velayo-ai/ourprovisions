@@ -56,12 +56,75 @@ export const addedToastText = (n) => (n > 0 ? `${n} added` : null);
 // good?") until something is added this visit, then "N item(s) added" / "N meal(s) added" in teal after a small
 // outlined check-circle; undos count down, back to the arrival line at 0.
 export const progressText = (n, noun) => (n > 0 ? `${n} ${noun}${n === 1 ? "" : "s"} added` : null);
-// The Meals feeder's toast on close: "N meals added · M items on the list" (M = the items those meals actually put
-// on the list; singular at 1); with nothing bought for them (all on hand, no ingredients), the meals alone.
-export function mealsAddedToast(n, m) {
+// PLAN, THEN ADD (Dan, 2026-11-28): planning a meal (any door) only puts it on This Week; its ingredients go on the
+// list from the card's "Add to list", or all at once from This Week's bulk card. The add-on-plan path stays in the
+// code behind this one constant (handlePlanMeal), off.
+export const AUTO_ADD_INGREDIENTS = false;
+// The Meals feeder's toast on close: "N meals added to this week" (singular at 1); no item count — planning adds none.
+export function mealsAddedToast(n) {
   if (!(n > 0)) return null;
-  const meals = `${n} meal${n === 1 ? "" : "s"} added`;
-  return m > 0 ? `${meals} · ${m} item${m === 1 ? "" : "s"} on the list` : meals;
+  return `${n} meal${n === 1 ? "" : "s"} added to this week`;
+}
+// This Week's bulk card: shown while 2+ meals on This Week have ingredients and none of them on the list.
+export const BULK_ADD_MIN = 2;
+export const BULK_ADD_TITLE = "Add ingredients to our list";
+export const bulkAddSub = (n) => `${n} meal${n === 1 ? "" : "s"} ready to shop for`;
+// Home's meal card (nothing on deck) and the empty List's "Plan a meal" row.
+export const PLAN_SUB = "Build or choose a meal, then add what it needs to the list.";
+// A planned meal with no ingredients: this line and "Add ingredients" (the recipe editor), never "Add to list".
+export const NO_INGREDIENTS_LINE = "No ingredients yet";
+// SKIPPED ON-HAND ITEMS ARE NEVER SILENT. After "Add to list" (one meal, or the bulk card): "Added N" when nothing
+// was skipped, else "Added N · skipped M we have" with a Review action (the on-hand sheet, "Buy it" per item).
+export const addedSkippedToast = (n, m) => (m > 0 ? `Added ${n} · skipped ${m} we have` : `Added ${n}`);
+// The card's quiet line under its mark, until reviewed or dismissed (per placement, this device).
+export const skippedLine = (m) => `${m} we already have`;
+// The ingredients an add skips: live meal_ingredients marked on hand (add_meal_to_list's own predicate with no
+// include list), one per catalog item, the larger quantity when two meals share one.
+export function skippedOnHand(meals) {
+  const by = new Map();
+  for (const meal of meals || []) {
+    for (const mi of meal?.meal_ingredients || []) {
+      if (!mi.on_hand) continue;
+      const q = Number(mi.quantity_per_serving) || 1;
+      const cur = by.get(mi.catalog_item_id);
+      if (!cur) by.set(mi.catalog_item_id, { catalog_item_id: mi.catalog_item_id, name: mi.catalog_items?.name || "Unknown item", category: mi.catalog_items?.category || null, quantity_per_serving: q });
+      else cur.quantity_per_serving = Math.max(cur.quantity_per_serving, q);
+    }
+  }
+  return [...by.values()];
+}
+// Reviewed / dismissed, per placement: { [mealId]: plannedAt }. A re-plan (a new planned_at) shows the line again.
+export const ONHAND_SEEN_KEY = "op_one_add_onhand_seen";
+export function onHandSeenRead(storage) {
+  try { const v = JSON.parse(storage?.getItem(ONHAND_SEEN_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+}
+export function onHandSeenWrite(storage, seen) {
+  try { storage?.setItem(ONHAND_SEEN_KEY, JSON.stringify(seen)); return true; } catch { return false; }
+}
+// THE DRAG HINT ("Drag meals into the order you want them.") shows until the household's first reorder, then never.
+// Two signs, either one: this device saw a reorder in this household (stored per household id), or the board's order
+// disagrees with the order the meals were planned in (appendPlacement gives every plan max+1 with planned_at now, so
+// only a reorder can put an earlier-planned meal after a later one) — a reorder made on another phone.
+export const REORDERED_KEY = "op_one_add_reordered";
+export function reorderedRead(storage, householdId) {
+  try { const v = JSON.parse(storage?.getItem(REORDERED_KEY) || "[]"); return Array.isArray(v) && v.includes(householdId); } catch { return false; }
+}
+export function reorderedWrite(storage, householdId) {
+  try {
+    const v = JSON.parse(storage?.getItem(REORDERED_KEY) || "[]");
+    const list = Array.isArray(v) ? v : [];
+    if (!list.includes(householdId)) storage?.setItem(REORDERED_KEY, JSON.stringify([...list, householdId]));
+    return true;
+  } catch { return false; }
+}
+// placements: { [mealId]: { sortOrder, plannedAt, cookedAt, skippedAt } } → true when the open ones, in board order,
+// are not in planned order.
+export function boardOrderMoved(placements) {
+  const open = Object.values(placements || {}).filter((p) => p && !p.cookedAt && !p.skippedAt && !Number.isNaN(Date.parse(p?.plannedAt)))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const t = (p) => Date.parse(p.plannedAt);
+  for (let i = 1; i < open.length; i++) if (t(open[i]) < t(open[i - 1])) return true;
+  return false;
 }
 
 // THE FEEDERS' SEARCH (both feeders): a name matches when the typed text starts one of its words ("Oa" → Oat,

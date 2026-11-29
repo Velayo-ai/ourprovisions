@@ -71,7 +71,8 @@ function surfaces(inp) {
   const st = boardCardState(MEAL, inp);
   const { container: bc, unmount: bu } = render(<PlanBoard meals={[MEAL]} rows={inp.rows} placements={inp.placements} mealById={{}} cookedIds={inp.cookedIds}
     onOpen={noop} onSkip={noop} onCooked={noop} onLockIn={noop} onSeeList={noop} onReorder={noop} busyMealId={null} />);
-  const board = { cooked: cookedIt(bc.querySelector(".board-actions")), line: bc.querySelector(".board-line")?.textContent, mark: bc.querySelector(".board-mark")?.textContent };
+  // one add: a To-buy card has no actions row (⋯ rides the mark's row), so read the card itself there
+  const board = { cooked: cookedIt(bc.querySelector(".board-actions") || bc), line: bc.querySelector(".board-line")?.textContent, mark: bc.querySelector(".board-mark")?.textContent };
   bu();
   const { container: dc, unmount: du } = render(<OnDeckCard boardMeals={[MEAL]} boardCards={[MEAL]} placements={inp.placements} rows={inp.rows} mealById={{}} cookedIds={inp.cookedIds}
     busyMealId={null} switching={false} holdNight={false} onAdd={noop} onView={noop} onLockIn={noop} onCooked={noop} onSkip={noop} onSwitch={noop}
@@ -187,7 +188,8 @@ describe("Add all and the placement reload", () => {
     expect(hook).toMatch(/else if \(placementsRef\.current\[id\]\?\.readyAt\) readyOnHand \+= 1;/);
     expect(hook).not.toMatch(/const removeMealIngredients|removeMealIngredients\(/);
     const app = fs.readFileSync(`${__dirname}/App.js`, "utf8");
-    expect(app).toMatch(/const \{ added: n, readyOnHand: m \} = await lockInAll\(ids\);/);
+    expect(app).toMatch(/const \{ added: n, readyOnHand: m, items \} = await lockInAll\(ids\);/);
+    expect(hook).toMatch(/items \+= count \|\| 0;/);
     expect(app).toContain(`if (!count) showToast("Everything's on hand — no trip needed.");`);
     expect(app).not.toMatch(/removeMealIngredients|"remove"\)/);
   });
