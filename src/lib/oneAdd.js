@@ -73,9 +73,10 @@ export const bulkAddSub = (n) => `${n} meal${n === 1 ? "" : "s"} ready to shop f
 export const PLAN_SUB = "Build or choose a meal, then add what it needs to the list.";
 // A planned meal with no ingredients: this line and "Add ingredients" (the recipe editor), never "Add to list".
 export const NO_INGREDIENTS_LINE = "No ingredients yet";
-// SKIPPED ON-HAND ITEMS ARE NEVER SILENT. After "Add to list" (one meal, or the bulk card): "Added N" when nothing
-// was skipped, else "Added N · skipped M we have" with a Review action (the on-hand sheet, "Buy it" per item).
-export const addedSkippedToast = (n, m) => (m > 0 ? `Added ${n} · skipped ${m} we have` : `Added ${n}`);
+// SKIPPED ON-HAND ITEMS ARE NEVER SILENT. After "Add to list" (one meal, or the bulk card), with a Review action (the
+// on-hand sheet, "Buy it" per item): "Added N · M we already have"; nothing added → "We already have all M".
+// (Nothing skipped: "Added N" — the card's mark already shows it.)
+export const addedSkippedToast = (n, m) => (m > 0 ? (n > 0 ? `Added ${n} · ${m} we already have` : `We already have all ${m}`) : `Added ${n}`);
 // The card's quiet line under its mark, until reviewed or dismissed (per placement, this device).
 export const skippedLine = (m) => `${m} we already have`;
 // The ingredients an add skips: live meal_ingredients marked on hand (add_meal_to_list's own predicate with no

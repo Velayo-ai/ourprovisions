@@ -11,12 +11,12 @@
 //             tap → Apples 1, Bananas 2, Carrots 2, toast "Added 4", the card gone; un-plan C → only C's own leave
 //   hint      "Drag meals into the order you want them." shows until the household's first reorder (Home's Switch),
 //             then never — after a reload, and with this phone's memory of it cleared (the board's order says so)
-//   skipped   E (Garlic, Lemons on hand) → "Add to list" → toast "Added 1 · skipped 1 we have" + Review; the card's
+//   skipped   E (Garlic, Lemons on hand) → "Add to list" → toast "Added 1 · 1 we already have" + Review; the card's
 //             quiet line "1 we already have · Review"; the toast's Review → the on-hand sheet (Lemons) → Buy it →
 //             Lemons on the list, the line gone. G (Eggs, Butter on hand) + H (Milk, Butter + Sugar on hand) by the
-//             bulk card → "Added 2 · skipped 2 we have"; × on G's line hides it alone; the toast's Review → ONE sheet
+//             bulk card → "Added 2 · 2 we already have"; × on G's line hides it alone; the toast's Review → ONE sheet
 //             ("2 meals have"), Butter + Sugar → Done → H's line gone too; still gone after a reload
-//   all in   F (Lemons only, on hand) → "Add to list" → nothing added, "✓ Everything's in" with Cooked it, on This
+//   all in   F (Lemons only, on hand) → "Add to list" → nothing added, toast "We already have all 1" (Review), "✓ Everything's in" with Cooked it, on This
 //             Week and Home's ON DECK
 // Tidy: ⋯ Remove (and take its items off the list) → the app's delete (recipe → Edit → Delete meal); the DB read
 // back: no live meal, no open placement, nothing on the list. Flag-on build, signed in; local or `remote`. Needs an
@@ -242,7 +242,7 @@ const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add")
     t = await waitToast(/^Added/);
     const we = await weekCard(E);
     rows = await listRows();
-    check("one meal: Garlic added, Lemons skipped; toast \"Added 1 · skipped 1 we have\" with Review", rows.Garlic === 1 && !rows.Lemons && t?.text === "Added 1 · skipped 1 we have" && t.action === "Review", JSON.stringify({ rows, t }));
+    check("one meal: Garlic added, Lemons skipped; toast \"Added 1 · 1 we already have\" with Review", rows.Garlic === 1 && !rows.Lemons && t?.text === "Added 1 · 1 we already have" && t.action === "Review", JSON.stringify({ rows, t }));
     check("… the card's quiet line under its mark: \"1 we already have · Review\" (and ×)", !!we && we.mark === "✓On the list" && we.note === "1 we already have · Review ×", JSON.stringify(we));
     await clickToastAction(); await sleep(800);
     let sh = await sheet();
@@ -259,7 +259,7 @@ const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add")
     check("G + H waiting → the bulk card, \"2 meals ready to shop for\"", bk?.sub === "2 meals ready to shop for", JSON.stringify(bk));
     await p.click(".plan-bulk");
     t = await waitToast(/^Added/, 9000);
-    check("bulk: \"Added 2 · skipped 2 we have\" (Butter, Sugar — one each) with Review", t?.text === "Added 2 · skipped 2 we have" && t.action === "Review", JSON.stringify(t));
+    check("bulk: \"Added 2 · 2 we already have\" (Butter, Sugar — one each) with Review", t?.text === "Added 2 · 2 we already have" && t.action === "Review", JSON.stringify(t));
     let wg = await weekCard(G), wh = await weekCard(H);
     const notes = { g: wg?.note, h: wh?.note };
     await p.screenshot({ path: SHOTS + "/week-notes.png" });
@@ -284,7 +284,7 @@ const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add")
     await sleep(2500);
     const wf = await weekCard(F);
     rows = await listRows();
-    check("all on hand: nothing added; \"✓ Everything's in\" with Cooked it; toast \"Added 0 · skipped 1 we have\"", JSON.stringify(rows) === JSON.stringify(before) && !!wf && wf.mark === "✓Everything's in" && wf.buttons.join() === "Cooked it" && t?.text === "Added 0 · skipped 1 we have", JSON.stringify({ wf, t }));
+    check("all on hand: nothing added; \"✓ Everything's in\" with Cooked it; toast \"We already have all 1\" + Review", JSON.stringify(rows) === JSON.stringify(before) && !!wf && wf.mark === "✓Everything's in" && wf.buttons.join() === "Cooked it" && t?.text === "We already have all 1" && t.action === "Review", JSON.stringify({ wf, t }));
   } catch (e) {
     check("the walk ran to the end", false, e.message);
   } finally {

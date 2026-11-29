@@ -3645,9 +3645,15 @@ export function RecipeView({ meal, state, members, cookCount, lastCookedAt, cook
   // come off Shop as they do from the board). No toast on Remove, as on the board: the view
   // moving to "+ Add to This Week" / "+ Plan again" is the feedback and the undo (B4).
   // A meal with any cook reads "+ Plan again" off This Week, whether or not this load cooked it (A5).
-  const block = recipeBlockFor(state, { cookedBefore: (cookCount || 0) > 0 || !!lastCookedAt });
+  const block0 = recipeBlockFor(state, { cookedBefore: (cookCount || 0) > 0 || !!lastCookedAt });
+  // One add: a planned meal with no ingredients reads as its card does — "No ingredients yet" + "Add ingredients"
+  // (the recipe editor), never Cooked it as its main action here.
+  const noIngr = ONE_ADD_ENABLED && !!state?.planned && !state?.canAdd && !state?.ready && !state?.cooked;
+  const block = noIngr ? { ...block0, soft: NO_INGREDIENTS_LINE, action: "addIngredients" } : block0;
   let plan;
-  if (block.action === "add") {
+  if (block.action === "addIngredients") {
+    plan = <button type="button" className="rv-plan add" disabled={busy} onClick={() => { if (!busy) onEdit(meal); }}>Add ingredients</button>;
+  } else if (block.action === "add") {
     plan = <button type="button" className="rv-plan add" disabled={busy} onClick={() => { if (!busy) onPlan(meal.id); }}>+ Add to This Week</button>;
   } else if (block.action === "cooked") {
     // A5 revision: every pill acts. Cooked offers + Plan again through the same

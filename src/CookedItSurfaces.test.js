@@ -69,7 +69,8 @@ describe("C2: where Cooked it is offered, per surface", () => {
     ["C1 · everything in the cart, not wrapped up",      MEAL, { total: 3, bought: 3 },                 0, 0, 0, 0],
     // One add: a Ready card shows "Everything's in" with Cooked it beside it (the same counts as before).
     ["C · Ready (wrapped up)",                           MEAL, { readyAt: "2026-10-19T12:00:00Z" },     1, 0, 1, 1],
-    ["C · nothing to shop for",                          EMPTY, {},                                     0, 1, 1, 1],
+    // One add: the recipe view's no-ingredients state reads as its card — Add ingredients, not Cooked it (⋯ keeps it).
+    ["C · nothing to shop for",                          EMPTY, {},                                     0, 1, 1, ONE_ADD_ENABLED ? 0 : 1],
     ["D · cooked this load",                             MEAL, { cooked: true },                        0, 0, 0, 0],
   ])("%s", (_, m, o, card, menu, deckN, rv) => {
     const inp = inputs(m, o);
@@ -99,7 +100,7 @@ describe("C1: everything in the cart nudges to wrap up, in the same words on bot
       [MEAL, { total: 3, bought: 1 }, "2 left to buy · See list →", "1 of 3 in cart"],
       [MEAL, { total: 3, bought: 3 }, "Wrap up →", "3 of 3 in cart"],
       [MEAL, { readyAt: "x" }, "Cooked it", "Everything's in — go cook"],
-      [EMPTY, {}, "Cooked it", "Nothing to shop for"],
+      [EMPTY, {}, ONE_ADD_ENABLED ? "Add ingredients" : "Cooked it", "Nothing to shop for"],
       [MEAL, { cooked: true }, "+ Plan again", ""],
     ];
     for (const [m, o, main, line] of rows) {

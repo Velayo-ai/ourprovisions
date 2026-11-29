@@ -693,9 +693,10 @@ describe("plan, then add: the bulk card, the skipped-items toast, the review, th
     // the subtitle's own "add to the list →" link steps aside for the card (flag on)
     expect(APP).toContain("{boardSubtitle.link > 0 && !ONE_ADD_ENABLED && (isSignedIn ? (");
   });
-  test("skipped on-hand items are never silent: \"Added N\" / \"Added N · skipped M we have\" + Review", () => {
+  test("skipped on-hand items are never silent: \"Added N · M we already have\" / \"We already have all M\" + Review", () => {
     expect(oa.addedSkippedToast(5, 0)).toBe("Added 5");
-    expect(oa.addedSkippedToast(3, 2)).toBe("Added 3 · skipped 2 we have");
+    expect(oa.addedSkippedToast(3, 2)).toBe("Added 3 · 2 we already have");
+    expect(oa.addedSkippedToast(0, 4)).toBe("We already have all 4");
     expect(oa.skippedLine(2)).toBe("2 we already have");
     // one meal: no question first; bulk: one combined review over every meal it added
     expect(APP).toContain('showToast(addedSkippedToast(count || 0, skipped), skipped > 0 ? { label: "Review", onClick: () => openOnHandReview([mealId]) } : null);');
@@ -774,5 +775,28 @@ describe("plan, then add: the bulk card, the skipped-items toast, the review, th
     } else {
       expect(html).toContain("Nothing to shop for");
     }
+  });
+});
+
+describe("the recipe view: a planned meal with no ingredients reads as its card (flag on)", () => {
+  test("\"No ingredients yet\" + \"Add ingredients\" (the recipe editor); flag off: Nothing to shop for + Cooked it", () => {
+    const React = require("react");
+    const { renderToStaticMarkup } = require("react-dom/server");
+    const { ONE_ADD_ENABLED } = require("./featureFlags");
+    const { RecipeView } = require("../App");
+    const { boardCardState } = require("./boardState");
+    const meal = { id: "m", name: "Pizza", kind: "meal", meal_ingredients: [], instructions: "", occasion: [] };
+    const state = boardCardState(meal, { placements: { m: { sortOrder: 0 } }, rows: {}, mealById: {}, cookedIds: new Set() });
+    const html = renderToStaticMarkup(React.createElement(RecipeView, { meal, state, members: [], cookCount: 0, lastCookedAt: null, cookRows: null, links: null, tagsReady: false,
+      addedThisPlan: false, viewerUserId: null, busy: false, onClose: () => {}, onEdit: () => {}, onPlan: () => {}, onAddToShop: () => {}, onCooked: () => {}, onRemove: () => {}, onSeeList: () => {} }));
+    if (ONE_ADD_ENABLED) {
+      expect(html).toContain('<span class="rv-status-soft">No ingredients yet</span>');
+      expect(html).toContain('<button type="button" class="rv-plan add">Add ingredients</button>');
+      expect(html).not.toContain(">Cooked it</button>");
+    } else {
+      expect(html).toContain("Nothing to shop for");
+      expect(html).toContain(">Cooked it</button>");
+    }
+    expect(APP).toContain('plan = <button type="button" className="rv-plan add" disabled={busy} onClick={() => { if (!busy) onEdit(meal); }}>Add ingredients</button>;');
   });
 });
