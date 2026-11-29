@@ -61,7 +61,7 @@ import { clearCheckStorage } from './lib/checkQueue';
 import { shelfCatalog } from './lib/askCreate';
 import { MoreAsksSheet } from './components/MoreAsksSheet';
 import ShopCheckbox from './components/ShopCheckbox';
-import { CHECK_HOLD_MS, undoAllIds, undoSettling } from './lib/shopCheck';
+import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD } from './lib/shopCheck';
 import { useCheckUndos } from './hooks/useCheckUndos';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
 import { useLandscapePhone, isTextEntry, LANDSCAPE_PHONE_QUERY, LANDSCAPE_ELIGIBLE_CLASS, LANDSCAPE_MAX_HEIGHT } from './hooks/useLandscapePhone';
@@ -7877,7 +7877,8 @@ function ProvisionsApp({ scrollRootRef }) {
   // "✓ {n} items in cart · Undo all" with ONE UNDO_MS timer that restarts on every new check, and the
   // whole group drops when it runs out. The rules are pure (lib/shopCheck); the clocks live in
   // hooks/useCheckUndos, which mirrors the stack in a ref so a burst of taps reads the latest one.
-  const { undos: checkUndos, offer: offerCheckUndo, dismiss: dismissCheckUndo, current: currentCheckUndos } = useCheckUndos();
+  // One add: one toast — a second check folds it ("✓ N checked · Undo all"), each further check restarts its timer.
+  const { undos: checkUndos, offer: offerCheckUndo, dismiss: dismissCheckUndo, current: currentCheckUndos } = useCheckUndos(undefined, ONE_ADD_ENABLED ? UNDO_CAP_ONE_ADD : undefined);
   const [storePromptOpen, setStorePromptOpen] = useState(false);
   const [storePromptSkippedFor, setStorePromptSkippedFor] = useState(null);
   const [storeSaving, setStoreSaving] = useState(false);
@@ -10365,7 +10366,7 @@ function ProvisionsApp({ scrollRootRef }) {
             is plain text, the Undo button opts into pointer events. */}
         {view === "list" && (checkUndos.folded ? (
           <div key="check-undo-group" className="check-undo check-undo-group" role="status">
-            <span className="check-undo-text">✓ {checkUndos.entries.length} {checkUndos.entries.length === 1 ? "item" : "items"} in cart</span>
+            <span className="check-undo-text">{ONE_ADD_ENABLED ? `✓ ${checkUndos.entries.length} checked` : `✓ ${checkUndos.entries.length} ${checkUndos.entries.length === 1 ? "item" : "items"} in cart`}</span>
             <span className="check-undo-sep" aria-hidden="true">·</span>
             <button type="button" className="check-undo-btn op-chrome" onClick={undoAllChecks}>Undo all</button>
           </div>

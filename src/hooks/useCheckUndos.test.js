@@ -62,3 +62,26 @@ test("current() reads the live stack between renders (the burst path)", () => {
   expect(result.current.current().entries.map((u) => u.id)).toEqual(["a", "b", "c", "d"]);
   expect(result.current.undos.folded).toBe(true);
 });
+
+// One add (2026-11-28): cap 1 — one check-off toast, never a stack.
+test("cap 1: one check is one toast; the second folds them into ONE group, its timer restarting on each check", () => {
+  const { UNDO_CAP_ONE_ADD } = require("../lib/shopCheck");
+  expect(UNDO_CAP_ONE_ADD).toBe(1);
+  const { result } = renderHook(() => useCheckUndos(UNDO_MS, UNDO_CAP_ONE_ADD));
+  check(result, "a");
+  expect([result.current.undos.folded, ids(result)]).toEqual([false, ["a"]]);
+  check(result, "b");
+  expect([result.current.undos.folded, ids(result)]).toEqual([true, ["a", "b"]]);
+  act(() => jest.advanceTimersByTime(UNDO_MS - 500));
+  check(result, "c");
+  act(() => jest.advanceTimersByTime(UNDO_MS - 500));
+  expect(ids(result)).toEqual(["a", "b", "c"]);   // restarted by c
+  act(() => jest.advanceTimersByTime(600));
+  expect(ids(result)).toEqual([]);
+});
+test("one add: the folded toast reads \"✓ N checked · Undo all\"; never more than one toast (cap 1)", () => {
+  const fs = require("fs");
+  const APP = fs.readFileSync(require("path").join(__dirname, "..", "App.js"), "utf8");
+  expect(APP).toContain("useCheckUndos(undefined, ONE_ADD_ENABLED ? UNDO_CAP_ONE_ADD : undefined);");
+  expect(APP).toContain("{ONE_ADD_ENABLED ? `✓ ${checkUndos.entries.length} checked` : `✓ ${checkUndos.entries.length} ${checkUndos.entries.length === 1 ? \"item\" : \"items\"} in cart`}");
+});

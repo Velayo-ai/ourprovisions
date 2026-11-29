@@ -9,7 +9,8 @@ import { UNDO_MS, EMPTY_UNDO, pushUndo, dropUndo, expireUndo, expireGroup } from
 // The state is mirrored in a ref, so a timer or a fast burst of taps always reads the latest stack.
 // offer(id, name) on a check's tap; dismiss(id) when that id leaves (Undo, a tap during the hold, a
 // failed write). Returns { undos, offer, dismiss, current } — current() reads the live stack.
-export function useCheckUndos(ms = UNDO_MS) {
+// cap: how many separate toasts before they fold (one add: 1 — never more than one toast).
+export function useCheckUndos(ms = UNDO_MS, cap = undefined) {
   const [undos, setUndos] = useState(EMPTY_UNDO);
   const ref = useRef(EMPTY_UNDO);
   const rowTimers = useRef({});
@@ -48,7 +49,7 @@ export function useCheckUndos(ms = UNDO_MS) {
     clearTimeout(rowTimers.current[id]);
     delete rowTimers.current[id];
     const key = ++keyRef.current;
-    const next = pushUndo(ref.current, { id, name, key });
+    const next = pushUndo(ref.current, { id, name, key }, cap);
     commit(next);
     if (!next.folded) {
       rowTimers.current[id] = setTimeout(() => {
@@ -56,7 +57,7 @@ export function useCheckUndos(ms = UNDO_MS) {
         commit(expireUndo(ref.current, id, key));
       }, ms);
     }
-  }, [commit, ms]);
+  }, [commit, ms, cap]);
 
   const current = useCallback(() => ref.current, []);
   return { undos, offer, dismiss, current };
