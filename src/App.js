@@ -63,7 +63,7 @@ import { MoreAsksSheet } from './components/MoreAsksSheet';
 import ShopCheckbox from './components/ShopCheckbox';
 import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD, motionTap } from './lib/shopCheck';
 import { useCheckUndos } from './hooks/useCheckUndos';
-import { listDiff, sinceRead, sinceWrite, slimRows, firstName, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
+import { listDiff, sinceRead, sinceWrite, slimRows, firstName, othersRemovals, removedLine, ghostRemover, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
 import { useLandscapePhone, isTextEntry, LANDSCAPE_PHONE_QUERY, LANDSCAPE_ELIGIBLE_CLASS, LANDSCAPE_MAX_HEIGHT } from './hooks/useLandscapePhone';
 import { landscapeItems, staplesAddedLine } from './lib/landscapeStaples';
@@ -6268,7 +6268,7 @@ function ProvisionsApp({ scrollRootRef }) {
     updateHouseholdBanner,
     addMealPhoto, uploadMealPhoto, saveMealPhoto, setPhotoKind, removeMealPhoto, fetchMealPhotos, rateCook, fetchCookRatings, cookIdsByMeal,
     giveMeal, copyGiftPhoto, revokeMealGifts, fetchMealGifts, previewMealGift, recordMealGiftReceipt, acceptGiftPhoto,
-    asks, asksLoaded, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, landAskPicks, itemPhotos, setItemPhoto,
+    asks, asksLoaded, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, fetchListRemovals, landAskPicks, itemPhotos, setItemPhoto,
     supabase,
     _supabase,
     _household,
@@ -7029,13 +7029,14 @@ function ProvisionsApp({ scrollRootRef }) {
   }, []);
   useEffect(() => () => clearTimeout(arriveTimerRef.current), []);
   // ONE ADD — CHANGES BY OTHERS, IN PLACE (lib/othersChanges). While the List is open, each read is compared with
-  // the last: another member's new rows glow with "Added by {name}" (ARRIVAL_LABEL_MS); rows someone else took
-  // off fade as struck-through ghosts (GHOST_MS, "Removed" — removals don't record who). Opening the List after
-  // others changed it: one dismissible line, "Since you were here: …", against this phone's snapshot.
+  // the last: another member's new rows glow with "Added by {name}" (ARRIVAL_LABEL_MS); a row another member took
+  // off fades as a struck-through ghost, "{name} removed this" (GHOST_MS) — the remover from 090's deleted_by
+  // (get_list_removals), by person: my own removal on any device, or one with no name, leaves no ghost. Arriving on
+  // the List: other people's removals since this phone last showed it, as one dismissible line (removedNote).
   const ghostRow = (g) => (
     <div key={`ghost-${g.catalogItemId}`} className="list-item op-ghost">
       <span className="op-ghost-name op-name">{g.name}</span>
-      <span className="op-ghost-by">Removed</span>
+      <span className="op-ghost-by op-name">{firstNameOf(g.by) || "Someone"} removed this</span>
     </div>
   );
   const firstNameOf = useCallback((uid) => firstName(householdMembers.find((m) => m.user_id === uid)?.users?.full_name), [householdMembers]);
@@ -7056,18 +7057,31 @@ function ProvisionsApp({ scrollRootRef }) {
     const now = Date.now();
     const { added, removed } = listDiff(prev.rows, rows, { me: _internalUserId?.current || null, mine: mineSince(now - 60000) });
     if (!added.length && !removed.length) return;
-    if (added.length) glowArrivals(added.map((r) => r.catalogItemId));
-    setOthersFx((fx) => {
-      const arrivals = { ...fx.arrivals };
-      added.forEach((r) => { arrivals[r.catalogItemId] = r.addedBy; });
-      return { arrivals, ghosts: [...fx.ghosts.filter((g) => !removed.some((r) => r.catalogItemId === g.catalogItemId)), ...removed.map((r) => ({ ...r, at: now }))] };
-    });
-    if (added.length) othersTimers.current.push(setTimeout(() => setOthersFx((fx) => {
-      const arrivals = { ...fx.arrivals };
-      added.forEach((r) => { delete arrivals[r.catalogItemId]; });
-      return { ...fx, arrivals };
-    }), ARRIVAL_LABEL_MS));
-    if (removed.length) othersTimers.current.push(setTimeout(() => setOthersFx((fx) => ({ ...fx, ghosts: fx.ghosts.filter((g) => g.at !== now) })), GHOST_MS));
+    if (added.length) {
+      glowArrivals(added.map((r) => r.catalogItemId));
+      setOthersFx((fx) => {
+        const arrivals = { ...fx.arrivals };
+        added.forEach((r) => { arrivals[r.catalogItemId] = r.addedBy; });
+        return { ...fx, arrivals };
+      });
+      othersTimers.current.push(setTimeout(() => setOthersFx((fx) => {
+        const arrivals = { ...fx.arrivals };
+        added.forEach((r) => { delete arrivals[r.catalogItemId]; });
+        return { ...fx, arrivals };
+      }), ARRIVAL_LABEL_MS));
+    }
+    // A removal names its remover before it's drawn (deleted_by, read once for this batch): someone else's → a
+    // ghost; mine on another phone, unnamed, or a failed read → it simply leaves.
+    if (removed.length) {
+      fetchListRemovals(now - 10 * 60000).then((rs) => {
+        if (!rs || othersPrevRef.current.hh !== hh) return;
+        const me = _internalUserId?.current || null;
+        const ghosts = removed.map((r) => ({ ...r, by: ghostRemover(rs, r.catalogItemId, me), at: Date.now() })).filter((g) => g.by);
+        if (!ghosts.length) return;
+        setOthersFx((fx) => ({ ...fx, ghosts: [...fx.ghosts.filter((g) => !ghosts.some((x) => x.catalogItemId === g.catalogItemId)), ...ghosts] }));
+        othersTimers.current.push(setTimeout(() => setOthersFx((fx) => ({ ...fx, ghosts: fx.ghosts.filter((g) => !ghosts.includes(g)) })), GHOST_MS));
+      });
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listRows, householdReady, household?.id]);
   // A ghost is never drawn over a live row (the same item added back): it steps aside at once.
@@ -7080,12 +7094,17 @@ function ProvisionsApp({ scrollRootRef }) {
   const listRowsLatestRef = useRef(listRows);
   listRowsLatestRef.current = listRows;
   useEffect(() => () => clearTimeout(sinceStateRef.current.timer), []);
+  // The arrival line (090): other people's removals since this phone last showed the List — rows it had shown, still
+  // off — "{name} removed {item}" / "{name} removed 3 · see". Read once per arrival; gone on Dismiss or on leaving.
+  const [removedNote, setRemovedNote] = useState(null);   // null | { rows, open }
+  const removedNoteText = useMemo(() => (removedNote ? removedLine(removedNote.rows, firstNameOf) : null), [removedNote, firstNameOf]);
   useEffect(() => {
     if (!ONE_ADD_ENABLED) return;
     const hh = household?.id;
-    if (view !== "list") { clearTimeout(sinceStateRef.current.timer); sinceStateRef.current = { hh: null, snap: null, reads: 0, at: 0, locked: true }; return; }
+    if (view !== "list") { clearTimeout(sinceStateRef.current.timer); sinceStateRef.current = { hh: null, snap: null, reads: 0, at: 0, locked: true }; setRemovedNote(null); return; }
     if (!hh || !householdReady) return;
     if (sinceStateRef.current.hh !== hh) {
+      setRemovedNote(null);
       // An idle read changes nothing on screen (no new rows), so the window also closes on a timer: SINCE_SETTLE_MS
       // covers the first read after arriving (the list polls every 2 s); a later change is in-place (glow / ghost).
       // No snapshot (this phone's first look at this List): nothing to compare, so no window — a live add is in-place
@@ -7098,6 +7117,16 @@ function ProvisionsApp({ scrollRootRef }) {
         sinceWrite(oaStorage(), hh, { at: Date.now(), rows: slimRows(listRowsLatestRef.current) });
       }, SINCE_SETTLE_MS);
       sinceStateRef.current = st0;
+      if (!st0.locked) {
+        const since = snap0.at || 0;
+        const seen = new Set(snap0.rows.filter((r) => r.status !== "bought").map((r) => r.catalogItemId));
+        fetchListRemovals(since).then((rs) => {
+          if (!rs || sinceStateRef.current !== st0) return;
+          const rows = othersRemovals(rs, { me: _internalUserId?.current || null, seen,
+            live: new Set(listRowsLatestRef.current.map((r) => r.catalogItemId)), mine: mineSince(since) });
+          setRemovedNote(rows.length ? { rows, open: false } : null);
+        });
+      }
     }
     const st = sinceStateRef.current;
     if (!st.locked) {
@@ -11897,6 +11926,12 @@ function ProvisionsApp({ scrollRootRef }) {
         .list-item.op-ghost { display: flex; align-items: center; gap: 10px; animation: opGhost 3s ease-in both; pointer-events: none; }
         .op-ghost-name { flex: 1; min-width: 0; font-family: 'Lato', sans-serif; font-size: calc(16px * var(--op-text-scale)); color: #8a7a60; text-decoration: line-through; }
         .op-ghost-by { font: italic calc(13px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60; }
+        /* The arrival line (090): other people's removals since this phone last showed the List; one line, dismissible. */
+        .op-since { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 12px; padding: 8px 6px 8px 12px; border-radius: 10px; background: #F1E7D8; border: 1px solid #E3D2B5; }
+        .op-since-line { flex: 1; min-width: 0; padding: 4px 0; font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #2C1A0E; }
+        .op-since-see { border: none; background: transparent; padding: 0 2px; font: inherit; color: #0A776D; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+        .op-since-x { flex: none; width: 32px; height: 32px; border: none; background: transparent; color: #8a7a60; font: 300 1.15rem 'Lato', sans-serif; cursor: pointer; }
+        .op-since-details { flex-basis: 100%; margin: 0; padding: 0 0 2px 16px; font: calc(13.5px * var(--op-text-scale)) 'Lato', sans-serif; color: #5c4a36; }
         .tray-by { flex: none; font: 700 calc(12.5px * var(--op-text-scale)) 'Lato', sans-serif; color: #0A776D; white-space: nowrap; }
         .board-card.op-arrive { animation: opArriveCard 1.2s ease-out both; }
         .tray-body .shop-row-in { animation-name: opRowInDown; }
@@ -13956,6 +13991,16 @@ function ProvisionsApp({ scrollRootRef }) {
                     <HeaderAction verb="add" label="Add something" onClick={() => openPicker("list_add")} />
                   </div>
                 </div>
+                {ONE_ADD_ENABLED && removedNoteText && (
+                  <div className="op-since" role="status">
+                    <span className="op-since-line op-name">
+                      {removedNoteText.line}
+                      {removedNoteText.see && <> · <button type="button" className="op-since-see" aria-expanded={!!removedNote.open} onClick={() => setRemovedNote((x) => x && { ...x, open: !x.open })}>see</button></>}
+                    </span>
+                    <button type="button" className="op-since-x" aria-label="Dismiss" onClick={() => setRemovedNote(null)}>×</button>
+                    {removedNote.open && <ul className="op-since-details op-name">{removedNoteText.details.map((d) => <li key={d}>{d}</li>)}</ul>}
+                  </div>
+                )}
                 {checkedCount === totalItems && totalItems > 0 && !shopCheckSettling && (() => {
                   /* All done (mockup_shop_all_done.html) — the one earned moment on
                      Shop; typography does the celebrating. States 1 and 2 built:

@@ -1865,6 +1865,25 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     return data?.deleted_by || null;
   }, []);
 
+  // Who took rows off the list (090 list_items.deleted_by, stamped by its trigger on every removal path), for the
+  // one-add List: a live ghost names the remover, the arrival line says who removed what since this phone last
+  // showed the List. get_list_removals(household, since) → removed rows still removed, newest first. Resolves to
+  // [{ catalogItemId, name, category, deletedBy, deletedAt }] (deletedBy null: removed before 090 / no JWT user), or
+  // null when the read failed — the caller then shows nothing. One add only: a flag-off build never calls it.
+  const fetchListRemovals = useCallback(async (sinceMs) => {
+    if (!ONE_ADD_ENABLED) return null;
+    const db = supabaseRef.current;
+    const hh = householdRef.current;
+    if (!db || !hh) return null;
+    const { data, error: err } = await db.rpc("get_list_removals", {
+      p_household_id: hh.id,
+      p_since: sinceMs ? new Date(sinceMs).toISOString() : null,
+    });
+    if (err) { console.warn("[list] removals read failed (non-fatal):", err.code); return null; }
+    if (householdRef.current?.id !== hh.id) return null;   // switched places while it was in flight
+    return (data || []).map((r) => ({ catalogItemId: r.catalog_item_id, name: r.name, category: r.category, deletedBy: r.deleted_by || null, deletedAt: r.deleted_at }));
+  }, []);
+
   // ─────────────────────────────────────────────────────────────
   // SHELF PHOTOS (077 household_item_photos + the item-photos bucket; A23; SPEC_ask_slice2 C3b.2).
   // One live photo per (household, item), reused by every ask that shelves that item.
@@ -5248,7 +5267,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     asksLoaded: !!household?.id && asksLoadedFor === household.id,
     adjustQty, removeItem, updatePrice, toggleChecked, clearAll, updateBudgetGoal,
     queuedChecks: shown.queuedChecks, queuedWrap, needsSignal, clearNeedsSignal,
-    landAskPicks, asks, fetchAsks, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, itemPhotos, setItemPhoto,
+    landAskPicks, asks, fetchAsks, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, fetchListRemovals, itemPhotos, setItemPhoto,
     hideItem, deleteItem, removeFromList, createInvite, acceptInvite, restoreHiddenByCategory, unhideItem, toggleStaple, renameItem, setItemCategory, refreshCatalog,
     createHousehold, renameHousehold, refreshMembers,
     referralCode, joinHouseholdByCode, discardUnclaimedHousehold,

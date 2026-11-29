@@ -1,13 +1,15 @@
-// CHANGES BY OTHERS, IN PLACE (one add, 2026-11-28) — never a toast per change.
-//   While the List is open: rows another member adds arrive with the glow and "Added by {name}"; rows someone else
-//   removes fade to a struck-through ghost ("Removed" — removals don't record who: list_items has no deleted_by and
-//   list_item_events logs checks only; naming the remover needs a migration); their check-offs show checked, with
-//   their name in the In cart tray.
-//   Opening the List after others changed it: ONE dismissible line at the top, "Since you were here: {name} added N ·
-//   removed {item}" (a tap shows the details), from a per-household snapshot of the list this phone last showed.
-// "Others" = not this person: added_by ≠ me (any of my phones is me). A removal is someone else's unless this phone
-// made it (`mine`: the catalog ids this phone's own writes took off the list). A row that was in the cart (bought)
-// and is gone was wrapped up, not removed.
+// CHANGES BY OTHERS, IN PLACE (one add, 2026-11-28; removals by person, 090 deleted_by, 2026-11-29) — never a toast
+// per change.
+//   While the List is open: rows another member adds arrive with the glow and "Added by {name}"; a row another member
+//   takes off fades to a struck-through ghost, "{name} removed this" (list_items.deleted_by, stamped by 090's trigger
+//   on every removal path); their check-offs show checked, with their name in the In cart tray.
+//   Arriving on the List: adds by others since this phone last showed it arrive in place (glow, "Added by", "New");
+//   other people's removals of rows it showed get ONE dismissible line, "{name} removed {item}" ("{name} removed 3 ·
+//   see" for several).
+// "Others" = not this person, by PERSON, not device: added_by ≠ me, deleted_by ≠ me — a member's own removal on any
+// of their phones leaves no ghost and no line. A removal with deleted_by null (before 090, or no JWT user) shows
+// nothing. `mine` (the catalog ids this phone's own writes took off) still answers at once, before the read. A row
+// that was in the cart (bought) and is gone was wrapped up, not removed.
 
 export const ARRIVAL_LABEL_MS = 4000;   // "Added by {name}" beside an arriving row
 export const GHOST_MS = 3000;           // the struck-through ghost of a removed row
@@ -33,25 +35,43 @@ export function listDiff(prev, next, { me = null, mine = new Set() } = {}) {
 
 export const firstName = (full) => String(full || "").trim().split(/\s+/)[0] || "";
 
-const joinItems = (names) => (names.length <= 2 ? names.join(" and ") : `${names[0]} + ${names.length - 1}`);
-
-// "Since you were here: Paige added 3 · removed Milk" — added grouped by person (in the order they appear), removed
-// with no name. nameOf(userId) → a first name ("" → "Someone").
-export function sinceLine({ added = [], removed = [] } = {}, nameOf = () => "") {
-  const parts = [];
-  const byPerson = new Map();
-  for (const r of added) byPerson.set(r.addedBy, (byPerson.get(r.addedBy) || 0) + 1);
-  for (const [uid, n] of byPerson) parts.push(`${nameOf(uid) || "Someone"} added ${n}`);
-  if (removed.length) parts.push(`removed ${joinItems(removed.map((r) => r.name))}`);
-  return parts.length ? `Since you were here: ${parts.join(" · ")}` : null;
-}
-// The details under the line: one per person who added (their items by name), then what was removed.
-export function sinceDetails({ added = [], removed = [] } = {}, nameOf = () => "") {
-  const byPerson = new Map();
-  for (const r of added) { const k = r.addedBy; if (!byPerson.has(k)) byPerson.set(k, []); byPerson.get(k).push(r.name); }
-  const out = [...byPerson].map(([uid, names]) => `${nameOf(uid) || "Someone"} added ${names.join(", ")}`);
-  if (removed.length) out.push(`Removed ${removed.map((r) => r.name).join(", ")}`);
+// The removals worth saying to this member (get_list_removals rows, newest first): someone else's (deletedBy set and
+// not me), of a row this phone had shown (`seen`), not back on the List now (`live`), not taken off by this phone
+// (`mine`). One per item.
+export function othersRemovals(removals, { me = null, seen = new Set(), live = new Set(), mine = new Set() } = {}) {
+  const out = [];
+  const ids = new Set();
+  for (const r of removals || []) {
+    const id = r.catalogItemId;
+    if (!r.deletedBy || r.deletedBy === me || !seen.has(id) || live.has(id) || mine.has(id) || ids.has(id)) continue;
+    ids.add(id);
+    out.push(r);
+  }
   return out;
+}
+// The arrival line: per remover, in the order of their latest removal — one item names it, several count them —
+// "Paige removed Milk", "Paige removed 3", joined " · ". `see` when a count hides names; `details` lists them per
+// person. nameOf(userId) → a first name ("" → "Someone"). null when there is nothing to say.
+export function removedLine(rows, nameOf = () => "") {
+  const by = new Map();
+  for (const r of rows || []) { if (!by.has(r.deletedBy)) by.set(r.deletedBy, []); by.get(r.deletedBy).push(r.name); }
+  if (!by.size) return null;
+  const parts = [];
+  const details = [];
+  let see = false;
+  for (const [uid, names] of by) {
+    const who = nameOf(uid) || "Someone";
+    parts.push(names.length === 1 ? `${who} removed ${names[0]}` : `${who} removed ${names.length}`);
+    if (names.length > 1) see = true;
+    details.push(`${who}: ${names.join(", ")}`);
+  }
+  return { line: parts.join(" · "), see, details };
+}
+// The live ghost: the remover, when it's someone else; null (no ghost) for my own removal on any device, a removal
+// the read doesn't have, or one with no name (deletedBy null).
+export function ghostRemover(removals, catalogItemId, me = null) {
+  const r = (removals || []).find((x) => x.catalogItemId === catalogItemId);
+  return r && r.deletedBy && r.deletedBy !== me ? r.deletedBy : null;
 }
 
 // The snapshot: { [householdId]: { at, rows: [{ catalogItemId, name, category, status, addedBy }], mine: [ids] } }.

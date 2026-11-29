@@ -1,16 +1,21 @@
-// CHANGES BY OTHERS, IN PLACE (one add, 2026-11-28) — two sessions on the dev DB.
-//   ACTOR    the harness tab (the test account) makes real changes through the app: adds, a removal, a check-off.
+// CHANGES BY OTHERS, IN PLACE (one add, 2026-11-28; removals by person, 090 deleted_by, 2026-11-29) — two sessions
+// on the dev DB.
+//   ACTOR    the harness tab (the test account) makes real changes through the app: adds, removals, a check-off.
 //   OBSERVER a second window of the app, on the List (A–Z), as "another phone". The test house has one member, so
 //            the observer's READS are rewritten for the walk's own items to come from a second member, "Paige Test":
-//            the list RPC's added_by, the member list + profiles, and the check events' user_id. No write is faked.
+//            the list RPC's added_by, get_list_removals' deleted_by (090), the member list + profiles, and the check
+//            events' user_id. No write is faked. A removal NOT rewritten keeps deleted_by = the test account, i.e. the
+//            observer's own removal on another device — by person, not device: it must say nothing.
 // Checks (on the observer, never a toast):
 //   arrival   Bananas (added by "Paige") arrives with the glow and "Added by Paige"
-//   ghost     Apples, taken off by the actor, fades as a struck-through ghost reading "Removed" (removals don't record
-//             who); the ghost is gone after ~3 s
+//   ghost     Apples, taken off as "Paige", fades as a struck-through ghost "Paige removed this"; gone after ~3 s
+//   own-dev   Milk, taken off by the observer's own account on the other window (a second device) → no ghost
 //   checked   Carrots, checked by "Paige", shows "✓ Paige" in the In cart tray
-//   since     the observer away (Home) while Eggs is added and Bananas removed → back on the List, Eggs arrives in
-//             place (the glow, "Added by Paige", a "New" tag that clears); no summary line, and nothing for Bananas
-//             (removals say nothing until deleted_by names the remover) — 2026-11-29
+//   since     the observer away (Home) while Eggs is added, and Bananas (Paige), Bread (own, other device) and Butter
+//             (deleted_by null: an older row) are removed → back on the List: Eggs arrives in place (glow, "Added by
+//             Paige", "New" that clears); ONE line "Paige removed Bananas" (nothing for Bread or Butter); Dismiss
+//             takes it away; coming back again, no line
+//   several   away again while Lemons, Onions and Garlic go (Paige) → "Paige removed 3 · see"; see lists all three
 //   own       the observer's own removal (its feeder's −) leaves no ghost
 // Tidy: the walk's items off the list (the app's own RPC), read back. Flag-on build, signed in; local or `remote`.
 const lib = require("../lib.js");
@@ -26,6 +31,9 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
 const FAKE = "00000000-0000-4000-8000-00000000fa4e";
 const FAKE_ADDED = new Set(["Bananas", "Eggs"]);
 const FAKE_CHECKED = new Set(["Carrots"]);
+const FAKE_REMOVED = new Set(["Apples", "Bananas", "Lemons", "Onions", "Garlic"]);   // removed "by Paige"
+const NULL_REMOVED = new Set(["Butter"]);                                             // deleted_by null (before 090)
+const ITEMS = ["Apples", "Carrots", "Milk", "Bread", "Butter", "Lemons", "Onions", "Garlic"];
 
 async function rewriteAsPaige(o) {
   const checkedIds = new Set();
@@ -35,7 +43,8 @@ async function rewriteAsPaige(o) {
     const kind = r.method() === "POST" && /\/rest\/v1\/rpc\/get_list_items_for_household/.test(u) ? "list"
       : r.method() === "GET" && /\/rest\/v1\/household_members\?/.test(u) ? "members"
       : r.method() === "POST" && /\/rest\/v1\/rpc\/get_household_member_profiles/.test(u) ? "profiles"
-      : r.method() === "GET" && /\/rest\/v1\/list_item_events\?/.test(u) ? "events" : null;
+      : r.method() === "GET" && /\/rest\/v1\/list_item_events\?/.test(u) ? "events"
+      : r.method() === "POST" && /\/rest\/v1\/rpc\/get_list_removals/.test(u) ? "removals" : null;
     if (!kind) return r.continue();
     try {
       const h = { ...r.headers() }; delete h["content-length"]; delete h.host;
@@ -46,6 +55,7 @@ async function rewriteAsPaige(o) {
         if (kind === "members") data = [...data, { id: "00000000-0000-4000-8000-00000000fa4f", user_id: FAKE, role: "member" }];
         if (kind === "profiles") data = [...data, { user_id: FAKE, full_name: "Paige Test", clerk_id: "user_harness_paige" }];
         if (kind === "events") data = data.map((e) => (checkedIds.has(e.list_item_id) ? { ...e, user_id: FAKE } : e));
+        if (kind === "removals") data = data.map((x) => (FAKE_REMOVED.has(x.name) ? { ...x, deleted_by: FAKE } : NULL_REMOVED.has(x.name) ? { ...x, deleted_by: null } : x));
       }
       r.respond({ status: res.status, contentType: "application/json", headers: { "access-control-allow-origin": new URL(BASE).origin, "access-control-allow-credentials": "true" }, body: JSON.stringify(data) });
     } catch (e) { r.continue().catch(() => {}); }
@@ -74,8 +84,8 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
   const HH = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`))[0]?.id;
   let o = null;
   try {
-    // set-up: the actor puts Apples and Carrots on the list (its own)
-    await addVia(p, "Apples"); await addVia(p, "Carrots");
+    // set-up: the actor puts the walk's items on the list (its own)
+    for (const n of ITEMS) await addVia(p, n);
     // the observer: a second window, on the List, A–Z
     const bc = await b.target().createCDPSession();
     const { targetId } = await bc.send("Target.createTarget", { url: "about:blank", newWindow: true });
@@ -92,7 +102,7 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
     await o.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(3000);
     await o.evaluate(() => [...document.querySelectorAll(".shop-seg button")].find((x) => x.textContent.trim() === "A–Z")?.click()); await sleep(800);
     const start = await o.evaluate(() => [...document.querySelectorAll(".list-item .li-name")].map((e) => e.firstChild?.textContent.trim()));
-    check("set-up: the observer's list shows Apples and Carrots", start.includes("Apples") && start.includes("Carrots"), JSON.stringify(start));
+    check("set-up: the observer's list shows the walk's items", ITEMS.every((n) => start.includes(n)), JSON.stringify(start));
 
     // ── arrival: Bananas, added by "Paige" ──
     await addVia(p, "Bananas");
@@ -102,9 +112,16 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
     // ── ghost: Apples, taken off by the actor ──
     await removeVia(p, "Apples");
     const gh = await waitFor(o, () => { const g = [...document.querySelectorAll(".list-item.op-ghost")].find((x) => x.querySelector(".op-ghost-name")?.textContent.trim() === "Apples"); return g ? { ok: true, by: g.querySelector(".op-ghost-by")?.textContent, struck: getComputedStyle(g.querySelector(".op-ghost-name")).textDecorationLine } : null; }, null, 9000);
-    check("a removal by someone else fades as a struck-through ghost reading \"Removed\"", !!gh?.ok && gh.by === "Removed" && /line-through/.test(gh.struck || ""), JSON.stringify(gh));
+    check("a removal by someone else fades as a struck-through ghost, \"Paige removed this\"", !!gh?.ok && gh.by === "Paige removed this" && /line-through/.test(gh.struck || ""), JSON.stringify(gh));
     await sleep(3400);
     check("… and the ghost is gone after ~3 s", !(await o.evaluate(() => [...document.querySelectorAll(".op-ghost")].length)));
+
+    // ── own-dev: Milk, taken off by the observer's own account on the other window (a second device) ──
+    await removeVia(p, "Milk");
+    const goneMilk = await waitFor(o, () => { const names = [...document.querySelectorAll(".list-item:not(.op-ghost) .li-name")].map((e) => e.firstChild?.textContent.trim()); return names.includes("Milk") ? null : { ok: true }; }, null, 9000);
+    let milkGhost = false; const t0 = Date.now();
+    while (Date.now() - t0 < 4000) { if (await o.evaluate(() => [...document.querySelectorAll(".op-ghost")].some((g) => g.textContent.includes("Milk")))) { milkGhost = true; break; } await sleep(150); }
+    check("the observer's own removal on another device (same person) leaves the List with no ghost", !!goneMilk?.ok && !milkGhost, JSON.stringify({ gone: !!goneMilk?.ok, ghost: milkGhost }));
 
     // ── checked: Carrots, by "Paige" ──
     await p.evaluate(() => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Carrots"); r?.querySelector(".shop-check")?.click(); });
@@ -115,20 +132,37 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
 
     // ── since you were here ──
     await o.evaluate(() => { location.hash = "#/home"; }); await sleep(1500);
-    await addVia(p, "Eggs"); await removeVia(p, "Bananas");
+    await addVia(p, "Eggs"); await removeVia(p, "Bananas"); await removeVia(p, "Bread"); await removeVia(p, "Butter");
     await sleep(4000);   // the observer's polls carry both while it's away
     await o.evaluate(() => { location.hash = "#/shop"; });
     // looked at straight away: the glow fades in ~1.2 s, the tags hold ARRIVAL_LABEL_MS (4 s)
     const seen = await waitFor(o, () => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Eggs"); return r ? { ok: r.classList.contains("op-arrive") && /Added by Paige/.test(r.querySelector(".op-by")?.textContent || "") && r.querySelector(".op-new")?.textContent === "New", glow: r.classList.contains("op-arrive"), by: r.querySelector(".op-by")?.textContent || null, isNew: r.querySelector(".op-new")?.textContent || null } : null; }, null, 3000);
     check("back on the List: Eggs (added while away) arrives in place — the glow, \"Added by Paige\", \"New\"", !!seen?.ok, JSON.stringify(seen));
-    const extras = await o.evaluate(() => ({ since: !!document.querySelector(".op-since"), toast: document.querySelector(".op-toast")?.textContent || null, ghosts: [...document.querySelectorAll(".op-ghost")].map((g) => g.textContent) }));
-    check("… no summary line, no toast, and nothing for Bananas (a removal while away says nothing yet)", !extras.since && !extras.toast && extras.ghosts.length === 0, JSON.stringify(extras));
+    const line = await waitFor(o, () => { const el = document.querySelector(".op-since .op-since-line"); return el ? { ok: true, text: el.textContent.trim(), see: !!document.querySelector(".op-since-see"), x: !!document.querySelector(".op-since-x") } : null; }, null, 6000);
+    check("… ONE line \"Paige removed Bananas\" — nothing for Bread (own, other device) or Butter (no name)", !!line?.ok && line.text === "Paige removed Bananas" && !line.see && line.x
+      && (await o.evaluate(() => document.querySelectorAll(".op-since").length)) === 1, JSON.stringify(line));
+    const extras = await o.evaluate(() => ({ toast: document.querySelector(".op-toast")?.textContent || null, ghosts: [...document.querySelectorAll(".op-ghost")].map((g) => g.textContent) }));
+    check("… no toast and no ghosts for removals made while away", !extras.toast && extras.ghosts.length === 0, JSON.stringify(extras));
+    await o.evaluate(() => document.querySelector(".op-since-x")?.click()); await sleep(400);
+    check("… Dismiss takes the line away", !(await o.$(".op-since")));
     await sleep(4600);
     const cleared = await o.evaluate(() => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Eggs"); return r ? { isNew: !!r.querySelector(".op-new"), glow: r.classList.contains("op-arrive") } : null; });
     check("… then the tag clears (shown the first time only)", !!cleared && !cleared.isNew && !cleared.glow, JSON.stringify(cleared));
     await o.evaluate(() => { location.hash = "#/home"; }); await sleep(1200); await o.evaluate(() => { location.hash = "#/shop"; }); await sleep(3500);
-    const again = await o.evaluate(() => [...document.querySelectorAll(".op-new")].length);
-    check("… and coming back again, it isn't New any more", again === 0, `New tags ${again}`);
+    const again = await o.evaluate(() => ({ isNew: [...document.querySelectorAll(".op-new")].length, line: document.querySelector(".op-since")?.textContent || null }));
+    check("… and coming back again, it isn't New any more, and there's no line", again.isNew === 0 && !again.line, JSON.stringify(again));
+
+    // ── several: away again while three go, "by Paige" ──
+    await o.evaluate(() => { location.hash = "#/home"; }); await sleep(1500);
+    for (const n of ["Lemons", "Onions", "Garlic"]) await removeVia(p, n);
+    await sleep(3000);
+    await o.evaluate(() => { location.hash = "#/shop"; });
+    const sev = await waitFor(o, () => { const el = document.querySelector(".op-since .op-since-line"); return el ? { ok: true, text: el.textContent.replace(/\s+/g, " ").trim(), see: document.querySelector(".op-since-see")?.textContent || null } : null; }, null, 6000);
+    check("several removed by one person → \"Paige removed 3 · see\"", !!sev?.ok && sev.text === "Paige removed 3 · see" && sev.see === "see", JSON.stringify(sev));
+    await o.evaluate(() => document.querySelector(".op-since-see")?.click()); await sleep(400);
+    const det = await o.evaluate(() => [...document.querySelectorAll(".op-since-details li")].map((li) => li.textContent.trim()));
+    const listed = (det[0] || "").replace(/^Paige: /, "").split(", ").sort();
+    check("… see lists them: \"Paige: Garlic, Lemons, Onions\" (any order)", det.length === 1 && /^Paige: /.test(det[0]) && JSON.stringify(listed) === JSON.stringify(["Garlic", "Lemons", "Onions"]), JSON.stringify(det));
 
     // ── own: the observer's own removal leaves no ghost ──
     await removeVia(o, "Eggs");
