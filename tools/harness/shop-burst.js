@@ -140,15 +140,19 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
   }
 
   // ── Burst 1: 3, then the fold, then a tap during the hold, then 6, then Undo all ──
+  // One add (2026-11-28/29): ONE check-off toast — the second check folds it into "✓ N checked · Undo all".
+  const ONE = await isOneAdd(page);
+  const grp = (n) => (ONE ? new RegExp(`^✓ ${n} checked`, "i") : new RegExp(`^✓ ${n} items in cart`, "i"));
   const names = [];
   for (let i = 0; i < 3; i++) { names.push(await checkNth(page, 0)); await sleep(350); }
   let t = await toasts(page);
   await shot(page, "burst-3");
-  check("3 checks → 3 separate toasts", t.length === 3 && t.every((x) => !x.group && /checked · Undo$/i.test(x.text)), JSON.stringify(t.map((x) => x.text)));
+  if (ONE) check("one add: 3 checks → ONE toast, \"✓ 3 checked · Undo all\"", t.length === 1 && t[0].group && /^✓ 3 checked · Undo all$/i.test(t[0].text), JSON.stringify(t.map((x) => x.text)));
+  else check("3 checks → 3 separate toasts", t.length === 3 && t.every((x) => !x.group && /checked · Undo$/i.test(x.text)), JSON.stringify(t.map((x) => x.text)));
   names.push(await checkNth(page, 0)); await sleep(350);
   t = await toasts(page);
   await shot(page, "burst-4");
-  check("the 4th check folds into one group, n = 4", t.length === 1 && t[0].group && /^✓ 4 items in cart · Undo all$/i.test(t[0].text), JSON.stringify(t.map((x) => x.text)));
+  check("the 4th check folds into one group, n = 4", t.length === 1 && t[0].group && grp(4).test(t[0].text) && /Undo all$/i.test(t[0].text), JSON.stringify(t.map((x) => x.text)));
   check("All done waits while the group is up", !(await allDone(page)));
   // A tap on a row still in its hold (the newest, still struck through in its aisle) takes it out.
   const tapped = await page.evaluate(() => {
@@ -157,7 +161,7 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
   });
   await sleep(400);
   t = await toasts(page);
-  check("a tap during the hold lowers n to 3 and the group stays folded", t.length === 1 && t[0].group && /^✓ 3 items in cart/i.test(t[0].text), `tapped ${JSON.stringify(tapped)} → ${JSON.stringify(t.map((x) => x.text))}`);
+  check("a tap during the hold lowers n to 3 and the group stays folded", t.length === 1 && t[0].group && grp(3).test(t[0].text), `tapped ${JSON.stringify(tapped)} → ${JSON.stringify(t.map((x) => x.text))}`);
   for (let i = 0; i < 3; i++) {
     const hit = await checkNth(page, 0); await sleep(350);
     const state = await page.evaluate(() => [...document.querySelectorAll('button.shop-check[role="checkbox"]')].map((b) => `${b.innerText.trim()}:${b.getAttribute("aria-checked")}`).join(" "));
@@ -165,7 +169,7 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
   }
   t = await toasts(page);
   await shot(page, "burst-6");
-  check("three more checks → n = 6", t.length === 1 && /^✓ 6 items in cart/i.test(t[0].text), JSON.stringify(t.map((x) => x.text)));
+  check("three more checks → n = 6", t.length === 1 && grp(6).test(t[0].text), JSON.stringify(t.map((x) => x.text)));
   const clipped = await page.evaluate(() => { const el = document.querySelector(".check-undo-group .check-undo-text"); return el ? el.scrollWidth > el.clientWidth : null; });
   check("the group's text is not cut off on a phone-width screen", clipped === false, `clipped=${clipped}`);
   const before = await unchecked(page);
@@ -182,7 +186,7 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
   await checkNth(page, 0);                                 // restarts the group's clock
   await sleep(3500);                                       // 7s after the 4th check, 3.5s after the 5th
   t = await toasts(page);
-  check("the group's timer restarted on the 5th check (still up 7s after the 4th)", t.length === 1 && /^✓ 5 items in cart/i.test(t[0].text), JSON.stringify(t.map((x) => x.text)));
+  check("the group's timer restarted on the 5th check (still up 7s after the 4th)", t.length === 1 && grp(5).test(t[0].text), JSON.stringify(t.map((x) => x.text)));
   await sleep(2200);
   t = await toasts(page);
   check("…and the whole group drops UNDO_MS after the last check", t.length === 0, JSON.stringify(t.map((x) => x.text)));

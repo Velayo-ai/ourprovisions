@@ -34,7 +34,9 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     return { h2: d.querySelector("h2")?.innerText.trim(), lbls, btns };
   });
   // Organize first (no list / grid choice — the toolbar toggles it); Meals has no Manage (+ New meal lives in the feeder)
-  const shapeOk = (sh, noun, lbls) => !!sh && sh.h2 === "View & filter" && JSON.stringify(sh.lbls) === JSON.stringify(lbls) && sh.btns[0] === "Clear" && new RegExp("^Show [0-9]+ " + noun + "s?$").test(sh.btns[1] || "");
+  // Part C (2026-11-29): no filter on → one "Done"; a filter on → "Clear" + "Show N {noun}s"
+  const footOk = (sh, noun) => JSON.stringify(sh.btns) === JSON.stringify(["Done"]) || (sh.btns[0] === "Clear" && new RegExp("^Show [0-9]+ " + noun + "s?$").test(sh.btns[1] || ""));
+  const shapeOk = (sh, noun, lbls) => !!sh && sh.h2 === "View & filter" && JSON.stringify(sh.lbls) === JSON.stringify(lbls) && footOk(sh, noun);
 
   // ── Step 0 reads: the build, the doors ──
   await p.goto(BASE + "#/home", { waitUntil: "networkidle2" }); await p.reload({ waitUntil: "networkidle2" }); await sleep(3500);
@@ -168,16 +170,16 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   // V6 the List feeder's View & filter: the feeder steps aside; Staples narrows the count live; Show brings it back
   await p.click('.item-picker .pick-tool[aria-label="View and filter"]'); await sleep(700);
   const ls = await sheetShape();
-  check("V6 List: View & filter — Organize → Filter → Manage → Clear / Show N items", shapeOk(ls, "item", ["Organize", "Filter", "Manage"]), JSON.stringify(ls));
+  check("V6 List: View & filter — Organize → Filter → Manage, and no filter on → one Done", shapeOk(ls, "item", ["Organize", "Filter", "Manage"]) && JSON.stringify(ls.btns) === JSON.stringify(["Done"]), JSON.stringify(ls));
   check("V6 … the feeder steps aside for it", await p.evaluate(() => !!document.querySelector(".item-picker.open.suspended")));
-  const before = ls ? parseInt(ls.btns[1].replace(/\D+/g, ""), 10) : NaN;
   await p.evaluate(() => [...document.querySelectorAll('[role=dialog][aria-label="View and filter"] .lib-sw')].find((e) => /Staples/.test(e.innerText))?.click()); await sleep(400);
   const narrowed = await sheetShape();
-  const after = narrowed ? parseInt(narrowed.btns[1].replace(/\D+/g, ""), 10) : NaN;
-  check("V6 … Staples narrows Show N", after > 0 && after <= before, JSON.stringify({ before, after }));
+  const after = narrowed && narrowed.btns[1] ? parseInt(narrowed.btns[1].replace(/\D+/g, ""), 10) : NaN;
+  const before = after;
+  check("V6 … Staples on → Clear + Show N items", !!narrowed && narrowed.btns[0] === "Clear" && after >= 0, JSON.stringify(narrowed && narrowed.btns));
   await p.evaluate(() => [...document.querySelectorAll('[role=dialog][aria-label="View and filter"] .lib-clear')][0]?.click()); await sleep(300);
   const cleared = await sheetShape();
-  check("V6 … Clear puts it back", cleared && parseInt(cleared.btns[1].replace(/\D+/g, ""), 10) === before, JSON.stringify(cleared && cleared.btns));
+  check("V6 … Clear puts it back (one Done)", !!cleared && JSON.stringify(cleared.btns) === JSON.stringify(["Done"]) && before >= 0, JSON.stringify(cleared && cleared.btns));
   await p.evaluate(() => document.querySelector('[role=dialog][aria-label="View and filter"] .lib-show')?.click()); await sleep(600);
   check("V6 … Show closes it and the feeder is back", (await pickerOpen()) && !(await p.evaluate(() => !!document.querySelector(".item-picker.suspended, [role=dialog][aria-label=\"View and filter\"]"))));
   await shot(p, "one-add-feeder-after-sheet");

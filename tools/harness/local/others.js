@@ -137,6 +137,8 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
   } catch (e) {
     check("the walk ran to the end", false, e.message);
   } finally {
+    // the List's lens is remembered on this browser profile: put it back on Aisles for the walks after this one
+    if (o) await o.evaluate(() => [...document.querySelectorAll(".shop-seg button")].find((x) => x.textContent.trim() === "Aisles")?.click()).catch(() => {});
     if (o) { o.removeAllListeners("request"); await o.setRequestInterception(false).catch(() => {}); await o.close().catch(() => {}); }
     for (const r of await rest("GET", `list_items?select=catalog_item_id&household_id=eq.${HH}&quantity=gt.0&deleted_at=is.null`)) {
       await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: r.catalog_item_id }).catch((e) => log(`unlist: ${e.message}`));
