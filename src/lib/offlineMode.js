@@ -8,6 +8,36 @@
 // SHOWN offline turns on at once and turns off only after OFFLINE_HOLD_MS of steady signal since the last
 // drop, so a signal dropping in and out never flicks the icon back and forth (C5).
 export const OFFLINE_HOLD_MS = 10000;
+// THE ACT-NOW CHECK (2026-11-28, idle → first tap). The SHOWN state is a display rule: it holds OFFLINE_HOLD_MS after
+// signal returns so the icon never flickers. It must never refuse a tap. Before an action that would otherwise be
+// refused, look again: the browser says offline → refuse; the last request answered → go; the last request failed →
+// one small request (PROBE_MS at most), and its answer decides. Any HTTP answer at all is signal (no-cors: opaque).
+export const PROBE_MS = 3000;
+export function probeUrl() {
+  const base = process.env.REACT_APP_SUPABASE_URL || "";   // inlined at build (CRA), so no typeof process
+  if (base) return `${base.replace(/\/$/, "")}/auth/v1/health`;
+  return typeof window !== "undefined" && window.location ? `${window.location.origin}/manifest.json` : null;
+}
+export async function probeNetwork({ url = probeUrl(), ms = PROBE_MS, fetchImpl = (typeof fetch === "function" ? fetch : null) } = {}) {
+  if (!url || !fetchImpl) return false;
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctl) ctl.abort(); }, ms);
+  try {
+    await fetchImpl(url, { method: "GET", mode: "no-cors", cache: "no-store", ...(ctl ? { signal: ctl.signal } : {}) });
+    return true;
+  } catch (e) {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+// canActNow({ online, lastFailAt, lastOkAt, probe }) → Promise<boolean>; the provider's canReach, pure for jest.
+export async function canActNow({ online, lastFailAt = 0, lastOkAt = 0, probe = probeNetwork }) {
+  if (online === false) return false;
+  if (!(lastFailAt > lastOkAt)) return true;
+  return !!(await probe());
+}
+
 // The note: about 3 s, once per trip (C3). A trip ends at Wrap up; a note older than a trip's longest
 // life (the 8 h session expiry, D11) counts as another trip's.
 export const NOTE_MS = 3000;

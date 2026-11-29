@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useAuthHealth } from "../lib/authHealth";
-import { nextOffline } from "../lib/offlineMode";
+import { nextOffline, canActNow } from "../lib/offlineMode";
 
 // Offline is a mode, not a problem (SPEC_offline_calm_2026-11-23). This provider answers ONE question for
 // the whole app, `offline`, and the header's small icon is its only standing sign (C2). The old three-state
@@ -66,8 +66,18 @@ export function ConnectivityProvider({ children }) {
     if (resultListeners.current.size) emitResult(true);
   }, []);
 
+  // canReach() → Promise<boolean>: may a tap act now? `offline` is what the header SHOWS, held 10 s after signal
+  // returns; acting on it refused taps made with signal (idle → first tap, 2026-11-28). This looks again instead
+  // (lib/offlineMode canActNow): the browser's own word, the last request's answer, else one small request.
+  const canReach = useCallback(async () => {
+    const live = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+    const ok = await canActNow({ online: live, lastFailAt: lastFailAt.current, lastOkAt: lastOkAt.current });
+    if (live && lastFailAt.current > lastOkAt.current) { if (ok) reportSuccess(); else reportTransientFailure(); }
+    return ok;
+  }, [reportSuccess, reportTransientFailure]);
+
   return (
-    <ConnectivityContext.Provider value={{ offline, reportTransientFailure, reportSuccess, onRequestResult }}>
+    <ConnectivityContext.Provider value={{ offline, reportTransientFailure, reportSuccess, onRequestResult, canReach }}>
       {children}
     </ConnectivityContext.Provider>
   );
