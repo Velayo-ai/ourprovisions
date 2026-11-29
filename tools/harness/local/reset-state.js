@@ -1,0 +1,95 @@
+// reset-state.js — EVERY walk starts here (Dan, 2026-11-29: "every walk starts from a clean reset", not just cleanup
+// at the end). The test account, the test house only, each change the app's own write. At BASE:
+//   1. open trips — the account's open shopping_sessions ended (the app's endSessionRow: ended_at = now)
+//   2. the list — every live row off (remove_list_item, the app's own RPC)
+//   3. test items — the house's custom catalog items deleted (delete_custom_catalog_item, the app's Delete) and the
+//      account's hidden items revealed (the app's unhideItem: its user_hidden_items rows deleted)
+//   4. meals — the house's live meals deleted (the app's deleteMeal: meals.deleted_at, then the open placement
+//      closed as skipped); any other open placement closed the same way
+//   5. asks — every live ask but the standing set (Test, Wagon, Kid, Five) deleted (the app's deleteAsk)
+//   6. this origin's storage — every op_* key in localStorage and sessionStorage removed (the lens, queues, caches,
+//      the one-add hints and the List snapshot alike, so a flag-on walk and a flag-off walk start the same), then
+//      this account's welcome for the house marked seen (a returning member; one-list-walk clears it on purpose)
+// Then all six are read back; one summary line, "reset: PASS …" or "reset: FAIL …" (exit 1). Staples are left as
+// they are (a standing part of the house), and counted.
+// OP_RESET_DRY=1: change nothing — report what a reset WOULD clear ("reset-dry: …"), to see what a walk left behind.
+//   node local/reset-state.js remote     (the dev URL, or OP_BASE_URL)      node -r ./local/use-local.js … local
+const lib = require("../lib.js");
+const { restFor } = require("./rest.js");
+const REMOTE = process.argv[2] === "remote";
+const BASE = REMOTE ? lib.DEV_URL : require("./use-local.js").LOCAL_URL;
+const HOUSE = process.env.OP_HOUSE || "Cody Test House";
+const STANDING_ASKS = (process.env.OP_STANDING_ASKS || "Test,Wagon,Kid,Five").split(",");
+const { sleep, log, connect, firstPage } = lib;
+
+(async () => {
+  const b = await connect();
+  const p = await firstPage(b);
+  // Off the app first, so no running instance writes while (or after) we tidy: a fresh document on the origin.
+  await p.goto(BASE + "#/home", { waitUntil: "networkidle2" });
+  // Signed in? A walk run signed out sees the signed-out Home welcome on every door and every write refused — the
+  // 2026-11-29 "cold #/shop lands on Home" (the harness's Clerk session had ended). Said outright, never a timeout.
+  await p.waitForFunction(() => window.Clerk && window.Clerk.loaded, { timeout: 30000 });
+  await sleep(1500);
+  if (!(await p.evaluate(() => !!window.Clerk.user))) { log("reset: FAIL  SIGNED OUT — the harness browser has no Clerk session at this origin (node signin.js)"); b.disconnect(); process.exit(3); }
+  const clerkId = await p.evaluate(() => window.Clerk.user.id);
+  const { rest, rpc } = restFor(p);
+  const HH = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`))[0]?.id;
+  if (!HH) throw new Error(`no ${HOUSE}`);
+  const me = (await rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerkId)}`).catch(() => []))[0]?.id || null;
+  const errs = [];
+  const DRY = !!process.env.OP_RESET_DRY;
+  if (DRY) {
+    const st = await p.evaluate(() => [localStorage, sessionStorage].flatMap((x) => Object.keys(x).filter((k) => /^op_/.test(k)).map((k) => `${k.replace(/:.*/, ":…")}=${String(x.getItem(k)).slice(0, 40)}`)));
+    const n = async (q) => (await rest("GET", q).catch((e) => [{ err: e.message }]));
+    const out = { trips: (await n(`shopping_sessions?select=id,started_at&household_id=eq.${HH}&ended_at=is.null`)).length,
+      rows: (await n(`list_items?select=status,quantity,catalog_items(name)&household_id=eq.${HH}&quantity=gt.0&deleted_at=is.null`)).map((r) => `${r.catalog_items?.name}:${r.status}`),
+      meals: (await n(`meals?select=id&household_id=eq.${HH}&deleted_at=is.null`)).length, customs: (await n(`catalog_items?select=id&household_id=eq.${HH}&is_global=eq.false&deleted_at=is.null`)).length,
+      hidden: (await n(`user_hidden_items?select=catalog_item_id&clerk_id=eq.${encodeURIComponent(clerkId)}`)).length, asks: (await n(`asks?select=label&household_id=eq.${HH}&deleted_at=is.null`)).map((a) => a.label), storage: st };
+    log(`reset-dry: ${JSON.stringify(out)}`);
+    b.disconnect(); process.exit(0);
+  }
+  const tryIt = async (what, fn) => { try { await fn(); } catch (e) { errs.push(`${what}: ${e.message}`); } };
+  const now = () => new Date().toISOString();
+
+  // 1. open trips (mine — sessions are per person)
+  const trips = () => rest("GET", `shopping_sessions?select=id&household_id=eq.${HH}&ended_at=is.null${me ? `&user_id=eq.${me}` : ""}`);
+  for (const s of await trips()) await tryIt("end trip", () => rest("PATCH", `shopping_sessions?id=eq.${s.id}`, { ended_at: now() }, "return=minimal"));
+  // 2. the list (any status: in the cart too)
+  const rows = () => rest("GET", `list_items?select=catalog_item_id&household_id=eq.${HH}&quantity=gt.0&deleted_at=is.null`);
+  for (const r of await rows()) await tryIt("remove row", () => rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: r.catalog_item_id }));
+  // 4. meals (before the items: a meal's ingredients can be custom items)
+  const meals = () => rest("GET", `meals?select=id,name&household_id=eq.${HH}&deleted_at=is.null`);
+  const openPl = () => rest("GET", `meal_placements?select=meal_id&household_id=eq.${HH}&cooked_at=is.null&skipped_at=is.null`);
+  for (const m of await meals()) await tryIt(`delete meal`, () => rest("PATCH", `meals?id=eq.${m.id}&household_id=eq.${HH}&deleted_at=is.null`, { deleted_at: now() }, "return=minimal"));
+  for (const pl of await openPl()) await tryIt("close placement", () => rest("PATCH", `meal_placements?household_id=eq.${HH}&meal_id=eq.${pl.meal_id}`, { skipped_at: now(), updated_at: now(), ...(me ? { updated_by: me } : {}) }, "return=minimal"));
+  // 3. test items
+  const customs = () => rest("GET", `catalog_items?select=id&household_id=eq.${HH}&is_global=eq.false&deleted_at=is.null`);
+  for (const c of await customs()) await tryIt("delete custom item", () => rpc("delete_custom_catalog_item", { p_household_id: HH, p_catalog_item_id: c.id }));
+  const hidden = () => rest("GET", `user_hidden_items?select=catalog_item_id&clerk_id=eq.${encodeURIComponent(clerkId)}`);
+  if ((await hidden()).length) await tryIt("reveal hidden", () => rest("DELETE", `user_hidden_items?clerk_id=eq.${encodeURIComponent(clerkId)}`, null, "return=minimal"));
+  // 5. asks
+  const asks = () => rest("GET", `asks?select=id,label&household_id=eq.${HH}&deleted_at=is.null`);
+  for (const a of (await asks()).filter((a) => !STANDING_ASKS.includes(a.label))) await tryIt("delete ask", () => rest("PATCH", `asks?id=eq.${a.id}&household_id=eq.${HH}&deleted_at=is.null`, { deleted_at: now(), updated_at: now() }, "return=minimal"));
+  // 6. this origin's storage
+  const storage = await p.evaluate((wkey) => {
+    const gone = [];
+    for (const st of [localStorage, sessionStorage]) for (const k of Object.keys(st)) if (/^op_/.test(k)) { st.removeItem(k); gone.push(k.replace(/:.*/, ":…")); }
+    localStorage.setItem(wkey, "1");
+    return { gone: [...new Set(gone)], left: [localStorage, sessionStorage].flatMap((st) => Object.keys(st).filter((k) => /^op_/.test(k))) };
+  }, `op_list_welcome_seen:${clerkId}:${HH}`);
+
+  // read back
+  const got = { trips: (await trips()).length, rows: (await rows()).length, meals: (await meals()).length, placements: (await openPl()).length,
+    customs: (await customs()).length, hidden: (await hidden()).length, asks: (await asks()).map((a) => a.label).sort(),
+    staples: (await rest("GET", `household_staples?select=catalog_item_id&household_id=eq.${HH}`).catch(() => [])).length };
+  const extraAsks = got.asks.filter((l) => !STANDING_ASKS.includes(l));
+  const okStore = storage.left.length === 1 && /^op_list_welcome_seen:/.test(storage.left[0]);
+  const ok = !got.trips && !got.rows && !got.meals && !got.placements && !got.customs && !got.hidden && !extraAsks.length && okStore && !errs.length;
+  // Off the app, so nothing of this document's memory (React state, timers) outlives the cleared storage; the walk
+  // loads a fresh one.
+  await p.goto("about:blank").catch(() => {});
+  log(`reset: ${ok ? "PASS" : "FAIL"}  ${HOUSE} at ${new URL(BASE).host} — open trips ${got.trips} · list rows ${got.rows} · meals ${got.meals} · open placements ${got.placements} · custom items ${got.customs} · hidden ${got.hidden} · asks ${JSON.stringify(got.asks)} · staples ${got.staples} (kept) · storage cleared ${JSON.stringify(storage.gone)}${errs.length ? ` · errors ${JSON.stringify(errs)}` : ""}`);
+  b.disconnect();
+  process.exit(ok ? 0 : 1);
+})().catch((e) => { log(`reset: FAIL  ${e.message.split("\n")[0]}`); process.exit(1); });
