@@ -25,6 +25,29 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-11-29] — [Velayo OS] — MacBook Pro joins the build fleet (design handoff from the Velayo - OS chat, a local drop, merged)
+**Goal:** Stand up the new company MacBook Pro as a full build-fleet machine. Design chat: Velayo - OS, 2026-11-29; the handoff arrived as a local drop in `handoff/` (not on `origin/handoff`, whose last handoff `159862f` was already consumed).
+**Completed:**
+- **Hardened the machine.** FileVault on, Find My Mac on, Bitwarden (Mac App Store build) installed; Touch ID unlocks both the desktop app and the Chrome extension (Work profile). Chrome, which had been running from its `.dmg`, now runs from Applications; the installer disk images were removed.
+- **Installed the toolchain:** Xcode CLT (git), Homebrew 7.0.17, gh signed in as `dan-velayo` (HTTPS, keychain), nvm with Node v24.22.3 as the default, the VS Code `code` command, Claude Code 2.1.332 (native, `~/.local/bin` on PATH, Max sign-in, MCP servers signed in), and the Claude desktop app.
+- **Set the global git identity** to `Daniel Holmes <dan@velayo.ai>`, matching the existing commit history.
+- **Cloned `ourprovisions`** to `~/dev/ourprovisions` on `dev` and added `.env.local` from Bitwarden; `npm start` serves localhost:3000.
+- **Committed `73706dd` from the Mac (Claude Code):** `docs/DEV_SETUP.md` gained a macOS setup section, the global git identity in the checklist, and Bitwarden as the only `.env.local` source. The Windows desktop picked it up via `git fetch` / `git log origin/dev`, which closes the round trip (the fleet-machine admission test, ARCHITECTURE).
+- **Cleaned up secrets:** `.env.test.local` is now in Bitwarden as `ourprovisions .env.test.local (dev)`, verified on the Mac; the Google Drive "Velayo OS / ENV files" folder, which had survived the 2026-08-09 retirement, was deleted and its trash emptied.
+- **Checked the env-file audit:** the only tracked env file is `.env.production`, holding just `REACT_APP_GIT_SHA` and no secrets, so it was left as is.
+**Unfinished:**
+- Re-upload the current `docs/DEV_SETUP.md` (and this session's ROADMAP / ARCHITECTURE / SESSION_LOG) to the Velayo - OS chat project. The chat's June 13 copy is stale and caused a phantom "Option B" request today.
+- Windows desktop: confirm `git config --global user.name "Daniel Holmes"` was run. The name was only set at repo level there.
+- `qa/one-add/` is untracked on the Windows desktop's `exp/one-add` branch and exists only on that machine. It needs a decision in the OurProvisions project.
+- DEV_SETUP's multi-machine rule doesn't yet carry today's two additions (check the branch before a pull; no branch switching under a live Claude Code session). Queued in NEXT.
+**Next session:**
+SESSION START
+Goal: Take the goal from ROADMAP NOW (read one list's first signals on prod). Fleet setup is closed, and this session did not author a follow-on goal.
+State: The MacBook Pro is a full fleet machine (commits from it reach the Windows desktop through `origin/dev`). App unchanged this session: one list is live on prod (main `e93b265`); dev = `73706dd` + this docs commit. Next migration 090.
+Done when: The goal from ROADMAP NOW is met, and the chat project's doc copies match the repo.
+**Files updated:** `docs/DEV_SETUP.md` (`73706dd`), `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`
+**DB changes:** None
+
 ### [2026-11-27] — [Cross] — One list, one screen: from Helen's confusion to prod — designed, Step 0, Slices 1–3 built and walked on dev, then promoted with the offline trip-start fix (handoff `159862f` merged)
 **Goal:** Make it obvious to a new user how to build a shopping list, and where that list is in the store, after Helen and Elly couldn't tell Browse from Shop. Design chat 2026-11-26 → 27 (design handoff `159862f`); Claude Code ran its prompts `bef68d7` → `0150f2a` → `e01b58b` → `adefe15` → `2b541c4` (relays `ab31291`, `2ecbfd4`, `61c7202`, `e2a7e22`, `ba8e1ce`).
 **Completed:**

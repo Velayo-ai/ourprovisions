@@ -142,7 +142,9 @@ describe("canActNow / probeNetwork — a stale offline state is re-checked befor
     const APP = fs.readFileSync(require("path").join(__dirname, "..", "App.js"), "utf8");
     expect(APP).toContain("const pickerOffGrid = async () => !(await canReach());");
     expect(APP).not.toContain("if (pickerOffGrid()) return pickNeedsSignal;");
-    expect((APP.match(/if \(await pickerOffGrid\(\)\) return pickNeedsSignal;/g) || []).length).toBe(5);
+    // the picker's four (add, undo, create, reveal), plus the one-add List feeder's stepper where that build has it
+    const gates = APP.includes("onStep: async (item, delta) => {") ? 5 : 4;
+    expect((APP.match(/if \(await pickerOffGrid\(\)\) return pickNeedsSignal;/g) || []).length).toBe(gates);
     expect(APP).not.toMatch(/offline \|\| \(typeof navigator !== "undefined" && navigator\.onLine === false\)/);
     const CTX = fs.readFileSync(require("path").join(__dirname, "..", "contexts", "ConnectivityContext.js"), "utf8");
     expect(CTX).toContain("value={{ offline, reportTransientFailure, reportSuccess, onRequestResult, canReach }}");
