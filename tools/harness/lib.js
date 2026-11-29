@@ -7,8 +7,10 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..", "..");
 const ENV_FILE = path.join(ROOT, ".env.test.local");
 const OUT = path.join(__dirname, "out");
-const PROFILE = path.join(__dirname, "profile");
-const PORT = 9333;
+// OP_PORT / OP_PROFILE run a second harness Chrome beside the first (e.g. a long idle walk in the background):
+// OP_PORT=9334 OP_PROFILE=profile-idle node chrome.js start, then the same two on every command for it.
+const PROFILE = path.join(__dirname, process.env.OP_PROFILE || "profile");
+const PORT = Number(process.env.OP_PORT) || 9333;
 const CHROME = process.env.OP_CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 // Not "HeadlessChrome": Clerk refuses to load under it. A browser-level flag, never per session.
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";

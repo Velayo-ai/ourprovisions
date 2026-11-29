@@ -5088,7 +5088,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // end of the board (appendPlacement); an OPEN row → keep its slot — a stepper
   // bump is a servings change, not a re-plan — and if it was Ready, clear
   // that, because the meal has a new need again.
-  const addMealToList = useCallback(async (mealId, servings = 1, includeOnHandIds = []) => {
+  // opts.onTransient / opts.onError (the picker's pattern): told when the add did NOT happen, so a caller can tell
+  // "nothing to add" (0) from "not sent" — both return 0.
+  const addMealToList = useCallback(async (mealId, servings = 1, includeOnHandIds = [], opts = {}) => {
     const db = supabaseRef.current;
     const hh = householdRef.current;
     if (!db || !hh || !mealId) return 0;
@@ -5162,7 +5164,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       return count || 0;
     } catch (err) {
       console.error("addMealToList error:", err.message);
-      if (classifyFetchError(err) === 'transient') { reportTransientFailure(); } else { setError(`Could not add meal to list: ${err.message}`); }
+      if (classifyFetchError(err) === 'transient') { reportTransientFailure(); opts.onTransient?.(); } else { setError(`Could not add meal to list: ${err.message}`); opts.onError?.(); }
       return 0;
     }
   // loadListItems is a stable hook-scope function (uses refs); matches the

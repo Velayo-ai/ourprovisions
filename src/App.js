@@ -6249,7 +6249,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // pill clears itself when a poller's read succeeds (reportSuccess at the
   // read sites). session_lost clears it too — the sheet is the surface then and
   // the network is not the story.
-  const { offline, reportTransientFailure, reportSuccess, onRequestResult } = useConnectivity();
+  const { offline, reportTransientFailure, reportSuccess, onRequestResult, canReach } = useConnectivity();
   // OFFLINE IS CALM (SPEC_offline_calm_2026-11-23). C9: the Velayo dots are the Harbor connection light
   // (OFFLINE in their place when the core is unreachable; a tap opens the Velayo menu with C2's offline
   // lines at its top). C3: one note per trip on the first switch to offline, about 3 s; signal dropping in
@@ -6846,7 +6846,7 @@ function ProvisionsApp({ scrollRootRef }) {
         }
         // Offline (the connectivity hold, or the browser says so): plan it only — its card then shows "Add to list",
         // today's behaviour, for when the signal is back. The button appears only then (or for meals planned before).
-        if (offline || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+        if (!(await canReach())) {
           await planMeal(mealId);
           mealsItemsRef.current.set(mealId, 0);
           return 0;
@@ -6866,7 +6866,7 @@ function ProvisionsApp({ scrollRootRef }) {
     } finally {
       setPlanningMealId(null);
     }
-  }, [planMeal, addMealToList, refreshProvenance, showToast, mealById, offline]);
+  }, [planMeal, addMealToList, refreshProvenance, showToast, mealById, canReach]);
   const onBoardIds = useMemo(() => new Set(boardMeals.map((m) => m.id)), [boardMeals]);
   // One add (R2): the Meals feeder is the library on the List feeder's full-screen layer (ItemSearchView),
   // "Add to this week". It opens INSIDE the tap (show(): visible + focused synchronously, so the keyboard rises
@@ -7044,9 +7044,14 @@ function ProvisionsApp({ scrollRootRef }) {
     // ONE ADD: no question first. The add skips what's marked on hand (add_meal_to_list's default) and says so:
     // "Added N · skipped M we have" with Review (the on-hand sheet) — just "Added N" when nothing was skipped.
     if (ONE_ADD_ENABLED) {
+      // Act-now check first (idle → first tap): no signal → say so, nothing sent.
+      if (!(await canReach())) { showToast(PICKER_COPY.needsSignal); return; }
       setAddingMealId(mealId);
       try {
-        const count = await addMealToList(mealId, 1);
+        const flag = {};
+        const count = await addMealToList(mealId, 1, [], { onTransient: () => { flag.transient = true; }, onError: () => { flag.error = true; } });
+        if (flag.transient) { showToast(PICKER_COPY.needsSignal); return; }
+        if (flag.error) return;   // the error pill says it
         await refreshProvenance();
         const skipped = skippedOnHand([meal]).length;
         showToast(addedSkippedToast(count || 0, skipped), skipped > 0 ? { label: "Review", onClick: () => openOnHandReview([mealId]) } : null);
@@ -7086,7 +7091,7 @@ function ProvisionsApp({ scrollRootRef }) {
       })),
       choices: Object.fromEntries(onHand.map((mi) => [mi.catalog_item_id, "skip"])),
     });
-  }, [meals, addMealToList, refreshProvenance, showToast, addedToast, _listRows, openOnHandReview]);
+  }, [meals, addMealToList, refreshProvenance, showToast, addedToast, _listRows, openOnHandReview, canReach]);
 
   // ONE ADD — "Review ingredients" (This Week card ⋯): the existing on-hand sheet, every on-hand ingredient at its
   // default "I have it". Its confirm adds the "Buy it" ones through the LIST's own add (adjustQty), not
@@ -9257,7 +9262,8 @@ function ProvisionsApp({ scrollRootRef }) {
   // can't come back). A plain add answers with the row (id), not a toast; its undo is −1. Off grid nothing is
   // sent and the picker says so at the tap; a transient failure past that check says the same; a real error
   // says so in the picker too (setError's toast sits under it). "Added here" only during this trip (R5).
-  const pickerOffGrid = () => offline || (typeof navigator !== "undefined" && navigator.onLine === false);
+  // Off grid = may NOT act now (canReach: looks again rather than trusting the header's held sign — idle → first tap).
+  const pickerOffGrid = async () => !(await canReach());
   const pickNeedsSignal = { kind: "needsSignal", text: PICKER_COPY.needsSignal };
   const pickError = { kind: "error", text: PICKER_COPY.error };
   const pickOpts = (flag, door = true) => ({
@@ -9267,7 +9273,7 @@ function ProvisionsApp({ scrollRootRef }) {
   });
   const pickFailed = (flag) => (flag.transient ? pickNeedsSignal : pickError);
   const pickerAdd = async (item, status) => {
-    if (pickerOffGrid()) return pickNeedsSignal;
+    if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
     const res = await adjustQty(item.name, 1, item.rawCategory, undefined, pickOpts(flag));
     if (!res) return pickFailed(flag);
@@ -9277,7 +9283,7 @@ function ProvisionsApp({ scrollRootRef }) {
   };
   // The fresh ✓'s tap: take it back off (−1), the same change the old toast's Undo made.
   const pickerUndo = async (item) => {
-    if (pickerOffGrid()) return pickNeedsSignal;
+    if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
     await adjustQty(item.name, -1, item.rawCategory, undefined, pickOpts(flag, false));
     if (flag.transient || flag.error) return pickFailed(flag);
@@ -9287,7 +9293,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // before anything else (F1b). Its row is fresh, so it is undoable like any other.
   // rawCategory: the List feeder's guessed (or chosen) aisle; the quick picker keeps "Other".
   const pickerCreate = async (text, rawCategory = "Other") => {
-    if (pickerOffGrid()) return pickNeedsSignal;
+    if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
     const res = await addSearchedItem(rawCategory || "Other", text, pickOpts(flag));
     if (!res) return pickFailed(flag);
@@ -9298,7 +9304,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // not live → un-hide and add at 1 (fresh).
   const pickerReveal = async (m, text) => {
     if (m.live) { unhideItem(m.item.id); return { kind: "revealed" }; }
-    if (pickerOffGrid()) return pickNeedsSignal;
+    if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
     const res = await addSearchedItem(m.item.category, text, pickOpts(flag));
     if (!res) return pickFailed(flag);
@@ -9406,7 +9412,7 @@ function ProvisionsApp({ scrollRootRef }) {
     // Off grid nothing is sent and the feeder says so, like its adds.
     qtyOf: (item) => qtyFor(item),
     onStep: async (item, delta) => {
-      if (pickerOffGrid()) return pickNeedsSignal;
+      if (await pickerOffGrid()) return pickNeedsSignal;
       const flag = {};
       await adjustQty(item.name, delta, item.rawCategory, undefined, pickOpts(flag, delta > 0));
       if (flag.transient || flag.error) return pickFailed(flag);
