@@ -19,7 +19,7 @@ const { log, sleep, connect, firstPage, shot } = lib;
 
 const BASE = lib.DEV_URL;
 const HOUSE = process.env.OP_WALK_HOUSE || "Cody Test House";
-const VIEW = { width: 375, height: 667, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const VIEW = lib.DESKTOP ? lib.DESKTOP_VIEW : { width: 375, height: 667, deviceScaleFactor: 2, isMobile: true, hasTouch: true };   // OP_VIEW=desktop: a mouse
 const LABELS = { kid: "OG Kid", shop: "OG Shop", gone: "OG Gone" };
 
 function envLocal(name) {
@@ -198,13 +198,13 @@ async function run(label, names, how) {
 (async () => {
   const browser = await connect();
   A = await firstPage(browser);
-  await A.setViewport(VIEW);
+  await A.setViewport(VIEW); await lib.applyView(A);
   await A.setRequestInterception(true);
   A.on("request", (req) => { onRequest(req); });
   watchResponses(A);
   await A.goto(BASE + "#/browse", { waitUntil: "networkidle2" });
   await A.waitForFunction(() => window.Clerk && window.Clerk.user, { timeout: 30000 });
-  B = await browser.newPage();
+  B = await browser.newPage(); await lib.applyView(B);
   await B.goto(BASE + "#/home", { waitUntil: "networkidle2" });
   await B.waitForFunction(() => window.Clerk && window.Clerk.session, { timeout: 30000 });
   await A.bringToFront();

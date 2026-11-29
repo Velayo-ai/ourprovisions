@@ -7,13 +7,31 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..", "..");
 const ENV_FILE = path.join(ROOT, ".env.test.local");
 const OUT = path.join(__dirname, "out");
-const PROFILE = path.join(__dirname, "profile");
-const PORT = 9333;
+// OP_PORT / OP_PROFILE run a second harness Chrome beside the first (e.g. a long idle walk in the background):
+// OP_PORT=9334 OP_PROFILE=profile-idle node chrome.js start, then the same two on every command for it.
+const PROFILE = path.join(__dirname, process.env.OP_PROFILE || "profile");
+const PORT = Number(process.env.OP_PORT) || 9333;
 const CHROME = process.env.OP_CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 // Not "HeadlessChrome": Clerk refuses to load under it. A browser-level flag, never per session.
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
-const DEV_URL = "https://dev.ourprovisions.velayo.ai/";
-const VIEWPORT = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+// OP_BASE_URL points a walk at another dev-database deployment (e.g. the exp/one-add branch alias).
+const DEV_URL = process.env.OP_BASE_URL || "https://dev.ourprovisions.velayo.ai/";
+const PHONE_VIEWPORT = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+// OP_VIEW=desktop: a desktop mouse viewport (no touch, a fine pointer with hover, a desktop Chrome user agent) — the
+// app draws its phone frame. Walks that take it call lib.applyView(page) after their own setViewport.
+const DESKTOP = process.env.OP_VIEW === "desktop";
+const DESKTOP_VIEW = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false };
+const DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+const VIEWPORT = DESKTOP ? DESKTOP_VIEW : PHONE_VIEWPORT;
+// Puts a page in the chosen view: desktop → viewport, UA, hover + fine pointer (CDP; puppeteer's emulateMediaFeatures
+// allows neither); phone → nothing (the walk's own viewport stands).
+async function applyView(page) {
+  if (!DESKTOP) return;
+  await page.setViewport(DESKTOP_VIEW);
+  await page.setUserAgent(DESKTOP_UA);
+  const cdp = await page.createCDPSession();
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "hover", value: "hover" }, { name: "pointer", value: "fine" }] });
+}
 
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -58,4 +76,4 @@ const clickText = (page, re, scope = "button") => page.evaluate((src, flags, sco
 
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: false });
 
-module.exports = { ROOT, ENV_FILE, OUT, PROFILE, PORT, CHROME, UA, DEV_URL, VIEWPORT, env, sleep, log, connect, firstPage, bodyText, clickText, shot };
+module.exports = { ROOT, ENV_FILE, OUT, PROFILE, PORT, CHROME, UA, DEV_URL, VIEWPORT, DESKTOP, DESKTOP_VIEW, applyView, env, sleep, log, connect, firstPage, bodyText, clickText, shot };

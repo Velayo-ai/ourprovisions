@@ -7,7 +7,7 @@
 const lib = require("./lib");
 const { sleep, log, connect, firstPage, shot } = lib;
 const BASE = lib.DEV_URL;
-const VIEW = { width: 375, height: 667, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const VIEW = lib.DESKTOP ? lib.DESKTOP_VIEW : { width: 375, height: 667, deviceScaleFactor: 2, isMobile: true, hasTouch: true };   // OP_VIEW=desktop: a mouse
 
 let fails = 0;
 const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`); if (!ok) fails++; };
@@ -84,7 +84,8 @@ const geom = (p) => p.evaluate(() => {
 (async () => {
   const browser = await connect();
   const p = await firstPage(browser);
-  await p.setViewport(VIEW);
+  await p.setViewport(VIEW); await lib.applyView(p);
+  log(`view: ${lib.DESKTOP ? "desktop mouse 1280×800" : "phone touch 375×667"}`);
   await p.goto(BASE + "#/browse", { waitUntil: "networkidle2" });
   await p.waitForFunction(() => window.Clerk && window.Clerk.user, { timeout: 30000 });
   const bundle = await p.evaluate(() => [...document.scripts].map((s) => s.src).find((s) => /main\.[a-z0-9]+\.js|bundle\.js/.test(s)) || "");
@@ -184,6 +185,14 @@ const geom = (p) => p.evaluate(() => {
   await p.mouse.move(box.x + 40, box.y, { steps: 4 }); await p.mouse.up(); await sleep(500);
   const back = await p.evaluate(() => ({ t: document.querySelector(".ask-wagonwrap")?.style.transform, shelf: !!document.querySelector(".ask-shelf"), picks: document.querySelectorAll(".ask-shelf .ask-wagon-pick").length }));
   check("H6: the wagon follows the finger; a 40px drag springs back (still on the shelf, still full)", /translateX\(\d+(\.\d+)?px\)/.test(mid) && back.shelf && back.picks === 1 && (back.t === "" || back.t === "none"), JSON.stringify({ mid, back }));
+  // 2026-11-29 (desktop Chrome): a mouse drag that slips OFF the wagon and is released there must still end — it
+  // stuck part-way ("dragging", translateX(30px)) for good, because a mouse isn't captured like a finger.
+  await p.mouse.move(box.x, box.y); await p.mouse.down();
+  await p.mouse.move(box.x + 30, box.y - 10, { steps: 2 });
+  await p.mouse.move(box.x + 40, box.y - 260, { steps: 1 });
+  await p.mouse.up(); await sleep(600);
+  const off = await p.evaluate(() => { const w = document.querySelector(".ask-wagonwrap"); return w && { dragging: w.classList.contains("dragging"), t: w.style.transform, shelf: !!document.querySelector(".ask-shelf") }; });
+  check("a mouse drag released OFF the wagon ends: it springs back, not stuck mid-way", !!off && off.shelf && !off.dragging && (off.t === "" || off.t === "none"), JSON.stringify(off));
   await p.mouse.move(box.x, box.y); await p.mouse.down();
   await p.mouse.move(box.x + 120, box.y, { steps: 8 }); await p.mouse.up();
   await sleep(250);

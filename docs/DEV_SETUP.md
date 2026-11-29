@@ -1,7 +1,7 @@
 # OurProvisions — Dev Setup
 
 *How to stand up a working development environment on any machine.*
-*Last updated: 2026-08-09 — `.env.local` now comes from the **Bitwarden vault**; the Google Drive copy is retired and the Vercel Development scope is intentionally empty.*
+*Last updated: 2026-11-29 — macOS setup (MacBook Pro); global git identity in the checklist; Bitwarden is the only `.env.local` source.*
 
 ---
 
@@ -44,6 +44,34 @@ That's the one manual step below.
   - Mac/Linux: https://github.com/nvm-sh/nvm
 - **Editor** — VS Code (or your choice)
 - **Claude Code** — https://claude.com/claude-code
+
+#### macOS (Apple Silicon — verified on the MacBook Pro, 2026-11-29)
+In order; open a new terminal after each PATH change.
+
+1. **Xcode Command Line Tools** — provides `git` (no separate Git install):
+   ```
+   xcode-select --install
+   ```
+2. **Homebrew** — https://brew.sh, then put it on PATH (`~/.zprofile`):
+   ```
+   echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+   eval "$(/opt/homebrew/bin/brew shellenv)"
+   ```
+3. **GitHub CLI + auth** — `brew install gh`, then `gh auth login`
+   (GitHub.com → HTTPS → authenticate Git with your GitHub credentials).
+4. **nvm via the curl script, not brew** (Homebrew's nvm is unsupported by nvm
+   itself) — get the current install line from https://github.com/nvm-sh/nvm.
+   The script appends the `NVM_DIR` loader to `~/.zshrc`. Then:
+   ```
+   nvm install 24 && nvm alias default 24
+   ```
+5. **VS Code** — install, then Command Palette → **Shell Command: Install
+   'code' command in PATH**.
+6. **Claude Code** — the native installer (https://claude.com/claude-code),
+   then add its bin dir to PATH (`~/.zshrc`):
+   ```
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+   ```
 
 ### 2. Get Node onto the right version
 The repo pins Node via `.nvmrc` (currently major **24**, matching Vercel's
@@ -129,10 +157,11 @@ New machine = copy, paste, save, **then start the app to confirm**. Works
 offline once synced (matters on the boat). The Google Drive copy is **retired**
 — deleted 2026-08-09 after the vault copy was verified by use.
 
-**Vercel is not a source for dev credentials.** The **Development scope is
-intentionally empty**; an empty `vercel env pull` is designed behaviour, not a
-misconfiguration. Vercel owns **Production** and **Preview** build-time env
-only, and there is no Bitwarden→Vercel sync for a one-app fleet.
+**Vercel is not a source for dev credentials.** `vercel env pull` returns an
+empty file **by design**: it pulls the Development scope, and the Development
+scope is intentionally empty. The Bitwarden note
+`ourprovisions .env.local (dev)` is the **only** source. Vercel owns
+**Production** and **Preview** build-time env only, and there is no Bitwarden→Vercel sync for a one-app fleet.
 
 The Development scope was cleared by **deletion, not repointing** (2026-08-09).
 The root cause was structural rather than stale: `REACT_APP_SUPABASE_URL` and
@@ -196,8 +225,12 @@ The laptop is the one machine where good internet isn't guaranteed.
 
 ## Per-machine checklist (copy when standing up a new one)
 
-- [ ] Git installed
+- [ ] Git installed (macOS: via `xcode-select --install`)
+- [ ] Global git identity set:
+      `git config --global user.name "Daniel Holmes"` and
+      `git config --global user.email dan@velayo.ai`
 - [ ] nvm installed; `nvm use 24`; `node -v` shows v24.x
+      (macOS: `nvm alias default 24`)
 - [ ] Repo cloned
 - [ ] `.env.local` in place **from the Bitwarden vault** (points at dev DB
       `zxwtxjjmssykhqrghouf` — NOT prod; Vercel is not a source)

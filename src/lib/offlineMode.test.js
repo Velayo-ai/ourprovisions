@@ -107,3 +107,46 @@ describe("C9: the beacon", () => {
     expect(lowPowerFromFrames([])).toBe(true);
   });
 });
+
+// THE ACT-NOW CHECK (idle → first tap, 2026-11-28): the header's held sign never refuses a tap; canActNow looks again.
+describe("canActNow / probeNetwork — a stale offline state is re-checked before acting", () => {
+  const { canActNow, probeNetwork, PROBE_MS } = require("./offlineMode");
+  test("the browser says offline → refuse, no probe", async () => {
+    const probe = jest.fn(async () => true);
+    expect(await canActNow({ online: false, lastFailAt: 0, lastOkAt: 5, probe })).toBe(false);
+    expect(probe).not.toHaveBeenCalled();
+  });
+  test("the last request answered → act, no probe — even while the header still holds OFF GRID", async () => {
+    const probe = jest.fn(async () => false);
+    expect(await canActNow({ online: true, lastFailAt: 100, lastOkAt: 200, probe })).toBe(true);
+    expect(probe).not.toHaveBeenCalled();
+  });
+  test("the last request failed → one probe decides", async () => {
+    expect(await canActNow({ online: true, lastFailAt: 300, lastOkAt: 200, probe: async () => true })).toBe(true);
+    expect(await canActNow({ online: true, lastFailAt: 300, lastOkAt: 200, probe: async () => false })).toBe(false);
+  });
+  test("probeNetwork: any answer is signal (no-cors, no-store); a throw is not; it gives up after PROBE_MS", async () => {
+    const seen = [];
+    expect(await probeNetwork({ url: "https://x.test/health", fetchImpl: async (u, o) => { seen.push([u, o.mode, o.cache]); return { type: "opaque" }; } })).toBe(true);
+    expect(seen).toEqual([["https://x.test/health", "no-cors", "no-store"]]);
+    expect(await probeNetwork({ url: "https://x.test/health", fetchImpl: async () => { throw new TypeError("Load failed"); } })).toBe(false);
+    jest.useFakeTimers();
+    const hang = probeNetwork({ url: "https://x.test/h", ms: 50, fetchImpl: (u, o) => new Promise((_, rej) => o.signal.addEventListener("abort", () => rej(new Error("aborted")))) });
+    jest.advanceTimersByTime(60);
+    expect(await hang).toBe(false);
+    jest.useRealTimers();
+    expect(PROBE_MS).toBe(3000);
+  });
+  test("every gate that used the held sign now looks again (shared code, both builds)", () => {
+    const fs = require("fs");
+    const APP = fs.readFileSync(require("path").join(__dirname, "..", "App.js"), "utf8");
+    expect(APP).toContain("const pickerOffGrid = async () => !(await canReach());");
+    expect(APP).not.toContain("if (pickerOffGrid()) return pickNeedsSignal;");
+    // the picker's four (add, undo, create, reveal), plus the one-add List feeder's stepper where that build has it
+    const gates = APP.includes("onStep: async (item, delta) => {") ? 5 : 4;
+    expect((APP.match(/if \(await pickerOffGrid\(\)\) return pickNeedsSignal;/g) || []).length).toBe(gates);
+    expect(APP).not.toMatch(/offline \|\| \(typeof navigator !== "undefined" && navigator\.onLine === false\)/);
+    const CTX = fs.readFileSync(require("path").join(__dirname, "..", "contexts", "ConnectivityContext.js"), "utf8");
+    expect(CTX).toContain("value={{ offline, reportTransientFailure, reportSuccess, onRequestResult, canReach }}");
+  });
+});

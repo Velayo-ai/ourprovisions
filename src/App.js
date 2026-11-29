@@ -61,7 +61,7 @@ import { clearCheckStorage } from './lib/checkQueue';
 import { shelfCatalog } from './lib/askCreate';
 import { MoreAsksSheet } from './components/MoreAsksSheet';
 import ShopCheckbox from './components/ShopCheckbox';
-import { CHECK_HOLD_MS, undoAllIds, undoSettling } from './lib/shopCheck';
+import { CHECK_HOLD_MS, undoAllIds, undoSettling, motionTap } from './lib/shopCheck';
 import { useCheckUndos } from './hooks/useCheckUndos';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
 import { useLandscapePhone, isTextEntry, LANDSCAPE_PHONE_QUERY, LANDSCAPE_ELIGIBLE_CLASS } from './hooks/useLandscapePhone';
@@ -5676,7 +5676,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // pill clears itself when a poller's read succeeds (reportSuccess at the
   // read sites). session_lost clears it too — the sheet is the surface then and
   // the network is not the story.
-  const { offline, reportTransientFailure, reportSuccess, onRequestResult } = useConnectivity();
+  const { offline, reportTransientFailure, reportSuccess, onRequestResult, canReach } = useConnectivity();
   // OFFLINE IS CALM (SPEC_offline_calm_2026-11-23). C9: the Velayo dots are the Harbor connection light
   // (OFFLINE in their place when the core is unreachable; a tap opens the Velayo menu with C2's offline
   // lines at its top). C3: one note per trip on the first switch to offline, about 3 s; signal dropping in
@@ -8314,14 +8314,15 @@ function ProvisionsApp({ scrollRootRef }) {
     };
     const m = rowMotion[id];
     let checking = false;
-    if (m && m.dir === "out" && m.phase === "mark") {
+    const act = motionTap(m, to);   // lib/shopCheck: an Undo is never ignored mid-collapse (2026-11-29)
+    if (act === "takeBack") {
       // A tap during the hold (or Undo) takes the check back where it happened:
       // the row never left its aisle, so it simply stays, unchecked.
       clearTimeout(rowMotionTimers.current[id]);
       clearMotion();
       dismissCheckUndo(id);
       to = "pending";
-    } else if (m) {
+    } else if (act === "ignore") {
       return;                                          // collapsing or returning — ignore the tap
     } else {
       const reduced = typeof window !== "undefined" && window.matchMedia
@@ -8515,7 +8516,8 @@ function ProvisionsApp({ scrollRootRef }) {
   // can't come back). A plain add answers with the row (id), not a toast; its undo is −1. Off grid nothing is
   // sent and the picker says so at the tap; a transient failure past that check says the same; a real error
   // says so in the picker too (setError's toast sits under it). "Added here" only during this trip (R5).
-  const pickerOffGrid = () => offline || (typeof navigator !== "undefined" && navigator.onLine === false);
+  // Off grid = may NOT act now (canReach: looks again rather than trusting the header's held sign — idle → first tap).
+  const pickerOffGrid = async () => !(await canReach());
   const pickNeedsSignal = { kind: "needsSignal", text: PICKER_COPY.needsSignal };
   const pickError = { kind: "error", text: PICKER_COPY.error };
   const pickOpts = (flag, door = true) => ({
@@ -8525,7 +8527,7 @@ function ProvisionsApp({ scrollRootRef }) {
   });
   const pickFailed = (flag) => (flag.transient ? pickNeedsSignal : pickError);
   const pickerAdd = async (item, status) => {
-    if (pickerOffGrid()) return pickNeedsSignal;
+    if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
     const res = await adjustQty(item.name, 1, item.rawCategory, undefined, pickOpts(flag));
     if (!res) return pickFailed(flag);
@@ -8535,7 +8537,7 @@ function ProvisionsApp({ scrollRootRef }) {
   };
   // The fresh ✓'s tap: take it back off (−1), the same change the old toast's Undo made.
   const pickerUndo = async (item) => {
-    if (pickerOffGrid()) return pickNeedsSignal;
+    if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
     await adjustQty(item.name, -1, item.rawCategory, undefined, pickOpts(flag, false));
     if (flag.transient || flag.error) return pickFailed(flag);
@@ -8544,7 +8546,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // No match → a new item under `Other` (D7), through Browse's addSearchedItem, which resolves hidden items
   // before anything else (F1b). Its row is fresh, so it is undoable like any other.
   const pickerCreate = async (text) => {
-    if (pickerOffGrid()) return pickNeedsSignal;
+    if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
     const res = await addSearchedItem("Other", text, pickOpts(flag));
     if (!res) return pickFailed(flag);
@@ -8555,7 +8557,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // not live → un-hide and add at 1 (fresh).
   const pickerReveal = async (m, text) => {
     if (m.live) { unhideItem(m.item.id); return { kind: "revealed" }; }
-    if (pickerOffGrid()) return pickNeedsSignal;
+    if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
     const res = await addSearchedItem(m.item.category, text, pickOpts(flag));
     if (!res) return pickFailed(flag);
