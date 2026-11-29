@@ -16,6 +16,15 @@ if (!/zxwtxjjmssykhqrghouf/.test(URL_)) throw new Error("rest.js runs on dev onl
 
 function restFor(page) {
   const token = async () => {
+    // Not on the app (a walk's first call, on the blank tab a reset leaves): open it first, the walk's own way —
+    // a local/ check without `remote` means the local build, anything else the dev URL (or OP_BASE_URL). Walks
+    // used to inherit an app tab from the step before them (2026-11-29: every walk starts from a reset).
+    if (!(await page.evaluate(() => !!window.Clerk).catch(() => false))) {
+      const main = (require.main && require.main.filename) || "";
+      const local = /[\\/]local[\\/]/.test(main) && !process.argv.includes("remote") && !/^http:\/\/localhost/.test(lib.DEV_URL);
+      const base = local ? `http://localhost:${process.env.OP_LOCAL_PORT || 3000}/` : lib.DEV_URL;
+      await page.goto(base + "#/home", { waitUntil: "networkidle2" });
+    }
     await page.waitForFunction(() => window.Clerk && window.Clerk.loaded && window.Clerk.session, { timeout: 30000 });
     return page.evaluate(() => window.Clerk.session.getToken({ template: "supabase" }));
   };
