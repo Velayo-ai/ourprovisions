@@ -179,10 +179,16 @@ const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add")
     await closeMeals(); await sleep(2800);
 
     // ── bulk ──
-    await nav.openFeeder(p, BASE);   // a person adds Carrots
-    await p.type(".item-picker .item-search-field input", "Carrots", { delay: 12 }); await sleep(400);
-    await p.keyboard.press("Enter"); await sleep(2500);
-    await nav.closeFeeder(p); await sleep(2800);
+    // a person adds Carrots (the List feeder, typed, Return) — set-up, so it waits for the row to land (one retry)
+    for (let i = 0; i < 2 && !(await listRows()).Carrots; i++) {
+      await nav.openFeeder(p, BASE);
+      await p.waitForSelector(".item-picker .item-search-field input", { visible: true, timeout: 10000 });
+      await p.focus(".item-picker .item-search-field input");
+      await p.type(".item-picker .item-search-field input", "Carrots", { delay: 12 }); await sleep(900);
+      await p.keyboard.press("Enter");
+      for (let k = 0; k < 20 && !(await listRows()).Carrots; k++) await sleep(400);
+      await nav.closeFeeder(p); await sleep(2800);
+    }
     await toPlan();
     await createMeal(B, ["Bananas"]);
     await createMeal(C, ["Apples", "Bananas", "Carrots"]);
