@@ -518,9 +518,12 @@ describe("R4 — one sheet per feeder: View & filter", () => {
   const { LibraryFilterSheet } = require("../App");
   const base = { draft: { from: null, made: false, ours: false, occ: "all" }, setDraft: () => {}, fromMembers: [], countFor: () => 3, onShow: () => {}, onClose: () => {} };
   const order = (html, words) => words.map((w) => html.indexOf(`>${w}<`));
-  test("Meals, flag-on host: Organize → Filter, then Clear / Show N meals; no grid/list, no Manage, no + New meal", () => {
-    const html = renderToStaticMarkup(React.createElement(LibraryFilterSheet, { ...base, oneAdd: { present: ["dinner", "lunch"], organize: "type", onOrganize: () => {} } }));
+  test("Meals, flag-on host: Organize → Filter, then Done (no filter) / Clear + Show N meals (a filter); no grid/list, no Manage, no + New meal", () => {
+    const html = renderToStaticMarkup(React.createElement(LibraryFilterSheet, { ...base, draft: { ...base.draft, occ: "lunch" }, oneAdd: { present: ["dinner", "lunch"], organize: "type", onOrganize: () => {} } }));
     expect(html).toContain("<h2>View &amp; filter</h2>");
+    const plain = renderToStaticMarkup(React.createElement(LibraryFilterSheet, { ...base, oneAdd: { present: ["dinner", "lunch"], organize: "type", onOrganize: () => {} } }));
+    expect(plain).toContain('<button type="button" class="lib-show">Done</button>');
+    expect(plain).not.toContain(">Clear<");
     const [o, f, c, s] = order(html, ["Organize", "Filter", "Clear", "Show 3 meals"]);
     expect(o).toBeGreaterThan(0);
     expect(o < f && f < c && c < s).toBe(true);
@@ -973,5 +976,30 @@ describe("the check-off toast in the Heads-up tone, clear of the tray (flag on)"
     expect(APP).toContain("body:has(.wrapbar) .bottom-stack { bottom: calc(150px + var(--op-inset-bottom)); }");
     expect(APP).toContain('{ONE_ADD_ENABLED && checkUndos.entries.length > 0 && <div className="check-undo-spacer" aria-hidden="true" />}');
     expect(APP).toContain("const overlap = head.getBoundingClientRect().bottom + 8 - toast.getBoundingClientRect().top;");
+  });
+});
+
+describe("Part C (flag on): no + New item in Manage; Done / Clear + Show footers; Other is built in", () => {
+  test("the List sheet: no \"+ New item\" (creating lives in the picker); Done with no filter, Clear + Show N items with one", () => {
+    const at = APP.indexOf("// with any (★ Staples, an aisle), Clear + Show N items.");
+    const sheet = APP.slice(at, at + 900);
+    expect(at).toBeGreaterThan(0);
+    expect(sheet).not.toContain("New item");
+    expect(APP).not.toContain("onClick={() => { closeOrganize(); openAddItem({ category: null }); }}");
+    expect(sheet).toContain("{stapleFilter || selectedCategories.size > 0 ? (");
+    expect(sheet).toContain('<button type="button" className="lib-show" onClick={closeOrganize}>Done</button>');
+  });
+  test("the Meals sheet: Done with no filter; Clear + Show N meals with any", () => {
+    const React = require("react");
+    const { renderToStaticMarkup } = require("react-dom/server");
+    expect(APP).toContain('{oneAdd && !(draft.from || draft.made || draft.ours || (draft.occ && draft.occ !== "all")) ? (');
+    expect(APP).toContain('<button type="button" className="lib-show" onClick={onShow}>Done</button>');
+    void React; void renderToStaticMarkup;
+  });
+  test("Other: never listed under Your categories (so never deletable), whatever its case", () => {
+    const { isBuiltInOther } = require("../App");
+    expect(["Other", " other ", "OTHER"].every(isBuiltInOther)).toBe(true);
+    expect(isBuiltInOther("Others")).toBe(false);
+    expect(APP).toContain("!(ONE_ADD_ENABLED && isBuiltInOther(cat.rawName))");
   });
 });

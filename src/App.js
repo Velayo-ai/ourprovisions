@@ -108,6 +108,8 @@ const CATEGORY_DISPLAY = {
 const CATEGORY_ORDER = [
   "Produce", "Meat & Seafood", "Dairy", "Pantry", "Beverages", "Household", "Bakery"
 ];
+// One add: "Other" is built in (the guess fallback, lib/oneAdd guessAisle), whatever its case or spacing.
+export const isBuiltInOther = (raw) => String(raw || "").trim().toLowerCase() === "other";
 
 // Category glyph lookup, keyed on the normalized (trim + lowercase) category value.
 // The 📦 fallback is REQUIRED, not defensive padding: `catalog_items.category` is an
@@ -2714,9 +2716,16 @@ export function LibraryFilterSheet({ draft, setDraft, fromMembers, countFor, onS
             </div>
           </>
         )}
+        {/* One add: with no filter on (From, History, Type), one Done; with any, Clear + Show N meals. */}
         <div className="lib-sheet-btns">
-          <button type="button" className="lib-clear" onClick={() => setDraft(oneAdd ? { ...NO_LIB_FILTERS, occ: "all" } : { ...NO_LIB_FILTERS })}>Clear</button>
-          <button type="button" className="lib-show" onClick={onShow}>Show {n} {n === 1 ? "meal" : "meals"}</button>
+          {oneAdd && !(draft.from || draft.made || draft.ours || (draft.occ && draft.occ !== "all")) ? (
+            <button type="button" className="lib-show" onClick={onShow}>Done</button>
+          ) : (
+            <>
+              <button type="button" className="lib-clear" onClick={() => setDraft(oneAdd ? { ...NO_LIB_FILTERS, occ: "all" } : { ...NO_LIB_FILTERS })}>Clear</button>
+              <button type="button" className="lib-show" onClick={onShow}>Show {n} {n === 1 ? "meal" : "meals"}</button>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -14406,7 +14415,8 @@ function ProvisionsApp({ scrollRootRef }) {
                   <div className="modal-error" role="alert" style={{ margin: "0 0 8px" }}>{categoryError}</div>
                 )}
                 <div role="list" aria-labelledby="manage-categories">
-                  {categories.filter(cat => !CATEGORY_ORDER.includes(cat.rawName)).map(cat => {
+                  {/* One add: "Other" is built in — the fallback aisle for guesses — so it is never listed or deleted here. */}
+                  {categories.filter(cat => !CATEGORY_ORDER.includes(cat.rawName) && !(ONE_ADD_ENABLED && isBuiltInOther(cat.rawName))).map(cat => {
                     const n = cat.items.length;
                     const renaming = renamingCategory === cat.rawName;
                     const iconButton = { flex: "0 0 44px", minHeight: "44px", border: "none", background: "transparent", color: "#8A5F3A", cursor: "pointer", display: "grid", placeItems: "center" };
@@ -14511,17 +14521,18 @@ function ProvisionsApp({ scrollRootRef }) {
             )}
 
             {ONE_ADD_ENABLED ? (
-              <>
-                {isSignedIn && (
-                  <button className="cat-pill cat-pill-new" style={{ marginTop: "14px" }} onClick={() => { closeOrganize(); openAddItem({ category: null }); }}>
-                    <span className="cat-em">+</span>New item
-                  </button>
+              // One add: no "+ New item" here (creating lives in the picker). The footer: with no filter on, one Done;
+              // with any (★ Staples, an aisle), Clear + Show N items.
+              <div className="lib-sheet-btns">
+                {stapleFilter || selectedCategories.size > 0 ? (
+                  <>
+                    <button type="button" className="lib-clear" onClick={() => { setStapleFilter(false); setSelectedCategories(new Set()); }}>Clear</button>
+                    <button type="button" className="lib-show" onClick={closeOrganize}>Show {feederFlat.length} {feederFlat.length === 1 ? "item" : "items"}</button>
+                  </>
+                ) : (
+                  <button type="button" className="lib-show" onClick={closeOrganize}>Done</button>
                 )}
-                <div className="lib-sheet-btns">
-                  <button type="button" className="lib-clear" onClick={() => { setStapleFilter(false); setSelectedCategories(new Set()); }}>Clear</button>
-                  <button type="button" className="lib-show" onClick={closeOrganize}>Show {feederFlat.length} {feederFlat.length === 1 ? "item" : "items"}</button>
-                </div>
-              </>
+              </div>
             ) : (
               <div className="modal-actions">
                 <button className="modal-confirm" onClick={closeOrganize}>Done</button>
