@@ -7,7 +7,7 @@
 const lib = require("./lib");
 const { sleep, log, connect, firstPage, shot } = lib;
 const BASE = lib.DEV_URL;
-const VIEW = { width: 375, height: 667, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const VIEW = lib.DESKTOP ? lib.DESKTOP_VIEW : { width: 375, height: 667, deviceScaleFactor: 2, isMobile: true, hasTouch: true };   // OP_VIEW=desktop: a mouse
 
 let fails = 0;
 const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`); if (!ok) fails++; };
@@ -84,7 +84,8 @@ const geom = (p) => p.evaluate(() => {
 (async () => {
   const browser = await connect();
   const p = await firstPage(browser);
-  await p.setViewport(VIEW);
+  await p.setViewport(VIEW); await lib.applyView(p);
+  log(`view: ${lib.DESKTOP ? "desktop mouse 1280×800" : "phone touch 375×667"}`);
   await p.goto(BASE + "#/browse", { waitUntil: "networkidle2" });
   await p.waitForFunction(() => window.Clerk && window.Clerk.user, { timeout: 30000 });
   const bundle = await p.evaluate(() => [...document.scripts].map((s) => s.src).find((s) => /main\.[a-z0-9]+\.js|bundle\.js/.test(s)) || "");
