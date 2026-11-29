@@ -25,13 +25,24 @@ const { sleep, log, connect, firstPage } = lib;
 (async () => {
   const b = await connect();
   const p = await firstPage(b);
+  // Leave on a fresh blank tab with the app's tab CLOSED. Navigating it to about:blank left the app's blob workers
+  // running, orphaned, and the next walk's puppeteer.connect() hung attaching to them (~700 s a walk on the exp
+  // preview, 2026-11-29). Then disconnect and let node exit by itself.
+  const leave = async (code) => {
+    const fresh = await b.newPage();
+    await p.close().catch(() => {});
+    await fresh.goto("about:blank").catch(() => {});
+    await sleep(500);
+    await b.disconnect();
+    process.exitCode = code;
+  };
   // Off the app first, so no running instance writes while (or after) we tidy: a fresh document on the origin.
   await p.goto(BASE + "#/home", { waitUntil: "networkidle2" });
   // Signed in? A walk run signed out sees the signed-out Home welcome on every door and every write refused — the
   // 2026-11-29 "cold #/shop lands on Home" (the harness's Clerk session had ended). Said outright, never a timeout.
   await p.waitForFunction(() => window.Clerk && window.Clerk.loaded, { timeout: 30000 });
   await sleep(1500);
-  if (!(await p.evaluate(() => !!window.Clerk.user))) { log("reset: FAIL  SIGNED OUT — the harness browser has no Clerk session at this origin (node signin.js)"); b.disconnect(); process.exit(3); }
+  if (!(await p.evaluate(() => !!window.Clerk.user))) { log("reset: FAIL  SIGNED OUT — the harness browser has no Clerk session at this origin (node signin.js)"); await leave(3); return; }
   const clerkId = await p.evaluate(() => window.Clerk.user.id);
   const { rest, rpc } = restFor(p);
   const HH = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`))[0]?.id;
@@ -47,7 +58,7 @@ const { sleep, log, connect, firstPage } = lib;
       meals: (await n(`meals?select=id&household_id=eq.${HH}&deleted_at=is.null`)).length, customs: (await n(`catalog_items?select=id&household_id=eq.${HH}&is_global=eq.false&deleted_at=is.null`)).length,
       hidden: (await n(`user_hidden_items?select=catalog_item_id&clerk_id=eq.${encodeURIComponent(clerkId)}`)).length, asks: (await n(`asks?select=label&household_id=eq.${HH}&deleted_at=is.null`)).map((a) => a.label), storage: st };
     log(`reset-dry: ${JSON.stringify(out)}`);
-    b.disconnect(); process.exit(0);
+    await leave(0); return;
   }
   const tryIt = async (what, fn) => { try { await fn(); } catch (e) { errs.push(`${what}: ${e.message}`); } };
   const now = () => new Date().toISOString();
@@ -86,10 +97,7 @@ const { sleep, log, connect, firstPage } = lib;
   const extraAsks = got.asks.filter((l) => !STANDING_ASKS.includes(l));
   const okStore = storage.left.length === 1 && /^op_list_welcome_seen:/.test(storage.left[0]);
   const ok = !got.trips && !got.rows && !got.meals && !got.placements && !got.customs && !got.hidden && !extraAsks.length && okStore && !errs.length;
-  // Off the app, so nothing of this document's memory (React state, timers) outlives the cleared storage; the walk
-  // loads a fresh one.
-  await p.goto("about:blank").catch(() => {});
   log(`reset: ${ok ? "PASS" : "FAIL"}  ${HOUSE} at ${new URL(BASE).host} — open trips ${got.trips} · list rows ${got.rows} · meals ${got.meals} · open placements ${got.placements} · custom items ${got.customs} · hidden ${got.hidden} · asks ${JSON.stringify(got.asks)} · staples ${got.staples} (kept) · storage cleared ${JSON.stringify(storage.gone)}${errs.length ? ` · errors ${JSON.stringify(errs)}` : ""}`);
-  b.disconnect();
-  process.exit(ok ? 0 : 1);
-})().catch((e) => { log(`reset: FAIL  ${e.message.split("\n")[0]}`); process.exit(1); });
+  // Off the app, so nothing of this document's memory (React state, timers) outlives the cleared storage.
+  await leave(ok ? 0 : 1);
+})().catch((e) => { log(`reset: FAIL  ${e.message.split("\n")[0]}`); process.exitCode = 1; });
