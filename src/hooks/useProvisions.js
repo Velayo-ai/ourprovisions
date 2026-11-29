@@ -28,7 +28,7 @@ import { arrivalFailure, giftSourcePaths, acceptCopyPaths } from "../lib/giftArr
 import { landAskPicksArgs, askCompletedAttributes } from "../lib/askPicks";
 import { createAskArgs, editAskArgs, shapeAsks } from "../lib/askCreate";
 import { asksAfterCatalogDelete } from "../lib/askRun";
-import { ASK_ENABLED } from "../lib/featureFlags";
+import { ASK_ENABLED, ONE_ADD_ENABLED } from "../lib/featureFlags";
 import { ensureTripSession } from "../lib/tripSession";
 
 // RUM custom events ride the provider SplunkOtelWeb.init() registers in src/rum.js
@@ -1971,7 +1971,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     // listRows). Scoping by catalog_item_id flipped EVERY live row sharing
     // that catalog id (Bug 2: "check one, both check"). The id is unique, so
     // this can only ever touch the tapped row.
-    if (!listItemId) { setError(`"${itemName}" is not on the list`); return; }
+    // A race (the row left the list under the tap): one add reads the list again and says nothing.
+    if (!listItemId) { if (ONE_ADD_ENABLED) { loadListItems(db, hh.id); return; } setError(`"${itemName}" is not on the list`); return; }
 
     // The tap's INTENT: the row's newest pending intent if a write is still
     // running, else the rendered state; opts.to ("bought" | "pending") names it
@@ -3089,7 +3090,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     if (!hh || !db) return;
 
     const resolvedId = catalogItemId ?? catalogRef.current[itemName]?.id;
-    if (!resolvedId) { setError(`"${itemName}" not in catalog`); return; }
+    if (!resolvedId) { if (ONE_ADD_ENABLED) { loadListItems(db, hh.id); return; } setError(`"${itemName}" not in catalog`); return; }
 
     const prevRows = listRows;
     setListRows((rows) => rows.filter(r => r.catalogItemId !== resolvedId));
@@ -3108,6 +3109,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       else setError(`Could not remove item: ${err.message}`);
       setListRows(prevRows);
     }
+  // loadListItems is a stable hook-scope function (uses refs), as in addMealToList.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listRows, quietTransient]);
 
   // ─────────────────────────────────────────────────────────────
@@ -4102,7 +4105,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const hh = householdRef.current;
     if (!db || !hh) return null;
     const trimmed = (name || "").trim();
-    if (!trimmed) { setError("A meal needs a name."); return null; }
+    if (!trimmed) { if (!ONE_ADD_ENABLED) setError("A meal needs a name."); return null; }   // one add: inline, under the name
     try {
       const { data: meal, error: mErr } = await db
         .from("meals")
@@ -4183,7 +4186,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const hh = householdRef.current;
     if (!db || !hh || !mealId) return false;
     const trimmed = (name || "").trim();
-    if (!trimmed) { setError("A meal needs a name."); return false; }
+    if (!trimmed) { if (!ONE_ADD_ENABLED) setError("A meal needs a name."); return false; }   // one add: inline, under the name
     try {
       const { error: mErr } = await db
         .from("meals")

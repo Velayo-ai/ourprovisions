@@ -878,3 +878,17 @@ describe("what remains: three tones (flag on)", () => {
     expect(APP).toContain("if (line) showToast(line, null, CONFIRM);");
   });
 });
+
+describe("races go silent, validation goes inline (flag on)", () => {
+  const HOOK = fs.readFileSync(path.join(__dirname, "..", "hooks", "useProvisions.js"), "utf8");
+  test("\"X is not on the list\" / \"X not in catalog\" → a quiet re-read of the list, no message", () => {
+    expect(HOOK).toContain('if (!listItemId) { if (ONE_ADD_ENABLED) { loadListItems(db, hh.id); return; } setError(`"${itemName}" is not on the list`); return; }');
+    expect(HOOK).toContain('if (!resolvedId) { if (ONE_ADD_ENABLED) { loadListItems(db, hh.id); return; } setError(`"${itemName}" not in catalog`); return; }');
+  });
+  test("\"A meal needs a name.\" under the name field; \"Place needs a name.\" under the place's; no toast / error pill", () => {
+    expect((HOOK.match(/if \(!trimmed\) \{ if \(!ONE_ADD_ENABLED\) setError\("A meal needs a name\."\);/g) || []).length).toBe(2);
+    expect(APP).toContain('{ONE_ADD_ENABLED && nameTouched && !name.trim() && <div className="field-error" role="alert">A meal needs a name.</div>}');
+    expect(APP).toContain('if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast("Place needs a name"); return; }');
+    expect(APP).toContain('{edNameErr && <div className="field-error" role="alert">Place needs a name.</div>}');
+  });
+});

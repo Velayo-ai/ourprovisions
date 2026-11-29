@@ -4233,6 +4233,8 @@ function GoodForChips({ value, onChange, style }) {
 export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting, onCancel, onCommit, onDelete, onCreateCatalogItem, onRegisterCategory, onRequestSuggestion, onRequestImport, isSignedIn, gift = null, initialName = "", openAtGalley = false, initialOccasion = [] }) {
   const isEdit = mode === "edit";
   const [name, setName] = useState(isEdit ? (meal?.name || "") : initialName);
+  // One add: validation goes inline — once the name has been touched and is empty, "A meal needs a name." under it.
+  const [nameTouched, setNameTouched] = useState(false);
   const [rows, setRows] = useState(() =>
     isEdit
       ? (meal?.meal_ingredients || []).map((mi) => ({
@@ -5105,9 +5107,11 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
           <input
             className="modal-input"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => { setName(e.target.value); setNameTouched(true); }}
             placeholder="Taco Night"
+            aria-invalid={ONE_ADD_ENABLED && nameTouched && !name.trim() ? true : undefined}
           />
+          {ONE_ADD_ENABLED && nameTouched && !name.trim() && <div className="field-error" role="alert">A meal needs a name.</div>}
         </div>
 
         {/* From (D6). Only when a recipe arrived with a source, or the meal already
@@ -7692,6 +7696,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // ── Edit household sheet (OurBanner) — draft state, committed on Save ──
   const [showEditHousehold, setShowEditHousehold] = useState(false);
   const [edName, setEdName] = useState("");
+  const [edNameErr, setEdNameErr] = useState(false);   // one add: "Place needs a name." under the field, not a toast
   const [edPhotoPath, setEdPhotoPath] = useState(null); // existing stored path; null = none/removed
   const [edFile, setEdFile] = useState(null);           // newly chosen File, not yet uploaded
   const [edLocalUrl, setEdLocalUrl] = useState(null);   // object URL preview for edFile
@@ -9637,7 +9642,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const openEditHousehold = () => {
     // Seed drafts from the active household. banner_wordmark is read raw (not the
     // photo-gated header value) so the segment reflects the persisted choice.
-    setEdName(household?.name || "");
+    setEdName(household?.name || ""); setEdNameErr(false);
     setEdPhotoPath(household?.photo_path || null);
     setEdFile(null); setEdLocalUrl(null);
     setEdX(household?.photo_position_x ?? 50);
@@ -9708,7 +9713,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const saveEditHousehold = async () => {
     if (edSaving) return;
-    if (!edName.trim()) { showToast("Place needs a name"); return; }
+    if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast("Place needs a name"); return; }
     setEdSaving(true);
     try {
       const patch = { name: edName, banner_wordmark: edWordmark };
@@ -10573,6 +10578,8 @@ function ProvisionsApp({ scrollRootRef }) {
         /* Toast tones (one add): the action and the ✓ in dark-on-light (the inline style is the dark pill's). */
         .op-toast .op-toast-act { color: #2C1A0E !important; border-color: rgba(44,26,14,0.35) !important; }
         .op-toast-tick { color: #0A776D; font-weight: 900; }
+        /* Validation, inline (one add): under its field, never a toast. */
+        .field-error { margin: 6px 2px 0; font-family: 'Lato', sans-serif; font-size: calc(13.5px * var(--op-text-scale)); color: #A3402A; }
         /* One add: the mark's row carries ⋯ when there's nothing else to tap (no empty band under the mark). */
         .board-mark-row { display: flex; align-items: center; gap: 2px; min-height: 30px; }
         /* The quiet line: what the add skipped, "M we already have · Review" and × (until reviewed or dismissed). */
@@ -12989,10 +12996,12 @@ function ProvisionsApp({ scrollRootRef }) {
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A", margin: "18px 0 8px" }}>Place name</div>
               <input
                 value={edName}
-                onChange={(e) => setEdName(e.target.value)}
+                onChange={(e) => { setEdName(e.target.value); setEdNameErr(false); }}
+                aria-invalid={edNameErr || undefined}
                 style={{ width: "100%", background: "#FBF7F0", border: "1px solid rgba(44,26,14,0.10)", borderRadius: "12px", padding: "13px 14px", fontFamily: "'Lato', sans-serif", fontSize: "0.95rem", color: "#2C1A0E", boxSizing: "border-box" }}
               />
 
+              {edNameErr && <div className="field-error" role="alert">Place needs a name.</div>}
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.72rem", color: "#9a8a78", lineHeight: 1.5, margin: "12px 2px 0" }}>
                 Anyone in the place can change the photo, the name, and the wordmark.
               </div>
