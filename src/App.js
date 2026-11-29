@@ -63,6 +63,7 @@ import { MoreAsksSheet } from './components/MoreAsksSheet';
 import ShopCheckbox from './components/ShopCheckbox';
 import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD } from './lib/shopCheck';
 import { useCheckUndos } from './hooks/useCheckUndos';
+import { listDiff, sinceLine, sinceDetails, sinceRead, sinceWrite, slimRows, firstName, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
 import { useLandscapePhone, isTextEntry, LANDSCAPE_PHONE_QUERY, LANDSCAPE_ELIGIBLE_CLASS, LANDSCAPE_MAX_HEIGHT } from './hooks/useLandscapePhone';
 import { landscapeItems, staplesAddedLine } from './lib/landscapeStaples';
@@ -1466,6 +1467,17 @@ function HomeWelcome({ signUpInitialValues, ready }) {
 // ONE ADD — skipped on-hand items are never silent: the card's quiet line under its mark, "M we already have ·
 // Review" (the on-hand sheet) with × to dismiss, until reviewed or dismissed (App keeps that per placement). Its own
 // events stop at the line, so a tap never opens the recipe or starts a board drag (.onhand-note is a board control).
+// A write that may take rows off the list (un-plan, delete a meal): the catalog ids it took off are this phone's own.
+function trackMine(fn, rowsRef, mineRef) {
+  return async (...args) => {
+    const before = new Set((rowsRef?.current || []).map((r) => r.catalogItemId));
+    const out = await fn(...args);
+    const after = new Set((rowsRef?.current || []).map((r) => r.catalogItemId));
+    const now = Date.now();
+    before.forEach((id) => { if (!after.has(id)) mineRef.current.set(id, now); });
+    return out;
+  };
+}
 // The toast's tones (one add). The ⚠ problem pill keeps today's look; these two are the toast's.
 const PROBLEM = { tone: "problem" };
 const HEADSUP = { tone: "headsup" };
@@ -1709,7 +1721,7 @@ function ShopLensSegment({ lens, onChange }) {
 // D2: checked items get a PLACE, not a toggle. Collapsed by default, hidden
 // entirely at 0. Rows un-check from inside the tray. `initialFor` returns a
 // small initial for rows the current user did not check (partner's check).
-export function InCartTray({ items, count, motionClass = () => "", open, onToggle, onUncheck, isUnsynced = () => false, initialFor, pickPool = [] }) {
+export function InCartTray({ items, count, motionClass = () => "", open, onToggle, onUncheck, isUnsynced = () => false, initialFor, pickPool = [], nameFor = null }) {
   if (items.length === 0 && count === 0) return null;
   return (
     <div className="in-cart-tray">
@@ -1727,7 +1739,8 @@ export function InCartTray({ items, count, motionClass = () => "", open, onToggl
                 <ShopCheckbox checked filled unsynced={isUnsynced(item.listItemId)} name={item.name} onToggle={() => onUncheck(item)} />
                 <div className="li-name">{item.name}</div>
                 {item.qty > 1 && <span className="li-qty">×{item.qty}</span>}
-                {initial && <span className="tray-initial" title="Checked by another member">{initial}</span>}
+                {nameFor ? (nameFor(item.listItemId) && <span className="tray-by op-name">✓ {nameFor(item.listItemId)}</span>)
+                  : initial && <span className="tray-initial" title="Checked by another member">{initial}</span>}
                 {/* A19: the pickers' initials, outlined so they never read as "checked by". The
                     group wears .op-name, and the spoken "Picked by …" is .sr-only text inside it —
                     never an attribute, which the recorder would copy. */}
@@ -6101,7 +6114,7 @@ function ProvisionsApp({ scrollRootRef }) {
     catalogLoaded,
     error,
     dismissError,
-    adjustQty,
+    adjustQty: adjustQtyRaw,
     removeItem,
     updatePrice,
     toggleChecked,
@@ -6112,7 +6125,7 @@ function ProvisionsApp({ scrollRootRef }) {
     updateBudgetGoal,
     hideItem,
     deleteItem,
-    removeFromList,
+    removeFromList: removeFromListRaw,
     hiddenCatalogItems,
     restoreHiddenByCategory,
     unhideItem,
@@ -6127,7 +6140,7 @@ function ProvisionsApp({ scrollRootRef }) {
     setMealOccasion,
     requestMealSuggestion,
     requestRecipeImport,
-    deleteMeal,
+    deleteMeal: deleteMealRaw,
     onListChangedRef,
     onItemAddedRef,
     createCatalogItem,
@@ -6139,7 +6152,7 @@ function ProvisionsApp({ scrollRootRef }) {
     refreshPlacements,
     reorderBoard,
     markCooked,
-    skipMeal,
+    skipMeal: skipMealRaw,
     planMeal,
     lockInAll,
     planNoShop,
@@ -6183,6 +6196,21 @@ function ProvisionsApp({ scrollRootRef }) {
     sessionId,
     sessionLive,
   });
+  // ONE ADD — this phone's own removals (lib/othersChanges `mine`): every path that can take a row off the list —
+  // −1 at 1, a swipe, un-plan, a deleted meal — records the catalog ids it took off, with when, so a removal this
+  // phone made is never shown as someone else's (the ghost; "Since you were here").
+  const mineRef = useRef(new Map());   // catalogItemId → ms
+  const adjustQty = useMemo(() => async (name, delta, ...rest) => {
+    if (delta < 0) { const id = catalogMap[name]?.id; if (id) mineRef.current.set(id, Date.now()); }
+    return adjustQtyRaw(name, delta, ...rest);
+  }, [adjustQtyRaw, catalogMap]);
+  const removeFromList = useMemo(() => async (name, catalogItemId) => {
+    const id = catalogItemId ?? catalogMap[name]?.id;
+    if (id) mineRef.current.set(id, Date.now());
+    return removeFromListRaw(name, catalogItemId);
+  }, [removeFromListRaw, catalogMap]);
+  const skipMeal = useMemo(() => trackMine(skipMealRaw, _listRows, mineRef), [skipMealRaw, _listRows]);
+  const deleteMeal = useMemo(() => trackMine(deleteMealRaw, _listRows, mineRef), [deleteMealRaw, _listRows]);
 
   // ── authPhase (SPEC_auth_state_ui_gating.md D2, D3; Amendment 2026-09-24 —
   // offline is not auth loss) ──
@@ -6911,6 +6939,88 @@ function ProvisionsApp({ scrollRootRef }) {
     arriveTimerRef.current = setTimeout(() => setArrive((a) => ({ ...a, ids: new Set() })), ARRIVE_MS + 200);
   }, []);
   useEffect(() => () => clearTimeout(arriveTimerRef.current), []);
+  // ONE ADD — CHANGES BY OTHERS, IN PLACE (lib/othersChanges). While the List is open, each read is compared with
+  // the last: another member's new rows glow with "Added by {name}" (ARRIVAL_LABEL_MS); rows someone else took
+  // off fade as struck-through ghosts (GHOST_MS, "Removed" — removals don't record who). Opening the List after
+  // others changed it: one dismissible line, "Since you were here: …", against this phone's snapshot.
+  const ghostRow = (g) => (
+    <div key={`ghost-${g.catalogItemId}`} className="list-item op-ghost">
+      <span className="op-ghost-name op-name">{g.name}</span>
+      <span className="op-ghost-by">Removed</span>
+    </div>
+  );
+  const firstNameOf = useCallback((uid) => firstName(householdMembers.find((m) => m.user_id === uid)?.users?.full_name), [householdMembers]);
+  const [othersFx, setOthersFx] = useState({ arrivals: {}, ghosts: [] });
+  const othersPrevRef = useRef({ hh: null, rows: null });
+  const othersTimers = useRef([]);
+  useEffect(() => () => othersTimers.current.forEach(clearTimeout), []);
+  const mineSince = (t) => new Set([...mineRef.current].filter(([, at]) => at >= t).map(([id]) => id));
+  useEffect(() => {
+    if (!ONE_ADD_ENABLED) return;
+    const hh = household?.id || null;
+    const rows = slimRows(listRows);
+    const prev = othersPrevRef.current;
+    othersPrevRef.current = householdReady ? { hh, rows } : { hh: null, rows: null };
+    if (!householdReady || !hh || prev.hh !== hh || !prev.rows || view !== "list") return;
+    // Arriving on the List, the first fresh read belongs to "Since you were here" (below), not to the glow / ghosts.
+    if (!sinceStateRef.current.locked) return;
+    const now = Date.now();
+    const { added, removed } = listDiff(prev.rows, rows, { me: _internalUserId?.current || null, mine: mineSince(now - 60000) });
+    if (!added.length && !removed.length) return;
+    if (added.length) glowArrivals(added.map((r) => r.catalogItemId));
+    setOthersFx((fx) => {
+      const arrivals = { ...fx.arrivals };
+      added.forEach((r) => { arrivals[r.catalogItemId] = r.addedBy; });
+      return { arrivals, ghosts: [...fx.ghosts.filter((g) => !removed.some((r) => r.catalogItemId === g.catalogItemId)), ...removed.map((r) => ({ ...r, at: now }))] };
+    });
+    if (added.length) othersTimers.current.push(setTimeout(() => setOthersFx((fx) => {
+      const arrivals = { ...fx.arrivals };
+      added.forEach((r) => { delete arrivals[r.catalogItemId]; });
+      return { ...fx, arrivals };
+    }), ARRIVAL_LABEL_MS));
+    if (removed.length) othersTimers.current.push(setTimeout(() => setOthersFx((fx) => ({ ...fx, ghosts: fx.ghosts.filter((g) => g.at !== now) })), GHOST_MS));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listRows, householdReady, household?.id]);
+  // A ghost is never drawn over a live row (the same item added back): it steps aside at once.
+  const ghostRows = useMemo(() => othersFx.ghosts.filter((g) => !listRows.some((r) => r.catalogItemId === g.catalogItemId)), [othersFx.ghosts, listRows]);
+  // The since line: computed once per arrival on the List, before the snapshot moves on; the snapshot follows the
+  // list while it's open (and so holds what this phone last showed).
+  const [since, setSince] = useState(null);   // null | { line, details, open }
+  // Per arrival on the List: the snapshot as this phone left it; the line is worked out on arrival and again on the
+  // first read after it (the list isn't read while away), then it locks and the snapshot follows the list again.
+  const sinceStateRef = useRef({ hh: null, snap: null, reads: 0, at: 0, locked: true });
+  const listRowsLatestRef = useRef(listRows);
+  listRowsLatestRef.current = listRows;
+  useEffect(() => () => clearTimeout(sinceStateRef.current.timer), []);
+  useEffect(() => {
+    if (!ONE_ADD_ENABLED) return;
+    const hh = household?.id;
+    if (view !== "list") { clearTimeout(sinceStateRef.current.timer); sinceStateRef.current = { hh: null, snap: null, reads: 0, at: 0, locked: true }; setSince(null); return; }
+    if (!hh || !householdReady) return;
+    if (sinceStateRef.current.hh !== hh) {
+      // An idle read changes nothing on screen (no new rows), so the window also closes on a timer: SINCE_SETTLE_MS
+      // covers the first read after arriving (the list polls every 2 s); a later change is in-place (glow / ghost).
+      const st0 = { hh, snap: sinceRead(oaStorage(), hh), reads: 0, at: Date.now(), locked: false };
+      st0.timer = setTimeout(() => {
+        if (sinceStateRef.current !== st0 || st0.locked) return;
+        st0.locked = true;
+        sinceWrite(oaStorage(), hh, { at: Date.now(), rows: slimRows(listRowsLatestRef.current) });
+      }, SINCE_SETTLE_MS);
+      sinceStateRef.current = st0;
+    }
+    const st = sinceStateRef.current;
+    if (!st.locked) {
+      if (st.snap && Array.isArray(st.snap.rows)) {
+        const diff = listDiff(st.snap.rows, slimRows(listRows), { me: _internalUserId?.current || null, mine: mineSince(st.snap.at || 0) });
+        const line = sinceLine(diff, firstNameOf);
+        setSince((x) => (line ? { line, details: sinceDetails(diff, firstNameOf), open: !!x?.open } : null));   // a tap already made stays open
+      }
+      st.reads += 1;
+      if (st.reads >= 2 || Date.now() - st.at > SINCE_SETTLE_MS) { st.locked = true; clearTimeout(st.timer); }
+    }
+    if (st.locked) sinceWrite(oaStorage(), hh, { at: Date.now(), rows: slimRows(listRows) });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, listRows, householdReady, household?.id]);
   const mealsFeeder = useItemSearch();
   const mealsVisitRef = useRef(null);
   const openMealsFeeder = () => {
@@ -9506,6 +9616,12 @@ function ProvisionsApp({ scrollRootRef }) {
     const parts = (member?.users?.full_name || "").trim().split(/\s+/).filter(Boolean);
     return parts.length > 0 ? parts.slice(0, 2).map(p => p[0].toUpperCase()).join("") : "?";
   };
+  // One add: who checked it, by first name — only a check someone else made.
+  const checkerNameFor = (listItemId) => {
+    const uid = checkedByMap[listItemId];
+    if (!uid || uid === _internalUserId?.current) return null;
+    return firstName(householdMembers.find((m) => m.user_id === uid)?.users?.full_name) || "Someone";
+  };
   const storeChips = useMemo(() => {
     const seen = new Set();
     const out = [];
@@ -11653,6 +11769,18 @@ function ProvisionsApp({ scrollRootRef }) {
         @keyframes opArriveCard { 0%, 30% { box-shadow: 0 3px 10px rgba(44,26,14,0.13), inset 0 0 0 999px rgba(19,135,124,0.14), inset 3px 0 0 #13877C; }
                                   100% { box-shadow: 0 3px 10px rgba(44,26,14,0.13), inset 0 0 0 999px rgba(19,135,124,0), inset 3px 0 0 transparent; } }
         .list-item.op-arrive { animation: opArrive 1.2s ease-out both; border-radius: 8px; }
+        /* Changes by others (one add): "Added by {name}" on an arriving row; a removed row's ghost, struck through,
+           fading over 3 s; the one "Since you were here" line; the checker's name in the In cart tray. */
+        .op-by { margin-left: 8px; font: 700 calc(12.5px * var(--op-text-scale)) 'Lato', sans-serif; color: #0A776D; }
+        @keyframes opGhost { 0% { opacity: 1; } 100% { opacity: 0; } }
+        .list-item.op-ghost { display: flex; align-items: center; gap: 10px; animation: opGhost 3s ease-in both; pointer-events: none; }
+        .op-ghost-name { flex: 1; min-width: 0; font-family: 'Lato', sans-serif; font-size: calc(16px * var(--op-text-scale)); color: #8a7a60; text-decoration: line-through; }
+        .op-ghost-by { font: italic calc(13px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60; }
+        .op-since { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 12px; padding: 8px 6px 8px 12px; border-radius: 10px; background: #F1E7D8; border: 1px solid #E3D2B5; }
+        .op-since-line { flex: 1; min-width: 0; border: none; background: transparent; padding: 4px 0; text-align: left; cursor: pointer; font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #2C1A0E; }
+        .op-since-x { flex: none; width: 32px; height: 32px; border: none; background: transparent; color: #8a7a60; font: 300 1.15rem 'Lato', sans-serif; cursor: pointer; }
+        .op-since-details { flex-basis: 100%; margin: 0; padding: 0 0 2px 16px; font: calc(13.5px * var(--op-text-scale)) 'Lato', sans-serif; color: #5c4a36; }
+        .tray-by { flex: none; font: 700 calc(12.5px * var(--op-text-scale)) 'Lato', sans-serif; color: #0A776D; white-space: nowrap; }
         .board-card.op-arrive { animation: opArriveCard 1.2s ease-out both; }
         .tray-body .shop-row-in { animation-name: opRowInDown; }
         @media (prefers-reduced-motion: reduce) { .shop-row-in { animation: none; } }
@@ -13699,6 +13827,13 @@ function ProvisionsApp({ scrollRootRef }) {
                     <HeaderAction verb="add" label="Add something" onClick={() => openPicker("list_add")} />
                   </div>
                 </div>
+                {since && (
+                  <div className="op-since" role="status">
+                    <button type="button" className="op-since-line op-name" aria-expanded={since.open} onClick={() => setSince((x) => x && { ...x, open: !x.open })}>{since.line}</button>
+                    <button type="button" className="op-since-x" aria-label="Dismiss" onClick={() => setSince(null)}>×</button>
+                    {since.open && <ul className="op-since-details op-name">{since.details.map((d) => <li key={d}>{d}</li>)}</ul>}
+                  </div>
+                )}
                 {checkedCount === totalItems && totalItems > 0 && !shopCheckSettling && (() => {
                   /* All done (mockup_shop_all_done.html) — the one earned moment on
                      Shop; typography does the celebrating. States 1 and 2 built:
@@ -13749,6 +13884,7 @@ function ProvisionsApp({ scrollRootRef }) {
                               <div className="li-name">
                                 {item.name}
                                 {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
+                                {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span>}
                               </div>
                               {provenanceLines(item)}
                             </div>
@@ -13764,10 +13900,12 @@ function ProvisionsApp({ scrollRootRef }) {
                           </div>
                         </SwipeToRemove>
                       ))}
+                      {ghostRows.filter((g) => g.category === cat.category).map(ghostRow)}
                     </div>
                   ))
                 ) : (
                   /* ── A–Z — a different mode: one flat alphabetical list, no provenance, no per-row prices. ── */
+                  /* (one add: a ghost whose aisle is gone, in Aisles, is drawn below the aisles) */
                   <div>
                     {shopFlatItems.map((item) => (
                       <SwipeToRemove key={item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
@@ -13776,6 +13914,7 @@ function ProvisionsApp({ scrollRootRef }) {
                           <div className="li-name">
                             {item.name}
                             {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
+                            {othersFx.arrivals[item.catalogItemId] && <span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span>}
                           </div>
                           {item.qty > 1 && (
                             <span className="li-qty">×{item.qty}</span>
@@ -13783,8 +13922,10 @@ function ProvisionsApp({ scrollRootRef }) {
                         </div>
                       </SwipeToRemove>
                     ))}
+                    {ghostRows.map(ghostRow)}
                   </div>
                 )}
+                {shopLens === "aisles" && ghostRows.filter((g) => !shopAisles.some((c) => c.category === g.category)).map(ghostRow)}
                 <InCartTray
                   items={trayItems}
                   count={trayCount}
@@ -13795,6 +13936,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   isUnsynced={unsynced}
                   initialFor={initialFor}
                   pickPool={pickPool}
+                  nameFor={ONE_ADD_ENABLED ? checkerNameFor : null}
                 />
                 {showPrices && (
                 <div className={`list-total ${overBudget ? "over" : ""}`}>
