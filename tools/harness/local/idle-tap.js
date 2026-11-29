@@ -9,7 +9,9 @@
 // what the app answered (the picker's "needs signal" line, a toast or error), and whether the write reached the DB
 // (read back as the test account). Each tab then taps again once the sign has cleared (A, C) to show the add works.
 // OP_EXPECT=fixed turns the observations into checks (the fix: no tap is refused while the browser has signal).
-// Tidy: the items off the list, the meal off This Week and deleted (the app's own paths). Flag-on build; `remote`.
+// Tidy: the items off the list, the meal off This Week and deleted (the app's own paths). `remote` for the dev URL.
+// A build WITHOUT one add (dev, prod's One List): B's first tap is the List's + Add picker too (Carrots) — the card's
+// "Add to list" there never looked at the off-grid sign, so the picker's gates are the refusal this walk covers.
 const lib = require("../lib.js");
 const { restFor } = require("./rest.js");
 const nav = require("../oneadd-nav.js");
@@ -55,6 +57,8 @@ const said = (p) => p.evaluate(() => {
   }
   const [A, B, C] = tabs;
   await B.goto(BASE + "#/plan", { waitUntil: "networkidle2" }); await sleep(2500);
+  const ONE = await nav.isOneAdd(B);
+  log(`build: ${ONE ? "one add (flag on)" : "flag off — B taps the List picker"}`);
   const { rest, rpc } = restFor(B);
   const HH = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`))[0]?.id;
   const onList = async (name) => (await rest("GET", `list_items?select=quantity,catalog_items!inner(name)&household_id=eq.${HH}&quantity=gt.0&status=neq.bought&deleted_at=is.null&catalog_items.name=eq.${encodeURIComponent(name)}`))[0]?.quantity || 0;
@@ -62,6 +66,7 @@ const said = (p) => p.evaluate(() => {
   try {
     if (process.env.OP_TIDY_ONLY) throw Object.assign(new Error("tidy only"), { tidyOnly: true });
     // ── set-up (before the idle): B makes a meal with Carrots (planned only — plan, then add) ──
+    if (ONE) {
     await B.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
     await B.waitForSelector(".meals-feeder.open", { visible: true, timeout: 15000 }); await sleep(600);
     await B.type(".meals-feeder .item-search-field input", MEAL, { delay: 10 }); await sleep(500);
@@ -72,12 +77,13 @@ const said = (p) => p.evaluate(() => {
     await B.waitForFunction(() => !document.querySelector('.modal input.modal-input[placeholder="Taco Night"]'), { timeout: 15000 }); await sleep(2500);
     mealMade = true;
     await B.evaluate(() => document.querySelector(".meals-feeder .item-search-done")?.click()); await sleep(2500);
+    }
     // A and C on List; their List feeders open, the search typed (a search is not a write), ready for the + tap
     // OP_OPEN_AFTER=1: A stays on the List with its feeder CLOSED through the idle (so its list keeps polling and
     // meets the dead radio), and opens the feeder only after the radio is back — the case the held sign refused.
     const OPEN_AFTER = !!process.env.OP_OPEN_AFTER;
     if (OPEN_AFTER) { await A.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(2000); }
-    for (const [p, item] of OPEN_AFTER ? [[C, "Eggs"]] : [[A, "Bananas"], [C, "Eggs"]]) {
+    for (const [p, item] of [...(OPEN_AFTER ? [[C, "Eggs"]] : [[A, "Bananas"], [C, "Eggs"]]), ...(ONE ? [] : [[B, "Carrots"]])]) {
       await nav.openFeeder(p, BASE);
       await p.type(".item-picker .item-search-field input", item, { delay: 12 }); await sleep(700);
     }
@@ -117,15 +123,15 @@ const said = (p) => p.evaluate(() => {
     await A.evaluate(() => { const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === "Bananas"); (row?.querySelector(".pick-hit") || row)?.click(); });
     const tB = Date.now() - t0;
     await B.screenshot({ path: require("path").join(lib.OUT, "idle-B-at-tap.png") }).catch(() => {});
-    const bClicked = await B.evaluate((name) => { const c = [...document.querySelectorAll(".board-card")].find((e) => e.querySelector(".board-card-title")?.textContent.trim() === name); const btn = c && [...c.querySelectorAll(".board-lock")].find((x) => x.textContent.trim() === "Add to list"); btn?.click(); return !!btn; }, MEAL);
+    const bClicked = !ONE ? await B.evaluate(() => { const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === "Carrots"); (row?.querySelector(".pick-hit") || row)?.click(); return !!row; }) : await B.evaluate((name) => { const c = [...document.querySelectorAll(".board-card")].find((e) => e.querySelector(".board-card-title")?.textContent.trim() === name); const btn = c && [...c.querySelectorAll(".board-lock")].find((x) => x.textContent.trim() === "Add to list"); btn?.click(); return !!btn; }, MEAL);
     await sleep(3000);
     const r1 = { A: { said: await said(A), db: await onList("Bananas") }, B: { said: await said(B), db: await onList("Carrots") }, C: { said: await said(C), db: await onList("Eggs") } };
     note(`C desktop first tap (feeder +, Eggs) @ +${tC} ms: off-grid sign ${cOffAtTap ? "ON" : "off"}; app said ${JSON.stringify(r1.C.said)}; on the list: ${r1.C.db}`);
     note(`A phone first tap (feeder +, Bananas) @ +${tA} ms: off-grid sign ${aOffAtTap ? "ON" : "off"}; app said ${JSON.stringify(r1.A.said)}; on the list: ${r1.A.db}`);
-    note(`B phone first tap (card "Add to list", Carrots) @ +${tB} ms (button found: ${bClicked}): off-grid sign ${bOffAtTap ? "ON" : "off"}; app said ${JSON.stringify(r1.B.said)}; on the list: ${r1.B.db}`);
+    note(`B phone first tap (${ONE ? 'card "Add to list"' : "List picker +"}, Carrots) @ +${tB} ms (button found: ${bClicked}): off-grid sign ${bOffAtTap ? "ON" : "off"}; app said ${JSON.stringify(r1.B.said)}; on the list: ${r1.B.db}`);
     if (EXPECT_FIXED) {
       check("A: the first tap with signal back is not refused — Bananas on the list", r1.A.db === 1 && !r1.A.said.some((s) => /needs signal/i.test(s)), JSON.stringify(r1.A));
-      check("B: the first \"Add to list\" lands — Carrots on the list", r1.B.db === 1, JSON.stringify(r1.B));
+      check(`B: the first ${ONE ? '"Add to list"' : "picker +"} lands — Carrots on the list`, r1.B.db === 1 && !r1.B.said.some((s) => /needs signal/i.test(s)), JSON.stringify(r1.B));
       check("C: desktop's first tap lands — Eggs on the list", r1.C.db === 1, JSON.stringify(r1.C));
     }
     // the sign's timeline, then a second tap once it has cleared
@@ -148,7 +154,7 @@ const said = (p) => p.evaluate(() => {
       for (const r of rows) await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: r.id }).catch(() => {});
     }
     const idleMeals = (await rest("GET", `meals?select=name&household_id=eq.${HH}&deleted_at=is.null&name=like.Idle%20Meal*`).catch(() => [])).map((m) => m.name);
-    for (const MEAL of idleMeals) {
+    for (const MEAL of ONE ? idleMeals : []) {
       try {
         await B.goto(BASE + "#/plan", { waitUntil: "networkidle2" }); await sleep(2500);
         const on = await B.evaluate((name) => { const c = [...document.querySelectorAll(".board-card")].find((e) => e.querySelector(".board-card-title")?.textContent.trim() === name); c?.querySelector(".board-more")?.click(); return !!c; }, MEAL);
