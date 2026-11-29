@@ -22,6 +22,16 @@ browser profile shows "Check your email"; on dev, `+clerk_test` accepts code `42
 
 ## Run
 
+**Every walk starts from a clean reset** (2026-11-29): run walks through `runwalk.sh` with `OP_RESET=remote` (or
+`OP_RESET=local` for a local build) — it restarts the harness Chrome and runs `local/reset-state.js` first (no open
+trip, no list rows, no custom or hidden items, no meals or open placements, only the standing asks, every `op_*`
+storage key cleared), and a reset that doesn't read back clean is that walk's FAIL. A walk that prints no pass/fail
+line is a FAIL too. `OP_RESET_DRY=1 node local/reset-state.js remote` shows what a walk left behind.
+
+```
+OP_RESET=remote bash runwalk.sh "dev · one-list-walk" timeout 900 node one-list-walk.js
+```
+
 ```
 cd tools/harness
 npm install                      # puppeteer-core only; no browser download
