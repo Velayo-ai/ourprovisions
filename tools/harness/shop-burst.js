@@ -4,7 +4,10 @@
 // expires as one group after UNDO_MS from the last check; "All done" never shows while a toast is up.
 // Screenshots: out/burst-3.png, burst-4.png, burst-6.png, burst-undone.png. Needs ≥ 6 unchecked rows
 // on Cody Test House's list; with fewer, it adds staples from Browse first and says so.
+// OP_BURST_LOOP=10: the looped Undo-all check — burst 1's taps 10 times, Undo all timed into the first row's
+// collapse (the 2026-11-29 miss); every row of the group unchecked on screen and on the server. 0 misses passes.
 const lib = require("./lib");
+const { isOneAdd, feederZero } = require("./oneadd-nav");   // the loop's tidy on a build without Browse
 const { sleep, log, connect, firstPage, shot } = lib;
 // The target: dev by default, a local build when run with  node -r ./local/use-local.js shop-burst.js
 const BASE = lib.DEV_URL;
@@ -129,6 +132,94 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
         }
         return n;
       }, addedNames);
+      log(`tidied: set ${removed} of ${addedNames.length} added items back to 0`);
+    }
+    log(fails ? `${fails} FAILED` : "ALL PASS");
+    await browser.disconnect();
+    process.exit(fails ? 1 : 0);
+  }
+
+  // ── LOOP MODE (OP_BURST_LOOP=N, 2026-11-29): burst 1's exact taps N times — 4 checks (the fold), a tap on the
+  // newest during its hold, 3 more, Undo all — and after each, every row of the group must be unchecked on screen
+  // AND on the server, read 6 s after the tap (past the polls). A row left checked is a MISS; its screen history
+  // (sampled every 50 ms) and the row's writes are logged. 0 misses in N is the pass.
+  // The Undo all tap is TIMED from the first check (in-page clock): most loops put it inside the first row's
+  // 200 ms collapse that follows its CHECK_HOLD_MS hold (3000–3200 ms) — the moment the 2026-11 misses hit, when
+  // a call on a collapsing row was ignored — and one in five early (2500 ms), mid-hold.
+  const UNDO_AT = [3050, 3100, 3150, 3100, 2500];
+  const loops = Number(process.env.OP_BURST_LOOP || 0);
+  if (loops > 0) {
+    const { rest } = require("./local/rest.js").restFor(page);
+    const HH = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(process.env.OP_HOUSE || "Cody Test House")}&deleted_at=is.null`))[0]?.id;
+    const writes = [];
+    page.on("response", async (r) => {
+      if (!/\/rest\/v1\/list_items\?/.test(r.url()) || r.request().method() !== "PATCH") return;
+      let body = ""; try { body = (await r.text()).slice(0, 60); } catch (e) {}
+      writes.push(`${stampMs()} ${r.status()} ${(r.request().postData() || "").slice(0, 80)} → ${body}`);
+    });
+    page.on("requestfailed", (r) => { if (/\/rest\/v1\/list_items\?/.test(r.url()) && r.request?.().method?.() === "PATCH") writes.push(`${stampMs()} FAILED ${r.failure()?.errorText}`); });
+    let misses = 0;
+    for (let n = 1; n <= loops; n++) {
+      writes.length = 0;
+      await page.evaluate(() => {
+        window.__hist = {};
+        clearInterval(window.__sampler);
+        window.__sampler = setInterval(() => {
+          for (const b of document.querySelectorAll('button.shop-check[role="checkbox"]')) {
+            const name = b.innerText.trim().split("\n").pop().trim(), v = b.getAttribute("aria-checked");
+            const h = (window.__hist[name] = window.__hist[name] || []);
+            if ((h[h.length - 1] || "").split("@")[0] !== v) h.push(`${v}@${Date.now() % 100000}`);
+          }
+        }, 50);
+      });
+      const hit = [];
+      await page.evaluate(() => { window.__t0 = null; });
+      for (let i = 0; i < 4; i++) { hit.push(await checkNth(page, 0)); if (i === 0) await page.evaluate(() => { window.__t0 = performance.now(); }); await sleep(250); }
+      const tapped = await page.evaluate(() => { const b = [...document.querySelectorAll('button.shop-check[role="checkbox"][aria-checked="true"]')].pop(); if (!b) return null; b.click(); return b.innerText.trim().split("\n").pop().trim(); });
+      await sleep(300);
+      for (let i = 0; i < 3; i++) { hit.push(await checkNth(page, 0)); await sleep(250); }
+      const group = [...new Set(hit.map((x) => (x || "").split("\n").pop().trim()))];
+      const tg = (await toasts(page)).map((x) => x.text);
+      const tUndo = Date.now() % 100000;
+      const at = UNDO_AT[(n - 1) % UNDO_AT.length];
+      const undoMs = await page.evaluate(async (at) => {
+        while (performance.now() - window.__t0 < at) await new Promise((r) => setTimeout(r, 5));
+        [...document.querySelectorAll(".check-undo-group .check-undo-btn")][0]?.click();
+        return Math.round(performance.now() - window.__t0);
+      }, at);
+      await sleep(6000);
+      const hist = await page.evaluate(() => { clearInterval(window.__sampler); return window.__hist; });
+      await page.evaluate(() => { const h = document.querySelector("button.tray-head"); if (h && h.getAttribute("aria-expanded") !== "true") h.click(); });
+      await sleep(400);
+      const shownChecked = await page.evaluate((names) => names.filter((nm) => [...document.querySelectorAll('button.shop-check[role="checkbox"][aria-checked="true"]')].some((b) => b.innerText.trim().split("\n").pop().trim() === nm)), group);
+      const server = await rest("GET", `list_items?select=status,catalog_items!inner(name)&household_id=eq.${HH}&quantity=gt.0&deleted_at=is.null&status=eq.bought`);
+      const serverChecked = server.map((r) => r.catalog_items.name).filter((nm) => group.includes(nm));
+      const miss = shownChecked.length + serverChecked.length > 0;
+      if (miss) misses++;
+      check(`loop ${n}/${loops}: Undo all at +${undoMs} ms on ${group.length} rows (toast ${JSON.stringify(tg)}, tapped ${JSON.stringify(tapped)} in its hold) → 0 left checked`, !miss && group.length === 6,
+        miss ? `screen ${JSON.stringify(shownChecked)} server ${JSON.stringify(serverChecked)}; undo @${tUndo}; history ${JSON.stringify(Object.fromEntries([...new Set([...shownChecked, ...serverChecked])].map((k) => [k, hist[k]])))}; writes ${JSON.stringify(writes)}` : "");
+      if (miss) {   // put the row back by hand, so the next loop starts from the same list
+        await page.evaluate(async (names) => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); for (const nm of names) { const b = [...document.querySelectorAll('button.shop-check[role="checkbox"][aria-checked="true"]')].find((x) => x.innerText.trim().split("\n").pop().trim() === nm); if (b) { b.click(); await s(800); } } }, [...new Set([...shownChecked, ...serverChecked])]);
+        await sleep(4000);
+      }
+      await sleep(1500);
+      if ((await unchecked(page)) < 7) { check("the list is back to 7+ unchecked rows for the next loop", false, `unchecked ${await unchecked(page)}`); break; }
+    }
+    log(`UNDO-ALL LOOP: ${misses} miss(es) in ${loops}`);
+    if (addedNames.length) {
+      const removed = (await isOneAdd(page)) ? (await feederZero(page, BASE, addedNames)).length : await (async () => {
+        await page.goto(BASE + "#/browse", { waitUntil: "networkidle2" }); await sleep(2500);
+        return page.evaluate(async (names) => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          let k = 0;
+          for (const name of names) {
+            const row = [...document.querySelectorAll(".item-row")].find((r) => (r.querySelector(".item-name") || r).innerText.split("\n")[0].trim() === name);
+            const minus = row && [...row.querySelectorAll("button.qty-btn")].find((b) => b.innerText.trim() === "−");
+            if (minus) { minus.click(); k++; await sleep(500); }
+          }
+          return k;
+        }, addedNames);
+      })();
       log(`tidied: set ${removed} of ${addedNames.length} added items back to 0`);
     }
     log(fails ? `${fails} FAILED` : "ALL PASS");
