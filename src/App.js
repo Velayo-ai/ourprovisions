@@ -72,7 +72,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER } from './lib/featureFlags';
-import { routeView, helmDoors, listStatusLine, addedToastText, progressText, mealsAddedToast, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
+import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
   onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved } from './lib/oneAdd';
@@ -6879,14 +6879,10 @@ function ProvisionsApp({ scrollRootRef }) {
     mealsItemsRef.current = new Map();
     mealsFeeder.show();
   };
+  // SHOW THE RESULT, NOT A MESSAGE (2026-11-28): Done lands on This Week, where the meals are — no toast.
   const closeMealsFeeder = () => {
-    const before = mealsVisitRef.current || new Set();
-    const addedIds = [...onBoardIds].filter((id) => !before.has(id));
-    // "N meals added to this week" — planning adds no items (AUTO_ADD_INGREDIENTS off)
-    const text = mealsAddedToast(addedIds.length);
     mealsVisitRef.current = null;
     mealsFeeder.hide();
-    if (text) showToast(text);
   };
   // Every "add a meal" door: the feeder with the flag on, the library screen without it.
   const openMealsAdd = () => { if (ONE_ADD_ENABLED) openMealsFeeder(); else setPlanScreen("library"); };
@@ -7054,7 +7050,8 @@ function ProvisionsApp({ scrollRootRef }) {
         if (flag.error) return;   // the error pill says it
         await refreshProvenance();
         const skipped = skippedOnHand([meal]).length;
-        showToast(addedSkippedToast(count || 0, skipped), skipped > 0 ? { label: "Review", onClick: () => openOnHandReview([mealId]) } : null);
+        // Nothing skipped: no toast — the card's mark shows it. Skipped: the toast offers Review.
+        if (skipped > 0) showToast(addedSkippedToast(count || 0, skipped), { label: "Review", onClick: () => openOnHandReview([mealId]) });
       } finally {
         setAddingMealId(null);
       }
@@ -7431,7 +7428,7 @@ function ProvisionsApp({ scrollRootRef }) {
   }, [showToast]);
   const handleStopGiving = useCallback(async (mealId) => {
     const r = await revokeMealGifts(mealId);
-    showToast(r.ok ? "Stopped giving this meal." : "Couldn’t stop giving. Try again.");
+    if (!r.ok || !ONE_ADD_ENABLED) showToast(r.ok ? "Stopped giving this meal." : "Couldn’t stop giving. Try again.");   // one add: the sheet shows it
     loadRvGifts(mealId);
   }, [revokeMealGifts, showToast, loadRvGifts]);
   const giveProps = useMemo(() => (!isSignedIn ? null : {
@@ -8058,7 +8055,7 @@ function ProvisionsApp({ scrollRootRef }) {
       if (ONE_ADD_ENABLED) {
         // The bulk card: "Added N · skipped M we have" over every meal it added, with ONE combined review.
         const skipped = skippedOnHand(ids.map((id) => (meals || []).find((x) => x.id === id)).filter(Boolean)).length;
-        showToast(addedSkippedToast(items, skipped), skipped > 0 ? { label: "Review", onClick: () => openOnHandReview(ids) } : null);
+        if (skipped > 0) showToast(addedSkippedToast(items, skipped), { label: "Review", onClick: () => openOnHandReview(ids) });
         return;
       }
       const line = m > 0 ? addAllOnHandLine(n, m) : addedToast(`${n} meal${n === 1 ? "" : "s"}`, rowsBefore);
@@ -9214,7 +9211,6 @@ function ProvisionsApp({ scrollRootRef }) {
   };
   const onPickerClosed = ({ added, openMs }) => {
     pickerClosed(added, openMs, household?.id);
-    if (ONE_ADD_ENABLED) { const text = addedToastText(added); if (text) showToast(text); }
     const at = pickerScrollRef.current;
     if (!at) return;
     const back = () => {
@@ -9527,7 +9523,7 @@ function ProvisionsApp({ scrollRootRef }) {
       if (error) throw error;
       await refreshMembers();
       await refreshHouseholds();
-      showToast(`${name} removed`);
+      if (!ONE_ADD_ENABLED) showToast(`${name} removed`);   // one add: the member list shows it
     } catch (err) {
       showToast(err.message || "Could not remove member");
     }
@@ -12348,7 +12344,7 @@ function ProvisionsApp({ scrollRootRef }) {
                             switchHousehold(newId);
                             setShowHouseholdModal(false);
                             setCreating(false); setNewHouseholdName("");
-                            showToast(`"${n}" created`);
+                            if (!ONE_ADD_ENABLED) showToast(`"${n}" created`);   // one add: the header names it
                           }
                         } finally {
                           setCreatingInFlight(false);            // clear on every exit path

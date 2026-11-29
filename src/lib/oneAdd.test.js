@@ -100,10 +100,12 @@ describe("R1/R2 — Plan is This Week only; Meals opens from + Add as the Meals 
     // flag off: the library screen keeps its + New
     expect(APP).toContain('<HeaderAction verb="new" label="Create a new meal" onClick={() => setMealSheet({ mode: "create", meal: null })} />');
   });
-  test("the feeder's Done returns to This Week with N added", () => {
+  test("the feeder's Done returns to This Week — no toast (the result is on screen)", () => {
     expect(APP).toContain('<ItemSearchView search={feeder.search} onClose={() => { setQuery(""); feeder.onDone(); }}');   // Done empties the search
     expect(APP).toContain("feeder={{ search: mealsFeeder, onDone: closeMealsFeeder, suspended: !!(rvMeal || mealSheet || giftArrival || thankYou || onHandPrompt),");
-    expect(APP).toMatch(/ {4}mealsFeeder\.hide\(\);\s+if \(text\) showToast\(text\);/);
+    const close = APP.slice(APP.indexOf("  const closeMealsFeeder = () => {"), APP.indexOf("  // Every \"add a meal\" door"));
+    expect(close).toContain("mealsFeeder.hide();");
+    expect(close).not.toContain("showToast(");
     expect(addedToastText(0)).toBeNull();
     expect(addedToastText(1)).toBe("1 added");
     expect(addedToastText(3)).toBe("3 added");
@@ -290,12 +292,12 @@ describe("the feeders' progress: Done plain, the subtitle counts, the toasts", (
     expect(APP).toContain('subtitle={<FeederProgress n={feeder.added || 0} noun="meal" arrival="What sounds good?" />}');
     expect(APP).not.toContain("doneLabel={");
   });
-  test("toasts: \"N added\" for items; \"N meals added to this week\" for meals (no item count)", () => {
+  test("no Done toasts with the flag on: the rows / cards are on the screen Done lands on (the helpers stay for flag-off words)", () => {
     expect(mealsAddedToast(0)).toBeNull();
     expect(mealsAddedToast(1)).toBe("1 meal added to this week");
     expect(mealsAddedToast(3)).toBe("3 meals added to this week");
-    expect(APP).toContain("if (ONE_ADD_ENABLED) { const text = addedToastText(added); if (text) showToast(text); }");
-    expect(APP).toContain("const text = mealsAddedToast(addedIds.length);");
+    expect(APP).not.toContain("addedToastText(added)");
+    expect(APP).not.toContain("mealsAddedToast(");
   });
 });
 
@@ -699,8 +701,9 @@ describe("plan, then add: the bulk card, the skipped-items toast, the review, th
     expect(oa.addedSkippedToast(0, 4)).toBe("We already have all 4");
     expect(oa.skippedLine(2)).toBe("2 we already have");
     // one meal: no question first; bulk: one combined review over every meal it added
-    expect(APP).toContain('showToast(addedSkippedToast(count || 0, skipped), skipped > 0 ? { label: "Review", onClick: () => openOnHandReview([mealId]) } : null);');
-    expect(APP).toContain('showToast(addedSkippedToast(items, skipped), skipped > 0 ? { label: "Review", onClick: () => openOnHandReview(ids) } : null);');
+    // nothing skipped → no toast (the card's mark shows it); skipped → the toast with Review
+    expect(APP).toContain('if (skipped > 0) showToast(addedSkippedToast(count || 0, skipped), { label: "Review", onClick: () => openOnHandReview([mealId]) }');
+    expect(APP).toContain('if (skipped > 0) showToast(addedSkippedToast(items, skipped), { label: "Review", onClick: () => openOnHandReview(ids) }');
   });
   test("skippedOnHand: live on-hand ingredients, one per item across meals, the larger quantity", () => {
     const ing = (id, on, q = 1) => ({ catalog_item_id: id, on_hand: on, quantity_per_serving: q, catalog_items: { name: id.toUpperCase(), category: "Dairy" } });
