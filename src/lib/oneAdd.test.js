@@ -850,3 +850,31 @@ describe("in-place confirmations (flag on): Copied ✓ on the button, Save close
     expect(APP).toContain('if (r?.ok && (outcome === "grown" || !ONE_ADD_ENABLED)) showToast(outcome === "grown"');
   });
 });
+
+describe("what remains: three tones (flag on)", () => {
+  test("showToast: a problem goes to the ⚠ pill (Dismiss, no timer); confirm / heads-up are the toast's tones", () => {
+    expect(APP).toContain('if (ONE_ADD_ENABLED && opts.tone === "problem") { setProblem(message); return; }');
+    expect(APP).toContain('tone: ONE_ADD_ENABLED ? (opts.tone || "headsup") : null });');
+    expect(APP).toContain("<span>⚠ {error || problem}</span>");
+    expect(APP).toContain('onClick={() => { if (error) dismissError(); else setProblem(null); }}');
+    expect(APP).toContain('{toastMessage.tone === "confirm" && <span className="op-toast-tick" aria-hidden="true">✓ </span>}');
+  });
+  test("every \"Couldn't …\" / \"Could not …\" toast is a problem", () => {
+    const calls = APP.split("\n").filter((l) => /showToast\(/.test(l) && /Couldn['’]t|Could not/.test(l) && !/const showToast/.test(l));
+    expect(calls.length).toBeGreaterThan(10);
+    for (const l of calls) expect(l).toMatch(/PROBLEM/);
+  });
+  test("heads-ups: needs signal, skipped items (Review), left the place, the Ask hand-back (See), the growth line", () => {
+    expect(APP).toContain("showToast(PICKER_COPY.needsSignal, null, HEADSUP)");
+    expect(APP).toContain('{ label: "Review", onClick: () => openOnHandReview([mealId]) }, HEADSUP);');
+    expect(APP).toContain('showToast("You left the place", null, HEADSUP);');
+    expect(APP).toContain('}, { ms: 10000, tone: "headsup" });');
+    expect(APP).toContain(': "Saved.", null, HEADSUP);');
+  });
+  test("confirmations only where the result isn't on screen: added to your meals, Buy it from a review, place deleted, staples from landscape", () => {
+    expect(APP).toContain('showToast("Added to your meals.", null, CONFIRM);');
+    expect(APP).toContain("showToast(`${chosen.length} added to your list`, null, CONFIRM);");
+    expect(APP).toContain('showToast("Place deleted", null, CONFIRM);');
+    expect(APP).toContain("if (line) showToast(line, null, CONFIRM);");
+  });
+});

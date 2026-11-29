@@ -1466,6 +1466,14 @@ function HomeWelcome({ signUpInitialValues, ready }) {
 // ONE ADD — skipped on-hand items are never silent: the card's quiet line under its mark, "M we already have ·
 // Review" (the on-hand sheet) with × to dismiss, until reviewed or dismissed (App keeps that per placement). Its own
 // events stop at the line, so a tap never opens the recipe or starts a board drag (.onhand-note is a board control).
+// The toast's tones (one add). The ⚠ problem pill keeps today's look; these two are the toast's.
+const PROBLEM = { tone: "problem" };
+const HEADSUP = { tone: "headsup" };
+const CONFIRM = { tone: "confirm" };
+const TOAST_TONE_STYLE = {
+  headsup: { background: "#F1E7D8", color: "#2C1A0E", border: "1px solid #C9A97A", boxShadow: "0 4px 16px rgba(44,26,14,0.18)" },
+  confirm: { background: "#FFFDF8", color: "#2C1A0E", border: "1px solid #E8D5B7", boxShadow: "0 4px 16px rgba(44,26,14,0.14)" },
+};
 // "Copied ✓" in place (one add): flash(key) shows the key for COPIED_MS; a new flash restarts it.
 export const COPIED_MS = 2000;
 function useCopiedFlash() {
@@ -6760,8 +6768,12 @@ function ProvisionsApp({ scrollRootRef }) {
   // A new version deployed while this page was open (SPEC_app_version_check V1, V2): its own notice in
   // the bottom stack, held while an Ask run is open or a toast is up (rendered below).
   const versionCheck = useVersionCheck();
+  // ONE ADD — three tones (2026-11-28; lib/oneAdd TOAST_TONES): opts.tone "confirm" (light, ✓ — only when the result
+  // isn't on screen), "headsup" (sand; the default), "problem" (a real failure: the ⚠ pill with Dismiss, no timer).
+  const [problem, setProblem] = useState(null);
   const showToast = useCallback((message, action = null, opts = {}) => {
-    setToastMessage({ text: message, action, line: !!opts.line });
+    if (ONE_ADD_ENABLED && opts.tone === "problem") { setProblem(message); return; }
+    setToastMessage({ text: message, action, line: !!opts.line, tone: ONE_ADD_ENABLED ? (opts.tone || "headsup") : null });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMessage(null), opts.ms || (action ? 4000 : 2500));
   }, []);
@@ -6965,7 +6977,7 @@ function ProvisionsApp({ scrollRootRef }) {
       await refreshMeals();
     } else {
       setMeals((ms) => ms.map((m) => (m.id === mealId ? { ...m, occasion: prev } : m)));
-      showToast("Couldn't save the meal type");
+      showToast("Couldn't save the meal type", null, PROBLEM);
     }
     return ok;
   }, [mealById, setMealOccasion, refreshMeals, showToast]);
@@ -7067,17 +7079,17 @@ function ProvisionsApp({ scrollRootRef }) {
     // "Added N · skipped M we have" with Review (the on-hand sheet) — just "Added N" when nothing was skipped.
     if (ONE_ADD_ENABLED) {
       // Act-now check first (idle → first tap): no signal → say so, nothing sent.
-      if (!(await canReach())) { showToast(PICKER_COPY.needsSignal); return; }
+      if (!(await canReach())) { showToast(PICKER_COPY.needsSignal, null, HEADSUP); return; }
       setAddingMealId(mealId);
       try {
         const flag = {};
         const count = await addMealToList(mealId, 1, [], { onTransient: () => { flag.transient = true; }, onError: () => { flag.error = true; } });
-        if (flag.transient) { showToast(PICKER_COPY.needsSignal); return; }
+        if (flag.transient) { showToast(PICKER_COPY.needsSignal, null, HEADSUP); return; }
         if (flag.error) return;   // the error pill says it
         await refreshProvenance();
         const skipped = skippedOnHand([meal]).length;
         // Nothing skipped: no toast — the card's mark shows it. Skipped: the toast offers Review.
-        if (skipped > 0) showToast(addedSkippedToast(count || 0, skipped), { label: "Review", onClick: () => openOnHandReview([mealId]) });
+        if (skipped > 0) showToast(addedSkippedToast(count || 0, skipped), { label: "Review", onClick: () => openOnHandReview([mealId]) }, HEADSUP);
       } finally {
         setAddingMealId(null);
       }
@@ -7242,7 +7254,7 @@ function ProvisionsApp({ scrollRootRef }) {
     setPhotoBusyMealId(mealId);
     try {
       const r = await addMealPhoto(mealId, file, cookId);
-      if (!r.ok) showToast(r.reason === "decode" ? "Couldn't read that photo" : "Couldn't add the photo. Try again.");
+      if (!r.ok) showToast(r.reason === "decode" ? "Couldn't read that photo" : "Couldn't add the photo. Try again.", null, PROBLEM);
       await loadMealPhotos();
     } finally { setPhotoBusyMealId(null); }
   }, [photoBusyMealId, addMealPhoto, loadMealPhotos, showToast]);
@@ -7255,13 +7267,13 @@ function ProvisionsApp({ scrollRootRef }) {
     setPhotoBusyMealId(mealId);
     try {
       const r = await setPhotoKind(photoId, kind);
-      if (!r.ok) showToast(r.line);   // the RPC's message or its plain line (setKindFailure) — never swallowed
+      if (!r.ok) showToast(r.line, null, PROBLEM);   // the RPC's message or its plain line (setKindFailure) — never swallowed
       await loadMealPhotos();
     } finally { setPhotoBusyMealId(null); }
   }, [photoBusyMealId, setPhotoKind, loadMealPhotos, showToast]);
   const handleRemoveMealPhoto = useCallback(async (photoId) => {
     const ok = await removeMealPhoto(photoId);
-    if (!ok) showToast("Couldn't remove the photo. Try again.");
+    if (!ok) showToast("Couldn't remove the photo. Try again.", null, PROBLEM);
     await loadMealPhotos();
   }, [removeMealPhoto, loadMealPhotos, showToast]);
   // Replace (SPEC_photo_menu DAN-1, ruled 2026-10-25): no replace RPC, and the cap of 3 AGES OUT
@@ -7282,15 +7294,15 @@ function ProvisionsApp({ scrollRootRef }) {
       for (const step of replaceSteps(old, liveCookCount(photosByMealId[mealId]))) {
         if (step === "upload") {
           const up = await uploadMealPhoto(mealId, file);
-          if (!up.ok) { showToast(up.reason === "decode" ? "Couldn't read that photo" : "Couldn't add the photo. Try again."); return; }
+          if (!up.ok) { showToast(up.reason === "decode" ? "Couldn't read that photo" : "Couldn't add the photo. Try again.", null, PROBLEM); return; }
           upload = up.upload;
         } else if (step === "saveCook" || step === "save") {
           const r = await saveMealPhoto(upload, step === "saveCook" ? old.meal_cook_id : null);
-          if (!r.ok) { showToast(removed ? "Couldn't add the new photo. The old one was removed." : "Couldn't replace the photo. Try again."); return; }
+          if (!r.ok) { showToast(removed ? "Couldn't add the new photo. The old one was removed." : "Couldn't replace the photo. Try again.", null, PROBLEM); return; }
           saved = true;
         } else if (step === "removeOld") {
           if (!(await removeMealPhoto(old.id))) {
-            showToast(saved ? "Added the new photo, but couldn't remove the old one." : "Couldn't replace the photo. Try again.");
+            showToast(saved ? "Added the new photo, but couldn't remove the old one." : "Couldn't replace the photo. Try again.", null, PROBLEM);
             return;
           }
           removed = true;
@@ -7330,7 +7342,7 @@ function ProvisionsApp({ scrollRootRef }) {
     const ok = await rateCook(cookId, rating, note);
     if (!ok) {
       setRatingsByCook((prev) => ({ ...prev, [cookId]: before }));
-      showToast("Couldn't save that. Try again.");
+      showToast("Couldn't save that. Try again.", null, PROBLEM);
       return;
     }
     const rows = await fetchCookRatings([cookId]);
@@ -7450,16 +7462,16 @@ function ProvisionsApp({ scrollRootRef }) {
         await navigator.clipboard.writeText(payload.url ? `${payload.text} ${payload.url}` : payload.text);
         // One add: the button that asked says "Copied ✓"; the thank-you's send (its card already gone) keeps the toast.
         if (ONE_ADD_ENABLED && !opts.toast) return "copied";
-        showToast(payload.url ? "Link copied" : "Message copied");
-      } catch (e) { showToast("Couldn’t copy."); }
+        showToast(payload.url ? "Link copied" : "Message copied", null, CONFIRM);
+      } catch (e) { showToast("Couldn’t copy.", null, PROBLEM); }
     }
   }, [showToast]);
   const handleCopyGiftLink = useCallback(async (url) => {
-    try { await navigator.clipboard.writeText(url); if (ONE_ADD_ENABLED) return "copied"; showToast("Link copied"); } catch (e) { showToast("Couldn’t copy the link."); }
+    try { await navigator.clipboard.writeText(url); if (ONE_ADD_ENABLED) return "copied"; showToast("Link copied"); } catch (e) { showToast("Couldn’t copy the link.", null, PROBLEM); }
   }, [showToast]);
   const handleStopGiving = useCallback(async (mealId) => {
     const r = await revokeMealGifts(mealId);
-    if (!r.ok || !ONE_ADD_ENABLED) showToast(r.ok ? "Stopped giving this meal." : "Couldn’t stop giving. Try again.");   // one add: the sheet shows it
+    if (!r.ok || !ONE_ADD_ENABLED) showToast(r.ok ? "Stopped giving this meal." : "Couldn’t stop giving. Try again.", null, r.ok ? CONFIRM : PROBLEM);   // one add: the sheet shows it
     loadRvGifts(mealId);
   }, [revokeMealGifts, showToast, loadRvGifts]);
   const giveProps = useMemo(() => (!isSignedIn ? null : {
@@ -7519,11 +7531,11 @@ function ProvisionsApp({ scrollRootRef }) {
   // thank-you, once. The toast is the 10-07 line.
   const finishGiftArrival = useCallback(async (gift, mealId) => {
     const rec = await recordMealGiftReceipt(gift.code, mealId);
-    showToast("Added to your meals.");
+    showToast("Added to your meals.", null, CONFIRM);
     if (!rec.ok) console.warn("[gift] the receipt did not save; the meal is theirs regardless (10-07 residual)");
     if (gift.hasPhoto && rec.ok) {
       const p = await acceptGiftPhoto(gift.giftId, mealId, gift.photoExt);   // S47: the gift's own format
-      if (!p.ok) showToast("Added, but the photo couldn’t come along.");
+      if (!p.ok) showToast("Added, but the photo couldn’t come along.", null, HEADSUP);
       await loadMealPhotos();
     }
     setThankYou({ mealId, ...thankYouPayload(gift.mealName, gift.giverFirst) });
@@ -8086,7 +8098,7 @@ function ProvisionsApp({ scrollRootRef }) {
       if (ONE_ADD_ENABLED) {
         // The bulk card: "Added N · skipped M we have" over every meal it added, with ONE combined review.
         const skipped = skippedOnHand(ids.map((id) => (meals || []).find((x) => x.id === id)).filter(Boolean)).length;
-        if (skipped > 0) showToast(addedSkippedToast(items, skipped), { label: "Review", onClick: () => openOnHandReview(ids) });
+        if (skipped > 0) showToast(addedSkippedToast(items, skipped), { label: "Review", onClick: () => openOnHandReview(ids) }, HEADSUP);
         return;
       }
       const line = m > 0 ? addAllOnHandLine(n, m) : addedToast(`${n} meal${n === 1 ? "" : "s"}`, rowsBefore);
@@ -8111,7 +8123,7 @@ function ProvisionsApp({ scrollRootRef }) {
       const chosen = onHandPrompt.items.filter((it) => includeIds.includes(it.catalog_item_id));
       for (const it of chosen) await adjustQty(it.name, Math.max(1, Math.round(it.quantity_per_serving)), it.category || undefined);
       await refreshProvenance();
-      if (chosen.length) showToast(`${chosen.length} added to your list`);
+      if (chosen.length) showToast(`${chosen.length} added to your list`, null, CONFIRM);
       return;
     }
 
@@ -8759,7 +8771,7 @@ function ProvisionsApp({ scrollRootRef }) {
     setInvitePreparing(true);
     try {
       const url = await createInvite();
-      if (!url) { showToast("Couldn't prepare an invite link. Try again."); return; }
+      if (!url) { showToast("Couldn't prepare an invite link. Try again.", null, PROBLEM); return; }
       const name = household?.name || "my place";
       // The link rides the `url` field, not the prose, so platforms that render a
       // preview card get a clean target instead of parsing it out of the sentence.
@@ -9558,7 +9570,7 @@ function ProvisionsApp({ scrollRootRef }) {
       await refreshHouseholds();
       if (!ONE_ADD_ENABLED) showToast(`${name} removed`);   // one add: the member list shows it
     } catch (err) {
-      showToast(err.message || "Could not remove member");
+      showToast(err.message || "Could not remove member", null, PROBLEM);
     }
   };
 
@@ -9575,9 +9587,9 @@ function ProvisionsApp({ scrollRootRef }) {
       await refreshHouseholds();
       const remaining = myHouseholds.filter(h => h.id !== leftId);
       if (remaining.length > 0) switchHousehold(remaining[0].id);
-      showToast("You left the place");
+      showToast("You left the place", null, HEADSUP);
     } catch (err) {
-      showToast(err.message || "Could not leave place");
+      showToast(err.message || "Could not leave place", null, PROBLEM);
     } finally {
       endDeliberateLoss();                     // always clears, even on error
     }
@@ -9592,10 +9604,10 @@ function ProvisionsApp({ scrollRootRef }) {
       setShowEditHousehold(false);
       setEdDeleteConfirm(false);
       setShowHouseholdModal(false);
-      showToast("Place deleted");
+      showToast("Place deleted", null, CONFIRM);
       await resolveAfterHouseholdLoss(deletedId, false);
     } catch (err) {
-      showToast(err.message || "Could not delete place");
+      showToast(err.message || "Could not delete place", null, PROBLEM);
     } finally {
       endDeliberateLoss();                     // always clears, even on error
     }
@@ -9706,7 +9718,7 @@ function ProvisionsApp({ scrollRootRef }) {
         const path = await uploadHouseholdPhoto(edFile);
         if (!path) {
           // The hook already logged the exact failing stage; make it visible.
-          showToast("Couldn't save the photo. Please try again.");
+          showToast("Couldn't save the photo. Please try again.", null, PROBLEM);
           setEdSaving(false); return;
         }
         patch.photo_path = path;
@@ -9962,7 +9974,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const flushLandscapeAdds = useCallback(() => {
     const line = staplesAddedLine(landscapeAddedRef.current.size);
     landscapeAddedRef.current.clear();
-    if (line) showToast(line);
+    if (line) showToast(line, null, CONFIRM);
   }, [showToast]);
   const landscapeAddedThisVisit = useCallback((item) => landscapeAddedRef.current.has(item.name), []);
   useEffect(() => {
@@ -10276,16 +10288,16 @@ function ProvisionsApp({ scrollRootRef }) {
         {offlineNote && <OfflineNote />}
 
         {/* Error toast — carries a Dismiss button, so it opts into pointer events */}
-        {error && (
-          <div style={{
+        {(error || problem) && (
+          <div className="op-problem" role="alert" style={{
             background: "#2C1A0E", color: "#FAF4EC", borderRadius: "8px",
             padding: "12px 20px", display: "flex", alignItems: "center", gap: "14px",
             boxShadow: "0 4px 20px rgba(0,0,0,0.25)",
             fontFamily: "'Lato', sans-serif", fontSize: "0.82rem", maxWidth: "90vw",
             pointerEvents: "auto",
           }}>
-            <span>⚠ {error}</span>
-            <button className="op-chrome" onClick={dismissError} style={{
+            <span>⚠ {error || problem}</span>
+            <button className="op-chrome" onClick={() => { if (error) dismissError(); else setProblem(null); }} style={{
               background: "none", border: "1px solid rgba(255,255,255,0.3)", color: "#FAF4EC",
               borderRadius: "4px", padding: "3px 10px", cursor: "pointer", fontSize: "0.75rem",
             }}>Dismiss</button>
@@ -10296,7 +10308,7 @@ function ProvisionsApp({ scrollRootRef }) {
             element sharing the pill's exact anchor. Purely presentational, so it
             stays pointer-transparent. */}
         {toastMessage && (
-          <div style={{
+          <div className={`op-toast${toastMessage.tone ? ` tone-${toastMessage.tone}` : ""}`} style={{
             background: "rgba(44,26,14,0.92)", color: "#FAF4EC",
             fontFamily: "'Lato', sans-serif", fontSize: toastMessage.line ? "14px" : "0.85rem",
             // The one-line variant is a fixed 44px pill with 16px sides; the
@@ -10311,8 +10323,9 @@ function ProvisionsApp({ scrollRootRef }) {
             // A toast with an action is the one bottom-stack child that opts
             // back into pointer events; a plain one stays transparent.
             pointerEvents: toastMessage.action ? "auto" : "none",
+            ...(toastMessage.tone ? TOAST_TONE_STYLE[toastMessage.tone] : null),
           }}>
-            <span>{toastMessage.text}</span>
+            <span>{toastMessage.tone === "confirm" && <span className="op-toast-tick" aria-hidden="true">✓ </span>}{toastMessage.text}</span>
             {toastMessage.action && (
               <button
                 type="button"
@@ -10327,6 +10340,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   borderRadius: "999px", padding: "5px 12px", cursor: "pointer",
                   fontFamily: "'Lato', sans-serif", fontSize: "0.7rem", fontWeight: 900, letterSpacing: "1px", textTransform: "uppercase",
                 }}
+                className={toastMessage.tone ? "op-toast-act" : undefined}
               >{toastMessage.action.label}</button>
             )}
           </div>
@@ -10556,6 +10570,9 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck-primary.hl-add { border-color: #13877C; background: #13877C; color: #fff; }
         .board-mark-tick { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #13877C; color: #fff; font-size: 12px; }
         .board-actions { display: flex; align-items: center; gap: 2px; margin-top: 3px; }
+        /* Toast tones (one add): the action and the ✓ in dark-on-light (the inline style is the dark pill's). */
+        .op-toast .op-toast-act { color: #2C1A0E !important; border-color: rgba(44,26,14,0.35) !important; }
+        .op-toast-tick { color: #0A776D; font-weight: 900; }
         /* One add: the mark's row carries ⋯ when there's nothing else to tap (no empty band under the mark). */
         .board-mark-row { display: flex; align-items: center; gap: 2px; min-height: 30px; }
         /* The quiet line: what the add skipped, "M we already have · Review" and × (until reviewed or dismissed). */
@@ -14276,7 +14293,7 @@ function ProvisionsApp({ scrollRootRef }) {
             showToast(<><span className="op-name">{label}</span> added {count}</>, {
               label: "See",
               onClick: () => { emitAskEvent("ask_see_tapped", count, style); setView("list"); landed.start(label, ids); },
-            }, { ms: 10000 });                                    // ~10s: time to notice it and tap See
+            }, { ms: 10000, tone: "headsup" });                   // ~10s: time to notice it and tap See
           }}
         />
       )}
@@ -14349,7 +14366,7 @@ function ProvisionsApp({ scrollRootRef }) {
               // One add: a plain save closes the sheet — that's the confirmation; the growth moment is a heads-up.
               if (r?.ok && (outcome === "grown" || !ONE_ADD_ENABLED)) showToast(outcome === "grown"
                 ? <><span className="op-name">{draft.label.trim()}</span>'s ready for more.</>
-                : "Saved.");
+                : "Saved.", null, HEADSUP);
               return r;
             } : undefined}
             onClose={close}
