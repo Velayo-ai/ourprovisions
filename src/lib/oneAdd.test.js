@@ -959,3 +959,19 @@ describe("a feeder rail on desktop (flag on): drag, click and wheel — touch un
     expect(APP).toContain("if (node && ONE_ADD_ENABLED) detach.current = attachDesktopRail(node);");
   });
 });
+
+describe("the check-off toast in the Heads-up tone, clear of the tray (flag on)", () => {
+  test("sand #F1E7D8, a teal ✓, dark text, the brown action; the dark ⚠ stays for real failures", () => {
+    expect(APP).toContain('className={`check-undo${ONE_ADD_ENABLED ? " tone-headsup" : ""}`}');
+    expect(APP).toContain('className={`check-undo check-undo-group${ONE_ADD_ENABLED ? " tone-headsup" : ""}`}');
+    expect(APP).toContain(".check-undo.tone-headsup { background: #F1E7D8; color: #2C1A0E; border: 1px solid #C9A97A;");
+    expect(APP).toContain(".check-undo.tone-headsup .check-undo-tick { color: #0A776D; font-weight: 900; }");
+    expect(APP).toContain(".check-undo.tone-headsup .check-undo-btn { color: #8A5F3A; }");
+    expect(APP).toContain('<div className="op-problem" role="alert" style={{\n            background: "#2C1A0E"');
+  });
+  test("it sits above the Wrap up bar, reserves room at the List's end while it shows, and never sits over the tray's head", () => {
+    expect(APP).toContain("body:has(.wrapbar) .bottom-stack { bottom: calc(150px + var(--op-inset-bottom)); }");
+    expect(APP).toContain('{ONE_ADD_ENABLED && checkUndos.entries.length > 0 && <div className="check-undo-spacer" aria-hidden="true" />}');
+    expect(APP).toContain("const overlap = head.getBoundingClientRect().bottom + 8 - toast.getBoundingClientRect().top;");
+  });
+});

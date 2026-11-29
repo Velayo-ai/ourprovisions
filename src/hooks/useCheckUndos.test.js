@@ -83,5 +83,6 @@ test("one add: the folded toast reads \"✓ N checked · Undo all\"; never more 
   const fs = require("fs");
   const APP = fs.readFileSync(require("path").join(__dirname, "..", "App.js"), "utf8");
   expect(APP).toContain("useCheckUndos(undefined, ONE_ADD_ENABLED ? UNDO_CAP_ONE_ADD : undefined);");
-  expect(APP).toContain("{ONE_ADD_ENABLED ? `✓ ${checkUndos.entries.length} checked` : `✓ ${checkUndos.entries.length} ${checkUndos.entries.length === 1 ? \"item\" : \"items\"} in cart`}");
+  // the ✓ in its own span (teal, the Heads-up tone): "✓ N checked" as read
+  expect(APP).toContain('{ONE_ADD_ENABLED ? <><span className="check-undo-tick" aria-hidden="true">✓</span> {checkUndos.entries.length} checked</> : `✓ ${checkUndos.entries.length} ${checkUndos.entries.length === 1 ? "item" : "items"} in cart`}');
 });

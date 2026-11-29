@@ -68,7 +68,18 @@ const clickCheck = (p, n) => p.evaluate((n) => { const row = [...document.queryS
     await clickCheck(p, three[0]); await sleep(300);
     u = await undos(p);
     check("a single check → one toast \"✓ {item} checked · Undo\"", u.length === 1 && u[0].text === `✓ ${three[0]} checked` && u[0].btn === "Undo", JSON.stringify(u));
-    await sleep(6500);   // the hold + the toast's time: the row is in the cart (the tray)
+    const tone = await p.evaluate(() => { const d = document.querySelector(".check-undo"); return d && { bg: getComputedStyle(d).backgroundColor, tick: getComputedStyle(d.querySelector(".check-undo-tick")).color, btn: getComputedStyle(d.querySelector(".check-undo-btn")).color }; });
+    check("… in the Heads-up tone: sand #F1E7D8, a teal ✓, the brown action — not the dark pill", tone?.bg === "rgb(241, 231, 216)" && tone.tick === "rgb(10, 119, 109)" && tone.btn === "rgb(138, 95, 58)", JSON.stringify(tone));
+    await sleep(3500);   // past the 3 s hold: the row is in the cart now; the toast (5 s) still up
+    const ov = await p.evaluate(() => {
+      const t = document.querySelector(".check-undo"), tr = document.querySelector(".in-cart-tray");
+      if (!t || !tr) return { toast: !!t, tray: !!tr };
+      const a = t.getBoundingClientRect(), b = tr.getBoundingClientRect();
+      const hits = !(a.bottom <= b.top || a.top >= b.bottom || a.right <= b.left || a.left >= b.right);
+      return { toast: true, tray: true, hits, toastTop: Math.round(a.top), trayBottom: Math.round(b.bottom), spacer: !!document.querySelector(".check-undo-spacer") };
+    });
+    check("… its box doesn't overlap the In cart tray; the List reserves room for it", ov.toast && ov.tray && !ov.hits && ov.spacer, JSON.stringify(ov));
+    await sleep(3000);   // the rest of the toast's time
     await p.evaluate(() => { const h = document.querySelector(".in-cart-tray .tray-head"); if (h && h.getAttribute("aria-expanded") !== "true") h.click(); }); await sleep(500);
     const inTray = await p.evaluate((n) => [...document.querySelectorAll(".in-cart-tray .tray-body .list-item")].some((r) => r.querySelector(".li-name")?.textContent.trim() === n), three[0]);
     await p.evaluate((n) => { const r = [...document.querySelectorAll(".in-cart-tray .tray-body .list-item")].find((x) => x.querySelector(".li-name")?.textContent.trim() === n); r?.querySelector(".shop-check")?.click(); }, three[0]);

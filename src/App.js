@@ -9351,6 +9351,24 @@ function ProvisionsApp({ scrollRootRef }) {
     if (!status) return;
     recordListEvent(status === "bought" ? "checked" : "unchecked", { listItemId: item.listItemId, catalogItemId: item.catalogItemId });
   };
+  // ONE ADD — the check-off toast never covers the In cart tray: when it shows (or grows), if the tray's head sits
+  // under it, the List moves up just enough (the spacer below the list makes the room). The scroll root is the
+  // document on a phone, the phone column's own scroller on desktop.
+  const undoShowing = ONE_ADD_ENABLED && view === "list" && checkUndos.entries.length > 0;
+  useEffect(() => {
+    if (!undoShowing) return undefined;
+    const raf = requestAnimationFrame(() => {
+      const toast = document.querySelector(".bottom-stack .check-undo");
+      const head = document.querySelector(".in-cart-tray .tray-head");
+      if (!toast || !head) return;
+      const overlap = head.getBoundingClientRect().bottom + 8 - toast.getBoundingClientRect().top;
+      if (overlap <= 0 || head.getBoundingClientRect().top - overlap < 0) return;
+      const root = scrollRootRef.current;
+      if (root && root.scrollHeight > root.clientHeight + 1 && getComputedStyle(root).overflowY !== "visible") root.scrollBy({ top: overlap, behavior: "smooth" });
+      else window.scrollBy({ top: overlap, behavior: "smooth" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [undoShowing, checkUndos.entries.length, scrollRootRef]);
   // Undo on a "✓ {item} checked" toast: the same uncheck as a tap on the row's
   // checkbox (handleShopToggle → toggleChecked → the list_items write the other
   // devices sync from), named outright as an uncheck. If the check is still on
@@ -10562,14 +10580,14 @@ function ProvisionsApp({ scrollRootRef }) {
             "✓ {n} items in cart · Undo all" (2026-11-14). Shop only; the item name
             is plain text, the Undo button opts into pointer events. */}
         {view === "list" && (checkUndos.folded ? (
-          <div key="check-undo-group" className="check-undo check-undo-group" role="status">
-            <span className="check-undo-text">{ONE_ADD_ENABLED ? `✓ ${checkUndos.entries.length} checked` : `✓ ${checkUndos.entries.length} ${checkUndos.entries.length === 1 ? "item" : "items"} in cart`}</span>
+          <div key="check-undo-group" className={`check-undo check-undo-group${ONE_ADD_ENABLED ? " tone-headsup" : ""}`} role="status">
+            <span className="check-undo-text">{ONE_ADD_ENABLED ? <><span className="check-undo-tick" aria-hidden="true">✓</span> {checkUndos.entries.length} checked</> : `✓ ${checkUndos.entries.length} ${checkUndos.entries.length === 1 ? "item" : "items"} in cart`}</span>
             <span className="check-undo-sep" aria-hidden="true">·</span>
             <button type="button" className="check-undo-btn op-chrome" onClick={undoAllChecks}>Undo all</button>
           </div>
         ) : checkUndos.entries.map((u) => (
-          <div key={u.key} className="check-undo" role="status">
-            <span className="check-undo-text">✓ {u.name} checked</span>
+          <div key={u.key} className={`check-undo${ONE_ADD_ENABLED ? " tone-headsup" : ""}`} role="status">
+            <span className="check-undo-text">{ONE_ADD_ENABLED ? <span className="check-undo-tick" aria-hidden="true">✓</span> : "✓"} {u.name} checked</span>
             <span className="check-undo-sep" aria-hidden="true">·</span>
             <button type="button" className="check-undo-btn op-chrome" onClick={() => undoCheck(u.id)}>Undo</button>
           </div>
@@ -10774,7 +10792,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .board-mark-tick { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #13877C; color: #fff; font-size: 12px; }
         .board-actions { display: flex; align-items: center; gap: 2px; margin-top: 3px; }
         /* Toast tones (one add): the action and the ✓ in dark-on-light (the inline style is the dark pill's). */
-        .op-toast .op-toast-act { color: #2C1A0E !important; border-color: rgba(44,26,14,0.35) !important; }
+        .op-toast .op-toast-act { color: #8A5F3A !important; border-color: rgba(138,95,58,0.45) !important; }
         .op-toast-tick { color: #0A776D; font-weight: 900; }
         /* Validation, inline (one add): under its field, never a toast. */
         .field-error { margin: 6px 2px 0; font-family: 'Lato', sans-serif; font-size: calc(13.5px * var(--op-text-scale)); color: #A3402A; }
@@ -11930,6 +11948,11 @@ function ProvisionsApp({ scrollRootRef }) {
         .check-undo { background: rgba(44,26,14,0.92); color: #FAF4EC; font-family: 'Lato', sans-serif; font-size: 14px; height: 44px; padding: 0 6px 0 18px; border-radius: 999px; box-shadow: 0 4px 20px rgba(0,0,0,0.35); max-width: 90vw; display: flex; align-items: center; gap: 10px; animation: fadeIn 0.18s ease; pointer-events: auto; }
         .check-undo-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .check-undo-sep { opacity: 0.6; }
+        /* One add: the check-off toast in the Heads-up tone (sand, a teal ✓, dark text, the brown action). */
+        .check-undo.tone-headsup { background: #F1E7D8; color: #2C1A0E; border: 1px solid #C9A97A; box-shadow: 0 4px 16px rgba(44,26,14,0.18); }
+        .check-undo.tone-headsup .check-undo-tick { color: #0A776D; font-weight: 900; }
+        .check-undo.tone-headsup .check-undo-btn { color: #8A5F3A; }
+        .check-undo-spacer { height: 60px; }
         .check-undo-btn { flex: none; align-self: stretch; min-width: 64px; background: none; border: none; color: #FAF4EC; padding: 0 12px; cursor: pointer; font-family: 'Lato', sans-serif; font-size: 12px; font-weight: 900; letter-spacing: 1.4px; text-transform: uppercase; border-radius: 999px; }
         .tray-body .list-item.unchecking .checkbox.checked { background: transparent; border-color: #c8b89a; }
         .tray-body .list-item.unchecking .checkmark { opacity: 0; transition: opacity .12s ease; }
@@ -14049,6 +14072,9 @@ function ProvisionsApp({ scrollRootRef }) {
                     spacer keeps the last rows above it; both go with the list. */}
                 {/* R4: the spacer follows the bar's own rule — none at 0 checked, none at 100%. */}
                 {checkedCount > 0 && checkedCount < totalItems && <div className="wrapbar-spacer" aria-hidden="true" />}
+                {/* One add: while the check-off toast shows, the List keeps room for it at its end (the last rows and the
+                    In cart tray can always scroll clear of it). */}
+                {ONE_ADD_ENABLED && checkUndos.entries.length > 0 && <div className="check-undo-spacer" aria-hidden="true" />}
                 <WrapUpBar checked={checkedCount} total={totalItems} onWrapUp={openWrapUp} busy={wrappingUp} />
               </>
             )}
