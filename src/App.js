@@ -2478,6 +2478,83 @@ function matchesQuery(meal, q) {
     || (OCCASION_PILL[o] || "").toLowerCase().includes(q));
 }
 
+// ONE ADD — A FEEDER RAIL ON DESKTOP (mouse / trackpad; 2026-11-28). Touch keeps the browser's own pan (and
+// ItemSearchView's guard, 9d1d2a9); this adds, for a mouse pointer only:
+//   click-and-drag  past RAIL_DRAG_PX the rail follows the pointer (scrollLeft), snap off while dragging; a drag ends
+//                   without a click (the chip under the release is not toggled); a plain click still selects
+//   wheel           a vertical wheel over the rail moves it sideways while it can still move that way; at its end
+//                   the wheel is left alone, so the page (the list) scrolls
+// Returns the detach.
+export const RAIL_DRAG_PX = 5;
+export function attachDesktopRail(rail) {
+  if (!rail) return () => {};
+  let d = null;
+  let swallow = false;
+  let wheelT = null;
+  const down = (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    d = { id: e.pointerId, x: e.clientX, left: rail.scrollLeft, dragging: false };
+  };
+  const move = (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.x;
+    if (!d.dragging) {
+      if (Math.abs(dx) < RAIL_DRAG_PX) return;
+      d.dragging = true;
+      rail.classList.add("rail-dragging");
+      try { rail.setPointerCapture(e.pointerId); } catch (err) { /* the pointer already left */ }
+    }
+    rail.scrollLeft = d.left - dx;
+    e.preventDefault();
+  };
+  const up = (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    if (d.dragging) {
+      swallow = true;                                   // the click this release makes is not a chip tap
+      setTimeout(() => { swallow = false; }, 0);
+      rail.classList.remove("rail-dragging");
+      try { rail.releasePointerCapture(e.pointerId); } catch (err) { /* released */ }
+    }
+    d = null;
+  };
+  const click = (e) => { if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); } };
+  const wheel = (e) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;   // a sideways swipe: the browser's own
+    const max = rail.scrollWidth - rail.clientWidth;
+    if (max <= 0) return;
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * rail.clientWidth : e.deltaY;
+    if ((dy > 0 && rail.scrollLeft >= max - 1) || (dy < 0 && rail.scrollLeft <= 0)) return;   // at its end: the page
+    e.preventDefault();
+    rail.classList.add("rail-dragging");               // snap off while the wheel runs
+    rail.scrollLeft = Math.max(0, Math.min(max, rail.scrollLeft + dy));
+    clearTimeout(wheelT);
+    wheelT = setTimeout(() => rail.classList.remove("rail-dragging"), 160);
+  };
+  rail.addEventListener("pointerdown", down);
+  rail.addEventListener("pointermove", move);
+  rail.addEventListener("pointerup", up);
+  rail.addEventListener("pointercancel", up);
+  rail.addEventListener("click", click, true);
+  rail.addEventListener("wheel", wheel, { passive: false });
+  return () => {
+    clearTimeout(wheelT);
+    rail.removeEventListener("pointerdown", down);
+    rail.removeEventListener("pointermove", move);
+    rail.removeEventListener("pointerup", up);
+    rail.removeEventListener("pointercancel", up);
+    rail.removeEventListener("click", click, true);
+    rail.removeEventListener("wheel", wheel);
+  };
+}
+// A ref callback that keeps attachDesktopRail on whatever node it's given (flag on).
+function useDesktopRail() {
+  const detach = useRef(null);
+  return useCallback((node) => {
+    if (detach.current) { detach.current(); detach.current = null; }
+    if (node && ONE_ADD_ENABLED) detach.current = attachDesktopRail(node);
+  }, []);
+}
+
 // Browse's rail, reused: the same .cat-rail-wrap / .cat-rail classes (scroll-snap,
 // pan-x, the styled scrollbar, the edge fades), so the scroll behaviour is not
 // forked — only the pills differ (.lib-occ: espresso on-state, no glyph). The
@@ -2486,6 +2563,8 @@ function matchesQuery(meal, q) {
 // so it never yanks a rail the user is mid-scroll.
 function OccasionRail({ present, value, onChange }) {
   const node = useRef(null);
+  const desktopRail = useDesktopRail();
+  const railRef = useCallback((el) => { node.current = el; desktopRail(el); }, [desktopRail]);
   const [edges, setEdges] = useState({ atStart: true, atEnd: true });
   const sync = useCallback(() => {
     const rail = node.current;
@@ -2511,10 +2590,11 @@ function OccasionRail({ present, value, onChange }) {
     return () => { rail.removeEventListener("scroll", sync); window.removeEventListener("resize", sync); };
   }, [sync]);
   // One add: the List rail's chips (.cat-pill) and no "All" — none selected is all; the selected chip again clears it.
+  // On desktop it drags and wheels like the List rail (attachDesktopRail).
   if (ONE_ADD_ENABLED) {
     return (
       <div className={`cat-rail-wrap lib-rail${edges.atStart ? " at-start" : ""}${edges.atEnd ? " at-end" : ""}`}>
-        <div className="cat-rail" ref={node} role="group" aria-label="Good for">
+        <div className="cat-rail" ref={railRef} role="group" aria-label="Good for">
           {present.map((k) => (
             <button key={k} type="button" aria-pressed={value === k} data-active={value === k ? "1" : undefined}
               className={`cat-pill occ${value === k ? " on" : ""}`} onClick={() => onChange(value === k ? "all" : k)}>{OCCASION_PILL[k]}</button>
@@ -9497,9 +9577,10 @@ function ProvisionsApp({ scrollRootRef }) {
   }, [asks, askOrder]);
   const feederAsk = askPill(orderedAsks);
   const feederHandover = (askId) => { feederCloseRef.current?.(); handoverAsk(askId); };
+  const feederRailRef = useDesktopRail();   // one add: drag and wheel on desktop
   const feederRail = ONE_ADD_ENABLED ? (
     <div className="cat-rail-wrap feeder-rail">
-      <div className="cat-rail">
+      <div className="cat-rail" ref={feederRailRef}>
         <button type="button" className={`cat-pill${stapleFilter ? " on" : ""}`} data-active={stapleFilter ? "1" : undefined}
           onMouseDown={keepFocus} onClick={() => setStapleFilter(f => !f)}>
           <span className="cat-em">★</span>Staples
@@ -11967,6 +12048,13 @@ function ProvisionsApp({ scrollRootRef }) {
            chips sit in the fixed top under the field, edge to edge like the List rail; only the cards scroll. */
         .meals-feeder .item-search-field input { min-width: 0; }
         .meals-feeder .meals-rail .lib-rail { margin: 0; }
+        /* One add, desktop: the Meals rail gets the List rail's scroll track (the library's rail hides it), and a
+           drag across either feeder rail never selects chip text; snap waits while a drag or wheel runs. The feeders
+           are portaled to <body> (outside .app-root) and exist only with the flag on, so these need no flag scope. */
+        .meals-feeder .meals-rail .lib-rail .cat-rail { scrollbar-width: auto; }
+        .meals-feeder .meals-rail .lib-rail .cat-rail::-webkit-scrollbar { display: block; height: 4px; }
+        .feeder-rail .cat-rail { user-select: none; -webkit-user-select: none; }
+        .feeder-rail .cat-rail.rail-dragging { scroll-snap-type: none; cursor: grabbing; }
         .meals-feeder .meals-rail .lib-active { margin: 0 0 8px; }
         .meals-feeder .meals-rail .lib-hint { margin: 2px 0 4px; }
         .meals-feeder .ask-search-list { padding-top: 8px; padding-bottom: 96px; }

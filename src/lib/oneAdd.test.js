@@ -892,3 +892,70 @@ describe("races go silent, validation goes inline (flag on)", () => {
     expect(APP).toContain('{edNameErr && <div className="field-error" role="alert">Place needs a name.</div>}');
   });
 });
+
+describe("a feeder rail on desktop (flag on): drag, click and wheel — touch untouched", () => {
+  const { attachDesktopRail, RAIL_DRAG_PX } = require("../App");
+  const ptr = (type, o) => Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerType: "mouse", button: 0, pointerId: 1, clientX: 0, ...o });
+  const setup = () => {
+    const rail = document.createElement("div");
+    const chip = document.createElement("button");
+    rail.appendChild(chip);
+    document.body.appendChild(rail);
+    Object.defineProperty(rail, "scrollWidth", { value: 600, configurable: true });
+    Object.defineProperty(rail, "clientWidth", { value: 200, configurable: true });
+    const clicks = jest.fn();
+    chip.addEventListener("click", clicks);
+    const detach = attachDesktopRail(rail);
+    return { rail, chip, clicks, detach };
+  };
+  test("a mouse drag past the threshold scrolls the rail, and its release is not a chip click", () => {
+    expect(RAIL_DRAG_PX).toBe(5);
+    const { rail, chip, clicks, detach } = setup();
+    chip.dispatchEvent(ptr("pointerdown", { clientX: 150 }));
+    chip.dispatchEvent(ptr("pointermove", { clientX: 100 }));
+    expect(rail.scrollLeft).toBe(50);
+    expect(rail.classList.contains("rail-dragging")).toBe(true);
+    chip.dispatchEvent(ptr("pointerup", { clientX: 100 }));
+    chip.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(clicks).not.toHaveBeenCalled();
+    expect(rail.classList.contains("rail-dragging")).toBe(false);
+    detach();
+  });
+  test("a plain click (a move under the threshold) still selects the chip", () => {
+    const { rail, chip, clicks, detach } = setup();
+    chip.dispatchEvent(ptr("pointerdown", { clientX: 150 }));
+    chip.dispatchEvent(ptr("pointermove", { clientX: 148 }));
+    chip.dispatchEvent(ptr("pointerup", { clientX: 148 }));
+    chip.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(rail.scrollLeft).toBe(0);
+    expect(clicks).toHaveBeenCalledTimes(1);
+    detach();
+  });
+  test("touch is left to the browser (and ItemSearchView's guard)", () => {
+    const { rail, chip, detach } = setup();
+    chip.dispatchEvent(ptr("pointerdown", { clientX: 150, pointerType: "touch" }));
+    chip.dispatchEvent(ptr("pointermove", { clientX: 50, pointerType: "touch" }));
+    expect(rail.scrollLeft).toBe(0);
+    detach();
+  });
+  test("a vertical wheel moves it sideways while it can move that way; at its end the page scrolls", () => {
+    const { rail, detach } = setup();
+    const wheel = (dy, dx = 0) => { const e = Object.assign(new Event("wheel", { bubbles: true, cancelable: true }), { deltaY: dy, deltaX: dx, deltaMode: 0 }); rail.dispatchEvent(e); return e.defaultPrevented; };
+    expect(wheel(120)).toBe(true);
+    expect(rail.scrollLeft).toBe(120);
+    expect(wheel(-500)).toBe(true);
+    expect(rail.scrollLeft).toBe(0);
+    expect(wheel(-40)).toBe(false);          // at the start, going back: the page's
+    rail.scrollLeft = 400;
+    expect(wheel(60)).toBe(false);           // at the end (600 - 200), going on: the page's
+    expect(wheel(10, 80)).toBe(false);       // a sideways swipe: the browser's own
+    detach();
+  });
+  test("both feeder rails take it; the Meals rail shows the List rail's track; no text selection on a drag", () => {
+    expect(APP).toContain('<div className="cat-rail" ref={feederRailRef}>');
+    expect(APP).toContain('<div className="cat-rail" ref={railRef} role="group" aria-label="Good for">');
+    expect(APP).toContain(".meals-feeder .meals-rail .lib-rail .cat-rail::-webkit-scrollbar { display: block; height: 4px; }");
+    expect(APP).toContain(".feeder-rail .cat-rail { user-select: none; -webkit-user-select: none; }");
+    expect(APP).toContain("if (node && ONE_ADD_ENABLED) detach.current = attachDesktopRail(node);");
+  });
+});
