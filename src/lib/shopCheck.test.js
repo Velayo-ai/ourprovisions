@@ -1,4 +1,6 @@
-import { isGripTouch, pushUndo, dropUndo, expireUndo, expireGroup, undoAllIds, undoSettling, EMPTY_UNDO, UNDO_CAP, GRIP_HOLD_MS, GRIP_MOVE_PX, CHECK_HOLD_MS, UNDO_MS } from "./shopCheck";
+import fs from "fs";
+import path from "path";
+import { isGripTouch, pushUndo, dropUndo, expireUndo, expireGroup, undoAllIds, undoSettling, motionTap, EMPTY_UNDO, UNDO_CAP, GRIP_HOLD_MS, GRIP_MOVE_PX, CHECK_HOLD_MS, UNDO_MS } from "./shopCheck";
 
 const touch = (o) => ({ pointerType: "touch", downAt: 1000, upAt: 1100, maxMove: 0, cancelled: false, ...o });
 
@@ -101,5 +103,33 @@ describe("the fold (2026-11-14): at most 3 toasts, then one group", () => {
     expect(undoSettling(burst(6))).toBe(true);
     expect(undoSettling(burst(2))).toBe(true);
     expect(undoSettling(EMPTY_UNDO)).toBe(false);
+  });
+});
+
+describe("a call on a moving row (motionTap, 2026-11-29: Undo all missed a collapsing row)", () => {
+  const hold = { dir: "out", phase: "mark" }, collapse = { dir: "out", phase: "collapse" };
+  const back = { dir: "in", phase: "mark" }, backCollapse = { dir: "in", phase: "collapse" };
+  test("no motion → an ordinary toggle, tap or Undo", () => {
+    expect(motionTap(undefined, undefined)).toBe("toggle");
+    expect(motionTap(undefined, "pending")).toBe("toggle");
+  });
+  test("during the hold, a tap and an Undo both take the check back", () => {
+    expect(motionTap(hold, undefined)).toBe("takeBack");
+    expect(motionTap(hold, "pending")).toBe("takeBack");
+  });
+  test("in the 200 ms collapse after the hold, an Undo still takes it back; a tap is ignored", () => {
+    expect(motionTap(collapse, "pending")).toBe("takeBack");
+    expect(motionTap(collapse, undefined)).toBe("ignore");
+  });
+  test("a row on its way back (an uncheck) ignores taps and Undos alike", () => {
+    for (const m of [back, backCollapse]) {
+      expect(motionTap(m, undefined)).toBe("ignore");
+      expect(motionTap(m, "pending")).toBe("ignore");
+    }
+  });
+  test("Shop's handleShopToggle decides by motionTap (source check)", () => {
+    const app = fs.readFileSync(path.join(__dirname, "..", "App.js"), "utf8");
+    expect(app).toMatch(/const act = motionTap\(m, to\);[^\n]*\n\s+if \(act === "takeBack"\) \{/);
+    expect(app).toMatch(/\} else if \(act === "ignore"\) \{\s+return;/);
   });
 });

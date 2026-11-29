@@ -61,7 +61,7 @@ import { clearCheckStorage } from './lib/checkQueue';
 import { shelfCatalog } from './lib/askCreate';
 import { MoreAsksSheet } from './components/MoreAsksSheet';
 import ShopCheckbox from './components/ShopCheckbox';
-import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD } from './lib/shopCheck';
+import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD, motionTap } from './lib/shopCheck';
 import { useCheckUndos } from './hooks/useCheckUndos';
 import { listDiff, sinceRead, sinceWrite, slimRows, firstName, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
@@ -9312,14 +9312,15 @@ function ProvisionsApp({ scrollRootRef }) {
     };
     const m = rowMotion[id];
     let checking = false;
-    if (m && m.dir === "out" && m.phase === "mark") {
+    const act = motionTap(m, to);   // lib/shopCheck: an Undo is never ignored mid-collapse (2026-11-29)
+    if (act === "takeBack") {
       // A tap during the hold (or Undo) takes the check back where it happened:
       // the row never left its aisle, so it simply stays, unchecked.
       clearTimeout(rowMotionTimers.current[id]);
       clearMotion();
       dismissCheckUndo(id);
       to = "pending";
-    } else if (m) {
+    } else if (act === "ignore") {
       return;                                          // collapsing or returning — ignore the tap
     } else {
       const reduced = typeof window !== "undefined" && window.matchMedia

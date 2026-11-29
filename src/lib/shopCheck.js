@@ -65,5 +65,18 @@ export function expireGroup(state, groupKey) {
 export function undoAllIds(state, isChecked) {
   return state.entries.map((u) => u.id).filter((id) => isChecked(id));
 }
+// A call on a row (Shop's handleShopToggle) while it is in motion — motion: its { dir, phase }, or none;
+// to: "pending" for an Undo (a toast's Undo, Undo all), else a tap. Returns:
+//   "takeBack" — the check is taken back where it happened (the row stays in its aisle, unchecked): a tap or
+//                Undo during the hold, or an Undo during the 200 ms collapse that follows it;
+//   "ignore"   — a TAP on a row collapsing or returning (a moving row isn't a target);
+//   "toggle"   — no motion: an ordinary check or uncheck.
+// An Undo used to be ignored in the collapse like a tap: Undo all then dropped that row's toast and left it
+// checked, whenever it landed 3.0–3.2 s after the row's check (shop-burst's 1 → 6, found 2026-11-29).
+export function motionTap(motion, to) {
+  if (!motion) return "toggle";
+  if (motion.dir === "out" && (motion.phase === "mark" || to === "pending")) return "takeBack";
+  return "ignore";
+}
 // "All done" waits while any Undo is still up, separate or folded.
 export const undoSettling = (state) => state.entries.length > 0;
