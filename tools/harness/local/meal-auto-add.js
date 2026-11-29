@@ -1,14 +1,14 @@
 // One add: PLAN, THEN ADD (Dan, 2026-11-28; AUTO_ADD_INGREDIENTS off). On the dev DB as the test account, through
 // the app only.
 //   plan      a meal made in the Meals feeder (Apples; saved → planned) → the list is unchanged; the progress line
-//             "1 meal added"; the feeder card "This week"; the close toast "1 meal added to this week" (no item count)
-//   single    one meal waiting → no bulk card; its card's "Add to list" → Apples on the list, toast "Added 1", the teal
+//             "1 meal added"; the feeder card "This week"; Done → no toast, the card glows on This Week
+//   single    one meal waiting → no bulk card; its card's "Add to list" → Apples on the list, no toast (nothing skipped), the teal
 //             "On the list"; the card fits its content (no actions row under the mark, no empty band)
 //   unplan    the feeder's ✓ again → its own unchecked item (Apples) leaves
 //   bulk      a person adds Carrots; B (Bananas), C (Apples, Bananas, Carrots), N (no ingredients) planned → the list
 //             unchanged; This Week's card "Add ingredients to our list" · "2 meals ready to shop for" (N not counted);
 //             N reads "No ingredients yet" + "Add ingredients" (opens the recipe editor), never "Add to list"; one
-//             tap → Apples 1, Bananas 2, Carrots 2, toast "Added 4", the card gone; un-plan C → only C's own leave
+//             tap → Apples 1, Bananas 2, Carrots 2, no toast, the card gone; un-plan C → only C's own leave
 //   hint      "Drag meals into the order you want them." shows until the household's first reorder (Home's Switch),
 //             then never — after a reload, and with this phone's memory of it cleared (the board's order says so)
 //   skipped   E (Garlic, Lemons on hand) → "Add to list" → toast "Added 1 · 1 we already have" + Review; the card's
@@ -116,20 +116,18 @@ const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add")
     return c ? { sub: c.querySelector(".lib-onsub")?.textContent || null, tick: !!c.querySelector(".lib-plan.on") } : null;
   }, name);
   const sub = () => p.evaluate(() => { const e = document.querySelector(".meals-feeder .item-search-sub"); return e ? { text: e.textContent.trim(), progress: !!e.querySelector(".feeder-progress svg circle") } : null; });
-  // the toast: the dark pill (its text span, and its action button when it has one)
+  // the toast (.op-toast): its text (a confirmation's ✓ aside), its action, its tone (one add: tone-headsup / tone-confirm)
   const toast = () => p.evaluate(() => {
-    const d = [...document.querySelectorAll(".app-root div")].find((e) => e.style.borderRadius === "999px" && e.style.background.startsWith("rgba(44, 26, 14") && e.firstElementChild?.tagName === "SPAN");
-    return d ? { text: d.firstElementChild.textContent.trim(), action: d.querySelector("button")?.textContent.trim() || null } : null;
+    const d = document.querySelector(".op-toast");
+    return d ? { text: d.firstElementChild.textContent.replace(/^✓ /, "").trim(), action: d.querySelector("button")?.textContent.trim() || null, tone: [...d.classList].find((c) => c.startsWith("tone-")) || null } : null;
   });
   const waitToast = async (re, ms = 6000) => {
     const t0 = Date.now(); let t = null;
     while (Date.now() - t0 < ms) { t = await toast(); if (t && re.test(t.text)) return t; await sleep(150); }
     return t;
   };
-  const clickToastAction = () => p.evaluate(() => {
-    const d = [...document.querySelectorAll(".app-root div")].find((e) => e.style.borderRadius === "999px" && e.firstElementChild?.tagName === "SPAN" && e.querySelector("button"));
-    d?.querySelector("button").click(); return !!d;
-  });
+  const clickToastAction = () => p.evaluate(() => { const b = document.querySelector(".op-toast button"); b?.click(); return !!b; });
+  const glowCards = () => p.evaluate(() => [...document.querySelectorAll(".board-card.op-arrive")].map((c) => c.querySelector(".board-card-title")?.textContent.trim()));
   const sheet = () => p.evaluate(() => { const m = document.querySelector('[role=dialog][aria-label="Already on hand"]'); return m && { lead: m.querySelector("strong")?.parentElement?.textContent.replace(/\s+/g, " ").trim(), items: [...m.querySelectorAll(".onhand-row")].map((r) => r.firstElementChild.textContent.trim()), confirm: m.querySelector(".modal-confirm")?.textContent.trim() }; });
   const bulk = () => p.evaluate(() => { const c = document.querySelector(".plan-bulk"); return c ? { title: c.querySelector(".plan-bulk-title")?.textContent, sub: c.querySelector(".plan-bulk-sub")?.textContent, chev: !!c.querySelector(".plan-bulk-chev") } : null; });
   const hint = () => p.evaluate(() => [...document.querySelectorAll(".plan-prompt")].some((e) => e.textContent.trim() === "Drag meals into the order you want them." && e.getBoundingClientRect().height > 0));
@@ -159,18 +157,20 @@ const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add")
     let rows = await listRows();
     check("plan → the list unchanged (no Apples); \"1 meal added\"; the feeder card \"This week\" with the ✓", !rows.Apples && st?.text === "1 meal added" && !!fc && /^This week/.test(fc.sub || "") && fc.tick, JSON.stringify({ rows, st, fc }));
     await closeMeals();
-    let t = await waitToast(/added to this week/);
-    check("close: the toast \"1 meal added to this week\" (no item count)", t?.text === "1 meal added to this week" && !t.action, JSON.stringify(t));
-    await sleep(2800);
+    const g1 = await glowCards();
+    await sleep(900);
+    let t = await toast();
+    check("Done: no toast — the meal's card glows on This Week", JSON.stringify(g1) === JSON.stringify([A]) && !t, JSON.stringify({ g1, t }));
+    await sleep(1500);
     // ── single: one waiting → no bulk card; its own button ──
     let wa = await weekCard(A);
     check("one meal waiting: no bulk card; its card shows \"Add to list\", no mark", !(await bulk()) && !!wa && !wa.mark && wa.buttons.join() === "Add to list", JSON.stringify({ bulk: await bulk(), wa }));
     await clickCard(A, ".board-lock", "Add to list");
-    t = await waitToast(/^Added/);
-    await sleep(1500);
+    await sleep(2500);
+    t = await toast();
     rows = await listRows();
     wa = await weekCard(A);
-    check("\"Add to list\" → Apples on the list; toast \"Added 1\" (nothing skipped, no Review)", rows.Apples === 1 && t?.text === "Added 1" && !t.action, JSON.stringify({ rows, t }));
+    check("\"Add to list\" → Apples on the list; nothing skipped → no toast (the card's mark shows it)", rows.Apples === 1 && !t, JSON.stringify({ rows, t }));
     check("… the teal \"On the list\", ⋯ on the mark's row, no actions row — no empty band under the mark", !!wa && wa.mark === "✓On the list" && wa.moreInMark && !wa.actionsRow && !wa.note && wa.band <= 10, JSON.stringify(wa));
     await sleep(2500);
     await unplan(A);
@@ -196,8 +196,10 @@ const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add")
     rows = await listRows();
     check("three planned: the list unchanged (Carrots 1, the person's, alone)", JSON.stringify(rows) === JSON.stringify({ Carrots: 1 }), JSON.stringify(rows));
     await closeMeals();
-    t = await waitToast(/added to this week/);
-    check("close: \"3 meals added to this week\"", t?.text === "3 meals added to this week", JSON.stringify(t));
+    const g3 = await glowCards();
+    await sleep(900);
+    t = await toast();
+    check("Done: no toast — the 3 planned meals' cards glow", [B, C, N].every((n) => g3.includes(n)) && g3.length === 3 && !t, JSON.stringify({ g3, t }));
     let bk = await bulk();
     check("This Week: the bulk card \"Add ingredients to our list\" · \"2 meals ready to shop for\" (N has no ingredients, not counted), a chevron", !!bk && bk.title === "Add ingredients to our list" && bk.sub === "2 meals ready to shop for" && bk.chev, JSON.stringify(bk));
     const wn = await weekCard(N);
@@ -211,12 +213,13 @@ const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add")
     check("the drag hint shows (3 cards, the household never reordered)", await hint());
     await sleep(2500);
     await p.click(".plan-bulk");
-    t = await waitToast(/^Added/, 9000);
-    await sleep(1500);
+    for (let k = 0; k < 30 && (await bulk()); k++) await sleep(300);
+    await sleep(1200);
+    t = await toast();
     rows = await listRows();
     bk = await bulk();
     const wb = await weekCard(B), wc = await weekCard(C);
-    check("one tap: Apples 1, Bananas 2 (B + C), Carrots 2 (the person + C); toast \"Added 4\"", rows.Apples === 1 && rows.Bananas === 2 && rows.Carrots === 2 && t?.text === "Added 4" && !t.action, JSON.stringify({ rows, t }));
+    check("one tap: Apples 1, Bananas 2 (B + C), Carrots 2 (the person + C); nothing skipped → no toast", rows.Apples === 1 && rows.Bananas === 2 && rows.Carrots === 2 && !t, JSON.stringify({ rows, t }));
     check("… the bulk card is gone; both cards \"On the list\"", !bk && wb?.mark === "✓On the list" && wc?.mark === "✓On the list", JSON.stringify({ bk, wb, wc }));
     await sleep(2800);
     // the first reorder: Home's Switch (cards 1 and 2 trade places)
@@ -242,7 +245,7 @@ const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add")
     t = await waitToast(/^Added/);
     const we = await weekCard(E);
     rows = await listRows();
-    check("one meal: Garlic added, Lemons skipped; toast \"Added 1 · 1 we already have\" with Review", rows.Garlic === 1 && !rows.Lemons && t?.text === "Added 1 · 1 we already have" && t.action === "Review", JSON.stringify({ rows, t }));
+    check("one meal: Garlic added, Lemons skipped; toast \"Added 1 · 1 we already have\" with Review", rows.Garlic === 1 && !rows.Lemons && t?.text === "Added 1 · 1 we already have" && t.action === "Review" && t.tone === "tone-headsup", JSON.stringify({ rows, t }));
     check("… the card's quiet line under its mark: \"1 we already have · Review\" (and ×)", !!we && we.mark === "✓On the list" && we.note === "1 we already have · Review ×", JSON.stringify(we));
     await clickToastAction(); await sleep(800);
     let sh = await sheet();
@@ -259,7 +262,7 @@ const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add")
     check("G + H waiting → the bulk card, \"2 meals ready to shop for\"", bk?.sub === "2 meals ready to shop for", JSON.stringify(bk));
     await p.click(".plan-bulk");
     t = await waitToast(/^Added/, 9000);
-    check("bulk: \"Added 2 · 2 we already have\" (Butter, Sugar — one each) with Review", t?.text === "Added 2 · 2 we already have" && t.action === "Review", JSON.stringify(t));
+    check("bulk: \"Added 2 · 2 we already have\" (Butter, Sugar — one each) with Review", t?.text === "Added 2 · 2 we already have" && t.action === "Review" && t.tone === "tone-headsup", JSON.stringify(t));
     let wg = await weekCard(G), wh = await weekCard(H);
     const notes = { g: wg?.note, h: wh?.note };
     await p.screenshot({ path: SHOTS + "/week-notes.png" });
@@ -280,11 +283,11 @@ const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add")
     await closeMeals(); await sleep(2800);
     const before = await listRows();
     await clickCard(F, ".board-lock", "Add to list");
-    t = await waitToast(/^Added/);
+    t = await waitToast(/^We already have/);
     await sleep(2500);
     const wf = await weekCard(F);
     rows = await listRows();
-    check("all on hand: nothing added; \"✓ Everything's in\" with Cooked it; toast \"We already have all 1\" + Review", JSON.stringify(rows) === JSON.stringify(before) && !!wf && wf.mark === "✓Everything's in" && wf.buttons.join() === "Cooked it" && t?.text === "We already have all 1" && t.action === "Review", JSON.stringify({ wf, t }));
+    check("all on hand: nothing added; \"✓ Everything's in\" with Cooked it; toast \"We already have all 1\" + Review", JSON.stringify(rows) === JSON.stringify(before) && !!wf && wf.mark === "✓Everything's in" && wf.buttons.join() === "Cooked it" && t?.text === "We already have all 1" && t.action === "Review" && t.tone === "tone-headsup", JSON.stringify({ wf, t }));
   } catch (e) {
     check("the walk ran to the end", false, e.message);
   } finally {

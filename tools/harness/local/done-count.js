@@ -1,6 +1,7 @@
 // One add: the List feeder's progress (flag on). Done stays plain; the subtitle carries the count. Arrival "What do
 // we need?"; add 3 (the circle +) → "3 items added" (a teal outlined check-circle before it); take one back off (the
-// stepper's − at 1) → "2 items added"; Done → the "2 added" toast. A new visit starts at "What do we need?" again;
+// stepper's − at 1) → "2 items added"; Done → no toast: the 2 rows glow on the list (2026-11-28, show the result, not
+// a message). A new visit starts at "What do we need?" again;
 // add 1 → "1 item added"; take it off → back to "What do we need?". Everything taken back off and the list read
 // back. (The Meals feeder's line is checked in local/meal-auto-add.js and local/new-meal.js.)
 // Flag-on build, signed in; local or `remote`.
@@ -50,9 +51,11 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     await takeOff(names[0]); await sleep(1800);
     s = await state();
     check("undo 1 → \"2 items added\"", s.sub === "2 items added" && s.done === "Done", JSON.stringify(s));
-    await p.evaluate(() => document.querySelector(".item-picker .item-search-done").click()); await sleep(600);
-    const toast = await p.evaluate(() => [...document.querySelectorAll(".app-root div")].map((e) => e.textContent.trim()).find((t) => /^\d+ added$/.test(t)) || null);
-    check("Done closes with the \"2 added\" toast", toast === "2 added", toast);
+    await p.evaluate(() => document.querySelector(".item-picker .item-search-done").click()); await sleep(250);
+    const glow = await p.evaluate(() => document.querySelectorAll(".list-item.op-arrive").length);
+    await sleep(500);
+    const toast = await p.evaluate(() => document.querySelector(".op-toast")?.textContent.trim() || null);
+    check("Done: no toast — the 2 rows glow on the list", glow === 2 && !toast, JSON.stringify({ glow, toast }));
     await sleep(2500);
     // a new visit: the arrival line; add one, take it off → back to the arrival line
     await nav.openFeeder(p, BASE);

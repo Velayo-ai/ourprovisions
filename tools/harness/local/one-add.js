@@ -182,10 +182,10 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   check("V6 … Show closes it and the feeder is back", (await pickerOpen()) && !(await p.evaluate(() => !!document.querySelector(".item-picker.suspended, [role=dialog][aria-label=\"View and filter\"]"))));
   await shot(p, "one-add-feeder-after-sheet");
 
-  // Done → "N added"
+  // Done → no "N added" toast (2026-11-28: the result shows — the row glows on the list)
   await p.click(".item-picker .item-search-done"); await sleep(700);
-  const toast = await p.evaluate(() => (document.body.innerText.match(/(?:^|\n)\s*(\d+ added)\s*(?:\n|$)/) || [])[1] || null);
-  check("V3 Done → \"N added\"", !name || toast === "1 added", String(toast));
+  const toast = await p.evaluate(() => document.querySelector(".op-toast")?.textContent.trim() || null);
+  check("V3 Done → no toast (the list shows it)", !toast, String(toast));
 
   // ── cleanup: the walk's adds come back off (read back) ──
   const left = await restFor(p).unlist(HOUSE, [...touched, ...CLEAN]);
