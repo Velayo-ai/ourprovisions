@@ -63,7 +63,7 @@ import { MoreAsksSheet } from './components/MoreAsksSheet';
 import ShopCheckbox from './components/ShopCheckbox';
 import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD } from './lib/shopCheck';
 import { useCheckUndos } from './hooks/useCheckUndos';
-import { listDiff, sinceLine, sinceDetails, sinceRead, sinceWrite, slimRows, firstName, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
+import { listDiff, sinceRead, sinceWrite, slimRows, firstName, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
 import { useLandscapePhone, isTextEntry, LANDSCAPE_PHONE_QUERY, LANDSCAPE_ELIGIBLE_CLASS, LANDSCAPE_MAX_HEIGHT } from './hooks/useLandscapePhone';
 import { landscapeItems, staplesAddedLine } from './lib/landscapeStaples';
@@ -7074,7 +7074,6 @@ function ProvisionsApp({ scrollRootRef }) {
   const ghostRows = useMemo(() => othersFx.ghosts.filter((g) => !listRows.some((r) => r.catalogItemId === g.catalogItemId)), [othersFx.ghosts, listRows]);
   // The since line: computed once per arrival on the List, before the snapshot moves on; the snapshot follows the
   // list while it's open (and so holds what this phone last showed).
-  const [since, setSince] = useState(null);   // null | { line, details, open }
   // Per arrival on the List: the snapshot as this phone left it; the line is worked out on arrival and again on the
   // first read after it (the list isn't read while away), then it locks and the snapshot follows the list again.
   const sinceStateRef = useRef({ hh: null, snap: null, reads: 0, at: 0, locked: true });
@@ -7084,12 +7083,15 @@ function ProvisionsApp({ scrollRootRef }) {
   useEffect(() => {
     if (!ONE_ADD_ENABLED) return;
     const hh = household?.id;
-    if (view !== "list") { clearTimeout(sinceStateRef.current.timer); sinceStateRef.current = { hh: null, snap: null, reads: 0, at: 0, locked: true }; setSince(null); return; }
+    if (view !== "list") { clearTimeout(sinceStateRef.current.timer); sinceStateRef.current = { hh: null, snap: null, reads: 0, at: 0, locked: true }; return; }
     if (!hh || !householdReady) return;
     if (sinceStateRef.current.hh !== hh) {
       // An idle read changes nothing on screen (no new rows), so the window also closes on a timer: SINCE_SETTLE_MS
       // covers the first read after arriving (the list polls every 2 s); a later change is in-place (glow / ghost).
-      const st0 = { hh, snap: sinceRead(oaStorage(), hh), reads: 0, at: Date.now(), locked: false };
+      // No snapshot (this phone's first look at this List): nothing to compare, so no window — a live add is in-place
+      // from the first read (an add landing in the window was otherwise shown by neither path).
+      const snap0 = sinceRead(oaStorage(), hh);
+      const st0 = { hh, snap: snap0, reads: 0, at: Date.now(), locked: !(snap0 && Array.isArray(snap0.rows)) };
       st0.timer = setTimeout(() => {
         if (sinceStateRef.current !== st0 || st0.locked) return;
         st0.locked = true;
@@ -7099,10 +7101,18 @@ function ProvisionsApp({ scrollRootRef }) {
     }
     const st = sinceStateRef.current;
     if (!st.locked) {
+      // Adds by others since this phone last showed the List — only rows still on it — arrive in place, as a live
+      // add does: the glow, "Added by {name}" and a "New" tag, the first time they're shown (ARRIVAL_LABEL_MS).
+      // Removals say nothing for now (no deleted_by to name the remover; see lib/othersChanges).
       if (st.snap && Array.isArray(st.snap.rows)) {
-        const diff = listDiff(st.snap.rows, slimRows(listRows), { me: _internalUserId?.current || null, mine: mineSince(st.snap.at || 0) });
-        const line = sinceLine(diff, firstNameOf);
-        setSince((x) => (line ? { line, details: sinceDetails(diff, firstNameOf), open: !!x?.open } : null));   // a tap already made stays open
+        const { added } = listDiff(st.snap.rows, slimRows(listRows), { me: _internalUserId?.current || null, mine: mineSince(st.snap.at || 0) });
+        const fresh = added.filter((r) => !(st.shown || new Set()).has(r.catalogItemId));
+        if (fresh.length) {
+          st.shown = new Set([...(st.shown || []), ...fresh.map((r) => r.catalogItemId)]);
+          glowArrivals(fresh.map((r) => r.catalogItemId));
+          setOthersFx((fx) => { const arrivals = { ...fx.arrivals }; fresh.forEach((r) => { arrivals[r.catalogItemId] = r.addedBy; }); return { ...fx, arrivals }; });
+          othersTimers.current.push(setTimeout(() => setOthersFx((fx) => { const arrivals = { ...fx.arrivals }; fresh.forEach((r) => { delete arrivals[r.catalogItemId]; }); return { ...fx, arrivals }; }), ARRIVAL_LABEL_MS));
+        }
       }
       st.reads += 1;
       if (st.reads >= 2 || Date.now() - st.at > SINCE_SETTLE_MS) { st.locked = true; clearTimeout(st.timer); }
@@ -7833,7 +7843,7 @@ function ProvisionsApp({ scrollRootRef }) {
     return `${n.slice(0, -1).join(", ")} & ${n[n.length - 1]}`;
   };
 
-  const provenanceLines = useCallback((item) => {
+  const provenanceLines = useCallback((item, extra = null) => {
     // Facet 1 — who put it on the list directly: the members who added it, and anyone who picked
     // it through an Ask, on ONE line — "Added by you · Picked by Easton" (SPEC_ask_slice2 C4; the
     // 11-04 ruling puts "Picked by" on the "Added by" line). The whole line wears .op-name below.
@@ -7857,7 +7867,7 @@ function ProvisionsApp({ scrollRootRef }) {
     const mealNames = joinNames(links.map((l) => l.name));
     const mealLine = mealNames ? `For ${mealNames}` : null;
 
-    if (!catalogLine && !mealLine) return null;
+    if (!catalogLine && !mealLine) return extra;
     // Text size pass 2: both sub-lines are meta 14 at k 1 (they sat fixed at 12.5 px, the same
     // size at Default and XXL). The "For {meal}" line is teal TEXT at body size, so it takes the
     // text teal #0A776D (4.96:1 on cream; brand #0D9488 read 3.43:1) — ruling 2026-10-07: brand
@@ -7866,7 +7876,7 @@ function ProvisionsApp({ scrollRootRef }) {
     return (
       <>
         {/* .op-name on the WHOLE clay line (Dan, 2026-11-07): it names members and pickers. */}
-        {catalogLine && <div className="op-name" style={{ ...base, color: "#8A5F3A" }}>{catalogLine}</div>}
+        {catalogLine && <div className="op-name" style={{ ...base, color: "#8A5F3A" }}>{catalogLine}{extra}</div>}
         {mealLine && <div style={{ ...base, color: "#0A776D" }}>{mealLine}</div>}
       </>
     );
@@ -11877,17 +11887,15 @@ function ProvisionsApp({ scrollRootRef }) {
         @keyframes opArriveCard { 0%, 30% { box-shadow: 0 3px 10px rgba(44,26,14,0.13), inset 0 0 0 999px rgba(19,135,124,0.14), inset 3px 0 0 #13877C; }
                                   100% { box-shadow: 0 3px 10px rgba(44,26,14,0.13), inset 0 0 0 999px rgba(19,135,124,0), inset 3px 0 0 transparent; } }
         .list-item.op-arrive { animation: opArrive 1.2s ease-out both; border-radius: 8px; }
-        /* Changes by others (one add): "Added by {name}" on an arriving row; a removed row's ghost, struck through,
-           fading over 3 s; the one "Since you were here" line; the checker's name in the In cart tray. */
+        /* Changes by others (one add): "Added by {name}" + "New" on an arriving row (live, or added since this phone
+           last showed the List); a removed row's ghost, struck through, fading over 3 s (live only); the checker's name
+           in the In cart tray. */
+        .op-new { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #DDF0EC; color: #0A5049; font: 900 calc(11px * var(--op-text-scale)) 'Lato', sans-serif; letter-spacing: 0.4px; text-transform: uppercase; vertical-align: 1px; }
         .op-by { margin-left: 8px; font: 700 calc(12.5px * var(--op-text-scale)) 'Lato', sans-serif; color: #0A776D; }
         @keyframes opGhost { 0% { opacity: 1; } 100% { opacity: 0; } }
         .list-item.op-ghost { display: flex; align-items: center; gap: 10px; animation: opGhost 3s ease-in both; pointer-events: none; }
         .op-ghost-name { flex: 1; min-width: 0; font-family: 'Lato', sans-serif; font-size: calc(16px * var(--op-text-scale)); color: #8a7a60; text-decoration: line-through; }
         .op-ghost-by { font: italic calc(13px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60; }
-        .op-since { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 12px; padding: 8px 6px 8px 12px; border-radius: 10px; background: #F1E7D8; border: 1px solid #E3D2B5; }
-        .op-since-line { flex: 1; min-width: 0; border: none; background: transparent; padding: 4px 0; text-align: left; cursor: pointer; font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #2C1A0E; }
-        .op-since-x { flex: none; width: 32px; height: 32px; border: none; background: transparent; color: #8a7a60; font: 300 1.15rem 'Lato', sans-serif; cursor: pointer; }
-        .op-since-details { flex-basis: 100%; margin: 0; padding: 0 0 2px 16px; font: calc(13.5px * var(--op-text-scale)) 'Lato', sans-serif; color: #5c4a36; }
         .tray-by { flex: none; font: 700 calc(12.5px * var(--op-text-scale)) 'Lato', sans-serif; color: #0A776D; white-space: nowrap; }
         .board-card.op-arrive { animation: opArriveCard 1.2s ease-out both; }
         .tray-body .shop-row-in { animation-name: opRowInDown; }
@@ -13947,13 +13955,6 @@ function ProvisionsApp({ scrollRootRef }) {
                     <HeaderAction verb="add" label="Add something" onClick={() => openPicker("list_add")} />
                   </div>
                 </div>
-                {since && (
-                  <div className="op-since" role="status">
-                    <button type="button" className="op-since-line op-name" aria-expanded={since.open} onClick={() => setSince((x) => x && { ...x, open: !x.open })}>{since.line}</button>
-                    <button type="button" className="op-since-x" aria-label="Dismiss" onClick={() => setSince(null)}>×</button>
-                    {since.open && <ul className="op-since-details op-name">{since.details.map((d) => <li key={d}>{d}</li>)}</ul>}
-                  </div>
-                )}
                 {checkedCount === totalItems && totalItems > 0 && !shopCheckSettling && (() => {
                   /* All done (mockup_shop_all_done.html) — the one earned moment on
                      Shop; typography does the celebrating. States 1 and 2 built:
@@ -14004,9 +14005,9 @@ function ProvisionsApp({ scrollRootRef }) {
                               <div className="li-name">
                                 {item.name}
                                 {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
-                                {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span>}
+                                {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
                               </div>
-                              {provenanceLines(item)}
+                              {provenanceLines(item, othersFx.arrivals[item.catalogItemId] && (item.contributors || []).length ? <span className="op-new">New</span> : null)}
                             </div>
                             {item.qty > 1 && (
                               <span className="li-qty">×{item.qty}</span>
@@ -14034,7 +14035,7 @@ function ProvisionsApp({ scrollRootRef }) {
                           <div className="li-name">
                             {item.name}
                             {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
-                            {othersFx.arrivals[item.catalogItemId] && <span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span>}
+                            {othersFx.arrivals[item.catalogItemId] && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
                           </div>
                           {item.qty > 1 && (
                             <span className="li-qty">×{item.qty}</span>

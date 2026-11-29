@@ -50,11 +50,15 @@ describe("the since line", () => {
 
 describe("the app (flag on): in place, never a toast per change", () => {
   const APP = fs.readFileSync(path.join(__dirname, "..", "App.js"), "utf8");
-  test("arrivals glow with \"Added by {name}\"; removals leave a struck-through ghost reading \"Removed\"; the since line is dismissible", () => {
+  test("arrivals glow with \"Added by {name}\" + \"New\"; removals leave a live struck-through ghost reading \"Removed\"; no summary line", () => {
     expect(APP).toContain("if (added.length) glowArrivals(added.map((r) => r.catalogItemId));");
-    expect(APP).toContain('<span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span>');
+    expect(APP).toContain('<span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span>');
+    expect(APP).toContain('{provenanceLines(item, othersFx.arrivals[item.catalogItemId] && (item.contributors || []).length ? <span className="op-new">New</span> : null)}');
     expect(APP).toContain('<span className="op-ghost-by">Removed</span>');
-    expect(APP).toContain('<button type="button" className="op-since-x" aria-label="Dismiss" onClick={() => setSince(null)}>×</button>');
+    // 2026-11-29: the "Since you were here" line is gone; adds since the last view arrive in place, removals say nothing yet
+    expect(APP).not.toContain("op-since");
+    expect(APP).not.toMatch(/sinceLine\(|sinceDetails\(/);
+    expect(APP).toContain("const fresh = added.filter((r) => !(st.shown || new Set()).has(r.catalogItemId));");
     expect(APP).toContain("if (!householdReady || !hh || prev.hh !== hh || !prev.rows || view !== \"list\") return;");
   });
   test("this phone's own removals are recorded (−1, a swipe, un-plan, a deleted meal) so they never read as someone else's", () => {

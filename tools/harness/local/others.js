@@ -8,8 +8,9 @@
 //   ghost     Apples, taken off by the actor, fades as a struck-through ghost reading "Removed" (removals don't record
 //             who); the ghost is gone after ~3 s
 //   checked   Carrots, checked by "Paige", shows "✓ Paige" in the In cart tray
-//   since     the observer away (Home) while Eggs is added and Bananas removed → back on the List, ONE line "Since you
-//             were here: Paige added 1 · removed Bananas"; a tap shows the details; × dismisses it
+//   since     the observer away (Home) while Eggs is added and Bananas removed → back on the List, Eggs arrives in
+//             place (the glow, "Added by Paige", a "New" tag that clears); no summary line, and nothing for Bananas
+//             (removals say nothing until deleted_by names the remover) — 2026-11-29
 //   own       the observer's own removal (its feeder's −) leaves no ghost
 // Tidy: the walk's items off the list (the app's own RPC), read back. Flag-on build, signed in; local or `remote`.
 const lib = require("../lib.js");
@@ -95,8 +96,8 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
 
     // ── arrival: Bananas, added by "Paige" ──
     await addVia(p, "Bananas");
-    const arr = await waitFor(o, () => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Bananas"); return r ? { ok: r.classList.contains("op-arrive") && /Added by Paige/.test(r.querySelector(".op-by")?.textContent || ""), glow: r.classList.contains("op-arrive"), by: r.querySelector(".op-by")?.textContent || null } : null; }, null, 9000);
-    check("another member's add arrives with the glow and \"Added by Paige\" — no toast", !!arr?.ok && !(await o.$(".op-toast")), JSON.stringify(arr));
+    const arr = await waitFor(o, () => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Bananas"); return r ? { ok: r.classList.contains("op-arrive") && /Added by Paige/.test(r.querySelector(".op-by")?.textContent || "") && !!r.querySelector(".op-new"), glow: r.classList.contains("op-arrive"), by: r.querySelector(".op-by")?.textContent || null, isNew: r.querySelector(".op-new")?.textContent || null } : null; }, null, 9000);
+    check("another member's add arrives with the glow, \"Added by Paige\" and \"New\" — no toast", !!arr?.ok && !(await o.$(".op-toast")), JSON.stringify(arr));
 
     // ── ghost: Apples, taken off by the actor ──
     await removeVia(p, "Apples");
@@ -116,14 +117,18 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
     await o.evaluate(() => { location.hash = "#/home"; }); await sleep(1500);
     await addVia(p, "Eggs"); await removeVia(p, "Bananas");
     await sleep(4000);   // the observer's polls carry both while it's away
-    await o.evaluate(() => { location.hash = "#/shop"; }); await sleep(1500);
-    const sl = await o.evaluate(() => { const d = document.querySelector(".op-since"); return d ? { line: d.querySelector(".op-since-line")?.textContent.trim(), n: document.querySelectorAll(".op-since").length } : null; });
-    check("back on the List: ONE line \"Since you were here: Paige added 1 · removed Bananas\"", sl?.line === "Since you were here: Paige added 1 · removed Bananas" && sl.n === 1, JSON.stringify(sl));
-    await o.evaluate(() => document.querySelector(".op-since-line")?.click()); await sleep(300);
-    const det = await o.evaluate(() => [...document.querySelectorAll(".op-since-details li")].map((e) => e.textContent.trim()));
-    check("… a tap shows the details", JSON.stringify(det) === JSON.stringify(["Paige added Eggs", "Removed Bananas"]), JSON.stringify(det));
-    await o.evaluate(() => document.querySelector(".op-since-x")?.click()); await sleep(300);
-    check("… × dismisses it", !(await o.$(".op-since")));
+    await o.evaluate(() => { location.hash = "#/shop"; });
+    // looked at straight away: the glow fades in ~1.2 s, the tags hold ARRIVAL_LABEL_MS (4 s)
+    const seen = await waitFor(o, () => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Eggs"); return r ? { ok: r.classList.contains("op-arrive") && /Added by Paige/.test(r.querySelector(".op-by")?.textContent || "") && r.querySelector(".op-new")?.textContent === "New", glow: r.classList.contains("op-arrive"), by: r.querySelector(".op-by")?.textContent || null, isNew: r.querySelector(".op-new")?.textContent || null } : null; }, null, 3000);
+    check("back on the List: Eggs (added while away) arrives in place — the glow, \"Added by Paige\", \"New\"", !!seen?.ok, JSON.stringify(seen));
+    const extras = await o.evaluate(() => ({ since: !!document.querySelector(".op-since"), toast: document.querySelector(".op-toast")?.textContent || null, ghosts: [...document.querySelectorAll(".op-ghost")].map((g) => g.textContent) }));
+    check("… no summary line, no toast, and nothing for Bananas (a removal while away says nothing yet)", !extras.since && !extras.toast && extras.ghosts.length === 0, JSON.stringify(extras));
+    await sleep(4600);
+    const cleared = await o.evaluate(() => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Eggs"); return r ? { isNew: !!r.querySelector(".op-new"), glow: r.classList.contains("op-arrive") } : null; });
+    check("… then the tag clears (shown the first time only)", !!cleared && !cleared.isNew && !cleared.glow, JSON.stringify(cleared));
+    await o.evaluate(() => { location.hash = "#/home"; }); await sleep(1200); await o.evaluate(() => { location.hash = "#/shop"; }); await sleep(3500);
+    const again = await o.evaluate(() => [...document.querySelectorAll(".op-new")].length);
+    check("… and coming back again, it isn't New any more", again === 0, `New tags ${again}`);
 
     // ── own: the observer's own removal leaves no ghost ──
     await removeVia(o, "Eggs");

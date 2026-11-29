@@ -2,3 +2,4 @@ node_modules/
 profile/
 out/
 package-lock.json
+profile-*/
