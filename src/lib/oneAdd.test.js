@@ -803,3 +803,29 @@ describe("the recipe view: a planned meal with no ingredients reads as its card 
     expect(APP).toContain('plan = <button type="button" className="rv-plan add" disabled={busy} onClick={() => { if (!busy) onEdit(meal); }}>Add ingredients</button>;');
   });
 });
+
+describe("the arrival glow after Done (flag on): the result shown, not a toast", () => {
+  test("the List feeder hands back the ids added this visit; those rows glow on the list", () => {
+    expect(APP).toContain("onClosed({ added: freshRef.current.size, ids: [...freshRef.current], openMs: Date.now() - openedAt.current });");
+    expect(APP).toContain("if (ONE_ADD_ENABLED) glowArrivals(ids);");
+    expect((APP.match(/\$\{arrive\.ids\.has\(item\.catalogItemId\) \? " op-arrive" : ""\}/g) || []).length).toBe(2);
+  });
+  test("the Meals feeder's Done: the meals planned this visit glow on This Week", () => {
+    expect(APP).toContain("glowArrivals(addedIds);   // the meals planned this visit glow on This Week");
+    const React = require("react");
+    const { renderToStaticMarkup } = require("react-dom/server");
+    const { PlanBoard } = require("../App");
+    const m = { id: "g", name: "Soup", kind: "meal", meal_ingredients: [{ id: 1 }] };
+    const html = (arriveIds) => renderToStaticMarkup(React.createElement(PlanBoard, { meals: [m], rows: {}, placements: { g: { sortOrder: 0 } }, mealById: {}, cookedIds: new Set(),
+      onOpen: () => {}, onSkip: () => {}, onCooked: () => {}, onLockIn: () => {}, onSeeList: () => {}, onReorder: () => {}, busyMealId: null, arriveIds }));
+    expect(html(new Set(["g"]))).toContain('class="board-card op-arrive"');
+    expect(html(null)).not.toContain("op-arrive");
+  });
+  test("a fade of ~1.2 s, then the ids clear", () => {
+    const { ARRIVE_MS } = require("./oneAdd");
+    expect(ARRIVE_MS).toBe(1200);
+    expect(APP).toContain(".list-item.op-arrive { animation: opArrive 1.2s ease-out both; border-radius: 8px; }");
+    expect(APP).toContain(".board-card.op-arrive { animation: opArriveCard 1.2s ease-out both; }");
+    expect(APP).toContain("arriveTimerRef.current = setTimeout(() => setArrive((a) => ({ ...a, ids: new Set() })), ARRIVE_MS + 200);");
+  });
+});

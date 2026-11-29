@@ -65,6 +65,8 @@ export function mealsAddedToast(n) {
   if (!(n > 0)) return null;
   return `${n} meal${n === 1 ? "" : "s"} added to this week`;
 }
+// The arrival glow after Done (either feeder): how long the CSS fade runs (.op-arrive, 1.2 s).
+export const ARRIVE_MS = 1200;
 // This Week's bulk card: shown while 2+ meals on This Week have ingredients and none of them on the list.
 export const BULK_ADD_MIN = 2;
 export const BULK_ADD_TITLE = "Add ingredients to our list";

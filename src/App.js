@@ -75,7 +75,7 @@ import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER } fr
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
-  onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved } from './lib/oneAdd';
+  onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved, ARRIVE_MS } from './lib/oneAdd';
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
@@ -975,7 +975,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
     setQuery("");
     clearTimeout(toastTimer.current);
     setToast(null);
-    onClosed({ added: freshRef.current.size, openMs: Date.now() - openedAt.current });
+    onClosed({ added: freshRef.current.size, ids: [...freshRef.current], openMs: Date.now() - openedAt.current });
     setFresh(new Set());
   };
   const once = async (id, run) => {
@@ -2066,7 +2066,7 @@ const BOARD_CONTROLS = ".board-x, .board-cook, .board-lock, .board-see, .board-m
 
 // onReview (one add): ⋯ → "Review ingredients" on a meal with ingredients marked on hand — the on-hand sheet, to add
 // the ones its plan skipped.
-export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen, onSkip, onCooked, onLockIn, onSeeList, onReorder, busyMealId, afterglow, onReview = null, onEditMeal = null, onHand = null }) {
+export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen, onSkip, onCooked, onLockIn, onSeeList, onReorder, busyMealId, afterglow, onReview = null, onEditMeal = null, onHand = null, arriveIds = null }) {
   // A card cooked THIS board load stays in place, muted, until the next load
   // (cookedIds, owned by App). It is not in the queue: no drag, no number, no
   // rail word, excluded from upNext / counts / numbering.
@@ -2206,7 +2206,7 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
         return (
           <div
             key={m.id}
-            className={`board-card${lifted ? " lifted" : ""}${ready ? " ready" : ""}${noShop ? " noshop" : ""}${cooked ? " cooked" : ""}`}
+            className={`board-card${lifted ? " lifted" : ""}${ready ? " ready" : ""}${noShop ? " noshop" : ""}${cooked ? " cooked" : ""}${arriveIds?.has(m.id) ? " op-arrive" : ""}`}
             role={noShop ? undefined : "button"}
             tabIndex={noShop ? undefined : 0}
             onClick={() => { if (swallowClickRef.current) { swallowClickRef.current = false; return; } open(); }}
@@ -6872,6 +6872,18 @@ function ProvisionsApp({ scrollRootRef }) {
   // "Add to this week". It opens INSIDE the tap (show(): visible + focused synchronously, so the keyboard rises
   // on the first tap, as the List feeder's). Done returns to This Week with a toast "N added": the meals on the
   // board now that weren't when the feeder opened.
+  // THE ARRIVAL GLOW (one add, 2026-11-28): after Done in either feeder, what was added this visit glows soft teal
+  // on the screen Done lands on and fades in ~1.2 s (.op-arrive) — the result shown, not a toast. ids: catalog item
+  // ids (List rows) or meal ids (This Week cards); a new glow replaces the last.
+  const [arrive, setArrive] = useState(() => ({ ids: new Set(), n: 0 }));
+  const arriveTimerRef = useRef(null);
+  const glowArrivals = useCallback((ids) => {
+    if (!ids || !ids.length) return;
+    clearTimeout(arriveTimerRef.current);
+    setArrive((a) => ({ ids: new Set(ids), n: a.n + 1 }));
+    arriveTimerRef.current = setTimeout(() => setArrive((a) => ({ ...a, ids: new Set() })), ARRIVE_MS + 200);
+  }, []);
+  useEffect(() => () => clearTimeout(arriveTimerRef.current), []);
   const mealsFeeder = useItemSearch();
   const mealsVisitRef = useRef(null);
   const openMealsFeeder = () => {
@@ -6881,8 +6893,11 @@ function ProvisionsApp({ scrollRootRef }) {
   };
   // SHOW THE RESULT, NOT A MESSAGE (2026-11-28): Done lands on This Week, where the meals are — no toast.
   const closeMealsFeeder = () => {
+    const before = mealsVisitRef.current || new Set();
+    const addedIds = [...onBoardIds].filter((id) => !before.has(id));
     mealsVisitRef.current = null;
     mealsFeeder.hide();
+    glowArrivals(addedIds);   // the meals planned this visit glow on This Week
   };
   // Every "add a meal" door: the feeder with the flag on, the library screen without it.
   const openMealsAdd = () => { if (ONE_ADD_ENABLED) openMealsFeeder(); else setPlanScreen("library"); };
@@ -9209,8 +9224,9 @@ function ProvisionsApp({ scrollRootRef }) {
     picker.show();
     pickerOpened(from, household?.id);
   };
-  const onPickerClosed = ({ added, openMs }) => {
+  const onPickerClosed = ({ added, ids, openMs }) => {
     pickerClosed(added, openMs, household?.id);
+    if (ONE_ADD_ENABLED) glowArrivals(ids);   // the rows added this visit glow on the list Done lands on
     const at = pickerScrollRef.current;
     if (!at) return;
     const back = () => {
@@ -11589,6 +11605,13 @@ function ProvisionsApp({ scrollRootRef }) {
         @keyframes opRowIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
         @keyframes opRowInDown { from { opacity: 0; transform: translateY(6px); } to { opacity: 0.55; transform: none; } }
         .shop-row-in { animation: opRowIn .22s ease; }
+        /* The arrival glow (one add): soft teal, held a beat, faded over ~1.2 s. A list row tints its own ground; a
+           This Week card keeps its drop shadow under the tint. */
+        @keyframes opArrive { 0%, 30% { background-color: #DDF0EC; box-shadow: inset 3px 0 0 #13877C; } 100% { background-color: transparent; box-shadow: inset 3px 0 0 transparent; } }
+        @keyframes opArriveCard { 0%, 30% { box-shadow: 0 3px 10px rgba(44,26,14,0.13), inset 0 0 0 999px rgba(19,135,124,0.14), inset 3px 0 0 #13877C; }
+                                  100% { box-shadow: 0 3px 10px rgba(44,26,14,0.13), inset 0 0 0 999px rgba(19,135,124,0), inset 3px 0 0 transparent; } }
+        .list-item.op-arrive { animation: opArrive 1.2s ease-out both; border-radius: 8px; }
+        .board-card.op-arrive { animation: opArriveCard 1.2s ease-out both; }
         .tray-body .shop-row-in { animation-name: opRowInDown; }
         @media (prefers-reduced-motion: reduce) { .shop-row-in { animation: none; } }
         /* Check motion — presentation only, the write is on the tap.
@@ -13195,6 +13218,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   onReview={ONE_ADD_ENABLED ? openIngredientReview : null}
                   onEditMeal={ONE_ADD_ENABLED ? (m) => setMealSheet({ mode: "edit", meal: m }) : null}
                   onHand={onHandNotes}
+                  arriveIds={ONE_ADD_ENABLED ? arrive.ids : null}
                   busyMealId={busyMealId || addingMealId}
                   afterglow={boardAfterglow}
                 />
@@ -13675,7 +13699,7 @@ function ProvisionsApp({ scrollRootRef }) {
                       <div className="list-cat-title">{cat.category}</div>
                       {cat.items.map((item) => (
                         <SwipeToRemove key={item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
-                          <div className={`list-item shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}`}>
+                          <div className={`list-item shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}${arrive.ids.has(item.catalogItemId) ? " op-arrive" : ""}`}>
                             <ShopCheckbox checked={!!checked[item.listItemId]} unsynced={!checked[item.listItemId] && unsynced(item.listItemId)} name={item.name} onToggle={() => handleShopToggle(item)} />
                             <div style={{ flex: 1 }}>
                               <div className="li-name">
@@ -13703,7 +13727,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   <div>
                     {shopFlatItems.map((item) => (
                       <SwipeToRemove key={item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
-                        <div className={`list-item az shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}`}>
+                        <div className={`list-item az shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}${arrive.ids.has(item.catalogItemId) ? " op-arrive" : ""}`}>
                           <ShopCheckbox checked={!!checked[item.listItemId]} unsynced={!checked[item.listItemId] && unsynced(item.listItemId)} name={item.name} onToggle={() => handleShopToggle(item)} />
                           <div className="li-name">
                             {item.name}
