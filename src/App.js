@@ -1466,6 +1466,15 @@ function HomeWelcome({ signUpInitialValues, ready }) {
 // ONE ADD — skipped on-hand items are never silent: the card's quiet line under its mark, "M we already have ·
 // Review" (the on-hand sheet) with × to dismiss, until reviewed or dismissed (App keeps that per placement). Its own
 // events stop at the line, so a tap never opens the recipe or starts a board drag (.onhand-note is a board control).
+// "Copied ✓" in place (one add): flash(key) shows the key for COPIED_MS; a new flash restarts it.
+export const COPIED_MS = 2000;
+function useCopiedFlash() {
+  const [key, setKey] = useState(null);
+  const t = useRef(null);
+  useEffect(() => () => clearTimeout(t.current), []);
+  const flash = useCallback((k) => { clearTimeout(t.current); setKey(k); t.current = setTimeout(() => setKey(null), COPIED_MS); }, []);
+  return [key, flash];
+}
 function oaStorage() { try { return typeof window !== "undefined" ? window.localStorage : null; } catch { return null; } }
 export function OnHandNote({ count, onReview, onDismiss }) {
   return (
@@ -3434,6 +3443,8 @@ const ShareGlyph = () => (
 //   Giving   (Dan 2026-10-30) while the meal has an unrevoked gift the sheet opens with one line at the top,
 //            "You’re giving this meal · Stop giving"; Stop giving hands over to the existing confirm.
 function GiveSheet({ meal, photo, members, onlyReceived = false, referralCode, give, onClose, onShowStrip, onStopGiving }) {
+  // One add: a copy answers on its own button — "Copied ✓" for COPIED_MS — never a toast.
+  const [copied, flashCopied] = useCopiedFlash();
   // S48 / B1: "Made showcase by {First}." — the first name is household text (masked); the copy around it is fixed.
   const showcaser = photo && photo.showcased_by ? memberFirstName((members || []).find((mb) => mb && mb.user_id === photo.showcased_by), members) : "";
   const [note, setNote] = useState("");
@@ -3519,8 +3530,8 @@ function GiveSheet({ meal, photo, members, onlyReceived = false, referralCode, g
               <div className="give-mini-m">{whatTheySee(meal)}</div>
             </div>
           </div>
-          <button type="button" className="give-go give-send" onClick={() => give.share(payload)}>Send it</button>
-          <button type="button" className="give-copy" onClick={() => give.copyLink(payload.url)}>Copy link</button>
+          <button type="button" className="give-go give-send" onClick={async () => { if ((await give.share(payload)) === "copied") flashCopied("send"); }}>{copied === "send" ? "Copied ✓" : "Send it"}</button>
+          <button type="button" className="give-copy" onClick={async () => { if ((await give.copyLink(payload.url)) === "copied") flashCopied("link"); }}>{copied === "link" ? "Copied ✓" : "Copy link"}</button>
           <div className="give-fine">Anyone with the link can add it. You can stop giving it any time from this sheet.</div>
         </>
       )}
@@ -7429,17 +7440,22 @@ function ProvisionsApp({ scrollRootRef }) {
   useEffect(() => { if (MEALS_ENABLED && rvMealId && authPhase === "ready") loadRvGifts(rvMealId); }, [rvMealId, authPhase, loadRvGifts]);
   // Send it (C3): navigator.share is called INSIDE the tap — the first await here IS the share. No
   // share API (desktop) → the text and the link go to the clipboard, as the invite does.
-  const handleShareGift = useCallback(async (payload) => {
+  const handleShareGift = useCallback(async (payload, opts = {}) => {
     if (!payload) return;
     if (typeof navigator !== "undefined" && navigator.share) {
       try { await navigator.share(payload); } catch (e) { if (e && e.name !== "AbortError") console.error("share failed:", e); }
     } else if (typeof navigator !== "undefined" && navigator.clipboard) {
       // The thank-you (S24) has no url: the message alone is copied.
-      try { await navigator.clipboard.writeText(payload.url ? `${payload.text} ${payload.url}` : payload.text); showToast(payload.url ? "Link copied" : "Message copied"); } catch (e) { showToast("Couldn’t copy."); }
+      try {
+        await navigator.clipboard.writeText(payload.url ? `${payload.text} ${payload.url}` : payload.text);
+        // One add: the button that asked says "Copied ✓"; the thank-you's send (its card already gone) keeps the toast.
+        if (ONE_ADD_ENABLED && !opts.toast) return "copied";
+        showToast(payload.url ? "Link copied" : "Message copied");
+      } catch (e) { showToast("Couldn’t copy."); }
     }
   }, [showToast]);
   const handleCopyGiftLink = useCallback(async (url) => {
-    try { await navigator.clipboard.writeText(url); showToast("Link copied"); } catch (e) { showToast("Couldn’t copy the link."); }
+    try { await navigator.clipboard.writeText(url); if (ONE_ADD_ENABLED) return "copied"; showToast("Link copied"); } catch (e) { showToast("Couldn’t copy the link."); }
   }, [showToast]);
   const handleStopGiving = useCallback(async (mealId) => {
     const r = await revokeMealGifts(mealId);
@@ -8737,6 +8753,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // navigator.share(). No in-app share UI is rendered, so nothing can linger
   // after sending (the old banner bug is deleted by construction). On a platform
   // with no share sheet (desktop) we copy the message so the invite still lands.
+  const [shareCopied, flashShareCopied] = useCopiedFlash();
   const handleInviteShare = async () => {
     if (invitePreparing) return;
     setInvitePreparing(true);
@@ -8761,7 +8778,7 @@ function ProvisionsApp({ scrollRootRef }) {
         // reattached here. Copying bare `text` would put a linkless invitation on
         // the desktop path — an invite that cannot be accepted.
         await navigator.clipboard.writeText(`${text} ${url}`);
-        showToast("Invite copied");
+        if (ONE_ADD_ENABLED) flashShareCopied("invite"); else showToast("Invite copied");
       }
     } finally {
       setInvitePreparing(false);
@@ -8799,7 +8816,7 @@ function ProvisionsApp({ scrollRootRef }) {
       // a copied recommendation with no link is D8's naked-share failure in reverse:
       // not an ambiguous link, but no link at all.
       await navigator.clipboard.writeText(`${text} ${url}`);
-      showToast("Link copied");
+      if (ONE_ADD_ENABLED) flashShareCopied("app"); else showToast("Link copied");
     }
   };
 
@@ -9709,7 +9726,7 @@ function ProvisionsApp({ scrollRootRef }) {
         try { await supabase.storage.from("household-photos").remove([removedPath]); } catch (_e) {}
       }
       await refreshHouseholds();   // name change propagates to the switcher list
-      showToast("Saved");
+      if (!ONE_ADD_ENABLED) showToast("Saved");   // one add: the sheet closing is the confirmation
       closeEditHousehold();
     } finally {
       setEdSaving(false);
@@ -12494,7 +12511,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     meta 14, both k 1 so the title stays above its sub-line at every step. */}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(15), fontWeight: 900, color: "#FAF4EC" }}>
-                    {invitePreparing ? "Preparing…" : "Invite aboard"}
+                    {invitePreparing ? "Preparing…" : shareCopied === "invite" ? "Copied ✓" : "Invite aboard"}
                   </div>
                   {/* Light-on-espresso: the sand stays — #8A5F3A on #2C1A0E would be ~2.6:1 (gold copy sweep, 2026-10-06). */}
                   <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#C9A97A", marginTop: "1px" }}>
@@ -12532,7 +12549,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(15), fontWeight: 700, color: "#2C1A0E" }}>
-                      Share the app
+                      {shareCopied === "app" ? "Copied ✓" : "Share the app"}
                     </div>
                     <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#8A5F3A", marginTop: "1px" }}>
                       Recommend the app — not this place
@@ -13886,7 +13903,7 @@ function ProvisionsApp({ scrollRootRef }) {
       )}
       {thankYou && !mealSheet && (
         <ThankYouSheet ask={thankYou.ask}
-          onSend={() => { const t = thankYou; setThankYou(null); handleShareGift({ title: t.title, text: t.text }); }}
+          onSend={() => { const t = thankYou; setThankYou(null); handleShareGift({ title: t.title, text: t.text }, { toast: true }); }}
           onSkip={() => setThankYou(null)} />
       )}
 
@@ -14329,7 +14346,8 @@ function ProvisionsApp({ scrollRootRef }) {
               // The growth moment (S4-6): the parent's own move, said once, to the parent. No span.
               const outcome = saveOutcome(editAsk, draft);
               const r = await updateAsk(editAsk.id, draft);
-              if (r?.ok) showToast(outcome === "grown"
+              // One add: a plain save closes the sheet — that's the confirmation; the growth moment is a heads-up.
+              if (r?.ok && (outcome === "grown" || !ONE_ADD_ENABLED)) showToast(outcome === "grown"
                 ? <><span className="op-name">{draft.label.trim()}</span>'s ready for more.</>
                 : "Saved.");
               return r;

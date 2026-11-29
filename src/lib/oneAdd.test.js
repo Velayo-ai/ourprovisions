@@ -829,3 +829,24 @@ describe("the arrival glow after Done (flag on): the result shown, not a toast",
     expect(APP).toContain("arriveTimerRef.current = setTimeout(() => setArrive((a) => ({ ...a, ids: new Set() })), ARRIVE_MS + 200);");
   });
 });
+
+describe("in-place confirmations (flag on): Copied ✓ on the button, Save closes its sheet — no toasts", () => {
+  test("the gift sheet's Send it / Copy link read \"Copied ✓\" for 2 s; the handlers return \"copied\" instead of toasting", () => {
+    const { COPIED_MS } = require("../App");
+    expect(COPIED_MS).toBe(2000);
+    expect(APP).toContain('{copied === "send" ? "Copied ✓" : "Send it"}');
+    expect(APP).toContain('{copied === "link" ? "Copied ✓" : "Copy link"}');
+    expect(APP).toContain('try { await navigator.clipboard.writeText(url); if (ONE_ADD_ENABLED) return "copied"; showToast("Link copied"); }');
+    expect(APP).toContain('if (ONE_ADD_ENABLED && !opts.toast) return "copied";');
+  });
+  test("Invite aboard / Share the app (the clipboard path) read \"Copied ✓\" on their cards", () => {
+    expect(APP).toContain('if (ONE_ADD_ENABLED) flashShareCopied("invite"); else showToast("Invite copied");');
+    expect(APP).toContain('if (ONE_ADD_ENABLED) flashShareCopied("app"); else showToast("Link copied");');
+    expect(APP).toContain('{invitePreparing ? "Preparing…" : shareCopied === "invite" ? "Copied ✓" : "Invite aboard"}');
+    expect(APP).toContain('{shareCopied === "app" ? "Copied ✓" : "Share the app"}');
+  });
+  test("Save: the sheet closing is the confirmation (edit place; an Ask's plain save) — the growth moment stays", () => {
+    expect(APP).toContain('if (!ONE_ADD_ENABLED) showToast("Saved");   // one add: the sheet closing is the confirmation');
+    expect(APP).toContain('if (r?.ok && (outcome === "grown" || !ONE_ADD_ENABLED)) showToast(outcome === "grown"');
+  });
+});
