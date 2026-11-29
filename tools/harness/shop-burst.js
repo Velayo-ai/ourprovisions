@@ -26,6 +26,8 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
 (async () => {
   const browser = await connect();
   const page = await firstPage(browser);
+  await page.setViewport(lib.VIEWPORT); await lib.applyView(page);   // OP_VIEW=desktop: a mouse viewport
+  log(`view: ${lib.DESKTOP ? "desktop mouse 1280×800" : "phone touch 390×844"}`);
   const t0 = Date.now();
   const stampMs = () => ((Date.now() - t0) / 1000).toFixed(1) + "s";
   if (process.env.OP_BURST_TRACE) {
