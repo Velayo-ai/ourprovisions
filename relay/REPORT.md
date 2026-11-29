@@ -1,46 +1,54 @@
-Reported: 2026-11-29 17:27 ET · dev b442419 · main e93b265 · re: Fixes-only promotion dev → prod, Part 1 (read only; stopped for Dan's go)
+Reported: 2026-11-29 17:48 ET · dev b442419 · main 42f89b4 · re: Fixes-only promotion dev → prod, Part 2 (Dan's "go")
 
-**Part 1 is done and nothing was changed. Ready for your "go".** main and prod are untouched. Nothing from exp/one-add is included.
+**Four fixes are live on prod: main 42f89b4, main.62a9028f.js. Client only; nothing was written to prod's database.** The signed-in prod walk is yours.
 
-**Range, prod → dev head.** e93b265 is a tree-identity commit, so the range starts at the dev commit it copies. Its tree is 4f7eecaf…, which is exactly dev 01593b3's tree. That gives 11 commits from 01593b3 to b442419, all of them expected:
+**7. Promotion commit**
+- 42f89b4 is a commit-tree of dev^{tree} with parent origin/main (e93b265).
+- Its tree is 4507b656…, the same as dev b442419's. `git diff 42f89b4 b442419` is empty.
+- What main gains in the app: 10 src files, +197/−16. These are the frame, wagon, idle and Undo fixes.
+- I pushed main only.
+  - Before: dev b442419, main e93b265.
+  - After: dev b442419, main 42f89b4.
+  - Fast-forward; dev didn't move.
 
-- **App fixes:**
-  - 1c9e548: the frame fix (ItemSearchView desktop-frame CSS).
-  - bc0c7fd: the wagon fix (AskRun pointer capture, with a test).
-  - 5385071: the idle fix (canReach / canActNow, the picker's 4 gates, addMealToList opts).
-  - 27b76d9: the Undo fix (shopCheck motionTap, with a test).
-- **Harness only:** 6343ed0, c25b3b8, bd92504, 511ad1d, b442419. These only touch tools/harness/. 5385071 and 27b76d9 also carry harness files.
-- **Docs:** 36d197b (the 11-27 SESSION END, already on prod's base side), plus Dan's 73706dd and 258f646 from the MacBook.
-- **Nothing else.** No file outside src/, tools/harness/ or docs/. No changes to package.json, the lockfile, public/ or vercel.json.
+**8. Vercel production**
+- dpl_EsjL79W4avnHfgLDhR1Dg8dKivhs (ourprovisions-6szvoeujo-dan-valeyos-projects.vercel.app), sha 42f89b4.
+- Its state is READY with no alias error. It's aliased to ourprovisions.velayo.ai.
+- asset-manifest on the domain: main.62a9028f.js (was main.ab743abc.js). The CSS (main.d190ab8a.css) and chunk 453 are unchanged.
 
-**Prod's database needs nothing.**
-- No migration or .sql file is in the range.
-- No `.rpc(` or `.from(` line was added or removed in src.
-- The changed code only calls the same RPCs and tables prod's client already calls.
-- supabase-prod-readonly is connected, on ref parpauldmbetptkmdwbd (sysid 7606130613603586966). Dev was read through the linked CLI (zxwtxjjmssykhqrghouf, sysid 7642734024280108049).
+Bundle markers, counting matches in the new bundle against the old one (main.ab743abc.js, fetched from its own deployment URL):
 
-**Object read-back, prod against dev.** For functions I compared the body md5 (CR stripped), SECURITY DEFINER, search_path and ACL. For tables I compared RLS on/forced, relacl, a policy md5 with the policy count, and a column md5.
+| Fix | Marker | Old | New |
+|---|---|---|---|
+| Idle | `/auth/v1/health` (the probe) | 0 | 1 |
+| Idle | `mode:"no-cors"` | 0 | 1 |
+| Idle | `canReach` | 0 | 2 |
+| Wagon | `onLostPointerCapture` | 0 | 1 |
+| Wagon | `setPointerCapture` | 6 | 8 |
+| Undo | `"takeBack"`, motionTap's minified body (`"mark"!==e.phase&&"pending"!==t?"ignore":"takeBack"`) | 0 | 2 |
+| Frame | `top: 24px !important; bottom: 24px !important` | 0 | 1 |
+| Frame | `(hover: hover) and (pointer: fine)` | 1 | 2 |
+| Ask still on | `op-ask:on` | 1 | 1 |
+| Ask still on | `op-ask:off` | 0 | 0 |
+| Dev build tag absent | `dev ·` | 0 | 0 |
 
-- **Functions:** all 8 match: adjust_list_item_quantity, insert_custom_catalog_item, remove_list_item, add_meal_to_list, get_list_items_for_household, resolve_store, archive_trip_items, close_cycle. Every one is SECURITY DEFINER.
-- **Tables:** RLS, ACL and policies match on all 7: list_items, list_item_events, provision_cycles, shopping_sessions, user_hidden_items, meal_ingredients, catalog_items. list_item_events stays `authenticated=ar`.
-- **One pre-existing drift, not from this range:** `catalog_items.price_hint` is `numeric(10,2)` on prod and plain `numeric` on dev. Every other column matches. Nothing in the range touches price_hint, so it doesn't block this promotion. It's flagged for a later decision.
-- **Prod's migration ledger can't be read with this role.** list_migrations returns [] and supabase_migrations isn't visible. Dev's ledger tops out at 089. The object read-back above is the evidence instead.
+**9. Signed-out smoke on prod.** It ran in a fresh headless Chrome profile at phone size. Nothing was tapped or typed, nothing was written, and the profile was deleted afterwards.
+- https://ourprovisions.velayo.ai/#/shop returned 200 and loaded /static/js/main.62a9028f.js with status 200.
+- The hash stayed #/shop, #root rendered, Clerk loaded, the session was signed out, and there were no page errors.
+- The screen showed the signed-out welcome: "OurProvisions · Your household's living grocery list · SIGN IN · SIGN UP", with the nav HOME PLAN BROWSE LIST. That's the designed signed-out view (D4).
+- prod-smoke: PASS.
 
-**Prod "Other" check, for the later experiment promotion.** Counts are live custom items (is_global = false, deleted_at null) with category exactly "Other", in live households.
-- 2 of prod's 33 live households have any.
-  - Household A: 4 items, 0 of them on the list now.
-  - Household B: 3 items, 1 of them on the list now.
-- No case or spelling variants of "Other" exist, and no such items sit outside a household. 7 items in all.
+**10. Rollback target (Instant Rollback, never a redeploy):** dpl_4w4EHbkyGryjpzcQF1T8JaW34V7j.
+- That's ourprovisions-j3q6l5n3y-dan-valeyos-projects.vercel.app: main e93b265, main.ab743abc.js.
+- Vercel marks it as a rollback candidate.
 
-**Build.** I built dev b442419 (tree 4507b656…) in a clean worktree with CI=true npm run build. It compiled successfully with no warnings.
+**Owed:**
+- Dan's signed-in prod walk, covering:
+  - the List picker after the phone sits idle (first tap adds);
+  - Undo all after a burst of checks;
+  - the Ask wagon drag on a desktop;
+  - the + Add picker staying inside the desktop frame.
+- The `catalog_items.price_hint` type drift (prod numeric(10,2) against dev plain numeric) is unchanged, and the call is Dan's.
+- There's no SESSION END and no docs commit for this promotion yet.
 
-**Jest.** 1371/1371 with Ask off and 1371/1371 with Ask on (87 suites each).
-
-**Instant Rollback target** is prod's current production deployment, confirmed with Vercel:
-- dpl_4w4EHbkyGryjpzcQF1T8JaW34V7j (ourprovisions-j3q6l5n3y-dan-valeyos-projects.vercel.app);
-- main e93b265, serving main.ab743abc.js on ourprovisions.velayo.ai;
-- state READY, and Vercel marks it a rollback candidate.
-
-**Heads (git ls-remote):** dev b442419, main e93b265.
-
-**Stopped.** Part 2 waits for Dan's "go": the tree-identity promotion commit, push main only, the bundle markers, and a signed-out smoke test.
+**Stopped.**
