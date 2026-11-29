@@ -563,7 +563,14 @@ export function AskRun({ ask, tiles: allTiles, onLand, onExit, resume = null, pa
     const d = drag.current;
     if (!d) return;
     d.dx = e.clientX - d.x0;
-    if (!d.moved && Math.abs(d.dx) > TAP_PX) { d.moved = true; setDragging(true); }
+    if (!d.moved && Math.abs(d.dx) > TAP_PX) {
+      d.moved = true; setDragging(true);
+      // A MOUSE IS NOT CAPTURED (2026-11-29, desktop Chrome): a finger's pointer stays with the element it pressed,
+      // a mouse's doesn't — a quick drag that slipped off the wagon stopped getting moves and its release, and the
+      // wagon stuck part-way, "dragging", for good. Once it really drags (past TAP_PX, so a plain tap on the tub's
+      // That's it! still lands on the tub), the wagon captures the pointer: every move and the release come here.
+      try { if (e.currentTarget && e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* the pointer is gone */ }
+    }
     if (d.moved && sendable && d.dx > 0 && wrapEl.current) {
       wrapEl.current.style.transition = "none";
       wrapEl.current.style.transform = `translateX(${d.dx}px)`;
@@ -579,6 +586,18 @@ export function AskRun({ ask, tiles: allTiles, onLand, onExit, resume = null, pa
     if (d.moved) springBack();
   };
   const onWagonCancel = () => { drag.current = null; setDragging(false); springBack(); };
+  // Capture lost before the release (the element re-rendered, the window lost focus): end the drag as a release.
+  const onWagonLost = () => { if (drag.current) onWagonUp(); };
+  // The net under it: while a drag runs, a release anywhere ends it (a browser that refused the capture).
+  const wagonUpRef = useRef(null);
+  wagonUpRef.current = onWagonUp;
+  useEffect(() => {
+    if (!dragging) return undefined;
+    const up = () => { if (drag.current) wagonUpRef.current(); };
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => { window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
+  }, [dragging]);
   // H3: on Great picks a tap on the wagon makes it hop (not under reduced motion; nothing elsewhere).
   const hopFinale = () => {
     const el = finaleHop.current;
@@ -735,7 +754,7 @@ export function AskRun({ ask, tiles: allTiles, onLand, onExit, resume = null, pa
                   className={`ask-wagonwrap${sendable ? " full" : ""}${sendable && tugReady && !dragging && !sending ? " tug" : ""}${dragging ? " dragging" : ""}${sending ? " rolling" : ""}`}
                   role={sendable ? "button" : undefined} tabIndex={sendable ? 0 : undefined} aria-label={sendable ? "Send the wagon" : undefined}
                   onKeyDown={sendable ? (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); send(); } } : undefined}
-                  onPointerDown={onWagonDown} onPointerMove={onWagonMove} onPointerUp={onWagonUp} onPointerCancel={onWagonCancel}>
+                  onPointerDown={onWagonDown} onPointerMove={onWagonMove} onPointerUp={onWagonUp} onPointerCancel={onWagonCancel} onLostPointerCapture={onWagonLost}>
                   <div className="ask-wagon-tug">
                     <Wagon picks={inWagon} onTakeOut={out} fresh={fresh} kick={kick} className="ask-wagon-big" hiddenIds={inFlight} svgRef={wagonEl}
                       fill={simple ? (target > 0 ? picks.length / target : 0) : null}

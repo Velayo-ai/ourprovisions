@@ -1310,3 +1310,17 @@ describe("D6: Done can always finish (SPEC_ask_offline O4)", () => {
     } finally { emit.mockRestore(); }
   });
 });
+
+// 2026-11-29 (desktop Chrome): a mouse isn't captured by the element it pressed, as a finger is — a quick drag that
+// slipped off the wagon lost its moves and its release and the wagon stuck part-way. The fix, pinned in the source.
+describe("the wagon's drag on desktop: a mouse is captured once it really drags", () => {
+  const SRC = require("fs").readFileSync(require("path").join(__dirname, "AskRun.js"), "utf8");
+  test("past TAP_PX the wagon captures the pointer; a lost capture or a release anywhere ends the drag", () => {
+    expect(SRC).toMatch(/if \(!d\.moved && Math\.abs\(d\.dx\) > TAP_PX\) \{\s+d\.moved = true; setDragging\(true\);[\s\S]{0,700}e\.currentTarget\.setPointerCapture\(e\.pointerId\)/);
+    expect(SRC).toContain("onPointerCancel={onWagonCancel} onLostPointerCapture={onWagonLost}>");
+    expect(SRC).toContain('window.addEventListener("pointerup", up);');
+    // the capture waits for a real drag, so a plain tap on the tub's That's it! still reaches the tub
+    expect(SRC.indexOf("setPointerCapture")).toBeGreaterThan(SRC.indexOf("const onWagonMove = (e) => {"));
+    expect(SRC.slice(SRC.indexOf("const onWagonDown = (e) => {"), SRC.indexOf("const onWagonMove = (e) => {"))).not.toContain("setPointerCapture");
+  });
+});
