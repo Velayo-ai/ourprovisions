@@ -22,6 +22,11 @@
 //             line; get_list_removals has neither. (Tomatoes and Rice are in the Paige rewrite: if the server ever
 //             returned them, the observer would name Paige — so silence proves the server left them out.)
 //   own       the observer's own removal (its feeder's −) leaves no ghost
+// THE PAIR (SPEC_parallel_testing Phase 2, 2026-11-30): with OP_PAIR_PORT (tier.js --workers sets it for Harness A) the
+// other member is REAL — the house's second member (OP_PAIR_USER, harness-a2) in its own harness Chrome (OP_PAIR_PORT /
+// OP_PAIR_PROFILE), named as the app names them (their first name, from get_household_member_profiles) — and no read is
+// rewritten but one: Butter's removal reads deleted_by null (an "older row" can't be made for real). Without a pair: the
+// rewritten "Paige", as before (Cody Test House).
 // Tidy: the walk's items off the list (the app's own RPC), read back. Flag-on build, signed in; local or `remote`.
 const lib = require("../lib.js");
 const { restFor } = require("./rest.js");
@@ -38,6 +43,7 @@ const FAKE_ADDED = new Set(["Bananas", "Eggs"]);
 const FAKE_CHECKED = new Set(["Carrots"]);
 const FAKE_REMOVED = new Set(["Apples", "Bananas", "Lemons", "Onions", "Garlic", "Tomatoes", "Rice"]);   // "by Paige"
 const NULL_REMOVED = new Set(["Butter"]);                                             // deleted_by null (before 090)
+const PAIR = !!process.env.OP_PAIR_PORT;
 const ITEMS = ["Apples", "Carrots", "Milk", "Bread", "Butter", "Lemons", "Onions", "Garlic", "Potatoes", "Tomatoes", "Spinach", "Rice", "Pasta"];
 
 async function rewriteAsPaige(o) {
@@ -45,6 +51,7 @@ async function rewriteAsPaige(o) {
   await o.setRequestInterception(true);
   o.on("request", async (r) => {
     const u = r.url();
+    if (PAIR && !/\/rest\/v1\/rpc\/get_list_removals/.test(u)) return r.continue();   // the pair is real: only Butter's null
     const kind = r.method() === "POST" && /\/rest\/v1\/rpc\/get_list_items_for_household/.test(u) ? "list"
       : r.method() === "GET" && /\/rest\/v1\/household_members\?/.test(u) ? "members"
       : r.method() === "POST" && /\/rest\/v1\/rpc\/get_household_member_profiles/.test(u) ? "profiles"
@@ -60,7 +67,7 @@ async function rewriteAsPaige(o) {
         if (kind === "members") data = [...data, { id: "00000000-0000-4000-8000-00000000fa4f", user_id: FAKE, role: "member" }];
         if (kind === "profiles") data = [...data, { user_id: FAKE, full_name: "Paige Test", clerk_id: "user_harness_paige" }];
         if (kind === "events") data = data.map((e) => (checkedIds.has(e.list_item_id) ? { ...e, user_id: FAKE } : e));
-        if (kind === "removals") data = data.map((x) => (FAKE_REMOVED.has(x.name) ? { ...x, deleted_by: FAKE } : NULL_REMOVED.has(x.name) ? { ...x, deleted_by: null } : x));
+        if (kind === "removals") data = data.map((x) => (FAKE_REMOVED.has(x.name) && !PAIR ? { ...x, deleted_by: FAKE } : NULL_REMOVED.has(x.name) ? { ...x, deleted_by: null } : x));
       }
       r.respond({ status: res.status, contentType: "application/json", headers: { "access-control-allow-origin": new URL(BASE).origin, "access-control-allow-credentials": "true" }, body: JSON.stringify(data) });
     } catch (e) { r.continue().catch(() => {}); }
@@ -96,6 +103,33 @@ const wrapUpVia = async (p, buy, drop) => {
   for (let i = 0; i < 3; i++) { await lib.clickText(p, /^(Skip|Not now|Done|Close)\b/).catch(() => null); await sleep(1000); }
   return unticked;
 };
+// The pair's own harness Chrome: started, signed in as OP_PAIR_USER if it isn't, on the List; their first name as the
+// app shows it (member profiles). Returns { pb, q, NAME }.
+async function openPair(HH, rpc) {
+  const path = require("path");
+  const { spawnSync } = require("child_process");
+  const puppeteer = require("puppeteer-core");
+  const dir = path.join(__dirname, "..");
+  const env = { ...process.env, OP_PORT: process.env.OP_PAIR_PORT, OP_PROFILE: process.env.OP_PAIR_PROFILE };
+  spawnSync("node", ["chrome.js", "start"], { cwd: dir, env, timeout: 60000 });
+  const open = async () => {
+    const pb = await puppeteer.connect({ browserURL: `http://127.0.0.1:${process.env.OP_PAIR_PORT}`, defaultViewport: { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
+    const q = await firstPage(pb);
+    await q.goto(`${BASE}?pair=${Date.now()}#/shop`, { waitUntil: "networkidle2" });
+    await q.waitForFunction(() => window.Clerk && window.Clerk.loaded, { timeout: 30000 });
+    return { pb, q };
+  };
+  let { pb, q } = await open();
+  if (!(await q.evaluate(() => !!window.Clerk.user))) {
+    pb.disconnect();
+    spawnSync("node", ["signin.js"], { cwd: dir, env: { ...env, OP_USER: process.env.OP_PAIR_USER, OP_HOUSE: HOUSE }, timeout: 180000 });
+    ({ pb, q } = await open());
+  }
+  const clerk = await q.evaluate(() => window.Clerk.user.id);
+  const me = (await rpc("get_household_member_profiles", { p_household_id: HH })).find((x) => x.clerk_id === clerk);
+  if (!me) throw new Error(`the pair (${process.env.OP_PAIR_USER}) is not a member of ${HOUSE}`);
+  return { pb, q, NAME: (me.full_name || "").trim().split(/\s+/)[0] || "Someone" };
+}
 const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await p.evaluate(fn, arg); if (v && v.ok) return { ...v, at: Date.now() - t0 }; await sleep(150); } return v; };
 
 (async () => {
@@ -105,7 +139,10 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
   await p.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(2500);
   const HH = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`))[0]?.id;
   let o = null;
+  let q = p, NAME = "Paige", pb = null;   // the other member: the rewritten "Paige" (p acts), or the real pair (q acts)
   try {
+    if (PAIR) ({ pb, q, NAME } = await openPair(HH, rpc));
+    log(`the other member: ${PAIR ? `${process.env.OP_PAIR_USER} ("${NAME}"), in its own Chrome` : 'the rewritten "Paige"'}`);
     // set-up: the actor puts the walk's items on the list (its own)
     for (const n of ITEMS) await addVia(p, n);
     // the observer: a second window, on the List, A–Z
@@ -127,14 +164,34 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
     check("set-up: the observer's list shows the walk's items", ITEMS.every((n) => start.includes(n)), JSON.stringify(start));
 
     // ── arrival: Bananas, added by "Paige" ──
-    await addVia(p, "Bananas");
-    const arr = await waitFor(o, () => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Bananas"); return r ? { ok: r.classList.contains("op-arrive") && /Added by Paige/.test(r.querySelector(".op-by")?.textContent || "") && !!r.querySelector(".op-new"), glow: r.classList.contains("op-arrive"), by: r.querySelector(".op-by")?.textContent || null, isNew: r.querySelector(".op-new")?.textContent || null } : null; }, null, 9000);
-    check("another member's add arrives with the glow, \"Added by Paige\" and \"New\" — no toast", !!arr?.ok && !(await o.$(".op-toast")), JSON.stringify(arr));
+    // The arrival's marks are brief (the glow ~1.2 s, "Added by" 4 s) and the add's own steps take ~2.5 s after its tap,
+    // so the observer records them from BEFORE the add (every 50 ms) and the check reads what it saw — a late first
+    // look missed them (the 2026-11-29/30 "arrival flake": no glow, no label, the row already there; with a real pair
+    // too, so not the rewrite).
+    await o.evaluate((n) => {
+      window.__arr = { glow: false, by: null, isNew: null, seenAt: null };
+      const t0 = Date.now();
+      clearInterval(window.__arrT);
+      window.__arrT = setInterval(() => {
+        const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === n);
+        if (!r) return;
+        const a = window.__arr;
+        if (a.seenAt === null) a.seenAt = Date.now() - t0;
+        if (r.classList.contains("op-arrive")) a.glow = true;
+        const by = r.querySelector(".op-by")?.textContent; if (by) a.by = by;
+        const nw = r.querySelector(".op-new")?.textContent; if (nw) a.isNew = nw;
+      }, 50);
+    }, "Bananas");
+    await addVia(q, "Bananas");
+    await waitFor(o, () => (window.__arr && window.__arr.by ? { ok: true } : null), null, 9000);
+    const rec = await o.evaluate(() => { clearInterval(window.__arrT); return window.__arr; });
+    const arr = { ok: !!rec && rec.glow && rec.by === `Added by ${NAME}` && !!rec.isNew, ...rec };
+    check(`another member's add arrives with the glow, "Added by ${NAME}" and "New" — no toast`, !!arr?.ok && !(await o.$(".op-toast")), JSON.stringify(arr));
 
     // ── ghost: Apples, taken off by the actor ──
-    await removeVia(p, "Apples");
+    await removeVia(q, "Apples");
     const gh = await waitFor(o, () => { const g = [...document.querySelectorAll(".list-item.op-ghost")].find((x) => x.querySelector(".op-ghost-name")?.textContent.trim() === "Apples"); return g ? { ok: true, by: g.querySelector(".op-ghost-by")?.textContent, struck: getComputedStyle(g.querySelector(".op-ghost-name")).textDecorationLine } : null; }, null, 9000);
-    check("a removal by someone else fades as a struck-through ghost, \"Paige removed this\"", !!gh?.ok && gh.by === "Paige removed this" && /line-through/.test(gh.struck || ""), JSON.stringify(gh));
+    check(`a removal by someone else fades as a struck-through ghost, "${NAME} removed this"`, !!gh?.ok && gh.by === `${NAME} removed this` && /line-through/.test(gh.struck || ""), JSON.stringify(gh));
     await sleep(3400);
     check("… and the ghost is gone after ~3 s", !(await o.evaluate(() => [...document.querySelectorAll(".op-ghost")].length)));
 
@@ -145,23 +202,23 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
     while (Date.now() - t0 < 4000) { if (await o.evaluate(() => [...document.querySelectorAll(".op-ghost")].some((g) => g.textContent.includes("Milk")))) { milkGhost = true; break; } await sleep(150); }
     check("the observer's own removal on another device (same person) leaves the List with no ghost", !!goneMilk?.ok && !milkGhost, JSON.stringify({ gone: !!goneMilk?.ok, ghost: milkGhost }));
 
-    // ── checked: Carrots, by "Paige" ──
-    await p.evaluate(() => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Carrots"); r?.querySelector(".shop-check")?.click(); });
+    // ── checked: Carrots, by the other member ──
+    await q.evaluate(() => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Carrots"); r?.querySelector(".shop-check")?.click(); });
     await sleep(2500);
     await o.evaluate(() => { const h = document.querySelector(".in-cart-tray .tray-head"); if (h && h.getAttribute("aria-expanded") !== "true") h.click(); });
-    const ck = await waitFor(o, () => { const r = [...document.querySelectorAll(".in-cart-tray .tray-body .list-item")].find((x) => x.querySelector(".li-name")?.textContent.trim() === "Carrots"); if (!r) { const h = document.querySelector(".in-cart-tray .tray-head"); if (h && h.getAttribute("aria-expanded") !== "true") h.click(); return null; } return { ok: /✓ Paige/.test(r.querySelector(".tray-by")?.textContent || ""), by: r.querySelector(".tray-by")?.textContent || null }; }, null, 12000);
-    check("their check-off shows checked, with their name (\"✓ Paige\") in the In cart tray", !!ck?.ok, JSON.stringify(ck));
+    const ck = await waitFor(o, (name) => { const r = [...document.querySelectorAll(".in-cart-tray .tray-body .list-item")].find((x) => x.querySelector(".li-name")?.textContent.trim() === "Carrots"); if (!r) { const h = document.querySelector(".in-cart-tray .tray-head"); if (h && h.getAttribute("aria-expanded") !== "true") h.click(); return null; } return { ok: (r.querySelector(".tray-by")?.textContent || "") === `✓ ${name}`, by: r.querySelector(".tray-by")?.textContent || null }; }, NAME, 12000);
+    check(`their check-off shows checked, with their name ("✓ ${NAME}") in the In cart tray`, !!ck?.ok, JSON.stringify(ck));
 
     // ── since you were here ──
     await o.evaluate(() => { location.hash = "#/home"; }); await sleep(1500);
-    await addVia(p, "Eggs"); await removeVia(p, "Bananas"); await removeVia(p, "Bread"); await removeVia(p, "Butter");
+    await addVia(q, "Eggs"); await removeVia(q, "Bananas"); await removeVia(p, "Bread"); await removeVia(q, "Butter");
     await sleep(4000);   // the observer's polls carry both while it's away
     await o.evaluate(() => { location.hash = "#/shop"; });
     // looked at straight away: the glow fades in ~1.2 s, the tags hold ARRIVAL_LABEL_MS (4 s)
-    const seen = await waitFor(o, () => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Eggs"); return r ? { ok: r.classList.contains("op-arrive") && /Added by Paige/.test(r.querySelector(".op-by")?.textContent || "") && r.querySelector(".op-new")?.textContent === "New", glow: r.classList.contains("op-arrive"), by: r.querySelector(".op-by")?.textContent || null, isNew: r.querySelector(".op-new")?.textContent || null } : null; }, null, 3000);
-    check("back on the List: Eggs (added while away) arrives in place — the glow, \"Added by Paige\", \"New\"", !!seen?.ok, JSON.stringify(seen));
+    const seen = await waitFor(o, (name) => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === "Eggs"); return r ? { ok: r.classList.contains("op-arrive") && r.querySelector(".op-by")?.textContent === `Added by ${name}` && r.querySelector(".op-new")?.textContent === "New", glow: r.classList.contains("op-arrive"), by: r.querySelector(".op-by")?.textContent || null, isNew: r.querySelector(".op-new")?.textContent || null } : null; }, NAME, 3000);
+    check(`back on the List: Eggs (added while away) arrives in place — the glow, "Added by ${NAME}", "New"`, !!seen?.ok, JSON.stringify(seen));
     const line = await waitFor(o, () => { const el = document.querySelector(".op-since .op-since-line"); return el ? { ok: true, text: el.textContent.trim(), see: !!document.querySelector(".op-since-see"), x: !!document.querySelector(".op-since-x") } : null; }, null, 6000);
-    check("… ONE line \"Paige removed Bananas\" — nothing for Bread (own, other device) or Butter (no name)", !!line?.ok && line.text === "Paige removed Bananas" && !line.see && line.x
+    check(`… ONE line "${NAME} removed Bananas" — nothing for Bread (own, other device) or Butter (no name)`, !!line?.ok && line.text === `${NAME} removed Bananas` && !line.see && line.x
       && (await o.evaluate(() => document.querySelectorAll(".op-since").length)) === 1, JSON.stringify(line));
     const extras = await o.evaluate(() => ({ toast: document.querySelector(".op-toast")?.textContent || null, ghosts: [...document.querySelectorAll(".op-ghost")].map((g) => g.textContent) }));
     check("… no toast and no ghosts for removals made while away", !extras.toast && extras.ghosts.length === 0, JSON.stringify(extras));
@@ -174,20 +231,20 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
     const again = await o.evaluate(() => ({ isNew: [...document.querySelectorAll(".op-new")].length, line: document.querySelector(".op-since")?.textContent || null }));
     check("… and coming back again, it isn't New any more, and there's no line", again.isNew === 0 && !again.line, JSON.stringify(again));
 
-    // ── several: away again while three go, "by Paige" ──
+    // ── several: away again while three go, by the other member ──
     await o.evaluate(() => { location.hash = "#/home"; }); await sleep(1500);
-    for (const n of ["Lemons", "Onions", "Garlic"]) await removeVia(p, n);
+    for (const n of ["Lemons", "Onions", "Garlic"]) await removeVia(q, n);
     await sleep(3000);
     await o.evaluate(() => { location.hash = "#/shop"; });
     const sev = await waitFor(o, () => { const el = document.querySelector(".op-since .op-since-line"); return el ? { ok: true, text: el.textContent.replace(/\s+/g, " ").trim(), see: document.querySelector(".op-since-see")?.textContent || null } : null; }, null, 6000);
-    check("several removed by one person → \"Paige removed 3 · see\"", !!sev?.ok && sev.text === "Paige removed 3 · see" && sev.see === "see", JSON.stringify(sev));
+    check(`several removed by one person → "${NAME} removed 3 · see"`, !!sev?.ok && sev.text === `${NAME} removed 3 · see` && sev.see === "see", JSON.stringify(sev));
     await o.evaluate(() => document.querySelector(".op-since-see")?.click()); await sleep(400);
     const det = await o.evaluate(() => [...document.querySelectorAll(".op-since-details li")].map((li) => li.textContent.trim()));
-    const listed = (det[0] || "").replace(/^Paige: /, "").split(", ").sort();
-    check("… see lists them: \"Paige: Garlic, Lemons, Onions\" (any order)", det.length === 1 && /^Paige: /.test(det[0]) && JSON.stringify(listed) === JSON.stringify(["Garlic", "Lemons", "Onions"]), JSON.stringify(det));
+    const listed = (det[0] || "").replace(`${NAME}: `, "").split(", ").sort();
+    check(`… see lists them: "${NAME}: Garlic, Lemons, Onions" (any order)`, det.length === 1 && (det[0] || "").startsWith(`${NAME}: `) && JSON.stringify(listed) === JSON.stringify(["Garlic", "Lemons", "Onions"]), JSON.stringify(det));
 
-    // ── wrap up, live: "Paige" wraps up dropping Tomatoes while the observer watches ──
-    const wa = await wrapUpVia(p, "Potatoes", "Tomatoes");
+    // ── wrap up, live: the other member wraps up dropping Tomatoes while the observer watches ──
+    const wa = await wrapUpVia(q, "Potatoes", "Tomatoes");
     const goneTom = await waitFor(o, () => { const names = [...document.querySelectorAll(".list-item:not(.op-ghost) .li-name")].map((e) => e.firstChild?.textContent.trim()); return names.includes("Tomatoes") ? null : { ok: true }; }, null, 12000);
     let wrapGhost = null; const tw = Date.now();
     while (Date.now() - tw < 4000) { wrapGhost = await o.evaluate(() => [...document.querySelectorAll(".op-ghost")].map((g) => g.textContent).join(" | ") || null); if (wrapGhost) break; await sleep(150); }
@@ -195,9 +252,9 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
     check("Wrap up (another member) drops Tomatoes: it leaves the observer's List with no ghost", wa === "ok" && !!goneTom?.ok && !wrapGhost, JSON.stringify({ untick: wa, gone: !!goneTom?.ok, ghost: wrapGhost }));
     check("… the server marks it a Wrap up, not a removal: deleted_via 'wrap_up', deleted_by still stamped", !!tomRow && !!tomRow.deleted_at && tomRow.deleted_via === "wrap_up" && !!tomRow.deleted_by, JSON.stringify(tomRow && { via: tomRow.deleted_via, by: !!tomRow.deleted_by, at: !!tomRow.deleted_at }));
 
-    // ── wrap up, while away: "Paige" wraps up dropping Rice; back on the List, no line ──
+    // ── wrap up, while away: the other member wraps up dropping Rice; back on the List, no line ──
     await o.evaluate(() => { location.hash = "#/home"; }); await sleep(1500);
-    const wb = await wrapUpVia(p, "Spinach", "Rice");
+    const wb = await wrapUpVia(q, "Spinach", "Rice");
     await sleep(3000);
     await o.evaluate(() => { location.hash = "#/shop"; }); await sleep(5000);
     const wrapLine = await o.evaluate(() => ({ line: document.querySelector(".op-since")?.textContent || null, ghosts: [...document.querySelectorAll(".op-ghost")].map((g) => g.textContent) }));
@@ -217,6 +274,7 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
     // the List's lens is remembered on this browser profile: put it back on Aisles for the walks after this one
     if (o) await o.evaluate(() => [...document.querySelectorAll(".shop-seg button")].find((x) => x.textContent.trim() === "Aisles")?.click()).catch(() => {});
     if (o) { o.removeAllListeners("request"); await o.setRequestInterception(false).catch(() => {}); await o.close().catch(() => {}); }
+    if (pb) { await q.goto("about:blank").catch(() => {}); pb.disconnect(); require("child_process").spawnSync("node", ["chrome.js", "stop"], { cwd: require("path").join(__dirname, ".."), env: { ...process.env, OP_PORT: process.env.OP_PAIR_PORT, OP_PROFILE: process.env.OP_PAIR_PROFILE }, timeout: 60000 }); }
     for (const r of await rest("GET", `list_items?select=catalog_item_id&household_id=eq.${HH}&quantity=gt.0&deleted_at=is.null`)) {
       await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: r.catalog_item_id }).catch((e) => log(`unlist: ${e.message}`));
     }

@@ -1,0 +1,265 @@
+{
+  "about": "The seed every harness house carries (Phase 2), dumped from Cody Test House by local/dump-seed.js. seed-house.js creates it the app's own way (create_ask; household_staples). Global catalog items only.",
+  "from": "Cody Test House",
+  "dumped": "2026-11-30",
+  "asks": [
+    {
+      "label": "Test",
+      "noun": null,
+      "style": "standard",
+      "target": 2,
+      "items": [
+        {
+          "id": "5bd71ccf-983f-41e9-97fc-7d277a29c027",
+          "name": "Apples"
+        },
+        {
+          "id": "8932fd6e-2189-4a95-ab43-590216d4a27b",
+          "name": "Bananas"
+        },
+        {
+          "id": "084de708-bb4f-49fd-aa7c-09adfb95182f",
+          "name": "Bread"
+        },
+        {
+          "id": "c0d41e75-f4e6-4830-b4e5-0da1200658a3",
+          "name": "Broccoli"
+        }
+      ]
+    },
+    {
+      "label": "Wagon",
+      "noun": "snacks",
+      "style": "standard",
+      "target": 4,
+      "items": [
+        {
+          "id": "5bd71ccf-983f-41e9-97fc-7d277a29c027",
+          "name": "Apples"
+        },
+        {
+          "id": "8932fd6e-2189-4a95-ab43-590216d4a27b",
+          "name": "Bananas"
+        },
+        {
+          "id": "084de708-bb4f-49fd-aa7c-09adfb95182f",
+          "name": "Bread"
+        },
+        {
+          "id": "c0d41e75-f4e6-4830-b4e5-0da1200658a3",
+          "name": "Broccoli"
+        },
+        {
+          "id": "c5b8e922-531f-4680-b00e-86a16bb20664",
+          "name": "Butter"
+        }
+      ]
+    },
+    {
+      "label": "Kid",
+      "noun": "snacks",
+      "style": "simple",
+      "target": 1,
+      "items": [
+        {
+          "id": "5bd71ccf-983f-41e9-97fc-7d277a29c027",
+          "name": "Apples"
+        },
+        {
+          "id": "8932fd6e-2189-4a95-ab43-590216d4a27b",
+          "name": "Bananas"
+        },
+        {
+          "id": "084de708-bb4f-49fd-aa7c-09adfb95182f",
+          "name": "Bread"
+        },
+        {
+          "id": "c0d41e75-f4e6-4830-b4e5-0da1200658a3",
+          "name": "Broccoli"
+        }
+      ]
+    },
+    {
+      "label": "Five",
+      "noun": "snacks",
+      "style": "standard",
+      "target": 5,
+      "items": [
+        {
+          "id": "5bd71ccf-983f-41e9-97fc-7d277a29c027",
+          "name": "Apples"
+        },
+        {
+          "id": "8932fd6e-2189-4a95-ab43-590216d4a27b",
+          "name": "Bananas"
+        },
+        {
+          "id": "e4a9d2e2-3cbe-48d3-bb45-2ea49a04b76a",
+          "name": "Canned tomatoes"
+        },
+        {
+          "id": "53c02e0c-0197-4565-bfb0-6511d07efedf",
+          "name": "Cheddar cheese"
+        },
+        {
+          "id": "084de708-bb4f-49fd-aa7c-09adfb95182f",
+          "name": "Bread"
+        }
+      ]
+    }
+  ],
+  "staples": [
+    {
+      "id": "5bd71ccf-983f-41e9-97fc-7d277a29c027",
+      "name": "Apples"
+    },
+    {
+      "id": "8932fd6e-2189-4a95-ab43-590216d4a27b",
+      "name": "Bananas"
+    },
+    {
+      "id": "084de708-bb4f-49fd-aa7c-09adfb95182f",
+      "name": "Bread"
+    },
+    {
+      "id": "c0d41e75-f4e6-4830-b4e5-0da1200658a3",
+      "name": "Broccoli"
+    },
+    {
+      "id": "c5b8e922-531f-4680-b00e-86a16bb20664",
+      "name": "Butter"
+    },
+    {
+      "id": "e4a9d2e2-3cbe-48d3-bb45-2ea49a04b76a",
+      "name": "Canned tomatoes"
+    },
+    {
+      "id": "d8f9458e-b7c1-4c3d-ba28-c11dfb997076",
+      "name": "Carrots"
+    },
+    {
+      "id": "53c02e0c-0197-4565-bfb0-6511d07efedf",
+      "name": "Cheddar cheese"
+    },
+    {
+      "id": "7976e150-f6c0-4eaf-8555-ce36ddd695c4",
+      "name": "Chicken breast"
+    },
+    {
+      "id": "58dacde7-9b1b-4c2d-8c2e-8a093357beb0",
+      "name": "Chicken broth"
+    },
+    {
+      "id": "6ae3cccc-d4a7-4280-9573-f7ad50c5580a",
+      "name": "Chicken thighs"
+    },
+    {
+      "id": "5274181b-6149-4687-8a1f-6e8baa6f0901",
+      "name": "Coffee"
+    },
+    {
+      "id": "800f66c1-0641-49f8-8a76-bedd5d5a0b58",
+      "name": "Dish soap"
+    },
+    {
+      "id": "cf7e4d01-870f-4653-80c7-2174f093c98f",
+      "name": "Eggs"
+    },
+    {
+      "id": "41908aa2-0d88-40ca-8ae6-0f1c4e817d05",
+      "name": "Flour"
+    },
+    {
+      "id": "6ee5a06a-9eb7-4fc3-a099-e5973d559e38",
+      "name": "Garlic"
+    },
+    {
+      "id": "076453ee-cc8c-495a-a8be-f692c24145b0",
+      "name": "Greek yogurt"
+    },
+    {
+      "id": "786ab6f1-5eb3-4d35-8a5d-8456c3ee0690",
+      "name": "Ground beef"
+    },
+    {
+      "id": "bfe754b2-cca1-433a-803c-5cd91060535d",
+      "name": "Heavy cream"
+    },
+    {
+      "id": "69e56e1e-7ac9-4653-a658-7243f4a2c7f0",
+      "name": "Laundry detergent"
+    },
+    {
+      "id": "8491cd45-0ff3-42da-985b-e843a096076d",
+      "name": "Lemons"
+    },
+    {
+      "id": "af9bf081-b7df-4163-8bf9-97c5830de604",
+      "name": "Lettuce"
+    },
+    {
+      "id": "722a1bb5-7861-4aec-8e0d-c53ef4099521",
+      "name": "Milk"
+    },
+    {
+      "id": "b1f31372-4cd2-4b5b-8a2d-590cb9b08016",
+      "name": "Olive oil"
+    },
+    {
+      "id": "c3b87dfd-22be-4138-8593-c4b326aae701",
+      "name": "Onions"
+    },
+    {
+      "id": "cf297ec1-8e31-4c53-8d75-da1eeb4aa347",
+      "name": "Orange juice"
+    },
+    {
+      "id": "f6df75ae-aaaa-482f-9098-0f865af72a15",
+      "name": "Paper towels"
+    },
+    {
+      "id": "247eda7a-dc75-449f-8854-441e8e8a0914",
+      "name": "Pasta"
+    },
+    {
+      "id": "fe0241df-38dc-4cd1-b05c-be7705d12c5f",
+      "name": "Potatoes"
+    },
+    {
+      "id": "31d836ef-902c-475e-b590-04f0ba5a2b47",
+      "name": "Rice"
+    },
+    {
+      "id": "d92a169e-33d2-4ef9-918d-fa01600432d6",
+      "name": "Salmon fillet"
+    },
+    {
+      "id": "df7ef050-2342-453e-86b8-71c0a879ae63",
+      "name": "Shrimp"
+    },
+    {
+      "id": "60567de7-543c-439e-bff8-584770ab673d",
+      "name": "Sparkling water"
+    },
+    {
+      "id": "a067a0c0-58e3-4e6e-b894-de369b149d6b",
+      "name": "Spinach"
+    },
+    {
+      "id": "f2697c5a-32e1-4e71-acfb-114881def3e8",
+      "name": "Sugar"
+    },
+    {
+      "id": "c8291524-5544-4704-817a-386e728a489a",
+      "name": "Toilet paper"
+    },
+    {
+      "id": "fff9081d-d8df-4c5e-af29-a7a4bc52d303",
+      "name": "Tomatoes"
+    },
+    {
+      "id": "e496a96a-0d2b-40c2-8f0a-bf191d37dcf8",
+      "name": "Trash bags"
+    }
+  ]
+}

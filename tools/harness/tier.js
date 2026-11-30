@@ -1,6 +1,10 @@
 // tier.js — which walks a push runs, and (with --run) runs them (SPEC_parallel_testing Phase 1, 2026-11-30).
 //   node tier.js --base <rev> --head <rev> [--build one-add|flag-off] [--full] [--target remote|local]
-//                [--base-url <preview url>] [--run] [--out report.md] [--only walk,walk]
+//                [--base-url <preview url>] [--run] [--out report.md] [--only walk,walk] [--workers N] [--final-reset]
+// --workers N (Phase 2): N workers at once, each its own house + user from houses.json (worker w: phone Chrome :934w
+// profile-w<w>, desktop Chrome :935w profile-desk-w<w>, the pair's :936w profile-pair-w<w>); longest walks first; others
+// only on the worker whose house has a pair. --final-reset: a reset (the same refuse-to-stray guard) on every worker's
+// house at the end, in the report.
 // Per push = smoke + mapped (walkmap.json); --full (promotions, "full set") = every walk of the build, both views.
 // A changed file no rule covers, or a hunk of App.js / useProvisions.js no line rule matches → the full set.
 // Each walk runs through runwalk.sh from its own reset (OP_RESET), phone views in the usual harness Chrome, desktop views
@@ -128,42 +132,102 @@ console.log(lines.join("\n"));
 if (!flag("--run")) process.exit(0);
 
 // ── run ──
+// One job per walk-view (and variant). Serial: in the usual harness Chrome / the desktop Chrome, on OP_HOUSE (default
+// Cody Test House). --workers N (Phase 2): N workers at once, each its own house + user (houses.json), its own phone
+// Chrome and desktop Chrome (and the pair's, for others); a queue, longest first; others only on a worker with a pair.
+const { spawn } = require("child_process");
+const houses = require("./houses.js");
+const WORKERS = Number(opt("--workers", 0));
 const logDir = path.join(HERE, "out", "tier");
 fs.mkdirSync(logDir, { recursive: true });
-const results = [];
-const t0 = Date.now();
+
+const jobs = [];
 for (const [r] of entries) {
   const [id, view] = r.split(":"); const w = MAP.walks[id];
-  const desk = view === "desktop" || w.chrome === "desk";
+  const variants = w.variants ? Object.entries(w.variants) : [[null, {}]];
+  for (const [vname, venv] of variants) jobs.push({ r, id, view, w, vname, venv, desk: view === "desktop" || w.chrome === "desk", mins: w.mins || 1,
+    label: `${id}${view ? ` · ${view}` : ""}${vname ? ` · ${vname}` : ""}` });
+}
+
+function envFor(job, worker) {
+  const { w, view, desk, venv } = job;
   const env = { ...process.env, ...(w.env || {}), ...(view ? w.views[view] : {}) };
-  for (const k of ["OP_PORT", "OP_PROFILE", "OP_CHROME_FLAGS"]) delete env[k];
-  if (desk) Object.assign(env, DESK_ENV);
+  for (const k of ["OP_PORT", "OP_PROFILE", "OP_CHROME_FLAGS", "OP_PAIR_PORT", "OP_PAIR_PROFILE", "OP_PAIR_USER"]) delete env[k];
+  if (worker) {
+    Object.assign(env, { OP_HOUSE: worker.house, OP_WALK_HOUSE: worker.house, OP_USER: worker.user });
+    Object.assign(env, desk ? { OP_PORT: String(worker.deskPort), OP_PROFILE: worker.deskProfile } : { OP_PORT: String(worker.port), OP_PROFILE: worker.profile });
+    if (worker.pair) Object.assign(env, { OP_PAIR_PORT: String(worker.pairPort), OP_PAIR_PROFILE: worker.pairProfile, OP_PAIR_USER: worker.pair });
+  } else if (desk) Object.assign(env, { OP_PORT: DESK_ENV.OP_PORT, OP_PROFILE: DESK_ENV.OP_PROFILE });
+  if (desk) env.OP_CHROME_FLAGS = DESK_ENV.OP_CHROME_FLAGS;
   if (baseUrl) env.OP_BASE_URL = baseUrl; else delete env.OP_BASE_URL;
   if (!w.noReset) env.OP_RESET = target === "local" ? "local" : "remote"; else delete env.OP_RESET;
-  const isLocalDir = w.cmd.startsWith("local/");
-  const nodeArgs = target === "local" ? ["-r", "./local/use-local.js", w.cmd] : [w.cmd, ...(isLocalDir ? ["remote"] : [])];
-  const variants = w.variants ? Object.entries(w.variants) : [[null, {}]];
-  for (const [vname, venv] of variants) {
-    const label = `${id}${view ? ` · ${view}` : ""}${vname ? ` · ${vname}` : ""}`;
-    const logFile = path.join(logDir, `${label.replace(/[^a-z0-9]+/gi, "_")}.log`);
-    const cmd = `timeout ${w.timeout || 700} node ${nodeArgs.map((a) => `'${a}'`).join(" ")}${w.tee ? ` 2>&1 | tee '${logFile.replace(/\\/g, "/")}'` : ""}`;
-    const venvEnv = Object.fromEntries(Object.entries(venv).filter(([k]) => !k.startsWith("_")));
-    const res = spawnSync("bash", ["runwalk.sh", label, "bash", "-c", cmd], { cwd: HERE, env: { ...env, ...venvEnv }, encoding: "utf8", maxBuffer: 64 << 20 });
-    const text = (res.stdout || "") + (res.stderr || "");
-    process.stdout.write(text.split("\n").filter((l) => !l.startsWith("RESULT\t")).join("\n") + "\n");
-    const rl = text.split("\n").reverse().find((l) => l.startsWith("RESULT\t"));
-    let [, , status, sum, retry, secs] = rl ? rl.split("\t") : [null, label, "FAIL", "(no RESULT line)", "", "0"];
-    // the retry probe's variants say what they must do: "PASS on retry" / "FAIL, not retried"
-    if (venv._expect === "PASS on retry") { const ok = status === "PASS" && /^PASS on retry/.test(retry); sum = `expected PASS on retry → ${status} (${retry || "no retry"})`; status = ok ? "PASS" : "FAIL"; }
-    if (venv._expect === "FAIL, not retried") { const ok = status === "FAIL" && !retry; sum = `expected FAIL, not retried → ${status}, ${retry || "not retried"}`; status = ok ? "PASS" : "FAIL"; }
-    results.push({ label, view: view || "—", chrome: desk ? "desktop" : "usual", why: [...plan.get(r)].join("<br>"), status, sum, retry, secs: Number(secs) });
-  }
+  return { ...env, ...Object.fromEntries(Object.entries(venv).filter(([k]) => !k.startsWith("_"))) };
 }
-const mins = ((Date.now() - t0) / 60000).toFixed(1);
-const failed = results.filter((x) => x.status !== "PASS");
-const rep = [lines.join("\n"), "", `**Ran ${results.length} walks in ${mins} min — ${results.length - failed.length} PASS, ${failed.length} FAIL${results.some((x) => x.retry) ? `, ${results.filter((x) => x.retry).length} with an infra retry` : ""}.**`, "",
-  "| walk | Chrome | result | summary | retry | time |", "|---|---|---|---|---|---|",
-  ...results.map((x) => `| ${x.label} | ${x.chrome} | ${x.status} | ${x.sum} | ${x.retry || ""} | ${Math.round(x.secs / 6) / 10} min |`)].join("\n");
-console.log("\n" + rep);
-if (out) fs.writeFileSync(out, rep + "\n");
-process.exit(failed.length ? 1 : 0);
+function cmdFor(job) {
+  const { w, label } = job;
+  const nodeArgs = target === "local" ? ["-r", "./local/use-local.js", w.cmd] : [w.cmd, ...(w.cmd.startsWith("local/") ? ["remote"] : [])];
+  const logFile = path.join(logDir, `${label.replace(/[^a-z0-9]+/gi, "_")}${job.wtag ? `_${job.wtag}` : ""}.log`).replace(/\\/g, "/");
+  return `timeout ${w.timeout || 700} node ${nodeArgs.map((a) => `'${a}'`).join(" ")}${w.tee ? ` 2>&1 | tee '${logFile}'` : ""}`;
+}
+function runJob(job, worker) {
+  return new Promise((resolve) => {
+    const t = Date.now();
+    const tag = worker ? `w${worker.w} · ${worker.house}` : "";
+    job.wtag = worker ? `w${worker.w}` : "";
+    const child = spawn("bash", ["runwalk.sh", `${tag ? `${tag} · ` : ""}${job.label}`, "bash", "-c", cmdFor(job)], { cwd: HERE, env: envFor(job, worker) });
+    let text = "";
+    child.stdout.on("data", (d) => { text += d; });
+    child.stderr.on("data", (d) => { text += d; });
+    child.on("close", () => {
+      process.stdout.write(text.split("\n").filter((l) => l && !l.startsWith("RESULT\t")).join("\n") + "\n");
+      const rl = text.split("\n").reverse().find((l) => l.startsWith("RESULT\t"));
+      let [, , status, sum, retry, secs] = rl ? rl.split("\t") : [null, job.label, "FAIL", "(no RESULT line)", "", String(Math.round((Date.now() - t) / 1000))];
+      if (job.venv._expect === "PASS on retry") { const ok = status === "PASS" && /^PASS on retry/.test(retry); sum = `expected PASS on retry → ${status} (${retry || "no retry"})`; status = ok ? "PASS" : "FAIL"; }
+      if (job.venv._expect === "FAIL, not retried") { const ok = status === "FAIL" && !retry; sum = `expected FAIL, not retried → ${status}, ${retry || "not retried"}`; status = ok ? "PASS" : "FAIL"; }
+      resolve({ label: job.label, worker: tag || "—", chrome: job.desk ? "desktop" : "usual", why: [...plan.get(job.r)].join("<br>"), status, sum, retry, secs: Number(secs), start: t, end: Date.now() });
+    });
+  });
+}
+
+(async () => {
+  const t0 = Date.now();
+  const results = [];
+  let finalLines = [];
+  if (WORKERS > 0) {
+    const ws = Array.from({ length: WORKERS }, (_, i) => houses.worker(i + 1));
+    for (const w of ws) if (!houses.load().houses[w.house]?.id) throw new Error(`houses.json: ${w.house} has no id (local/make-house.js)`);
+    const queue = [...jobs].sort((a, b) => b.mins - a.mins);
+    console.log(`\n== pool: ${WORKERS} workers (${ws.map((w) => `w${w.w} ${w.house}/${w.user}${w.pair ? `+${w.pair}` : ""}`).join(", ")}) · ${queue.length} jobs, longest first`);
+    const take = (w) => { const i = queue.findIndex((j) => !j.w.needsPair || w.pair); return i < 0 ? null : queue.splice(i, 1)[0]; };
+    await Promise.all(ws.map(async (w) => { for (let job = take(w); job; job = take(w)) results.push(await runJob(job, w)); }));
+    if (queue.length) for (const j of queue) results.push({ label: j.label, worker: "—", chrome: j.desk ? "desktop" : "usual", why: "", status: "FAIL", sum: "no worker could take it (needs a pair)", retry: "", secs: 0 });
+    if (flag("--final-reset")) {
+      // the final read-back on every worker's house (a real reset, the same guard), and the legacy house read dry
+      for (const w of ws) {
+        const env = { ...process.env, OP_HOUSE: w.house, OP_USER: w.user, OP_PORT: String(w.port), OP_PROFILE: w.profile, ...(baseUrl ? { OP_BASE_URL: baseUrl } : {}) };
+        delete env.OP_CHROME_FLAGS;
+        const r = require("child_process").spawnSync("bash", ["-c", "timeout 60 node chrome.js start >/dev/null 2>&1; timeout 180 node local/reset-state.js remote 2>&1 | grep 'reset:'; timeout 60 node chrome.js stop >/dev/null 2>&1"], { cwd: HERE, env, encoding: "utf8" });
+        finalLines.push(`w${w.w} · ${(r.stdout || "").trim().slice(0, 260) || "(no reset line)"}`);
+      }
+      for (const l of finalLines) console.log(l);
+    }
+    // the workers' Chromes down
+    for (const w of ws) for (const [port, prof] of [[w.port, w.profile], [w.deskPort, w.deskProfile], [w.pairPort, w.pairProfile]])
+      require("child_process").spawnSync("node", ["chrome.js", "stop"], { cwd: HERE, env: { ...process.env, OP_PORT: String(port), OP_PROFILE: prof }, encoding: "utf8" });
+  } else {
+    for (const job of jobs) results.push(await runJob(job, null));
+  }
+  const mins = ((Date.now() - t0) / 60000).toFixed(1);
+  const failed = results.filter((x) => x.status !== "PASS");
+  const serial = (results.reduce((s, x) => s + x.secs, 0) / 60).toFixed(1);
+  const order = new Map(jobs.map((j, i) => [j.label, i]));
+  results.sort((a, b) => (order.get(a.label) ?? 999) - (order.get(b.label) ?? 999));
+  const rep = [lines.join("\n"), "",
+    `**Ran ${results.length} walks in ${mins} min${WORKERS ? ` on ${WORKERS} workers (their summed walk time ${serial} min)` : ""} — ${results.length - failed.length} PASS, ${failed.length} FAIL${results.some((x) => x.retry && !/^expected/.test(x.sum)) ? `, ${results.filter((x) => x.retry && !/^expected/.test(x.sum)).length} with an infra retry` : ""}.**`, "",
+    `| walk | ${WORKERS ? "worker · house | " : ""}Chrome | result | summary | retry | time |`, `|---|${WORKERS ? "---|" : ""}---|---|---|---|---|`,
+    ...results.map((x) => `| ${x.label} | ${WORKERS ? `${x.worker} | ` : ""}${x.chrome} | ${x.status} | ${x.sum} | ${x.retry || ""} | ${Math.round(x.secs / 6) / 10} min |`),
+    ...(finalLines.length ? ["", "**Final read-back (a reset per house):**", "", ...finalLines.map((l) => `- ${l}`)] : [])].join("\n");
+  console.log("\n" + rep);
+  if (out) fs.writeFileSync(out, rep + "\n");
+  process.exit(failed.length || finalLines.some((l) => !/reset: PASS/.test(l)) ? 1 : 0);
+})();

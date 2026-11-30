@@ -38,6 +38,7 @@ const DESK_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (K
 // In the page: the dialog (a CSS selector, or the scrolling ancestor of a button with this text), its close and its
 // footer buttons, each tested for being wholly visible and on top.
 const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
+  document.querySelectorAll("vercel-live-feedback").forEach((e) => e.remove());   // a preview's toolbar, not the app
   const byText = (re) => [...document.querySelectorAll("button, div, span, h2, h3")].find((b) => new RegExp(re).test(b.textContent.trim()) && b.offsetParent);
   let d = null;
   if (spec.dialog) d = [...document.querySelectorAll(spec.dialog)].find((e) => e.getBoundingClientRect().height > 0) || null;
@@ -81,10 +82,21 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
 (async () => {
   const b = await connect(); const p = await firstPage(b);
   const cdp = await p.createCDPSession();
+  // a Vercel preview's feedback toolbar never sits over the app in this walk (hosting chrome; see fresh())
+  await p.evaluateOnNewDocument(() => {
+    const css = "vercel-live-feedback{display:none!important}";
+    const add = () => { const st = document.createElement("style"); st.textContent = css; (document.head || document.documentElement).appendChild(st); };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", add); else add();
+  });
   const { restFor } = require("./rest.js"); const { rest } = restFor(p);
   const fresh = async (hash = "#/shop") => {
     // a real load every time (a hash change alone keeps every open layer and sheet): a fresh query string
     await p.goto(`${BASE}?sf=${Date.now()}${hash}`, { waitUntil: "networkidle2" }); await sleep(2200);
+    // A Vercel PREVIEW injects its feedback toolbar (<vercel-live-feedback>) over the page — hosting chrome, not the app
+    // (prod and the custom dev domain have none); it covered the Give sheet's Close on a phone (2026-11-30). Gone.
+    // It is injected again after load, so it's also hidden on every document (evaluateOnNewDocument, below) and removed
+    // right before each measurement.
+    await p.evaluate(() => document.querySelectorAll("vercel-live-feedback").forEach((e) => e.remove())).catch(() => {});
     if (await p.$(".list-welcome-ok")) { await p.evaluate(() => document.querySelector(".list-welcome-ok").click()); await sleep(500); }
   };
   const clickBtn = (re, scope = "body") => p.evaluate((re, scope) => { const s = document.querySelector(scope) || document.body; const x = [...s.querySelectorAll("button")].find((e) => new RegExp(re).test(e.textContent.trim()) && e.offsetParent); if (x) x.click(); return !!x; }, re, scope);
