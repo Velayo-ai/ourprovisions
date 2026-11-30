@@ -1,163 +1,115 @@
-Reported: 2026-11-29 23:06 ET · dev c6e7f54 · main 42f89b4 · re: Bug (desktop): the Edit Ask sheet's footer is cut off at the bottom of the phone frame
+Reported: 2026-11-30 00:23 ET · dev c6e7f54 · main 42f89b4 · re: Hotfix to prod — the desktop sheet fix only (01839c5), Part 1 (prepare; stopped for Dan's go)
 
-**ON PROD, SAVE IS EFFECTIVELY UNREACHABLE ON A DESKTOP.**
-- **Where:** in the Edit Ask sheet, at 1280×800 and 1280×700, in prod's tree (b442419, flag off).
-- **How much shows:** only 3 px of the 35 px "Save ask" button: it sits at y 773–808 and the frame ends at 776 (673–708 against 676 at 700 tall).
-- **New ask:** the same at 1280×700 (666–701 against 676).
-- **Workaround on prod:** keyboard only. Tab reaches the button and Enter presses it.
-- **Status:** fixed on dev and exp/one-add (01839c5). NOT on prod. Prod needs its own promotion of 01839c5, which is CSS-only and has no migration; that's Dan's call.
+**Ready for "go". Nothing is pushed.** The hotfix commit 138f93c is local only, on branch hotfix/sheet-frame; its parent is 42f89b4. main, dev and prod are untouched.
 
-## Cause: not the frame fix
+## The tree: main 42f89b4 + 01839c5 alone
 
-- **The bug:** .ask-editor is `position: fixed; inset: 0; height: 100dvh`. It came in with the full-screen New/Edit Ask screen (3cce838, 2026-11-14) and has been on prod since Ask launched (11-16).
-- **Why it clips:** on a desktop the fixed, transformed .phone-frame (a1c9b25, 2026-09-20) is the containing block, and it is 48 px shorter than the window (top and bottom 24 px). So the editor ran 48 px past the frame's bottom, and the frame's overflow clipped the sticky footer at the scroller's bottom.
-- **Not 1c9e548:** the frame fix only moved the item search layer.
+**How it was built:** a cherry-pick in a scratch worktree, giving 138f93c "Desktop: sheets size to the phone frame, not the window…". Nothing else from dev went in: no one-add work, no harness, no migration.
 
-## Audit: every sheet in the desktop frame, before the fix
+**Two conflicts, both one-add code that main doesn't have:**
+- View & organize's opening tag: dev's line carries the one-add "View and filter" label.
+- The More asks sheet's body: dev's carries the one-add MoreAsksSheet branch.
 
-local/sheet-frame.js checks that Close and the footer are wholly inside the frame and every clipping ancestor, and on top.
+In both I kept main's code and applied only the maxHeight change.
 
-**Prod's tree (b442419, flag off):** 57/60. Three FAILs:
-- Edit ask at 800;
-- Edit ask at 700;
-- New ask at 700.
+**The diff, 42f89b4..138f93c:** 5 files, +32 / −14. The +/− change lines are identical to 01839c5's own (sorted diff, no difference). The whole change:
+- **App.js:**
+  - every viewport-sized sheet cap becomes `var(--op-frame-h, <its old unit>)`: the meal sheet 88vh, the no-shop checklist 40vh, the new member welcome, the place panel 85vh, the welcome and Edit place 94vh, New item and More asks 88vh, and View & organize;
+  - one new desktop-only block. It sets `--op-frame-h: calc(100dvh − 48px)`, caps every `.modal-overlay > .modal` to the frame and scrolls it, and makes `.modal .lib-sheet-btns` sticky.
+- **AskScreen.js:** `.ask-editor` height `100dvh` → `var(--op-frame-h, 100dvh)`, plus its comment.
+- **SheetPanel.js:** the cap → `calc(var(--op-frame-h, 100dvh) − 24px)`.
+- **Tests:** SheetPanel.test.js and askRail.test.js, their expected strings only.
 
-**Passed on prod's tree:**
-- View & organize;
-- New meal and Edit meal;
-- the recipe view and Give (gift);
-- the place panel (Invite aboard / Share the app);
-- Edit place;
-- Account;
-- Wrap up.
+**CSS sizing only.** There is no JS logic change and no change to the flag-off behaviour other than the desktop caps. One thing to note: on main, `.lib-sheet-btns` is used by the flag-off Filter meals sheet (App.js:2204), so on a desktop its Clear / Show footer is now pinned while the sheet scrolls. It is desktop-only, and the same kind of change as the Ask editor's pinned footer.
 
-**Dev 9e1bde4 (one add) also failed View & filter** at 800 and 700:
-- the sheet ran to 804 against a frame ending at 776;
-- its footer `.lib-sheet-btns` (Done / Show N) isn't sticky, so Done sat at y 1014.
+**No change outside src/:** no tools/, migrations/, supabase/, package.json, the lockfile or public/.
 
-**Not opened by the harness:** on-hand review ("Already on hand") and the meals View & filter. Both are .modal sheets covered by the generic rule below.
+**Prod's database is not touched.** There is no migration and no new or changed DB call, and the harness only ever talks to dev (rest.js refuses anything but dev's ref).
 
-## The fix (01839c5, dev first, then exp/one-add)
+## Build and tests on that exact tree (Ask on, one add off)
 
-**One variable.** `--op-frame-h` is the frame's height, calc(100dvh − 48px). It is set ONLY on a desktop: past COLUMN_MIN_WIDTH with `(hover: hover) and (pointer: fine)`, the same test as the item-search frame rule. Every viewport-sized cap now reads `var(--op-frame-h, <its old unit>)`:
-- the Ask editor (100dvh);
-- SheetPanel (calc(100dvh − 24px));
-- View & filter / organize (calc(100dvh − 40px − inset));
-- the meal sheet, New item and More asks (88vh);
-- the place panel (85vh);
-- the welcome and Edit place (94vh);
-- the new member welcome;
-- the no-shop checklist (40vh).
+- **Jest:** 1371/1371 (87 suites).
+- **CI=true build:** compiled successfully as main.10c3ae7e.js.
+- **Bundle markers:** op-frame-h ×14, op-one-add:on ×0 (main has no one-add CSS selectors), op-ask:on ×1.
 
-A phone never gets the variable, so it computes exactly what it did. A sideways phone is past COLUMN_MIN_WIDTH but has no hover, so it is untouched too.
+## sheet-frame on a local build of that tree
 
-**On a desktop only, two more rules:**
-- every `.modal` is its own scroller capped to the frame (minus the overlay's 20 px either side), so the sticky `.modal-actions` is always on screen while the body scrolls;
-- one add's `.lib-sheet-btns` is pinned the same way.
+**Desktop (in the desktop Chrome, media checked first): 42/42.** That covers Edit ask, New ask, View & organize, New meal, the recipe view, Edit meal, Give, the place panel, Edit place, Account and Wrap up, at both 1280×800 and 1280×700.
 
-**Jest:** 1479/1479 with one add off and on. The fix commit includes the two updated source checks (SheetPanel, askRail).
+**Phone: 21/21.** All 20 phone measurement lines are identical to prod's tree (42f89b4, before the fix).
 
-**Phones unchanged: proven.** All 19 phone measurements (every sheet's Close and footer positions) are identical before and after the fix.
+## The full flag-off set on that local build, every walk from a reset
 
-## Harness
+Phone views ran in the usual Chrome and desktop views in the desktop Chrome. Every shop-burst run teed its full log. Nothing was skipped; nothing needed an infra retry.
 
-**local/sheet-frame.js (8914849).** It opens each sheet on a fresh load:
-- in desktop 1280×800, desktop 1280×700 and phone 390×844;
-- on either build: one add uses the Meals feeder; flag off uses Plan's library and Browse's Add.
-
-The desktop rule is that the footer is visible without scrolling. On a phone (unchanged), scrolling to the footer may bring it in. A sheet the walk can't open is a FAIL with the reason.
-
-**Found on the way, and fixed in the harness:** headless Chrome 158.0.8127.37 now ignores CDP's hover/pointer media emulation.
-- **When:** it still worked at 02:25 and stopped by about 02:44 UTC, most likely a Chrome update between runs.
-- **Effect:** every "desktop" page read as pointer-less and hover-less, so the app's desktop rules never applied in a harness run.
-- **The fix (846d6dc, c6e7f54):**
-  - chrome.js takes OP_CHROME_FLAGS;
-  - desktop views run in a second harness Chrome, `OP_PORT=9336 OP_PROFILE=profile-desk OP_CHROME_FLAGS="--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2"` (README);
-  - lib.applyView (every OP_VIEW=desktop walk), sheet-frame.js and picker-frame.js check the media first and FAIL outright in the wrong Chrome;
-  - applyView loads a data: page first, because a blank tab from newPage only picks up the launch flags once it navigates.
-- **Earlier results stand:** OP_VIEW=desktop results from before ~02:30 UTC today ran with working emulation.
-
-**Results after the fix:**
-- local flag-off build of the fixed tree: desktop 42/42, phone 21/21;
-- local one-add build: everything passes (60/60 with the place panel's harness lookup fixed);
-- deployed dev (846d6dc, main.b90074e7.js, op-frame-h ×14): sheet-frame desktop 42/42 and phone 21/21;
-- exp preview (main.e7de7870.js): carries the same op-frame-h rules.
-
-## Full set on deployed dev (846d6dc app), every walk from a reset; desktop views in the desktop Chrome; every shop-burst run teed
-
-**Phone views (the usual Chrome):**
+**Phone views:**
 
 | Walk | Result |
 |---|---|
-| rail-swipe | 10/10 |
-| view-filter | 18/18 |
-| home-card | 16/16 |
-| landscape-tip | 13/13 |
-| search-rank | 17/17 |
-| return-add | 20/20 |
-| meal-auto-add | 31/31 |
-| done-count | 7/7 |
-| week-card | 6/6 |
-| new-meal | 14/14 |
-| meal-sections | 15/15 |
-| rail-rule | 12/12 |
-| results-titles | 9/9 |
-| one-add | 35/35 |
-| toasts | 14/14 |
+| one-list-walk | 77/80 (see below) |
+| picker-frame (phone cases) | 8/8 |
+| cold-shop | 4/4 |
+| idle-tap | 5/5 |
 | wagon | PASS |
 | ask-offline | 31/31 |
 | shop-burst | PASS |
 | Undo-all loop ×10 | PASS, 0 misses |
-| idle-tap | 5/5 |
-| cold-shop | 4/4 |
-| picker-frame (phone cases) | 8/8 |
-| sheet-frame (phone) | 21/21 |
+| offline-walk | 60/60 |
+| qty-burst | 20 bursts, all pass |
+| qty-race | 0 losses in 80 rounds |
+| version-walk | 15/18 (see below) |
+| app-wide | 23/24 (see below) |
+| empty-state | 7/7 |
+| rotation | 105/105 |
+| top-band | 7/19 (see below) |
+| verify-walk | 47/48 (see below) |
+| sheet-frame | 21/21 |
+| see-walk | FAIL, no pass/fail line (see below) |
 
-**Desktop views (the desktop Chrome):**
+**Desktop views:**
 
 | Walk | Result |
 |---|---|
-| rail-desktop | 12/12 |
-| picker-frame (desktop) | 4/4 |
-| sheet-frame (desktop) | 42/42 |
-| wagon | PASS (re-run, after the applyView fix) |
-| ask-offline | 31/31 (re-run) |
-| shop-burst | PASS (re-run) |
-| Undo-all loop ×10 | PASS, 0 misses (re-run) |
+| picker-frame | 4/4 |
+| wagon | PASS |
+| ask-offline | 31/31 |
+| shop-burst | PASS |
+| Undo-all loop ×10 | PASS, 0 misses |
+| sheet-frame | 42/42 |
 
-**FAILs, each explained:**
-- **The four OP_VIEW=desktop walks' first runs** died at the new media check, before the data:-page fix. All passed on re-run (above).
-- **feeder-rail: 15/17 in the usual Chrome.** Its two desktop steps ran without desktop media. It passed 17/17 in the desktop Chrome.
-- **others: 19/20 on dev, twice.** The failing check is the first live arrival: Bananas arrives without "Added by Paige".
-  - Local runs: the pre-fix 9e1bde4 build passed 20/20; the fixed c6e7f54 build passed once and failed once in the same way.
-  - The same check also failed on 310b12c (00:17), before any sheet change.
-  - Today's tally: about 4 failures in 9 runs, across code versions. The other 19 checks pass every time.
-  - **OPEN: an intermittent harness flake in others.js, predating this fix,** most likely its request rewrite missing that read. Not caused by the sheet fix (sizing CSS only).
-- **landscape-tip passed, but its desktop steps are unverified.** It mixes phone and desktop steps without checking media, so its desktop steps aren't verified since the Chrome change, even though it reports a pass. It needs the same guard (follow-up).
-- **one-list-walk was not run:** it tests the flag-off List, which deployed dev no longer shows (see relay bd7aa3e).
+**Every non-pass also happens on prod's own tree.** I built 42f89b4 locally (no hotfix, main.41ddc9ef.js) and ran the same walks from resets:
 
-**Final reset:** PASS on dev.
-
-**Commits:**
-- 01839c5: the fix, on its own;
-- 8914849: sheet-frame.js;
-- 846d6dc: the desktop Chrome;
-- c6e7f54: applyView's blank tab.
-
-**Heads (git ls-remote):**
-
-| Point | dev | exp/one-add | main |
+| Walk | Hotfix build | Prod's tree (42f89b4) | Why |
 |---|---|---|---|
-| Before | 9e1bde4 | 310b12c | 42f89b4 |
-| After the fix push | 846d6dc | 846d6dc | 42f89b4 |
-| Final | c6e7f54 | c6e7f54 | 42f89b4 |
+| one-list-walk | 77/80 | 77/80 | the 3 RUM span checks need a deployed build's RUM token (the walk's known local result) |
+| version-walk | 15/18 | 15/18, same three | two V3 build-tag checks read "dev · local" on a local build; "no Ask Test pill" |
+| app-wide | 23/24 | 23/24, same check ("pill Ask Five, hand-over false") | Ask run not started |
+| see-walk | ERROR `null.click` after filling 22 items | identical error | stale walk |
+| verify-walk | 47/48 | 47/48 | the same set-up precondition (scrollY 260) |
+| top-band | 7/19 | 8/19, 7/19, 8/19 over three runs | header-pixel hashes after rotation; nondeterministic, the same failing set |
 
-main was untouched throughout. Prod stays main.62a9028f.js. The c6e7f54 deployments (dev dpl_Ac3ug5HU…, exp dpl_EduqyCMB…) change harness files only and were building at the time of this report.
+- **Ask-run reach:** see-walk, version-walk and app-wide can't reach an Ask run in the test house's current state. That is the same on prod's tree, so it isn't from the hotfix. Follow-up: these older walks need updating.
+- **Not run, by design:**
+  - ask-off.js and flagoff-extra.js test an Ask-OFF build, and prod has Ask on;
+  - ask-run.js, step.js and ask-desk-repro.js are tools, not walks;
+  - the one-add walks don't apply to prod.
 
-**Still OPEN:**
-- the shop-burst Undo-all miss (blocks one add's prod promotion);
-- the others.js arrival flake;
-- landscape-tip's unverified desktop steps;
-- prod's Edit Ask Save (needs a promotion of 01839c5).
+**Final reset:** PASS (dev test house).
 
-**Stopped.**
+## Rollback target
+
+The current production deployment: dpl_EsjL79W4avnHfgLDhR1Dg8dKivhs (ourprovisions-6szvoeujo-dan-valeyos-projects.vercel.app), main 42f89b4, main.62a9028f.js. It is READY and aliased to ourprovisions.velayo.ai.
+
+## After "go" (planned)
+
+- Push 138f93c to main only. Read dev's head before and after; it must stay c6e7f54.
+- Confirm the production deployment is READY with the new bundle, op-frame-h present and Ask on.
+- Run a signed-out smoke test.
+- Record in the report and in memory that **main = dev's history minus the one-add work, plus this cherry-pick.**
+  - The next tree-identity promotion from dev already contains 01839c5, the same fix.
+  - The tree diff dev → main will then show this hunk as already present, so there is nothing to lose.
+  - If dev ever reverted it, a tree-identity promotion would drop it from prod, so the range check must look for op-frame-h.
+
+**Heads now (git ls-remote):** dev c6e7f54, exp/one-add c6e7f54, main 42f89b4.
+
+**Stopped for Dan's "go".**
