@@ -1,0 +1,45 @@
+{
+  "about": "Every household the harness may touch (SPEC_parallel_testing Phase 2), by name and id — reset-state.js refuses any other before a write. Ids are not secrets; the users' logins live in .env.test.local (gitignored) and Bitwarden only. 'user' is the .env.test.local key (OP_USER_<user>_EMAIL / _PASSWORD; TEST = OP_TEST_*). Filled by local/make-house.js.",
+  "houses": {
+    "Cody Test House": {
+      "user": "TEST",
+      "id": "54787c33-8d1a-4e56-8e12-98932a3224a7"
+    },
+    "Harness A": {
+      "user": "A",
+      "pair": "A2",
+      "id": "bed555d7-a56a-4dcd-a33b-12a1803c6b55"
+    },
+    "Harness B": {
+      "user": "B",
+      "id": "c5efe7a7-35ed-4422-9cb1-e08118bdea34"
+    },
+    "Harness C": {
+      "user": "C",
+      "id": "8a80f811-a0e4-49d6-9720-0c86d042b6fb"
+    },
+    "Harness D": {
+      "user": "D",
+      "id": "83258dab-6875-4c83-bb17-2a78c345a6c0"
+    }
+  },
+  "workers": [
+    {
+      "house": "Harness A",
+      "user": "A",
+      "pair": "A2"
+    },
+    {
+      "house": "Harness B",
+      "user": "B"
+    },
+    {
+      "house": "Harness C",
+      "user": "C"
+    },
+    {
+      "house": "Harness D",
+      "user": "D"
+    }
+  ]
+}

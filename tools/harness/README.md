@@ -48,6 +48,26 @@ A changed file no rule covers, or an App.js / useProvisions.js hunk no line rule
 only an attempt that died before its first check with an infrastructure error (net::ERR_*, a navigation timeout, a
 browser disconnect); a failed check is never retried (`local/retry-probe.js` proves both).
 
+**Four test houses, four workers** (SPEC_parallel_testing Phase 2, 2026-11-30). `houses.json` lists every house the
+harness may touch, by name and id: Cody Test House (the legacy one) and Harness A–D, each owned by its own Clerk dev user
+(harness-a…d; Harness A also has harness-a2, a real second member for `others.js`). Logins: `.env.test.local` at the
+repo root (gitignored; `OP_USER_<A|B|C|D|A2>_EMAIL / _PASSWORD`) and Bitwarden — never printed, logged or screenshotted
+(`signin.js` masks any email in what it logs). `OP_HOUSE` (a name) picks the house; `local/reset-state.js` REFUSES any
+house not in `houses.json`, or a name that resolves to another id, before any write (exit 4), pins the app to the house
+and reads the header back.
+
+```
+node tier.js --full --build one-add --workers 4 --final-reset --run       # the full set on 4 workers, ~12 min
+```
+
+Worker w: house + user from `houses.json`; phone Chrome `:934w` `profile-w<w>`, desktop Chrome `:935w` `profile-desk-w<w>`,
+the pair's Chrome `:936w` `profile-pair-w<w>` (others.js, Harness A only). Each profile signs itself in as its user on
+first use (runwalk → `signin.js` with `OP_USER`). Making a house from scratch, the app's own way:
+`OP_USER=X OP_HOUSE="Harness X" node signin.js` (the first sign-in's welcome names the place), then
+`node local/make-house.js remote` (records the id), `local/mint-invite.js` + `local/join-pair.js` (the pair joins through
+an invite link), `local/seed-house.js` (the standing asks + staples from `house-seed.json`, dumped from Cody Test House
+by `local/dump-seed.js`).
+
 **Desktop views need a desktop Chrome** (2026-11-30): headless Chrome 158 ignores CDP's `hover` / `pointer` media
 emulation, so a page in the usual harness Chrome never matches the app's desktop rules (`(hover: hover) and (pointer:
 fine)`) whatever viewport it has. Run desktop views in a second harness Chrome started with Blink's own settings —

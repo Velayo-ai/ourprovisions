@@ -40,7 +40,10 @@ const G = `Auto Gee ${tag}`;
 const H = `Auto Aitch ${tag}`;
 const F = `Auto Allset ${tag}`;
 const nav = require("../oneadd-nav.js");
-const SHOTS = require("path").join(__dirname, "..", "..", "..", "qa", "one-add");
+// Screenshots go to the harness's own out/ (gitignored). They used to go to the repo's qa/one-add/, which left 9
+// untracked PNGs in the working tree and made the walk die when that folder wasn't there (2026-11-30).
+const SHOTS = require("path").join(lib.OUT, "one-add");
+require("fs").mkdirSync(SHOTS, { recursive: true });
 
 (async () => {
   const b = await connect(); const p = await firstPage(b);

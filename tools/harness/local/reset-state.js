@@ -18,11 +18,17 @@ const lib = require("../lib.js");
 const { restFor } = require("./rest.js");
 const REMOTE = process.argv[2] === "remote";
 const BASE = REMOTE ? lib.DEV_URL : require("./use-local.js").LOCAL_URL;
-const HOUSE = process.env.OP_HOUSE || "Cody Test House";
+const houses = require("../houses.js");
+const HOUSE = process.env.OP_HOUSE || houses.DEFAULT;
+// REFUSE TO STRAY (SPEC_parallel_testing Phase 2.2): only a house in houses.json, by name AND id, is ever reset; any other
+// OP_HOUSE is refused here, before a browser is even attached, and a name that resolves to another id is refused below
+// before any write. Exit 4, "reset: REFUSED …".
+const ALLOWED = houses.current();
 const STANDING_ASKS = (process.env.OP_STANDING_ASKS || "Test,Wagon,Kid,Five").split(",");
 const { sleep, log, connect, firstPage } = lib;
 
 (async () => {
+  if (!ALLOWED || !ALLOWED.id) { log(`reset: REFUSED  OP_HOUSE "${HOUSE}" is not a harness house (houses.json lists ${Object.keys(houses.load().houses).join(", ")}) — nothing touched`); process.exitCode = 4; return; }
   const b = await connect();
   const p = await firstPage(b);
   // Leave on a fresh blank tab with the app's tab CLOSED. Navigating it to about:blank left the app's blob workers
@@ -45,8 +51,9 @@ const { sleep, log, connect, firstPage } = lib;
   if (!(await p.evaluate(() => !!window.Clerk.user))) { log("reset: FAIL  SIGNED OUT — the harness browser has no Clerk session at this origin (node signin.js)"); await leave(3); return; }
   const clerkId = await p.evaluate(() => window.Clerk.user.id);
   const { rest, rpc } = restFor(p);
-  const HH = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`))[0]?.id;
-  if (!HH) throw new Error(`no ${HOUSE}`);
+  const found = await rest("GET", `households?select=id&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`);
+  const HH = found.length === 1 ? found[0].id : null;
+  if (HH !== ALLOWED.id) { log(`reset: REFUSED  "${HOUSE}" as this account sees it is ${found.map((x) => x.id.slice(0, 8)).join(",") || "nothing"}, not houses.json's ${ALLOWED.id.slice(0, 8)}… — nothing touched`); await leave(4); return; }
   const me = (await rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerkId)}`).catch(() => []))[0]?.id || null;
   const errs = [];
   const DRY = !!process.env.OP_RESET_DRY;
@@ -82,6 +89,13 @@ const { sleep, log, connect, firstPage } = lib;
   // 5. asks
   const asks = () => rest("GET", `asks?select=id,label&household_id=eq.${HH}&deleted_at=is.null`);
   for (const a of (await asks()).filter((a) => !STANDING_ASKS.includes(a.label))) await tryIt("delete ask", () => rest("PATCH", `asks?id=eq.${a.id}&household_id=eq.${HH}&deleted_at=is.null`, { deleted_at: now(), updated_at: now() }, "return=minimal"));
+  // the app's place: pinned to this house (the app's own remembered key, src/lib/rememberedHousehold.js), then the
+  // header read back after a fresh load — the walk that follows starts in THIS house (Phase 2.4's isolation check)
+  await p.evaluate(([k, v]) => localStorage.setItem(k, v), [`activeHouseholdId:${clerkId}`, HH]);
+  await p.goto(`${BASE}?rs=${Date.now()}#/home`, { waitUntil: "networkidle2" });
+  let shown = null;
+  for (let i = 0; i < 30 && !shown; i++) { shown = await p.evaluate(() => document.querySelector('button[aria-label="Manage place"]')?.innerText.trim() || null).catch(() => null); if (!shown) await sleep(500); }
+  const houseOk = !!shown && shown.toLowerCase() === HOUSE.toLowerCase();
   // 6. this origin's storage
   const storage = await p.evaluate((wkey) => {
     const gone = [];
@@ -96,8 +110,8 @@ const { sleep, log, connect, firstPage } = lib;
     staples: (await rest("GET", `household_staples?select=catalog_item_id&household_id=eq.${HH}`).catch(() => [])).length };
   const extraAsks = got.asks.filter((l) => !STANDING_ASKS.includes(l));
   const okStore = storage.left.length === 1 && /^op_list_welcome_seen:/.test(storage.left[0]);
-  const ok = !got.trips && !got.rows && !got.meals && !got.placements && !got.customs && !got.hidden && !extraAsks.length && okStore && !errs.length;
-  log(`reset: ${ok ? "PASS" : "FAIL"}  ${HOUSE} at ${new URL(BASE).host} — open trips ${got.trips} · list rows ${got.rows} · meals ${got.meals} · open placements ${got.placements} · custom items ${got.customs} · hidden ${got.hidden} · asks ${JSON.stringify(got.asks)} · staples ${got.staples} (kept) · storage cleared ${JSON.stringify(storage.gone)}${errs.length ? ` · errors ${JSON.stringify(errs)}` : ""}`);
+  const ok = houseOk && !got.trips && !got.rows && !got.meals && !got.placements && !got.customs && !got.hidden && !extraAsks.length && okStore && !errs.length;
+  log(`reset: ${ok ? "PASS" : "FAIL"}  ${HOUSE} ${HH.slice(0, 8)}… at ${new URL(BASE).host} — the app shows ${JSON.stringify(shown)}${houseOk ? " ✓" : " ✗"} · open trips ${got.trips} · list rows ${got.rows} · meals ${got.meals} · open placements ${got.placements} · custom items ${got.customs} · hidden ${got.hidden} · asks ${JSON.stringify(got.asks)} · staples ${got.staples} (kept) · storage cleared ${JSON.stringify(storage.gone)}${errs.length ? ` · errors ${JSON.stringify(errs)}` : ""}`);
   // Off the app, so nothing of this document's memory (React state, timers) outlives the cleared storage.
   await leave(ok ? 0 : 1);
 })().catch((e) => { log(`reset: FAIL  ${e.message.split("\n")[0]}`); process.exitCode = 1; });
