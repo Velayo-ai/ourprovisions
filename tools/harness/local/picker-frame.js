@@ -17,7 +17,7 @@ async function openPicker(p) {
   await p.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(2000);
   if (await p.$(".list-welcome-ok")) { await p.evaluate(() => document.querySelector(".list-welcome-ok").click()); await sleep(600); }
   await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal")).click());
-  await p.waitForSelector(".item-picker.open", { visible: true, timeout: 10000 }); await sleep(500);
+  await lib.waitSel(p, ".item-picker.open", { visible: true }); await sleep(500);
 }
 const read = (p) => p.evaluate(() => {
   const v = document.querySelector(".item-picker.open"), f = document.querySelector(".phone-frame");

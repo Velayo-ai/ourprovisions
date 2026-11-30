@@ -1,0 +1,192 @@
+{
+  "about": "Speed baselines per wait (ms), each walk run alone (node tier.js --baseline). lib.js prints SLOW when a run's wait exceeds 2× its baseline and is at least 500 ms over it — a note, never a FAIL. Keyed by '<target> <build>' then '<walk>:<view>'. Re-measure after editing a walk (a poll wait is named by its line).",
+  "sets": {
+    "remote one-add": {
+      "walks": {
+        "wagon:phone": {
+          ".item-picker.open": 12,
+          ".ask-finale": 352
+        },
+        "wagon:desktop": {
+          ".item-picker.open": 15,
+          ".ask-finale": 346
+        },
+        "feeder-rail:desktop": {
+          ".item-picker.open": 7,
+          ".meals-feeder.open": 10
+        },
+        "home-card:phone": {
+          ".item-picker.open": 21
+        },
+        "idle-tap:phone": {
+          ".item-picker.open": 25,
+          ".meals-feeder.open": 5,
+          ".rv-edit": 7
+        },
+        "meal-auto-add:phone": {
+          ".meals-feeder.open": 13,
+          ".item-picker.open": 6,
+          ".item-picker .item-search-field input": 6,
+          "L249 toast ^Added": 481,
+          "L268 toast ^Added": 1108,
+          "L290 toast ^We already have": 627,
+          ".rv-edit": 9
+        },
+        "meal-sections:phone": {
+          ".meals-feeder.open": 29
+        },
+        "new-meal:phone": {
+          ".meals-feeder.open": 12,
+          ".rv-edit": 9
+        },
+        "others:phone": {
+          ".item-picker.open": 17,
+          "L193": 3,
+          "L200": 2,
+          "L209": 7,
+          "L218": 10,
+          "L220": 315,
+          "L239": 320,
+          "L248": 3
+        },
+        "picker-frame:phone": {
+          ".item-picker.open": 14
+        },
+        "picker-frame:desktop": {
+          ".item-picker.open": 19
+        },
+        "rail-desktop:desktop": {
+          ".item-picker.open": 14,
+          ".meals-feeder.open": 6
+        },
+        "rail-rule:phone": {
+          ".item-picker.open": 14,
+          ".meals-feeder.open": 9
+        },
+        "rail-swipe:phone": {
+          ".item-picker.open": 13,
+          ".meals-feeder.open": 5
+        },
+        "search-rank:phone": {
+          ".item-picker.open": 13,
+          ".meals-feeder.open": 7,
+          ".rv-edit": 7
+        },
+        "sheet-frame:phone": {
+          ".meals-feeder.open": 13,
+          ".rv-edit": 9,
+          ".item-picker.open": 8
+        },
+        "sheet-frame:desktop": {
+          ".meals-feeder.open": 11,
+          ".rv-edit": 12,
+          ".item-picker.open": 7
+        },
+        "view-filter:phone": {
+          ".item-picker.open": 14,
+          ".meals-feeder.open": 8
+        },
+        "week-card:phone": {
+          ".meals-feeder.open": 28,
+          ".rv-edit": 7
+        },
+        "ask-offline:phone": {
+          ".item-picker.open": 13,
+          "L201": 641,
+          "L377": 625
+        },
+        "ask-offline:desktop": {
+          ".item-picker.open": 14,
+          "L201": 641,
+          "L377": 627
+        },
+        "toasts:phone": {
+          ".item-picker.open": 9
+        },
+        "done-count:phone": {
+          ".item-picker.open": 14
+        },
+        "return-add:phone": {
+          ".item-picker.open": 8
+        },
+        "results-titles:phone": {
+          ".item-picker.open": 10
+        }
+      },
+      "measured": "2026-11-30 16:25 UTC",
+      "sha": "5a0af49",
+      "url": "https://ourprovisions-git-exp-one-add-dan-valeyos-projects.vercel.app/"
+    },
+    "local flag-off": {
+      "walks": {
+        "wagon:phone": {
+          ".ask-finale": 337
+        },
+        "wagon:desktop": {
+          ".ask-finale": 345
+        },
+        "ask-offline:phone": {
+          "L201": 641,
+          "L377": 628
+        },
+        "ask-offline:desktop": {
+          "L201": 637,
+          "L377": 625
+        },
+        "picker-frame:phone": {
+          ".item-picker.open": 13
+        },
+        "picker-frame:desktop": {
+          ".item-picker.open": 12
+        },
+        "sheet-frame:phone": {
+          ".rv-edit": 9
+        },
+        "sheet-frame:desktop": {
+          ".rv-edit": 10
+        },
+        "idle-tap:phone": {
+          ".item-picker.open": 6
+        },
+        "offline-walk:phone": {
+          "L251": 70,
+          "L341": 330,
+          "L370": 2,
+          "L429": 6,
+          "L472": 1695
+        },
+        "one-list-walk:phone": {
+          "L270": 145,
+          "L280": 197,
+          "L290": 84,
+          "L300": 138,
+          "L303": 66,
+          "L321": 93,
+          "L339": 1219,
+          "L341": 63,
+          "L344": 100,
+          ".helm.compact .helm-plus": 9,
+          "L378": 414,
+          "L391": 634,
+          "L394": 2,
+          "L406": 171,
+          "L496": 156,
+          "L506": 7
+        },
+        "version-walk:phone": {
+          "L50 notice shows": 6,
+          "L55 notice hides": 1,
+          "L59 notice shows": 6,
+          "L61 notice hides": 1,
+          "L86 notice shows": 4,
+          "L88 notice hides": 269,
+          "L90 notice shows": 258,
+          "L95 notice hides": 259,
+          "L112 notice shows": 263
+        }
+      },
+      "measured": "2026-11-30 15:23 UTC",
+      "sha": "5a0af49"
+    }
+  }
+}

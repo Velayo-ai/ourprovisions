@@ -50,7 +50,7 @@ const said = (p) => p.evaluate(() => {
   const bc = await b.target().createCDPSession();
   for (let i = 0; i < 3; i++) {
     const { targetId } = await bc.send("Target.createTarget", { url: "about:blank", newWindow: true });
-    const t = await b.waitForTarget((x) => x._targetId === targetId, { timeout: 10000 });
+    const t = await b.waitForTarget((x) => x._targetId === targetId, { timeout: lib.FUNC_MS });
     const p = await t.page();
     await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     tabs.push(p);
@@ -160,11 +160,11 @@ const said = (p) => p.evaluate(() => {
         const on = await B.evaluate((name) => { const c = [...document.querySelectorAll(".board-card")].find((e) => e.querySelector(".board-card-title")?.textContent.trim() === name); c?.querySelector(".board-more")?.click(); return !!c; }, MEAL);
         if (on) { await sleep(400); await B.evaluate(() => [...document.querySelectorAll(".board-menu button")].find((e) => /^Remove/.test(e.textContent.trim()))?.click()); await sleep(2500); }
         if (!(await B.$(".meals-feeder.open"))) await B.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-        await B.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(600);
+        await lib.waitSel(B, ".meals-feeder.open", { visible: true }); await sleep(600);
         await B.evaluate(() => { const i = document.querySelector(".meals-feeder .item-search-field input"); i.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ""); i.dispatchEvent(new Event("input", { bubbles: true })); });
         await B.type(".meals-feeder .item-search-field input", MEAL, { delay: 10 }); await sleep(500);
         await B.evaluate((name) => [...document.querySelectorAll(".meals-feeder .lib-gcard, .meals-feeder .lib-row")].find((e) => (e.querySelector(".lib-gname, .lib-rname")?.textContent || "") === name)?.querySelector(".lib-gbody, .lib-rbody")?.click(), MEAL);
-        await B.waitForSelector(".rv-edit", { visible: true, timeout: 10000 }); await B.evaluate(() => document.querySelector(".rv-edit").click()); await sleep(900);
+        await lib.waitSel(B, ".rv-edit", { visible: true }); await B.evaluate(() => document.querySelector(".rv-edit").click()); await sleep(900);
         await B.evaluate(() => [...document.querySelectorAll(".modal button")].find((e) => /^Delete meal$/.test(e.textContent.trim()))?.click()); await sleep(400);
         await B.evaluate(() => [...document.querySelectorAll(".modal button")].find((e) => /Yes, delete meal/.test(e.textContent))?.click()); await sleep(2500);
       } catch (e) { log(`tidy meal: ${e.message}`); await B.screenshot({ path: require("path").join(lib.OUT, "idle-tidy.png") }).catch(() => {}); }

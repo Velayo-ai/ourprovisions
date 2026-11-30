@@ -20,7 +20,7 @@ const { log, sleep, connect, firstPage } = lib;
 const ROUNDS = Number(process.env.OP_RACE_ROUNDS || 20);
 const LEGACY = process.argv.includes("--legacy");
 const ITEM = process.env.OP_RACE_ITEM || "Carrots";
-const HOUSE = process.env.OP_RACE_HOUSE || "Cody Test House";
+const HOUSE = process.env.OP_RACE_HOUSE || process.env.OP_WALK_HOUSE || "Cody Test House";
 const LABEL = "Race";
 
 // Dev's URL and anon key from the repo's .env.local (dev); never printed.

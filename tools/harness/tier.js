@@ -1,36 +1,71 @@
-// tier.js — which walks a push runs, and (with --run) runs them (SPEC_parallel_testing Phase 1, 2026-11-30).
-//   node tier.js --base <rev> --head <rev> [--build one-add|flag-off] [--full] [--target remote|local]
-//                [--base-url <preview url>] [--run] [--out report.md] [--only walk,walk] [--workers N] [--final-reset]
-// --workers N (Phase 2): N workers at once, each its own house + user from houses.json (worker w: phone Chrome :934w
-// profile-w<w>, desktop Chrome :935w profile-desk-w<w>, the pair's :936w profile-pair-w<w>); longest walks first; others
-// only on the worker whose house has a pair. --final-reset: a reset (the same refuse-to-stray guard) on every worker's
-// house at the end, in the report.
-// Per push = smoke + mapped (walkmap.json); --full (promotions, "full set") = every walk of the build, both views.
-// A changed file no rule covers, or a hunk of App.js / useProvisions.js no line rule matches → the full set.
-// Each walk runs through runwalk.sh from its own reset (OP_RESET), phone views in the usual harness Chrome, desktop views
-// (and desktop-only walks) in the desktop Chrome; runwalk does the one labelled infra retry. The report says which tier
-// ran, why each walk was chosen, and each walk's result, retry note and time.
+// tier.js — what a push runs, and (with --run) runs it (SPEC_parallel_testing; policy 2026-11-30, Dan).
+//
+// THE POLICY (walkmap.json "policy"): every push that changes src/, migrations/, supabase/, public/, the package files,
+// the Vercel config or tools/harness/ runs Jest + THE FULL SET (every walk of the build, both views, on 4 workers).
+// A push of docs and tests only runs Jest only. A file the policy doesn't name → the full set (fail safe).
+// When several pushes land close together, ONE run tests the newest head (--branch: from the last head tested), and
+// the report lists every sha it covers.
+//
+//   node tier.js --branch <b> [--build one-add|flag-off] [--base-url <preview>] --run        newest head of origin/<b>,
+//                                                                                             from the last head tested
+//   node tier.js --base <rev> --head <rev> [--build …] [--target remote|local] [--run] [--out report.md]
+//   node tier.js --full [--build …] --run                    the full set, no diff (a promotion, the nightly run)
+//   node tier.js --tier --base <rev> --head <rev> --run      MANUAL ONLY: the old per-push tier (smoke + mapped)
+//   node tier.js --baseline --only wagon,… [--repeat 3] --run  speed baselines, each walk alone (timings-baseline.json)
+// Options: --workers N (default: 4 for the full set, 1 otherwise; worker w = houses.json's house + user, phone Chrome
+// :934w profile-w<w>, desktop Chrome :935w profile-desk-w<w>, the pair's :936w profile-pair-w<w>) · --no-final-reset
+// (default: a reset per house at the end of a pooled run, the same refuse-to-stray guard) · --no-jest · --only a,b ·
+// --settle <s> (with --branch: wait until origin/<b> stops moving for s seconds before testing its head).
+// Each walk runs through runwalk.sh from its own house's reset; runwalk does the one labelled infra retry and carries
+// SLOW notes (speed, never a FAIL: lib.js) into the report.
 const fs = require("fs");
 const path = require("path");
-const { execFileSync, spawnSync } = require("child_process");
+const { execFileSync, spawnSync, spawn } = require("child_process");
 
 const HERE = __dirname;
 const ROOT = path.join(HERE, "..", "..");
 const MAP = JSON.parse(fs.readFileSync(path.join(HERE, "walkmap.json"), "utf8"));
-const DESK_ENV = { OP_PORT: "9336", OP_PROFILE: "profile-desk", OP_CHROME_FLAGS: "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2" };
+const DESK_FLAGS = "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
+const BASELINE_FILE = path.join(HERE, "timings-baseline.json");
+const TESTED_FILE = path.join(HERE, "out", "tier", "tested.json");
 
 const args = process.argv.slice(2);
 const opt = (k, d = null) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const flag = (k) => args.includes(k);
-const base = opt("--base"), head = opt("--head", "HEAD");
+const git = (...a) => execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 }).trim();
+const sh = (s) => { try { return git("rev-parse", "--short", s); } catch (e) { return s; } };
+const sleepS = (s) => spawnSync("bash", ["-c", `sleep ${Number(s)}`]);
+
+const branch = opt("--branch");
+let base = opt("--base"), head = opt("--head", branch ? null : "HEAD");
 const build = opt("--build", "one-add");
 const target = opt("--target", "remote");
 const baseUrl = opt("--base-url");
 const out = opt("--out");
 const only = opt("--only") ? new Set(opt("--only").split(",")) : null;
+const BASELINE = flag("--baseline");
+const MANUAL_TIER = flag("--tier");
 if (!MAP.full[build]) { console.error(`unknown build ${build}`); process.exit(2); }
+const TIMING_SET = `${target} ${build}`;
 
-// ── glob → RegExp (** any depth, * within a segment) ──
+// ── --branch: the newest head, from the last head tested (several close pushes → one run) ──
+const tested = (() => { try { return JSON.parse(fs.readFileSync(TESTED_FILE, "utf8")); } catch (e) { return {}; } })();
+if (branch) {
+  git("fetch", "-q", "origin", branch);
+  head = git("rev-parse", `origin/${branch}`);
+  const settle = Number(opt("--settle", 0));
+  for (let i = 0; settle && i < 6; i++) {
+    sleepS(settle); git("fetch", "-q", "origin", branch);
+    const now = git("rev-parse", `origin/${branch}`);
+    if (now === head) break;
+    console.log(`origin/${branch} moved ${sh(head)} → ${sh(now)} while settling; waiting again`); head = now;
+  }
+  if (!base) base = tested[`${branch} · ${build} · ${target}`]?.head || null;
+  if (!base) { console.error(`--branch ${branch}: no head tested yet for ${build} · ${target} — give --base the last head you tested`); process.exit(2); }
+}
+const covers = base && head ? git("log", "--format=%h %s", `${base}..${head}`).split("\n").filter(Boolean) : [];
+
+// ── glob → RegExp (** any depth, * within a segment); a glob with no "/" also matches the basename ──
 const esc = (s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
 const globRe = (g) => new RegExp("^" + g.split("**/").map((part) => part.split("**").map((p) => p.split("*").map(esc).join("[^/]*")).join(".*")).join("(?:.*/)?") + "$");
 const matches = (file, globs) => globs.some((g) => globRe(g).test(file) || (!g.includes("/") && globRe(g).test(path.basename(file))));
@@ -50,115 +85,138 @@ const expand = (refs) => {
   return outRefs;
 };
 
-// ── what changed ──
+const files = base ? git("diff", "--name-only", `${base}..${head}`).split("\n").filter(Boolean) : [];
 const plan = new Map();   // ref → Set(reasons)
 const add = (refs, why) => { for (const r of expand(refs)) { if (!plan.has(r)) plan.set(r, new Set()); plan.get(r).add(why); } };
-let full = flag("--full") ? ["requested (--full: a promotion or \"full set\")"] : [];
-let files = [];
-if (base) {
-  files = execFileSync("git", ["diff", "--name-only", `${base}..${head}`], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
-}
-const walkCmds = new Map(Object.entries(MAP.walks).map(([id, w]) => [`tools/harness/${w.cmd}`, id]));
 const fileNotes = [];
-for (const f of files) {
-  let covered = false;
-  // tests only: Jest covers them — no other rule applies (src/lib/askRail.test.js is not Ask code)
-  if (/\.test\.js$/.test(f)) { fileNotes.push(`${f}: tests only (Jest covers them) — no walk`); continue; }
-  if (MAP.lineRules.files.includes(f)) {
-    // per hunk: its +/- lines with 6 lines of context (a one-line change rarely names its own area) against the line rules
-    const diff = execFileSync("git", ["diff", "-U6", `${base}..${head}`, "--", f], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
-    const hunks = diff.split(/^@@/m).slice(1).map((h) => {
-      const body = h.split("\n").slice(1);
-      return { at: (h.match(/\+(\d+)/) || [])[1], text: body.join("\n"), changed: body.filter((l) => /^[+-]/.test(l)).map((l) => l.slice(1)) };
-    });
-    for (const h of hunks) {
-      // imports only: covered by the hunks that use what they import
-      if (h.changed.length && h.changed.every((l) => /^\s*(import\b|$)|^\s*\} from ['"]/.test(l) || /^\s*[A-Za-z_$][\w$]*,\s*$/.test(l))) { fileNotes.push(`${f}:${h.at} imports only`); continue; }
-      // the changed lines decide; their context only when the changed lines name no area
-      let hit = MAP.lineRules.rules.filter((r) => new RegExp(r.lines).test(h.changed.join("\n")));
-      let via = "";
-      if (!hit.length) { hit = MAP.lineRules.rules.filter((r) => new RegExp(r.lines).test(h.text)); via = " (by its context)"; }
-      if (!hit.length) { full.push(`${f}:${h.at} — a hunk no line rule matches`); continue; }
-      for (const r of hit) add(r.walks, `${f}:${h.at} → ${r.why}${via}`);
-    }
-    fileNotes.push(`${f}: ${hunks.length} hunk(s) by line rules`);
-    covered = true;
-  }
-  for (const r of MAP.rules) {
-    if (!matches(f, r.files)) continue;
-    if (r.walks === "FULL") { full.push(`${f} — ${r.why}`); covered = true; continue; }
-    if (r.walks === "SELF") { if (walkCmds.has(f)) { add([walkCmds.get(f)], `${f} — ${r.why}`); covered = true; } continue; }
-    if (Array.isArray(r.walks) && r.walks.length === 0) { fileNotes.push(`${f}: ${r.why} — no walk`); covered = true; continue; }
-    add(r.walks, `${f} — ${r.why}`); covered = true;
-  }
-  for (const s of MAP.smokeIf) if (matches(f, s.files)) add(s.walks, `${f} — ${s.why} (smoke)`);
-  if (!covered && !MAP.lineRules.files.includes(f)) full.push(`${f} — not in walkmap.json (fail safe; map it this round)`);
-}
-// smokeIf by lines (App.js / useProvisions.js)
-if (base) for (const f of files.filter((x) => MAP.lineRules.files.includes(x))) {
-  const d = execFileSync("git", ["diff", "-U0", `${base}..${head}`, "--", f], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 }).split("\n").filter((l) => /^[+-][^+-]/.test(l)).join("\n");
-  for (const s of MAP.smokeIf) if (s.lines && new RegExp(s.lines).test(d)) add(s.walks, `${f} — ${s.why} (smoke)`);
-}
+let tier, why = [];
 
-let tier;
-if (full.length) {
-  tier = "FULL SET";
-  plan.clear();
-  add(MAP.full[build], "the full set");
+if (BASELINE) {
+  tier = "BASELINE (each walk alone)";
+  add(only ? [...only] : MAP.full[build], "speed baseline");
+} else if (MANUAL_TIER) {
+  // ── the manual per-push tier (Phase 1): smoke + the walks walkmap.json maps to the diff ──
+  let full = flag("--full") ? ["requested (--full)"] : [];
+  const walkCmds = new Map(Object.entries(MAP.walks).map(([id, w]) => [`tools/harness/${w.cmd}`, id]));
+  for (const f of files) {
+    let covered = false;
+    if (/\.test\.js$/.test(f)) { fileNotes.push(`${f}: tests only (Jest covers them) — no walk`); continue; }
+    if (MAP.lineRules.files.includes(f)) {
+      const diff = git("diff", "-U6", `${base}..${head}`, "--", f);
+      const hunks = diff.split(/^@@/m).slice(1).map((h) => {
+        const body = h.split("\n").slice(1);
+        return { at: (h.match(/\+(\d+)/) || [])[1], text: body.join("\n"), changed: body.filter((l) => /^[+-]/.test(l)).map((l) => l.slice(1)) };
+      });
+      for (const h of hunks) {
+        if (h.changed.length && h.changed.every((l) => /^\s*(import\b|$)|^\s*\} from ['"]/.test(l) || /^\s*[A-Za-z_$][\w$]*,\s*$/.test(l))) { fileNotes.push(`${f}:${h.at} imports only`); continue; }
+        let hit = MAP.lineRules.rules.filter((r) => new RegExp(r.lines).test(h.changed.join("\n")));
+        let via = "";
+        if (!hit.length) { hit = MAP.lineRules.rules.filter((r) => new RegExp(r.lines).test(h.text)); via = " (by its context)"; }
+        if (!hit.length) { full.push(`${f}:${h.at} — a hunk no line rule matches`); continue; }
+        for (const r of hit) add(r.walks, `${f}:${h.at} → ${r.why}${via}`);
+      }
+      fileNotes.push(`${f}: ${hunks.length} hunk(s) by line rules`);
+      covered = true;
+    }
+    for (const r of MAP.rules) {
+      if (!matches(f, r.files)) continue;
+      if (r.walks === "FULL") { full.push(`${f} — ${r.why}`); covered = true; continue; }
+      if (r.walks === "SELF") { if (walkCmds.has(f)) { add([walkCmds.get(f)], `${f} — ${r.why}`); covered = true; } continue; }
+      if (Array.isArray(r.walks) && r.walks.length === 0) { fileNotes.push(`${f}: ${r.why} — no walk`); covered = true; continue; }
+      add(r.walks, `${f} — ${r.why}`); covered = true;
+    }
+    for (const s of MAP.smokeIf) if (s.files && matches(f, s.files)) add(s.walks, `${f} — ${s.why} (smoke)`);
+    if (!covered && !MAP.lineRules.files.includes(f)) full.push(`${f} — not in walkmap.json (fail safe; map it this round)`);
+  }
+  for (const f of files.filter((x) => MAP.lineRules.files.includes(x))) {
+    const d = git("diff", "-U0", `${base}..${head}`, "--", f).split("\n").filter((l) => /^[+-][^+-]/.test(l)).join("\n");
+    for (const s of MAP.smokeIf) if (s.lines && new RegExp(s.lines).test(d)) add(s.walks, `${f} — ${s.why} (smoke)`);
+  }
+  if (full.length) { tier = "FULL SET (manual --tier escalated)"; why = full; plan.clear(); add(MAP.full[build], "the full set"); }
+  else {
+    tier = "SMOKE + MAPPED (manual --tier)";
+    const mapped = new Map(plan); plan.clear();
+    add(MAP.smoke[build], "smoke");
+    for (const [r, w] of mapped) { if (!plan.has(r)) plan.set(r, new Set()); w.forEach((x) => plan.get(r).add(x)); }
+  }
 } else {
-  tier = "SMOKE + MAPPED";
-  const mapped = new Map(plan);
-  plan.clear();
-  add(MAP.smoke[build], "smoke");
-  for (const [r, why] of mapped) { if (!plan.has(r)) plan.set(r, new Set()); why.forEach((w) => plan.get(r).add(w)); }
+  // ── THE POLICY ──
+  const P = MAP.policy;
+  const kind = (f) => matches(f, P.tests) ? "tests" : matches(f, P.full) ? "full" : matches(f, P.docs) ? "docs" : "unmapped";
+  const byKind = { tests: [], full: [], docs: [], unmapped: [] };
+  for (const f of files) byKind[kind(f)].push(f);
+  if (flag("--full") || !base) { tier = "FULL SET"; why = [flag("--full") ? "requested (--full: a promotion, the nightly run or \"full set\")" : "no diff given"]; }
+  else if (byKind.full.length || byKind.unmapped.length) {
+    tier = "FULL SET";
+    if (byKind.full.length) why.push(`code / config / harness changed: ${byKind.full.join(", ")}`);
+    if (byKind.unmapped.length) why.push(`not named by the policy (fail safe — name it in walkmap.json's policy): ${byKind.unmapped.join(", ")}`);
+  } else { tier = "JEST ONLY"; why = [`docs and tests only: ${[...byKind.docs, ...byKind.tests].join(", ") || "(no files)"}`]; }
+  if (tier === "FULL SET") add(MAP.full[build], "the full set");
 }
-// the retry probe rides along when harness core changed (it needs no browser and takes a second)
-const entries = [...plan.entries()].filter(([r]) => !only || only.has(r.split(":")[0]) || only.has(r));
+const runJest = !flag("--no-jest") && !BASELINE && (tier === "FULL SET" || tier === "JEST ONLY");
+const WORKERS = Number(opt("--workers", BASELINE ? 1 : /^FULL SET/.test(tier) ? 4 : 1));
+const entries = [...plan.entries()].filter(([r]) => !only || BASELINE || only.has(r.split(":")[0]) || only.has(r));
 
 // ── the plan ──
 const lines = [];
-lines.push(`**Tier: ${tier}** · build ${build} · target ${target}${baseUrl ? ` (${baseUrl})` : ""} · ${base ? `${base}..${head}` : "no diff"}`);
-if (full.length) lines.push(`Why the full set: ${full.join("; ")}`);
-if (files.length) lines.push(`Changed files (${files.length}): ${files.join(", ")}`);
+lines.push(`**Tier: ${tier}** · build ${build} · target ${target}${baseUrl ? ` (${baseUrl})` : ""} · ${base ? `${sh(base)}..${sh(head)}` : "no diff"}${entries.length ? ` · ${WORKERS} worker${WORKERS > 1 ? "s" : ""}` : ""}${runJest ? " · Jest" : ""}`);
+if (why.length) lines.push(`Why: ${why.join("; ")}`);
+if (covers.length) lines.push(`Covers ${covers.length} commit${covers.length > 1 ? "s" : ""} (${branch ? `origin/${branch}, ` : ""}${sh(base)}..${sh(head)}): ${covers.map((c) => c.split(" ")[0]).join(", ")}`);
+if (MANUAL_TIER && files.length) lines.push(`Changed files (${files.length}): ${files.join(", ")}`);
 if (fileNotes.length) lines.push(`Notes: ${fileNotes.join("; ")}`);
-lines.push("");
-lines.push("| # | walk | view | Chrome | why chosen |", "|---|---|---|---|---|");
-entries.forEach(([r, why], i) => {
-  const [id, view] = r.split(":"); const w = MAP.walks[id];
-  const desk = view === "desktop" || w.chrome === "desk";
-  lines.push(`| ${i + 1} | ${id} | ${view || "—"} | ${desk ? "desktop" : "usual"} | ${[...why].join("<br>")} |`);
-});
+if (entries.length) {
+  lines.push("", "| # | walk | view | Chrome | why chosen |", "|---|---|---|---|---|");
+  entries.forEach(([r, w], i) => {
+    const [id, view] = r.split(":"); const wk = MAP.walks[id];
+    lines.push(`| ${i + 1} | ${id} | ${view || "—"} | ${view === "desktop" || wk.chrome === "desk" ? "desktop" : "usual"} | ${[...w].join("<br>")} |`);
+  });
+}
 console.log(lines.join("\n"));
 if (!flag("--run")) process.exit(0);
 
-// ── run ──
-// One job per walk-view (and variant). Serial: in the usual harness Chrome / the desktop Chrome, on OP_HOUSE (default
-// Cody Test House). --workers N (Phase 2): N workers at once, each its own house + user (houses.json), its own phone
-// Chrome and desktop Chrome (and the pair's, for others); a queue, longest first; others only on a worker with a pair.
-const { spawn } = require("child_process");
+// ── Jest: the build's flag off and on (one-add: Ask on, one add off | on; flag-off: Ask off | on) ──
+function jest() {
+  const at = git("rev-parse", "HEAD");
+  const want = head ? git("rev-parse", head) : at;
+  const modes = build === "one-add"
+    ? [["one add off", { REACT_APP_FEATURE_ASK: "on" }], ["one add on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }]]
+    : [["Ask off", {}], ["Ask on", { REACT_APP_FEATURE_ASK: "on" }]];
+  const res = [];
+  for (const [name, flags] of modes) {
+    const env = { ...process.env, CI: "true", ...flags };
+    if (!flags.REACT_APP_FEATURE_ASK) delete env.REACT_APP_FEATURE_ASK;
+    if (!flags.REACT_APP_FEATURE_ONE_ADD) delete env.REACT_APP_FEATURE_ONE_ADD;
+    const t = Date.now();
+    const r = spawnSync("npx", ["react-scripts", "test", "--watchAll=false"], { cwd: ROOT, env, encoding: "utf8", shell: true, maxBuffer: 64 << 20 });
+    const txt = (r.stdout || "") + (r.stderr || "");
+    const suites = (txt.match(/Test Suites:.*$/m) || ["Test Suites: ?"])[0], tests = (txt.match(/Tests:.*$/m) || ["Tests: ?"])[0];
+    res.push({ name, ok: r.status === 0, line: `${suites.trim()} · ${tests.trim()}`, secs: Math.round((Date.now() - t) / 1000) });
+    console.log(`Jest (${name}) → ${r.status === 0 ? "PASS" : "FAIL"} · ${suites.trim()} · ${tests.trim()}`);
+  }
+  return { tree: at === want ? sh(at) : `${sh(at)} — NOT the head tested (${sh(want)}): check out the head to Jest it`, ok: at === want, res };
+}
+
+// ── walks ──
 const houses = require("./houses.js");
-const WORKERS = Number(opt("--workers", 0));
 const logDir = path.join(HERE, "out", "tier");
 fs.mkdirSync(logDir, { recursive: true });
-
+const REPEAT = BASELINE ? Number(opt("--repeat", 1)) : 1;
 const jobs = [];
-for (const [r] of entries) {
+for (let rep = 1; rep <= REPEAT; rep++) for (const [r] of entries) {
   const [id, view] = r.split(":"); const w = MAP.walks[id];
   const variants = w.variants ? Object.entries(w.variants) : [[null, {}]];
-  for (const [vname, venv] of variants) jobs.push({ r, id, view, w, vname, venv, desk: view === "desktop" || w.chrome === "desk", mins: w.mins || 1,
-    label: `${id}${view ? ` · ${view}` : ""}${vname ? ` · ${vname}` : ""}` });
+  for (const [vname, venv] of variants) jobs.push({ r, id, view, w, vname, venv, rep, desk: view === "desktop" || w.chrome === "desk", mins: w.mins || 1,
+    label: `${id}${view ? ` · ${view}` : ""}${vname ? ` · ${vname}` : ""}${REPEAT > 1 ? ` · #${rep}` : ""}` });
 }
 
 function envFor(job, worker) {
   const { w, view, desk, venv } = job;
   const env = { ...process.env, ...(w.env || {}), ...(view ? w.views[view] : {}) };
   for (const k of ["OP_PORT", "OP_PROFILE", "OP_CHROME_FLAGS", "OP_PAIR_PORT", "OP_PAIR_PROFILE", "OP_PAIR_USER"]) delete env[k];
-  if (worker) {
-    Object.assign(env, { OP_HOUSE: worker.house, OP_WALK_HOUSE: worker.house, OP_USER: worker.user });
-    Object.assign(env, desk ? { OP_PORT: String(worker.deskPort), OP_PROFILE: worker.deskProfile } : { OP_PORT: String(worker.port), OP_PROFILE: worker.profile });
-    if (worker.pair) Object.assign(env, { OP_PAIR_PORT: String(worker.pairPort), OP_PAIR_PROFILE: worker.pairProfile, OP_PAIR_USER: worker.pair });
-  } else if (desk) Object.assign(env, { OP_PORT: DESK_ENV.OP_PORT, OP_PROFILE: DESK_ENV.OP_PROFILE });
-  if (desk) env.OP_CHROME_FLAGS = DESK_ENV.OP_CHROME_FLAGS;
+  Object.assign(env, { OP_HOUSE: worker.house, OP_WALK_HOUSE: worker.house, OP_USER: worker.user });
+  Object.assign(env, desk ? { OP_PORT: String(worker.deskPort), OP_PROFILE: worker.deskProfile, OP_CHROME_FLAGS: DESK_FLAGS } : { OP_PORT: String(worker.port), OP_PROFILE: worker.profile });
+  if (worker.pair) Object.assign(env, { OP_PAIR_PORT: String(worker.pairPort), OP_PAIR_PROFILE: worker.pairProfile, OP_PAIR_USER: worker.pair });
+  Object.assign(env, { OP_WALK_ID: job.id, OP_TIMING_VIEW: view || (desk ? "desktop" : "phone"), OP_TIMING_SET: TIMING_SET });
   if (baseUrl) env.OP_BASE_URL = baseUrl; else delete env.OP_BASE_URL;
   if (!w.noReset) env.OP_RESET = target === "local" ? "local" : "remote"; else delete env.OP_RESET;
   return { ...env, ...Object.fromEntries(Object.entries(venv).filter(([k]) => !k.startsWith("_"))) };
@@ -172,62 +230,113 @@ function cmdFor(job) {
 function runJob(job, worker) {
   return new Promise((resolve) => {
     const t = Date.now();
-    const tag = worker ? `w${worker.w} · ${worker.house}` : "";
-    job.wtag = worker ? `w${worker.w}` : "";
-    const child = spawn("bash", ["runwalk.sh", `${tag ? `${tag} · ` : ""}${job.label}`, "bash", "-c", cmdFor(job)], { cwd: HERE, env: envFor(job, worker) });
+    const tag = `w${worker.w} · ${worker.house}`;
+    job.wtag = `w${worker.w}`;
+    const child = spawn("bash", ["runwalk.sh", `${tag} · ${job.label}`, "bash", "-c", cmdFor(job)], { cwd: HERE, env: envFor(job, worker) });
     let text = "";
     child.stdout.on("data", (d) => { text += d; });
     child.stderr.on("data", (d) => { text += d; });
     child.on("close", () => {
-      process.stdout.write(text.split("\n").filter((l) => l && !l.startsWith("RESULT\t")).join("\n") + "\n");
+      process.stdout.write(text.split("\n").filter((l) => l && !l.startsWith("RESULT\t") && !l.startsWith("TIMINGS ")).join("\n") + "\n");
       const rl = text.split("\n").reverse().find((l) => l.startsWith("RESULT\t"));
-      let [, , status, sum, retry, secs] = rl ? rl.split("\t") : [null, job.label, "FAIL", "(no RESULT line)", "", String(Math.round((Date.now() - t) / 1000))];
+      let [, , status, sum, retry, secs, slow] = rl ? rl.split("\t") : [null, job.label, "FAIL", "(no RESULT line)", "", String(Math.round((Date.now() - t) / 1000)), ""];
       if (job.venv._expect === "PASS on retry") { const ok = status === "PASS" && /^PASS on retry/.test(retry); sum = `expected PASS on retry → ${status} (${retry || "no retry"})`; status = ok ? "PASS" : "FAIL"; }
       if (job.venv._expect === "FAIL, not retried") { const ok = status === "FAIL" && !retry; sum = `expected FAIL, not retried → ${status}, ${retry || "not retried"}`; status = ok ? "PASS" : "FAIL"; }
-      resolve({ label: job.label, worker: tag || "—", chrome: job.desk ? "desktop" : "usual", why: [...plan.get(job.r)].join("<br>"), status, sum, retry, secs: Number(secs), start: t, end: Date.now() });
+      const tl = text.split("\n").reverse().find((l) => l.startsWith("TIMINGS "));
+      let timings = null; try { timings = tl ? JSON.parse(tl.slice(8)) : null; } catch (e) { timings = null; }
+      resolve({ label: job.label, job, worker: tag, chrome: job.desk ? "desktop" : "usual", status, sum, retry, slow: (slow || "").trim(), timings, secs: Number(secs) });
     });
   });
 }
 
 (async () => {
   const t0 = Date.now();
+  const J = runJest ? jest() : null;
   const results = [];
-  let finalLines = [];
-  if (WORKERS > 0) {
+  const finalLines = [];
+  if (jobs.length) {
+    if (target === "local") {
+      const port = process.env.OP_LOCAL_PORT || "3000";
+      const up = spawnSync("bash", ["-c", `curl -s -o /dev/null -w '%{http_code}' http://localhost:${port}/`], { encoding: "utf8" }).stdout;
+      if (up !== "200") { console.error(`--target local: nothing on http://localhost:${port}/ (node local/serve.js <build dir> ${port})`); process.exit(2); }
+    }
     const ws = Array.from({ length: WORKERS }, (_, i) => houses.worker(i + 1));
-    for (const w of ws) if (!houses.load().houses[w.house]?.id) throw new Error(`houses.json: ${w.house} has no id (local/make-house.js)`);
-    const queue = [...jobs].sort((a, b) => b.mins - a.mins);
-    console.log(`\n== pool: ${WORKERS} workers (${ws.map((w) => `w${w.w} ${w.house}/${w.user}${w.pair ? `+${w.pair}` : ""}`).join(", ")}) · ${queue.length} jobs, longest first`);
-    const take = (w) => { const i = queue.findIndex((j) => !j.w.needsPair || w.pair); return i < 0 ? null : queue.splice(i, 1)[0]; };
-    await Promise.all(ws.map(async (w) => { for (let job = take(w); job; job = take(w)) results.push(await runJob(job, w)); }));
-    if (queue.length) for (const j of queue) results.push({ label: j.label, worker: "—", chrome: j.desk ? "desktop" : "usual", why: "", status: "FAIL", sum: "no worker could take it (needs a pair)", retry: "", secs: 0 });
-    if (flag("--final-reset")) {
-      // the final read-back on every worker's house (a real reset, the same guard), and the legacy house read dry
+    for (const w of ws) { const h = houses.load().houses[w.house]; if (!h?.id) throw new Error(`houses.json: ${w.house} has no id (local/make-house.js)`); if (h.retired) throw new Error(`houses.json: ${w.house} is retired`); }
+    const queue = BASELINE ? [...jobs] : [...jobs].sort((a, b) => b.mins - a.mins);
+    console.log(`\n== ${WORKERS} worker${WORKERS > 1 ? "s" : ""} (${ws.map((w) => `w${w.w} ${w.house}/${w.user}${w.pair ? `+${w.pair}` : ""}`).join(", ")}) · ${queue.length} jobs${BASELINE ? ", one at a time" : ", longest first"}`);
+    // needsPair: only a worker whose house has a second member; solo: only a one-member house
+    const fits = (j, w) => (!j.w.needsPair || w.pair) && (!j.w.solo || !w.pair);
+    const take = (w) => { const i = queue.findIndex((j) => fits(j, w)); return i < 0 ? null : queue.splice(i, 1)[0]; };
+    if (BASELINE) {
+      // alone: one job at a time, each on the first house that fits it (a solo walk can't have Harness A)
+      const all = houses.load().workers.map((_, i) => houses.worker(i + 1));
+      while (queue.length) {
+        const j = queue[0]; const w = all.find((x) => fits(j, x));
+        if (!w) break;
+        queue.shift(); results.push(await runJob(j, w));
+        if (!ws.includes(w)) ws.push(w);
+      }
+    } else await Promise.all(ws.map(async (w) => { for (let job = take(w); job; job = take(w)) results.push(await runJob(job, w)); }));
+    for (const j of queue) results.push({ label: j.label, job: j, worker: "—", chrome: j.desk ? "desktop" : "usual", status: "FAIL", sum: `no worker could take it (${j.w.needsPair ? "needs a pair" : "needs a one-member house"})`, retry: "", slow: "", secs: 0 });
+    if (WORKERS > 1 && !flag("--no-final-reset")) {
+      // the final read-back on every worker's house: a real reset, the same refuse-to-stray guard
+      const resetCmd = target === "local" ? "node -r ./local/use-local.js local/reset-state.js" : "node local/reset-state.js remote";
       for (const w of ws) {
         const env = { ...process.env, OP_HOUSE: w.house, OP_USER: w.user, OP_PORT: String(w.port), OP_PROFILE: w.profile, ...(baseUrl ? { OP_BASE_URL: baseUrl } : {}) };
         delete env.OP_CHROME_FLAGS;
-        const r = require("child_process").spawnSync("bash", ["-c", "timeout 60 node chrome.js start >/dev/null 2>&1; timeout 180 node local/reset-state.js remote 2>&1 | grep 'reset:'; timeout 60 node chrome.js stop >/dev/null 2>&1"], { cwd: HERE, env, encoding: "utf8" });
+        const r = spawnSync("bash", ["-c", `timeout 60 node chrome.js start >/dev/null 2>&1; timeout 180 ${resetCmd} 2>&1 | grep 'reset:'; timeout 60 node chrome.js stop >/dev/null 2>&1`], { cwd: HERE, env, encoding: "utf8" });
         finalLines.push(`w${w.w} · ${(r.stdout || "").trim().slice(0, 260) || "(no reset line)"}`);
       }
       for (const l of finalLines) console.log(l);
     }
-    // the workers' Chromes down
     for (const w of ws) for (const [port, prof] of [[w.port, w.profile], [w.deskPort, w.deskProfile], [w.pairPort, w.pairProfile]])
-      require("child_process").spawnSync("node", ["chrome.js", "stop"], { cwd: HERE, env: { ...process.env, OP_PORT: String(port), OP_PROFILE: prof }, encoding: "utf8" });
-  } else {
-    for (const job of jobs) results.push(await runJob(job, null));
+      spawnSync("node", ["chrome.js", "stop"], { cwd: HERE, env: { ...process.env, OP_PORT: String(port), OP_PROFILE: prof }, encoding: "utf8" });
   }
+
+  // ── baselines: per wait, the median over the runs of each run's max ──
+  let baseLines = [];
+  if (BASELINE) {
+    let all = { about: "", sets: {} };
+    try { all = JSON.parse(fs.readFileSync(BASELINE_FILE, "utf8")); } catch (e) { /* first time */ }
+    all.about = "Speed baselines per wait (ms), each walk run alone (node tier.js --baseline). lib.js prints SLOW when a run's wait exceeds 2× its baseline and is at least 500 ms over it — a note, never a FAIL. Keyed by '<target> <build>' then '<walk>:<view>'. Re-measure after editing a walk (a poll wait is named by its line).";
+    const set = all.sets[TIMING_SET] || (all.sets[TIMING_SET] = { walks: {} });
+    const samples = {};
+    // a run that failed on other checks still timed its waits (it reached them); the report marks it
+    const fromFail = new Set();
+    for (const x of results) if (x.timings) { if (x.status !== "PASS") fromFail.add(x.timings.walk); for (const [n, ms] of Object.entries(x.timings.ms)) ((samples[x.timings.walk] ||= {})[n] ||= []).push(ms); }
+    for (const [wk, names] of Object.entries(samples)) {
+      set.walks[wk] = set.walks[wk] || {};
+      for (const [n, arr] of Object.entries(names)) { const s = [...arr].sort((a, b) => a - b); set.walks[wk][n] = s[Math.floor((s.length - 1) / 2)]; baseLines.push(`${wk} · ${n}: ${s.map((v) => (v / 1000).toFixed(1)).join(", ")} s → baseline ${(set.walks[wk][n] / 1000).toFixed(1)} s${fromFail.has(wk) ? " (from a run that FAILED other checks)" : ""}`); }
+    }
+    set.measured = new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC";
+    set.sha = sh("HEAD");
+    if (baseUrl) set.url = baseUrl;
+    fs.writeFileSync(BASELINE_FILE, JSON.stringify(all, null, 2) + "\n");
+  }
+
   const mins = ((Date.now() - t0) / 60000).toFixed(1);
   const failed = results.filter((x) => x.status !== "PASS");
+  const slowed = results.filter((x) => x.slow);
   const serial = (results.reduce((s, x) => s + x.secs, 0) / 60).toFixed(1);
   const order = new Map(jobs.map((j, i) => [j.label, i]));
   results.sort((a, b) => (order.get(a.label) ?? 999) - (order.get(b.label) ?? 999));
-  const rep = [lines.join("\n"), "",
-    `**Ran ${results.length} walks in ${mins} min${WORKERS ? ` on ${WORKERS} workers (their summed walk time ${serial} min)` : ""} — ${results.length - failed.length} PASS, ${failed.length} FAIL${results.some((x) => x.retry && !/^expected/.test(x.sum)) ? `, ${results.filter((x) => x.retry && !/^expected/.test(x.sum)).length} with an infra retry` : ""}.**`, "",
-    `| walk | ${WORKERS ? "worker · house | " : ""}Chrome | result | summary | retry | time |`, `|---|${WORKERS ? "---|" : ""}---|---|---|---|---|`,
-    ...results.map((x) => `| ${x.label} | ${WORKERS ? `${x.worker} | ` : ""}${x.chrome} | ${x.status} | ${x.sum} | ${x.retry || ""} | ${Math.round(x.secs / 6) / 10} min |`),
-    ...(finalLines.length ? ["", "**Final read-back (a reset per house):**", "", ...finalLines.map((l) => `- ${l}`)] : [])].join("\n");
-  console.log("\n" + rep);
-  if (out) fs.writeFileSync(out, rep + "\n");
-  process.exit(failed.length || finalLines.some((l) => !/reset: PASS/.test(l)) ? 1 : 0);
+  const baseSet = (() => { try { return JSON.parse(fs.readFileSync(BASELINE_FILE, "utf8")).sets[TIMING_SET]?.walks || {}; } catch (e) { return {}; } })();
+  const unbased = results.filter((x) => x.timings).flatMap((x) => Object.keys(x.timings.ms).filter((n) => (baseSet[x.timings.walk] || {})[n] == null).map((n) => `${x.timings.walk} ${n}`));
+  const rep = [lines.join("\n"), ""];
+  if (J) rep.push(`**Jest on ${J.tree}:** ${J.res.map((r) => `${r.name} ${r.ok ? "PASS" : "FAIL"} (${r.line})`).join(" · ")}`, "");
+  if (jobs.length) rep.push(
+    `**Ran ${results.length} walks in ${mins} min on ${WORKERS} worker${WORKERS > 1 ? "s" : ""}${WORKERS > 1 ? ` (their summed walk time ${serial} min)` : ""} — ${results.length - failed.length} PASS, ${failed.length} FAIL${results.some((x) => x.retry && !/^expected/.test(x.sum)) ? `, ${results.filter((x) => x.retry && !/^expected/.test(x.sum)).length} with an infra retry` : ""}${slowed.length ? `, ${slowed.length} SLOW (a note, not a FAIL)` : ""}.**`, "",
+    `| walk | worker · house | Chrome | result | summary | retry | speed | time |`, `|---|---|---|---|---|---|---|---|`,
+    ...results.map((x) => `| ${x.label} | ${x.worker} | ${x.chrome} | ${x.status} | ${x.sum} | ${x.retry || ""} | ${x.slow ? `SLOW: ${x.slow}` : x.timings ? "ok" : ""} | ${Math.round(x.secs / 6) / 10} min |`));
+  if (unbased.length && !BASELINE) rep.push("", `Waits with no baseline for ${TIMING_SET} (not judged for speed; \`--baseline\`): ${[...new Set(unbased)].join(", ")}`);
+  if (baseLines.length) rep.push("", `**Baselines written (${TIMING_SET}, timings-baseline.json):**`, "", ...baseLines.map((l) => `- ${l}`));
+  if (finalLines.length) rep.push("", "**Final read-back (a reset per house):**", "", ...finalLines.map((l) => `- ${l}`));
+  const ok = !failed.length && !finalLines.some((l) => !/reset: PASS/.test(l)) && (!J || (J.ok && J.res.every((r) => r.ok)));
+  console.log("\n" + rep.join("\n"));
+  if (out) fs.writeFileSync(out, rep.join("\n") + "\n");
+  if (branch && !BASELINE) {
+    tested[`${branch} · ${build} · ${target}`] = { head, at: new Date().toISOString(), result: ok ? "PASS" : "FAIL", covers: covers.map((c) => c.split(" ")[0]) };
+    fs.writeFileSync(TESTED_FILE, JSON.stringify(tested, null, 2) + "\n");
+  }
+  process.exit(ok ? 0 : 1);
 })();

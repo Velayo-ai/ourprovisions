@@ -34,7 +34,7 @@ async function fakeMeals(p, on) {
 async function openMeals(p) {
   await p.goto(BASE + "#/plan", { waitUntil: "networkidle2" }); await sleep(2500);
   await p.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-  await p.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(600);
+  await lib.waitSel(p, ".meals-feeder.open", { visible: true }); await sleep(600);
 }
 async function closeMeals(p) {
   if (await p.$(".meals-feeder.open")) { await p.evaluate(() => document.querySelector(".meals-feeder .item-search-done").click()); await sleep(700); }

@@ -59,7 +59,7 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     await toPlan();
     await p.waitForSelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"], .plan-welcome-add', { visible: true, timeout: 15000 });
     await p.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-    await p.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(600);
+    await lib.waitSel(p, ".meals-feeder.open", { visible: true }); await sleep(600);
   };
   const closeMeals = async () => { if (await p.$(".meals-feeder.open")) { await p.evaluate(() => document.querySelector(".meals-feeder .item-search-done").click()); await sleep(300); } };
   // a meal made in the Meals feeder: search → "Create “…” as a new meal" → the ingredients → Save (it goes on This Week)
@@ -125,8 +125,9 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     return d ? { text: d.firstElementChild.textContent.replace(/^✓ /, "").trim(), action: d.querySelector("button")?.textContent.trim() || null, tone: [...d.classList].find((c) => c.startsWith("tone-")) || null } : null;
   });
   const waitToast = async (re, ms = 6000) => {
+    const name = `${lib.site()} toast ${re.source}`; ms = lib.funcMs(ms);
     const t0 = Date.now(); let t = null;
-    while (Date.now() - t0 < ms) { t = await toast(); if (t && re.test(t.text)) return t; await sleep(150); }
+    while (Date.now() - t0 < ms) { t = await toast(); if (t && re.test(t.text)) { lib.speed(name, Date.now() - t0); return t; } await sleep(150); }
     return t;
   };
   const clickToastAction = () => p.evaluate(() => { const b = document.querySelector(".op-toast button"); b?.click(); return !!b; });
@@ -185,7 +186,7 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     // a person adds Carrots (the List feeder, typed, Return) — set-up, so it waits for the row to land (one retry)
     for (let i = 0; i < 2 && !(await listRows()).Carrots; i++) {
       await nav.openFeeder(p, BASE);
-      await p.waitForSelector(".item-picker .item-search-field input", { visible: true, timeout: 10000 });
+      await lib.waitSel(p, ".item-picker .item-search-field input", { visible: true });
       await p.focus(".item-picker .item-search-field input");
       await p.type(".item-picker .item-search-field input", "Carrots", { delay: 12 }); await sleep(900);
       await p.keyboard.press("Enter");
@@ -306,7 +307,7 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
         await clearField(".meals-feeder .item-search-field input");
         await p.type(".meals-feeder .item-search-field input", name, { delay: 10 }); await sleep(500);
         await p.evaluate((name) => [...document.querySelectorAll(".meals-feeder .lib-gcard, .meals-feeder .lib-row")].find((e) => (e.querySelector(".lib-gname, .lib-rname")?.textContent || "") === name)?.querySelector(".lib-gbody, .lib-rbody")?.click(), name);
-        await p.waitForSelector(".rv-edit", { visible: true, timeout: 10000 }); await p.evaluate(() => document.querySelector(".rv-edit").click()); await sleep(900);
+        await lib.waitSel(p, ".rv-edit", { visible: true }); await p.evaluate(() => document.querySelector(".rv-edit").click()); await sleep(900);
         await p.evaluate(() => [...document.querySelectorAll(".modal button")].find((e) => /^Delete meal$/.test(e.textContent.trim()))?.click()); await sleep(400);
         await p.evaluate(() => [...document.querySelectorAll(".modal button")].find((e) => /Yes, delete meal/.test(e.textContent))?.click()); await sleep(2500);
       } catch (e) { log(`tidy ${name}: ${e.message}`); }

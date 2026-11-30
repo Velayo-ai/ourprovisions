@@ -27,7 +27,7 @@ const HEADED = `Harness Stew ${stamp}`;
     if (await p.$(".meals-feeder.open")) return;
     await p.goto(BASE + "#/plan", { waitUntil: "networkidle2" }); await sleep(2500);
     await p.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-    await p.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(600);
+    await lib.waitSel(p, ".meals-feeder.open", { visible: true }); await sleep(600);
   };
   const setQuery = async (text) => {
     await p.evaluate((sel) => { const i = document.querySelector(sel); i.focus(); }, field);
@@ -107,7 +107,7 @@ const HEADED = `Harness Stew ${stamp}`;
         if (!(await dbRead(name)).live) continue;
         await open(); await setQuery(name);
         await p.evaluate((name) => [...document.querySelectorAll(".meals-feeder .lib-gcard, .meals-feeder .lib-row")].find((e) => (e.querySelector(".lib-gname, .lib-rname")?.textContent || "") === name)?.querySelector(".lib-gbody, .lib-rbody")?.click(), name);
-        await p.waitForSelector(".rv-edit", { visible: true, timeout: 10000 }); await p.evaluate(() => document.querySelector(".rv-edit").click()); await sleep(900);
+        await lib.waitSel(p, ".rv-edit", { visible: true }); await p.evaluate(() => document.querySelector(".rv-edit").click()); await sleep(900);
         await p.evaluate(() => [...document.querySelectorAll(".modal button")].find((e) => /^Delete meal$/.test(e.textContent.trim()))?.click()); await sleep(400);
         await p.evaluate(() => [...document.querySelectorAll(".modal button")].find((e) => /Yes, delete meal/.test(e.textContent))?.click()); await sleep(2500);
       } catch (e) { log(`tidy ${name}: ${e.message}`); }

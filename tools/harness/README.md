@@ -32,21 +32,49 @@ line is a FAIL too. `OP_RESET_DRY=1 node local/reset-state.js remote` shows what
 OP_RESET=remote bash runwalk.sh "dev · one-list-walk" timeout 900 node one-list-walk.js
 ```
 
-**Per push: smoke + mapped; promotions: the full set** (SPEC_parallel_testing Phase 1, 2026-11-30). `tier.js` reads
-`walkmap.json` and the push's diff, picks the tier and says why each walk is in it; `--run` runs them (each from its own
-reset, desktop views in the desktop Chrome below) and prints the report table (walk · Chrome · result · retry · time):
+**The policy: the full set on every code push** (Dan, 2026-11-30; `walkmap.json` → `policy`). A push that changes `src/`,
+`migrations/`, `supabase/`, `public/`, the package files, the Vercel config or `tools/harness/` runs **Jest + the full
+set**: every walk of the build, both views, on 4 workers (~12 min). A push of docs and tests only runs **Jest only**.
+A file the policy names nowhere runs the full set (fail safe) and gets named in the same round. `tier.js` reads the
+push's diff, says which tier and why, and `--run` runs it (Jest with the build's flag off and on; every walk from its
+own house's reset; desktop views in the desktop Chrome below):
 
 ```
-node tier.js --base <before> --head <after>                         # the plan only
-node tier.js --base <before> --head <after> --run --out report.md   # run it (dev URL; --base-url <preview> for exp)
-node tier.js --full --build one-add --run                           # a promotion / "full set": every walk, both views
-node tier.js --full --build flag-off --target local --run           # main / a hotfix, against a local build on :3000
+node tier.js --branch exp/one-add --base-url <preview> --run --out report.md   # the newest head, from the last one tested
+node tier.js --base <before> --head <after> --build flag-off --run           # dev (the dev URL is the default)
+node tier.js --full --build one-add --base-url <preview> --run               # a promotion, the nightly run, "the full set"
+node tier.js --full --build flag-off --target local --run                    # main / a hotfix: a local build on :3000
+node tier.js --tier --base <before> --head <after> --run                     # MANUAL ONLY: the old smoke + mapped tier
 ```
 
-A changed file no rule covers, or an App.js / useProvisions.js hunk no line rule matches, means the full set — and
-`walkmap.json` gets the new rule in the same round. `runwalk.sh` retries ONCE, labelled "PASS on retry (infra: …)",
-only an attempt that died before its first check with an infrastructure error (net::ERR_*, a navigation timeout, a
-browser disconnect); a failed check is never retried (`local/retry-probe.js` proves both).
+**Several pushes close together → one run of the newest head.** `--branch <b>` fetches `origin/<b>`, tests its head
+from the last head tested for that branch, build and target (kept in `out/tier/tested.json`), and the report's
+"Covers" line lists every sha in that range. `--settle <s>` waits until the branch stops moving for `s` seconds first.
+Jest runs on the checked-out tree, and the report says so if that isn't the head tested.
+
+`runwalk.sh` retries ONCE, labelled "PASS on retry (infra: …)", only an attempt that died before its first check with
+an infrastructure error (net::ERR_*, a navigation timeout, a browser disconnect); a failed check is never retried
+(`local/retry-probe.js` proves both). The manual tier (`--tier`, Phase 1) still maps a diff to smoke + mapped walks
+through `walkmap.json`'s `smoke` / `rules` / `lineRules`: for a quick look while working, never as the push check.
+
+**Did it work, apart from was it fast** (2026-11-30). A wait for the app gets 15 s to happen (`lib.FUNC_MS`) before it
+fails. How long it took is recorded (`lib.waitSel`, and the walks' own poll helpers, named by selector or call line),
+and compared with its **baseline, measured with the walk alone** (`timings-baseline.json`, per `<target> <build>`):
+
+```
+node tier.js --baseline --only wagon --repeat 3 --base-url <preview> --run   # one worker, one walk at a time; the median
+```
+
+Over 2× the baseline (and at least 500 ms over it) prints `SLOW …`: a note in the summary and the report's speed column,
+never a FAIL. A wait with no baseline is listed as "not judged". Observation windows (watching that something does NOT
+appear for n s) and fixed pacing sleeps are not waits and keep their length. Re-measure after editing a walk: a poll
+wait is named by its line.
+
+**Nightly (proposed, not set up).** Until there is CI, a Windows Task Scheduler task on this PC at 02:30 ET runs
+`bash -c "cd tools/harness && node tier.js --full --build one-add --branch exp/one-add --base-url <preview> --run --out
+out/nightly-<date>.md"` and, after it, the flag-off set on dev (`--branch dev --build flag-off`). Then it commits the
+report to `origin/relay` as `relay/NIGHTLY.md`, which pushes nothing else and deploys nothing. It runs only while the PC
+is awake and logged in, and it skips a branch whose head was already tested (tested.json). Dan's call to switch on.
 
 **Four test houses, four workers** (SPEC_parallel_testing Phase 2, 2026-11-30). `houses.json` lists every house the
 harness may touch, by name and id: Cody Test House (the legacy one) and Harness A–D, each owned by its own Clerk dev user
@@ -57,8 +85,11 @@ house not in `houses.json`, or a name that resolves to another id, before any wr
 and reads the header back.
 
 ```
-node tier.js --full --build one-add --workers 4 --final-reset --run       # the full set on 4 workers, ~12 min
+node tier.js --full --build one-add --run       # the full set: 4 workers by default, a reset per house at the end
 ```
+
+A walk that needs a second member (`needsPair`: others.js) only goes to Harness A; one that checks the one-member words
+(`solo`: offline-walk) never does.
 
 Worker w: house + user from `houses.json`; phone Chrome `:934w` `profile-w<w>`, desktop Chrome `:935w` `profile-desk-w<w>`,
 the pair's Chrome `:936w` `profile-pair-w<w>` (others.js, Harness A only). Each profile signs itself in as its user on

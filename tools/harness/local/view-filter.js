@@ -91,7 +91,7 @@ const read = (p) => p.evaluate((SHEET) => {
     await fakeMeals(p, true);
     await p.goto(BASE + "#/plan", { waitUntil: "networkidle2" }); await sleep(2500);
     await p.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-    await p.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(800);
+    await lib.waitSel(p, ".meals-feeder.open", { visible: true }); await sleep(800);
     await p.evaluate(() => document.querySelector('.meals-feeder .pick-tool[aria-label^="View and filter"]')?.click()); await sleep(700);
     s = await read(p);
     check("Meals: no list / grid choice", !!s && !s.layoutChoice, JSON.stringify(s && s.lbls));

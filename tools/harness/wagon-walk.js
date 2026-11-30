@@ -207,7 +207,7 @@ const geom = (p) => p.evaluate(() => {
   await sleep(250);
   const rolling = await p.evaluate(() => { const w = document.querySelector(".ask-wagonwrap"); return w ? { t: w.style.transform, rolling: w.classList.contains("rolling") } : "gone"; });
   // H2 + the real bug: the same mash keeps going as Great pick arrives — it must stay up.
-  await p.waitForSelector(".ask-finale", { timeout: 6000 });
+  await lib.waitSel(p, ".ask-finale");
   const mashed = await mash(p, ".ask-give-back", 6);
   await sleep(600);
   const stay = await p.evaluate(() => ({ h: document.querySelector(".ask-finale h1")?.innerText.replace(/\s+/g, " "), line: document.querySelector(".ask-finale .ask-line")?.innerText }));

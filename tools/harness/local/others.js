@@ -130,7 +130,7 @@ async function openPair(HH, rpc) {
   if (!me) throw new Error(`the pair (${process.env.OP_PAIR_USER}) is not a member of ${HOUSE}`);
   return { pb, q, NAME: (me.full_name || "").trim().split(/\s+/)[0] || "Someone" };
 }
-const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await p.evaluate(fn, arg); if (v && v.ok) return { ...v, at: Date.now() - t0 }; await sleep(150); } return v; };
+const waitFor = async (p, fn, arg, ms = 8000) => { const name = ms < lib.FUNC_MS ? lib.site() : null; ms = lib.funcMs(ms); const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await p.evaluate(fn, arg); if (v && v.ok) { if (name) lib.speed(name, Date.now() - t0); return { ...v, at: Date.now() - t0 }; } await sleep(150); } return v; };
 
 (async () => {
   const b = await connect(); const p = await firstPage(b);
@@ -148,7 +148,7 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
     // the observer: a second window, on the List, A–Z
     const bc = await b.target().createCDPSession();
     const { targetId } = await bc.send("Target.createTarget", { url: "about:blank", newWindow: true });
-    o = await (await b.waitForTarget((x) => x._targetId === targetId, { timeout: 10000 })).page();
+    o = await (await b.waitForTarget((x) => x._targetId === targetId, { timeout: lib.FUNC_MS })).page();
     await o.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await rewriteAsPaige(o);
     // Two windows of ONE browser profile share localStorage; two phones don't. The observer keeps its "last seen"

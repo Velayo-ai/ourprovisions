@@ -45,7 +45,7 @@ const expected = (names, q) => names.map((n) => ({ n, r: tier(n, q) })).filter((
     if (!/#\/plan/.test(p.url())) { await p.goto(BASE + "#/plan", { waitUntil: "networkidle2" }); await sleep(2500); }
     await p.waitForSelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"], .plan-welcome-add', { visible: true, timeout: 15000 });
     await p.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-    await p.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(600);
+    await lib.waitSel(p, ".meals-feeder.open", { visible: true }); await sleep(600);
   };
   const closeMeals = async () => { if (await p.$(".meals-feeder.open")) { await p.evaluate(() => document.querySelector(".meals-feeder .item-search-done").click()); await sleep(1200); } };
   const mealNames = () => p.evaluate(() => [...document.querySelectorAll(".meals-feeder .lib-gcard, .meals-feeder .lib-row")].map((e) => (e.querySelector(".lib-gname, .lib-rname")?.textContent || "").trim()));
@@ -128,7 +128,7 @@ const expected = (names, q) => names.map((n) => ({ n, r: tier(n, q) })).filter((
         await openMeals();
         await setField(MEAL_IN, ""); await p.type(MEAL_IN, name, { delay: 8 }); await sleep(500);
         await p.evaluate((name) => [...document.querySelectorAll(".meals-feeder .lib-gcard, .meals-feeder .lib-row")].find((e) => (e.querySelector(".lib-gname, .lib-rname")?.textContent || "") === name)?.querySelector(".lib-gbody, .lib-rbody")?.click(), name);
-        await p.waitForSelector(".rv-edit", { visible: true, timeout: 10000 }); await p.evaluate(() => document.querySelector(".rv-edit").click()); await sleep(900);
+        await lib.waitSel(p, ".rv-edit", { visible: true }); await p.evaluate(() => document.querySelector(".rv-edit").click()); await sleep(900);
         await p.evaluate(() => [...document.querySelectorAll(".modal button")].find((e) => /^Delete meal$/.test(e.textContent.trim()))?.click()); await sleep(400);
         await p.evaluate(() => [...document.querySelectorAll(".modal button")].find((e) => /Yes, delete meal/.test(e.textContent))?.click()); await sleep(2500);
       } catch (e) { log(`tidy ${name}: ${e.message}`); }

@@ -47,7 +47,7 @@ const ORDER = ["Dinner", "Breakfast", "Lunch", "Appetizers", "Dessert", "Drinks"
   try {
     await p.goto(BASE + "#/plan", { waitUntil: "networkidle2" }); await p.reload({ waitUntil: "networkidle2" }); await sleep(2500);
     await p.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-    await p.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(700);
+    await lib.waitSel(p, ".meals-feeder.open", { visible: true }); await sleep(700);
     let s = await read();
     check("\"✨ Ask the Galley\" first, above the sections; no \"+ New meal\" card", s.first === "lib-newrow galley" && !s.newCard, JSON.stringify({ first: s.first, newCard: s.newCard }));
     check("By type: one section per type in the app's order, \"No type yet\" last", JSON.stringify(s.heads.map((h) => h.name)) === JSON.stringify(ORDER), JSON.stringify(s.heads.map((h) => h.name)));
