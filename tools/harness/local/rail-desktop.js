@@ -88,7 +88,7 @@ async function walk(p, name, sel, chipName) {
     await fakeMeals(p, true);
     await p.goto(BASE + "#/plan", { waitUntil: "networkidle2" }); await sleep(2500);
     await p.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-    await p.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(800);
+    await lib.waitSel(p, ".meals-feeder.open", { visible: true }); await sleep(800);
     await walk(p, "Meals feeder", ".meals-feeder", "Lunch");
     await p.evaluate(() => document.querySelector(".meals-feeder .item-search-done")?.click()); await sleep(700);
   } catch (e) {

@@ -7,6 +7,9 @@
 //   - the first landscape use ends it at once (and after a reload)
 //   - a desktop (fine pointer) never sees it; fewer than 8 staples never (this tab's staples read faked empty)
 // The Ask-run term (no tip during a run) is Jest's (src/lib/oneAdd.test.js).
+// Two views (2026-11-30): OP_VIEW unset = the phone steps, in the usual harness Chrome; OP_VIEW=desktop = the desktop
+// step only, in the desktop Chrome (README), and it checks the media FIRST: a Chrome that can't act as a desktop (no
+// hover / fine pointer, which headless Chrome 158 won't emulate) fails it outright instead of passing it unverified.
 const lib = require("../lib.js");
 const REMOTE = process.argv[2] === "remote";
 const BASE = REMOTE ? lib.DEV_URL : require("./use-local.js").LOCAL_URL;
@@ -37,6 +40,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     screen: Math.min(screen.width, screen.height), coarse: matchMedia("(pointer: coarse)").matches,
   }));
   try {
+   if (!lib.DESKTOP) {
     await phone();
     await load("#/shop"); await reset(); await load("#/shop");
     let t = await tips();
@@ -67,13 +71,6 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     await load("#/home"); t = await tips();
     check("… and after a reload, on Home too", !t.home && !t.list, JSON.stringify(t));
 
-    // a desktop never
-    await reset();
-    await p.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }); await media([{ name: "hover", value: "hover" }, { name: "pointer", value: "fine" }]);
-    await load("#/shop"); t = await tips();
-    const d1 = t.list; await go("#/home"); t = await tips();
-    check("a desktop (fine pointer): no tip on the List or Home, nothing counted", !d1 && !t.home && !(await record()), JSON.stringify({ list: d1, home: t.home, rec: await record() }));
-
     // fewer than 8 staples never (this tab's staples read faked empty; writes aborted)
     await phone(); await reset();
     await p.setRequestInterception(true);
@@ -82,12 +79,24 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     await load("#/shop"); t = await tips();
     check("a phone with no staples (read faked empty): no tip", t.emptyList && !t.list && !(await record()), JSON.stringify({ list: t.list, rec: await record() }));
     p.off("request", onStaples); await p.setRequestInterception(false);
+    log("the desktop step is the desktop view (OP_VIEW=desktop, in the desktop Chrome)");
+   } else {
+    // a desktop never — the media first: this Chrome must really be a desktop (hover + a fine pointer)
+    await lib.applyView(p);   // throws (→ FAIL) in a Chrome without hover / a fine pointer
+    await load("#/shop");
+    const m = await p.evaluate(() => ({ hover: matchMedia("(hover: hover)").matches, fine: matchMedia("(pointer: fine)").matches, coarse: matchMedia("(pointer: coarse)").matches, w: innerWidth }));
+    check("desktop media: hover + a fine pointer, no coarse pointer, 1280 wide (else this step proves nothing)", m.hover && m.fine && !m.coarse && m.w === 1280, JSON.stringify(m));
+    await reset(); await load("#/shop");
+    let t = await tips();
+    check("the test house's list is empty (the guide shows)", t.emptyList, JSON.stringify(t));
+    const d1 = t.list; await go("#/home"); t = await tips();
+    check("a desktop (fine pointer): no tip on the List or Home, nothing counted", !d1 && !t.home && !(await record()), JSON.stringify({ list: d1, home: t.home, rec: await record() }));
+   }
   } catch (e) {
     check("the walk ran to the end", false, e.message);
   } finally {
     await reset().catch(() => {});
-    await media([]);
-    await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    if (!lib.DESKTOP) { await media([]); await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); }
     await p.reload({ waitUntil: "networkidle2" }).catch(() => {});
   }
   log(`${checks - fails}/${checks} ${fails ? "FAIL" : "ALL PASS"}`);

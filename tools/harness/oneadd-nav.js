@@ -3,6 +3,7 @@
 // build, add / zero items and open Ask runs through List's + Add feeder instead of Browse. On any other build
 // they keep their Browse paths: nothing here runs.
 const { sleep } = require("./lib");
+const lib = require("./lib");
 
 const isOneAdd = (p) => p.evaluate(() => document.querySelector(".app-root")?.getAttribute("data-op-one-add") === "op-one-add:on");
 
@@ -17,7 +18,7 @@ async function openFeeder(p, BASE) {
   await p.waitForSelector(".list-header .hdr-action, .list-guide-row.teal", { timeout: 15000 });
   // DOM clicks, as the walks' other taps: a CDP mouse click after a hold gesture can go missing on this tab.
   await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal")).click());
-  await p.waitForSelector(".item-picker.open", { visible: true, timeout: 10000 }); await sleep(500);
+  await lib.waitSel(p, ".item-picker.open", { visible: true }); await sleep(500);
 }
 async function closeFeeder(p) {
   if (await p.$(".item-picker.open")) { await p.evaluate(() => document.querySelector(".item-picker .item-search-done").click()); await sleep(700); }

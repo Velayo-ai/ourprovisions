@@ -82,7 +82,7 @@ const readCard = (p) => p.evaluate(() => {
       check("empty: the highlight — light teal fill, teal border, a teal \"+ Add items\"; ON DECK stays sand (one highlight)",
         hl.card === "rgb(227, 241, 238)" && hl.border === "2px rgb(19, 135, 124)" && hl.button === "rgb(19, 135, 124)" && hl.buttonInk === "rgb(255, 255, 255)" && hl.deck !== hl.card && hl.deckBorder === "0px", JSON.stringify(hl));
       await p.evaluate(() => document.querySelector(".home .home-list-card .deck-actions button").click());
-      await p.waitForSelector(".item-picker.open", { visible: true, timeout: 10000 }); await sleep(600);
+      await lib.waitSel(p, ".item-picker.open", { visible: true }); await sleep(600);
       const st = await p.evaluate(() => ({ focused: document.activeElement === document.querySelector(".item-picker .item-search-field input"), hash: location.hash }));
       check("+ Add items opens the List feeder, its field focused, on List", st.focused && /shop/.test(st.hash), JSON.stringify(st));
       await nav.closeFeeder(p);

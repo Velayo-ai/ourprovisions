@@ -53,7 +53,7 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
 
   const HH = await page.evaluate(() => { try { return localStorage.getItem("op_active_household") ; } catch (e) { return null; } });
   const house = (await rest("GET", `households?select=id,name&deleted_at=is.null`));
-  const hh = house.find((h) => h.id === HH) || house.find((h) => h.name === "Cody Test House");
+  const hh = house.find((h) => h.id === HH) || house.find((h) => h.name === (process.env.OP_WALK_HOUSE || process.env.OP_HOUSE || "Cody Test House"));
   const CID = (await rest("GET", `catalog_items?select=id&name=eq.${encodeURIComponent(ITEM)}&is_global=eq.true&deleted_at=is.null`))[0].id;
   const server = async () => {
     const r = (await rest("GET", `list_items?select=quantity,deleted_at&household_id=eq.${hh.id}&catalog_item_id=eq.${CID}`))[0];

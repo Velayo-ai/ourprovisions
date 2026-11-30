@@ -115,7 +115,7 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
   const openMealsFeeder = async () => {
     await fresh("#/plan");
     await p.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-    await p.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(600);
+    await lib.waitSel(p, ".meals-feeder.open", { visible: true }); await sleep(600);
   };
   const openRecipe = async () => {
     if (!(await mealExists())) return "no meal (New meal didn't save)";
@@ -129,7 +129,7 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
       const hit = await p.evaluate((name) => { const t = [...document.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent.trim() === name && e.offsetParent); t?.click(); return !!t; }, MEAL);
       if (!hit) return "meal card not found on Plan";
     }
-    try { await p.waitForSelector(".rv-edit", { visible: true, timeout: 10000 }); } catch (e) { return "recipe view didn't open"; }
+    try { await lib.waitSel(p, ".rv-edit", { visible: true }); } catch (e) { return "recipe view didn't open"; }
     await sleep(500); return "ok";
   };
   const SHEETS = [

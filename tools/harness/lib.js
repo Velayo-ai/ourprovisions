@@ -95,4 +95,51 @@ const placeholderFit = (p, sel) => p.evaluate((sel) => {
   return { w: Math.ceil(w), font: `${ps.fontSize} ${ps.fontFamily}`, avail: Math.floor(i.getBoundingClientRect().width - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), ph: i.placeholder,
     box: { width: Math.round(i.getBoundingClientRect().width), pl: cs.paddingLeft, pr: cs.paddingRight, vw: innerWidth } };
 }, sel);
-module.exports = { placeholderFit, ROOT, ENV_FILE, OUT, PROFILE, PORT, CHROME, UA, DEV_URL, VIEWPORT, DESKTOP, DESKTOP_VIEW, applyView, env, sleep, log, connect, firstPage, bodyText, clickText, shot };
+// ── "Did it work" apart from "was it fast" (2026-11-30) ──
+// A wait for the app to do something gets FUNC_MS (15 s) before it fails: a slow-but-working app passes. How long it
+// actually took is recorded per wait (its max in this run) and compared with that wait's baseline, measured with the
+// walk alone (timings-baseline.json, written by `node tier.js --baseline`; the set is OP_TIMING_SET, "<target> <build>",
+// which tier.js passes): over 2× the baseline (and at least
+// SLOW_FLOOR_MS over it, so a 40 → 90 ms jitter isn't news) prints "SLOW …" — a note in the report, never a FAIL.
+// At exit the walk prints one "TIMINGS {json}" line (runwalk / tier.js read it). Observation windows (watching that
+// something does NOT appear for n s) are not waits and keep their length.
+const FUNC_MS = 15000;
+const SLOW_FLOOR_MS = 500;
+const SPEED = new Map();
+const WALK_ID = process.env.OP_WALK_ID || path.basename(process.argv[1] || "walk").replace(/\.js$/, "");
+const WALK_VIEW = process.env.OP_TIMING_VIEW || (DESKTOP ? "desktop" : "phone");
+const speed = (name, ms) => { SPEED.set(name, Math.max(SPEED.get(name) || 0, ms)); };
+// the walk-file line that called the helper which called site(): "L123"
+function site() {
+  const frames = new Error().stack.split("\n").slice(1).map((l) => l.match(/[\\/]([^\\/:]+\.js):(\d+):\d+\)?$/)).filter(Boolean).filter((m) => m[1] !== "lib.js");
+  return frames[1] ? `L${frames[1][2]}` : frames[0] ? `L${frames[0][2]}` : "L?";
+}
+// page.waitForSelector with the functional limit, timed under the selector's name
+async function waitSel(page, sel, opts = {}, name = sel) {
+  const t = Date.now();
+  const h = await page.waitForSelector(sel, { ...opts, timeout: Math.max(opts.timeout || 0, FUNC_MS) });
+  speed(name, Date.now() - t);
+  return h;
+}
+// a poll loop's limit: never under FUNC_MS
+const funcMs = (ms) => Math.max(ms || 0, FUNC_MS);
+function slowLines() {
+  let base = {};
+  const set = process.env.OP_TIMING_SET || `${process.env.OP_RESET === "local" ? "local" : "remote"} one-add`;
+  try { base = JSON.parse(fs.readFileSync(path.join(__dirname, "timings-baseline.json"), "utf8")).sets[set].walks[`${WALK_ID}:${WALK_VIEW}`] || {}; } catch (e) { base = {}; }
+  const out = [];
+  for (const [name, ms] of SPEED) {
+    const b = base[name];
+    if (b != null && ms > 2 * b && ms - b >= SLOW_FLOOR_MS) out.push(`SLOW ${WALK_ID}:${WALK_VIEW} ${name} ${(ms / 1000).toFixed(1)} s (baseline ${(b / 1000).toFixed(1)} s, over 2×)`);
+  }
+  return out;
+}
+process.on("exit", () => {
+  if (!SPEED.size) return;
+  try {
+    for (const l of slowLines()) fs.writeSync(1, l + "\n");
+    fs.writeSync(1, `TIMINGS ${JSON.stringify({ walk: `${WALK_ID}:${WALK_VIEW}`, ms: Object.fromEntries(SPEED) })}\n`);
+  } catch (e) { /* stdout gone: nothing to say */ }
+});
+module.exports = { placeholderFit, ROOT, ENV_FILE, OUT, PROFILE, PORT, CHROME, UA, DEV_URL, VIEWPORT, DESKTOP, DESKTOP_VIEW, applyView, env, sleep, log, connect, firstPage, bodyText, clickText, shot,
+  FUNC_MS, SLOW_FLOOR_MS, speed, site, waitSel, funcMs };

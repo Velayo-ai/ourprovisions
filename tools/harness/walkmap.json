@@ -1,6 +1,32 @@
 {
-  "about": "SPEC_parallel_testing Phase 1: which walks a push runs. Per push = smoke + mapped; full set = before any promotion, on request, nightly later. tier.js reads this. A changed file no rule covers -> the full set (fail safe), and this map gets updated in the same round. Keep it current: a new walk goes in 'walks' and 'full'; a new source file goes under a rule.",
+  "about": "Which walks a push runs (SPEC_parallel_testing; policy ruled by Dan 2026-11-30). THE POLICY: a push changing src/, migrations/, supabase/, public/, the package files, the Vercel config or tools/harness/ runs Jest + the FULL SET (every walk of the build, both views, 4 workers); a docs- and tests-only push runs Jest only; a file the policy names nowhere runs the full set (fail safe) and gets named here in the same round. Several close pushes: one run of the newest head (tier.js --branch), the report lists the shas it covers. The smoke / rules / lineRules below are the MANUAL tier only (tier.js --tier). Keep it current: a new walk goes in walks and full.",
   "updated": "2026-11-30",
+  "policy": {
+    "about": "Classified per changed file, in this order: tests → Jest only; full → the full set; docs → Jest only; anything else → the full set (fail safe). Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
+    "tests": [
+      "src/**/*.test.js",
+      "src/setupTests.js",
+      "src/**/__tests__/**"
+    ],
+    "full": [
+      "src/**",
+      "migrations/**",
+      "supabase/**",
+      "public/**",
+      "package.json",
+      "package-lock.json",
+      "vercel.json",
+      ".vercelignore",
+      "tools/harness/**"
+    ],
+    "docs": [
+      "docs/**",
+      "handoff/**",
+      "qa/**",
+      "*.md"
+    ],
+    "nightly": "proposed, not set up: see the harness README (Nightly)"
+  },
   "walks": {
     "one-add": {
       "cmd": "local/one-add.js",
@@ -88,8 +114,16 @@
       "builds": [
         "one-add"
       ],
-      "note": "mixes phone + desktop steps; its desktop steps are unverified since Chrome 158 (no media check yet)",
-      "mins": 0.9
+      "note": "two views: the phone steps in the usual Chrome; the desktop step in the desktop Chrome, media checked first (fails outright in a Chrome that cannot be a desktop)",
+      "mins": 0.9,
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      }
     },
     "meal-auto-add": {
       "cmd": "local/meal-auto-add.js",
@@ -134,7 +168,7 @@
       ],
       "timeout": 900,
       "tee": true,
-      "mins": 4.0,
+      "mins": 4,
       "needsPair": true,
       "note": "on a pooled run, always the worker whose house has a pair (Harness A + harness-a2): the other member is real; without a pair, the rewritten \"Paige\""
     },
@@ -241,7 +275,7 @@
           "OP_SHEET_VIEWS": "desktop"
         }
       },
-      "mins": 3.0
+      "mins": 3
     },
     "idle-tap": {
       "cmd": "local/idle-tap.js",
@@ -255,7 +289,7 @@
         "OP_EXPECT": "fixed",
         "OP_IDLE_MIN": "0"
       },
-      "mins": 1.0
+      "mins": 1
     },
     "cold-shop": {
       "cmd": "local/cold-shop.js",
@@ -273,14 +307,16 @@
       ],
       "tee": true,
       "note": "the flag-off List; its 3 RUM span checks need a deployed build's token",
-      "mins": 3.0
+      "mins": 3
     },
     "offline-walk": {
       "cmd": "offline-walk.js",
       "builds": [
         "flag-off"
       ],
-      "mins": 3.4
+      "mins": 3.4,
+      "solo": true,
+      "note": "solo: it checks the one-member off-grid words (C10), so a pooled run never gives it Harness A (two members)"
     },
     "see-walk": {
       "cmd": "see-walk.js",
@@ -288,7 +324,7 @@
         "flag-off"
       ],
       "note": "stale since One list (null click after filling the list, on prod's tree too) — fails until updated",
-      "mins": 1.0
+      "mins": 1
     },
     "qty-burst": {
       "cmd": "qty-burst.js",
@@ -412,7 +448,8 @@
       "rail-swipe",
       "view-filter",
       "home-card",
-      "landscape-tip",
+      "landscape-tip:phone",
+      "landscape-tip:desktop",
       "search-rank",
       "return-add",
       "meal-auto-add",
@@ -823,7 +860,16 @@
         "tools/harness/local/delete-asks.js",
         "tools/harness/local/unlist.js",
         "tools/harness/local/wrap-open-trip.js",
-        "tools/harness/local/cleanup-flagoff.js"
+        "tools/harness/local/cleanup-flagoff.js",
+        "tools/harness/houses.js",
+        "tools/harness/houses.json",
+        "tools/harness/house-seed.json",
+        "tools/harness/timings-baseline.json",
+        "tools/harness/local/seed-house.js",
+        "tools/harness/local/make-house.js",
+        "tools/harness/local/mint-invite.js",
+        "tools/harness/local/join-pair.js",
+        "tools/harness/local/dump-seed.js"
       ]
     }
   ],

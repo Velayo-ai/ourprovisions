@@ -50,7 +50,7 @@ const NAME = `Week Card ${Date.now().toString(36).slice(-5)}`;
     // make the meal (one ingredient) in the Meals feeder; saved, it goes on This Week
     await p.goto(BASE + "#/plan", { waitUntil: "networkidle2" }); await sleep(2500);
     await p.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-    await p.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(600);
+    await lib.waitSel(p, ".meals-feeder.open", { visible: true }); await sleep(600);
     await p.type(".meals-feeder .item-search-field input", NAME, { delay: 12 }); await sleep(500);
     await p.evaluate(() => document.querySelector(".meals-feeder .meal-create")?.click()); await sleep(900);
     await p.type('.modal input.modal-input[placeholder="Search your catalog…"]', "Apples", { delay: 15 }); await sleep(700);
@@ -86,11 +86,11 @@ const NAME = `Week Card ${Date.now().toString(36).slice(-5)}`;
         await p.evaluate(() => [...document.querySelectorAll(".board-menu button")].find((e) => /^Remove/.test(e.textContent.trim()))?.click()); await sleep(2500);
         // the app's delete: the Meals feeder → the card → the recipe → Edit → Delete meal → Yes
         await p.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-        await p.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(600);
+        await lib.waitSel(p, ".meals-feeder.open", { visible: true }); await sleep(600);
         await p.evaluate(() => { const i = document.querySelector(".meals-feeder .item-search-field input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, ""); i.dispatchEvent(new Event("input", { bubbles: true })); });
         await p.type(".meals-feeder .item-search-field input", NAME, { delay: 10 }); await sleep(500);
         await p.evaluate((name) => [...document.querySelectorAll(".meals-feeder .lib-gcard, .meals-feeder .lib-row")].find((e) => (e.querySelector(".lib-gname, .lib-rname")?.textContent || "") === name)?.querySelector(".lib-gbody, .lib-rbody")?.click(), NAME);
-        await p.waitForSelector(".rv-edit", { visible: true, timeout: 10000 }); await p.evaluate(() => document.querySelector(".rv-edit").click()); await sleep(900);
+        await lib.waitSel(p, ".rv-edit", { visible: true }); await p.evaluate(() => document.querySelector(".rv-edit").click()); await sleep(900);
         await p.evaluate(() => [...document.querySelectorAll(".modal button")].find((e) => /^Delete meal$/.test(e.textContent.trim()))?.click()); await sleep(400);
         await p.evaluate(() => [...document.querySelectorAll(".modal button")].find((e) => /Yes, delete meal/.test(e.textContent))?.click()); await sleep(2500);
         if (await p.$(".meals-feeder.open")) await p.evaluate(() => document.querySelector(".meals-feeder .item-search-done")?.click());

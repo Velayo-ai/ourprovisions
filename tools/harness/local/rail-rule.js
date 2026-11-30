@@ -91,7 +91,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     p.on("request", (r) => { const h = /\/rest\/v1\/(meals|meal_placements)\?/.exec(r.url()); if (!h || r.method() === "OPTIONS") return r.continue(); if (r.method() !== "GET") return r.abort(); r.respond({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(h[1] === "meals" ? MEALS : []) }); });
     await p.goto(BASE + "#/plan", { waitUntil: "networkidle2" }); await sleep(2500);
     await p.evaluate(() => (document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"))?.click());
-    await p.waitForSelector(".meals-feeder.open", { visible: true, timeout: 10000 }); await sleep(600);
+    await lib.waitSel(p, ".meals-feeder.open", { visible: true }); await sleep(600);
     const ms = () => p.evaluate(() => ({ on: [...document.querySelectorAll(".meals-feeder .lib-rail .cat-pill.on")].map((e) => e.textContent.trim()), all: [...document.querySelectorAll(".meals-feeder .lib-rail .cat-pill")].map((e) => e.textContent.trim()), cards: document.querySelectorAll(".meals-feeder .lib-gcard, .meals-feeder .lib-row").length }));
     const mtap = (t) => p.evaluate((t) => [...document.querySelectorAll(".meals-feeder .lib-rail .cat-pill")].find((e) => e.textContent.trim() === t)?.click(), t);
     let m = await ms();
