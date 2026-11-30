@@ -4450,7 +4450,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
     // lands on the overlay as a click, and one of those used to throw away the whole
     // draft with no confirmation. The overlay is scenery now.
     <div className="modal-overlay">
-      <div className={fieldsHidden ? "modal op-anchor-top" : "modal"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: "88vh", overflowY: "auto" }}>
+      <div className={fieldsHidden ? "modal op-anchor-top" : "modal"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)", overflowY: "auto" }}>
         <SheetClose onClose={onCancel} disabled={saving || deleting} />
         {/* The fixed VERB halves of the ingredient rows' aria-labelledby names, rendered once,
             outside every button (2026-10-19, the library's 10-16 recipe). The item's half is the
@@ -10183,7 +10183,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .noshop-sub { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #6f5a45; margin-bottom: 14px; }
         .noshop-label { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); font-weight: 700; color: #2C1A0E; margin-bottom: 8px; }
         .noshop-label span { font-weight: 400; color: #8a7a60; }
-        .noshop-checks { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; max-height: 40vh; overflow-y: auto; }
+        .noshop-checks { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; max-height: calc(var(--op-frame-h, 100vh) * 0.4); overflow-y: auto; }
         .noshop-check { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1.5px solid #E8D5B7; border-radius: 10px; cursor: pointer;
                         font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); color: #2C1A0E; }
         .noshop-check.on { border-color: #6f5a45; background: #FAF4EC; }
@@ -10580,7 +10580,7 @@ function ProvisionsApp({ scrollRootRef }) {
            edges at the bottom (above the safe area), Got it as the one dark pill. Above the Helm (z 900). */
         .list-welcome-scrim { position: fixed; inset: 0; z-index: 1500; background: rgba(26,15,8,0.55); display: flex; align-items: flex-end; justify-content: center;
                               padding: 12px 12px calc(12px + var(--op-inset-bottom, 0px)); touch-action: none; }
-        .list-welcome { width: 100%; max-width: 520px; max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+        .list-welcome { width: 100%; max-width: 520px; max-height: calc(var(--op-frame-h, 100dvh) - 24px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
                         display: flex; flex-direction: column; gap: 14px; padding: 22px 20px 18px; border-radius: 24px; background: #FBF4EC; color: #2C1A0E;
                         box-shadow: 0 -8px 40px rgba(0,0,0,0.3); font-family: 'Lato', sans-serif; touch-action: pan-y; }
         .list-welcome-eyebrow { font-size: calc(11px * var(--op-text-scale)); letter-spacing: 2px; text-transform: uppercase; color: #6F5C48; }
@@ -11220,7 +11220,7 @@ function ProvisionsApp({ scrollRootRef }) {
             onClick={(e) => e.stopPropagation()}
             style={{
               background: "#FAF4EC", borderRadius: "16px", padding: "28px 24px 24px",
-              width: "min(360px, 92vw)", maxHeight: "85vh", overflowY: "auto",
+              width: "min(360px, 92vw)", maxHeight: "calc(var(--op-frame-h, 100vh) * 0.85)", overflowY: "auto",
               boxShadow: "0 8px 40px rgba(0,0,0,0.3)",
               display: "flex", flexDirection: "column", gap: "22px",
             }}
@@ -11590,7 +11590,7 @@ function ProvisionsApp({ scrollRootRef }) {
           <div
             style={{
               background: "#FAF4EC", borderRadius: "22px 22px 0 0", padding: "8px 0 0",
-              width: "min(440px, 100vw)", maxHeight: "94vh", overflowY: "auto",
+              width: "min(440px, 100vw)", maxHeight: "calc(var(--op-frame-h, 100vh) * 0.94)", overflowY: "auto",
               boxShadow: "0 -12px 40px rgba(0,0,0,0.4)",
             }}
           >
@@ -11776,7 +11776,7 @@ function ProvisionsApp({ scrollRootRef }) {
             onClick={(e) => e.stopPropagation()}
             style={{
               background: "#FAF4EC", borderRadius: "18px 18px 0 0", padding: 0,
-              width: "min(440px, 100vw)", maxHeight: "94vh", overflowY: "auto",
+              width: "min(440px, 100vw)", maxHeight: "calc(var(--op-frame-h, 100vh) * 0.94)", overflowY: "auto",
               boxShadow: "0 -12px 40px rgba(0,0,0,0.4)",
               display: "flex", flexDirection: "column",
             }}
@@ -12866,7 +12866,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {addSheet && (
         <div className="modal-overlay" onClick={closeAdd}>
           <div className="modal" role="dialog" aria-modal="true" aria-label="New item" onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "88vh", overflowY: "auto" }}>
+            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)", overflowY: "auto" }}>
             <SheetClose onClose={closeAdd} />
             <h2>New item</h2>
             {(
@@ -12954,7 +12954,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {browseFilterOpen && (
         <div className="modal-overlay" onClick={closeOrganize} style={{ zIndex: 1000, paddingTop: "calc(20px + var(--op-inset-top, 0px))", overflowY: "hidden" }}>
           <div className="modal op-anchor-top" role="dialog" aria-modal="true" aria-label="View and organize" onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "calc(100dvh - 40px - var(--op-inset-top, 0px))", overflowY: "auto" }}>
+            style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))", overflowY: "auto" }}>
             <SheetClose onClose={closeOrganize} />
             <h2>View &amp; organize</h2>
             <div className="modal-field" style={{ marginTop: "18px" }}>
@@ -13144,7 +13144,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {ASK_ENABLED && moreAsksOpen && (
         <div className="modal-overlay" onClick={() => setMoreAsksOpen(false)}>
           <div className="modal" role="dialog" aria-modal="true" aria-label="More asks" onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "88vh", overflowY: "auto" }}>
+            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)", overflowY: "auto" }}>
             <MoreAsksSheet
               asks={askRail.more}
               activeAskId={activeAskId}
@@ -13916,5 +13916,20 @@ const DESKTOP_COLUMN_CSS = `
                     scrollbar-width: none; -ms-overflow-style: none; }
     .phone-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
     .app-root { min-height: 100%; }
+  }
+  /* SHEETS IN THE FRAME (2026-11-30, Dan: the Edit Ask sheet's Save sat below the frame's bottom edge). On a desktop the
+     fixed, transformed .phone-frame is the containing block for every fixed sheet and sits 48px shorter than the window
+     (top / bottom 24px), so a sheet sized to the viewport (100dvh, 88vh …) ran past it and the frame clipped its footer.
+     --op-frame-h is the frame's height; every viewport-sized cap reads it with its own old unit as the fallback, so a
+     phone — where it is never set — computes exactly what it did. Only a desktop (past COLUMN_MIN_WIDTH with a fine
+     pointer that can hover, as the item search layer's frame rule): a phone held sideways is past COLUMN_MIN_WIDTH too
+     and stays untouched. Every .modal is its own scroller capped to the frame (its overlay keeps 20px either side), so
+     the sticky .modal-actions — and one add's .lib-sheet-btns, pinned the same way here — is always on screen while the
+     body scrolls beneath it. */
+  @media (min-width: ${COLUMN_MIN_WIDTH}px) and (hover: hover) and (pointer: fine) {
+    :root { --op-frame-h: calc(100dvh - 48px); }
+    .modal-overlay > .modal { max-height: calc(var(--op-frame-h) - 40px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
+    .modal .lib-sheet-btns { position: sticky; bottom: -28px; margin-bottom: -28px; padding: 10px 0 28px; background: #FAF4EC;
+                             box-shadow: 0 -10px 10px -10px rgba(44,26,14,0.18); z-index: 1; }
   }
 `;

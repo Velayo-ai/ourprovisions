@@ -38,13 +38,15 @@ export function AskScreen({ edit = null, closeButton, onClose, ...form }) {
 }
 
 // Truly full screen (2026-11-13): fixed over everything at the run's z-index, edge to edge on every
-// axis (the dynamic viewport height, so a phone's browser chrome never leaves a strip of page showing),
+// axis (the dynamic viewport height, so a phone's browser chrome never leaves a strip of page showing;
+// on a desktop the phone frame's height, --op-frame-h — 100dvh there ran 48px past the frame and hid the
+// sticky Save, 2026-11-30),
 // the page cream behind everything, no inset and no width cap. The header is the same cream with the
 // accent line as its top border; no rule under it — spacing groups the sections. The body is THE one
 // scroller (2026-11-14): the whole form scrolls as one page, the form's sticky footer pinned at its
 // bottom. The page lock (useScrollLock) touches only body and the app's scroll column, never this.
 const ASK_EDITOR_CSS = `
-.ask-editor { position: fixed; inset: 0; height: 100dvh; z-index: 2000; background: #FAF4EC; color: #2C1A0E; display: flex; flex-direction: column; overscroll-behavior: contain; }
+.ask-editor { position: fixed; inset: 0; height: var(--op-frame-h, 100dvh); z-index: 2000; background: #FAF4EC; color: #2C1A0E; display: flex; flex-direction: column; overscroll-behavior: contain; }
 .ask-editor-head { position: relative; flex: none; background: #FAF4EC; color: #2C1A0E; border-top: 3px solid var(--people-strong);
   padding: calc(16px + env(safe-area-inset-top, 0px)) 24px 24px; }
 .ask-editor-head h2 { font-family: 'Playfair Display', serif; font-size: calc(1.4rem * (1 + (var(--op-text-scale, 1) - 1) * 0.5)); font-weight: 700;

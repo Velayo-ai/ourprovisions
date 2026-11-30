@@ -33,7 +33,8 @@ const CAP = {
   // 100dvh is the layout viewport, which in iOS standalone already starts BELOW the status bar
   // (proven on the phone 2026-10-17). --op-inset-top is the height of the bar ABOVE the viewport
   // and is never subtracted from layout inside it — the 2026-10-16 subtraction here was wrong.
-  maxHeight: "calc(100dvh - 24px)",
+  // On a desktop the phone frame's height (--op-frame-h, set only there — 2026-11-30); a phone keeps 100dvh.
+  maxHeight: "calc(var(--op-frame-h, 100dvh) - 24px)",
   overflowY: "auto",
   overscrollBehavior: "contain",
 };
