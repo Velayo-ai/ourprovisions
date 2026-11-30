@@ -9,7 +9,9 @@
 // "Others" = not this person, by PERSON, not device: added_by ≠ me, deleted_by ≠ me — a member's own removal on any
 // of their phones leaves no ghost and no line. A removal with deleted_by null (before 090, or no JWT user) shows
 // nothing. `mine` (the catalog ids this phone's own writes took off) still answers at once, before the read. A row
-// that was in the cart (bought) and is gone was wrapped up, not removed.
+// that was in the cart (bought) and is gone was wrapped up, not removed — and Wrap up isn't a removal at all (091,
+// Dan 2026-11-29): the rows a Wrap up drops are stamped deleted_via 'wrap_up' and get_list_removals leaves them out,
+// so they get no ghost and no line.
 
 export const ARRIVAL_LABEL_MS = 4000;   // "Added by {name}" beside an arriving row
 export const GHOST_MS = 3000;           // the struck-through ghost of a removed row

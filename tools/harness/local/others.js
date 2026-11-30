@@ -16,6 +16,11 @@
 //             Paige", "New" that clears); ONE line "Paige removed Bananas" (nothing for Bread or Butter); Dismiss
 //             takes it away; coming back again, no line
 //   several   away again while Lemons, Onions and Garlic go (Paige) → "Paige removed 3 · see"; see lists all three
+//   wrap up   Wrap up isn't a removal (091, Dan 2026-11-29). "Paige" checks Potatoes and wraps up dropping Tomatoes
+//             while the observer watches → Tomatoes leaves with no ghost (the server marks it deleted_via 'wrap_up',
+//             deleted_by still set); then away while "Paige" checks Spinach and wraps up dropping Rice → back, no
+//             line; get_list_removals has neither. (Tomatoes and Rice are in the Paige rewrite: if the server ever
+//             returned them, the observer would name Paige — so silence proves the server left them out.)
 //   own       the observer's own removal (its feeder's −) leaves no ghost
 // Tidy: the walk's items off the list (the app's own RPC), read back. Flag-on build, signed in; local or `remote`.
 const lib = require("../lib.js");
@@ -31,9 +36,9 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
 const FAKE = "00000000-0000-4000-8000-00000000fa4e";
 const FAKE_ADDED = new Set(["Bananas", "Eggs"]);
 const FAKE_CHECKED = new Set(["Carrots"]);
-const FAKE_REMOVED = new Set(["Apples", "Bananas", "Lemons", "Onions", "Garlic"]);   // removed "by Paige"
+const FAKE_REMOVED = new Set(["Apples", "Bananas", "Lemons", "Onions", "Garlic", "Tomatoes", "Rice"]);   // "by Paige"
 const NULL_REMOVED = new Set(["Butter"]);                                             // deleted_by null (before 090)
-const ITEMS = ["Apples", "Carrots", "Milk", "Bread", "Butter", "Lemons", "Onions", "Garlic"];
+const ITEMS = ["Apples", "Carrots", "Milk", "Bread", "Butter", "Lemons", "Onions", "Garlic", "Potatoes", "Tomatoes", "Spinach", "Rice", "Pasta"];
 
 async function rewriteAsPaige(o) {
   const checkedIds = new Set();
@@ -73,6 +78,23 @@ const removeVia = async (p, name) => {
   await p.type(".item-picker .item-search-field input", name, { delay: 12 }); await sleep(600);
   await p.evaluate((name) => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === name); r?.querySelector('button[aria-label="One fewer"]')?.click(); }, name);
   await sleep(1500); await nav.closeFeeder(p); await sleep(400);
+};
+// Wrap up from the actor's List: check `buy`, open Wrap up from the bar, untick `drop` (everything else pending rolls
+// forward), confirm, then clear whatever follows (the trip summary, the store question).
+const wrapUpVia = async (p, buy, drop) => {
+  await p.evaluate((n) => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === n); r?.querySelector(".shop-check")?.click(); }, buy);
+  await sleep(4500);   // past the 3 s hold and the collapse
+  await p.evaluate(() => document.querySelector("button.wrapbar")?.click()); await sleep(1200);
+  const unticked = await p.evaluate((n) => {
+    const d = document.querySelector('[role="dialog"][aria-label="Wrap up this trip"]'); if (!d) return "no dialog";
+    const row = [...d.querySelectorAll("span")].find((x) => x.textContent.trim() === n)?.parentElement; if (!row) return "no row";
+    row.click(); return "ok";
+  }, drop);
+  await sleep(500);
+  await p.evaluate(() => document.querySelector('[role="dialog"][aria-label="Wrap up this trip"] .modal-confirm')?.click());
+  await sleep(3000);
+  for (let i = 0; i < 3; i++) { await lib.clickText(p, /^(Skip|Not now|Done|Close)\b/).catch(() => null); await sleep(1000); }
+  return unticked;
 };
 const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await p.evaluate(fn, arg); if (v && v.ok) return { ...v, at: Date.now() - t0 }; await sleep(150); } return v; };
 
@@ -163,6 +185,27 @@ const waitFor = async (p, fn, arg, ms = 8000) => { const t0 = Date.now(); let v;
     const det = await o.evaluate(() => [...document.querySelectorAll(".op-since-details li")].map((li) => li.textContent.trim()));
     const listed = (det[0] || "").replace(/^Paige: /, "").split(", ").sort();
     check("… see lists them: \"Paige: Garlic, Lemons, Onions\" (any order)", det.length === 1 && /^Paige: /.test(det[0]) && JSON.stringify(listed) === JSON.stringify(["Garlic", "Lemons", "Onions"]), JSON.stringify(det));
+
+    // ── wrap up, live: "Paige" wraps up dropping Tomatoes while the observer watches ──
+    const wa = await wrapUpVia(p, "Potatoes", "Tomatoes");
+    const goneTom = await waitFor(o, () => { const names = [...document.querySelectorAll(".list-item:not(.op-ghost) .li-name")].map((e) => e.firstChild?.textContent.trim()); return names.includes("Tomatoes") ? null : { ok: true }; }, null, 12000);
+    let wrapGhost = null; const tw = Date.now();
+    while (Date.now() - tw < 4000) { wrapGhost = await o.evaluate(() => [...document.querySelectorAll(".op-ghost")].map((g) => g.textContent).join(" | ") || null); if (wrapGhost) break; await sleep(150); }
+    const tomRow = (await rest("GET", `list_items?select=deleted_via,deleted_by,deleted_at,catalog_items!inner(name)&household_id=eq.${HH}&catalog_items.name=eq.Tomatoes`))[0] || null;
+    check("Wrap up (another member) drops Tomatoes: it leaves the observer's List with no ghost", wa === "ok" && !!goneTom?.ok && !wrapGhost, JSON.stringify({ untick: wa, gone: !!goneTom?.ok, ghost: wrapGhost }));
+    check("… the server marks it a Wrap up, not a removal: deleted_via 'wrap_up', deleted_by still stamped", !!tomRow && !!tomRow.deleted_at && tomRow.deleted_via === "wrap_up" && !!tomRow.deleted_by, JSON.stringify(tomRow && { via: tomRow.deleted_via, by: !!tomRow.deleted_by, at: !!tomRow.deleted_at }));
+
+    // ── wrap up, while away: "Paige" wraps up dropping Rice; back on the List, no line ──
+    await o.evaluate(() => { location.hash = "#/home"; }); await sleep(1500);
+    const wb = await wrapUpVia(p, "Spinach", "Rice");
+    await sleep(3000);
+    await o.evaluate(() => { location.hash = "#/shop"; }); await sleep(5000);
+    const wrapLine = await o.evaluate(() => ({ line: document.querySelector(".op-since")?.textContent || null, ghosts: [...document.querySelectorAll(".op-ghost")].map((g) => g.textContent) }));
+    const riceGone = (await rest("GET", `list_items?select=deleted_via,catalog_items!inner(name)&household_id=eq.${HH}&deleted_at=not.is.null&catalog_items.name=eq.Rice`))[0] || null;
+    check("back on the List after a Wrap up dropped Rice: no line, no ghost", wb === "ok" && !wrapLine.line && wrapLine.ghosts.length === 0 && riceGone?.deleted_via === "wrap_up", JSON.stringify({ untick: wb, ...wrapLine, rice: riceGone?.deleted_via || null }));
+    const rr = await rpc("get_list_removals", { p_household_id: HH, p_since: new Date(Date.now() - 30 * 60000).toISOString() });
+    const leaked = (rr || []).map((r) => r.name).filter((n) => ["Tomatoes", "Rice", "Potatoes", "Spinach", "Carrots"].includes(n));
+    check("… get_list_removals leaves both Wrap ups out (nor the bought rows)", leaked.length === 0, `removals ${JSON.stringify((rr || []).map((r) => r.name))}`);
 
     // ── own: the observer's own removal leaves no ghost ──
     await removeVia(o, "Eggs");
