@@ -72,11 +72,13 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     check("… and after a reload, on Home too", !t.home && !t.list, JSON.stringify(t));
 
     // fewer than 8 staples never (this tab's staples read faked empty; writes aborted)
-    await phone(); await reset();
+    // Leave the page first: a hash-only goto keeps the running app (38 real staples), which shows and counts the tip
+    // before the reload (2026-11-30, once the desktop step no longer sat between these two steps).
+    await p.goto("about:blank"); await phone();
     await p.setRequestInterception(true);
     const onStaples = (r) => { if (!/\/rest\/v1\/household_staples\?/.test(r.url()) || r.method() === "OPTIONS") return r.continue(); if (r.method() !== "GET") return r.abort(); r.respond({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: "[]" }); };
     p.on("request", onStaples);
-    await load("#/shop"); t = await tips();
+    await load("#/shop"); await reset(); await load("#/shop"); t = await tips();
     check("a phone with no staples (read faked empty): no tip", t.emptyList && !t.list && !(await record()), JSON.stringify({ list: t.list, rec: await record() }));
     p.off("request", onStaples); await p.setRequestInterception(false);
     log("the desktop step is the desktop view (OP_VIEW=desktop, in the desktop Chrome)");
