@@ -1,103 +1,163 @@
-Reported: 2026-11-30 02:53 ET · dev c6e7f54 · main 138f93c · re: SPEC_parallel_testing Phase 2 (Dan's OK)
+Reported: 2026-11-30 12:17 ET · dev 034489b · main 138f93c · re: Phase 2 push + harness onto dev; wagon timing split; full set on every push; flag-off pool ×2; landscape-tip guard (pasted in Claude Code)
 
-**Phase 2 is built and proven: the full one-add set (32 walk-views) on 4 workers runs in 12–13.5 min, against about 75 serially.**
-- **Clean runs:** two fully clean runs, 3 and 5.
-- **Read-back:** the final read-back was clean on all four houses in every run.
-- **Isolation:** a wrong OP_HOUSE is refused before any write.
-- **Where the work is:** commit 5a0af49 on exp/one-add, **local only, not pushed** (no push was asked for).
-- **Cody Test House:** kept, not retired.
+**Done.**
+- **Harness on dev:** the harness is on exp/one-add and on dev as harness-only commits; main was never touched.
+- **The new rules:** timing is split ("did it work" from "was it fast") and the full set now runs on every code push.
+- **Flag-off pool:** ran twice on prod's build. Neither run was clean, so **Cody Test House stays** (not retired).
+- **Exp full set:** 32/33.
+- **Findings, both OPEN:**
+  - others' arrival marks are missing, now reproducible;
+  - qty-burst's count went backwards once under load.
 
-## 0. The 9 uncommitted changes: STASHED
+## 1. Pushes (heads by `git ls-remote`, before → after; main never moved)
 
-- **What they were:** 9 untracked PNGs in qa/one-add/ (2026-11-28/29).
-- **Where they came from:** local/meal-auto-add.js wrote its screenshots there, into the repo tree. Confirmed when run 1 died writing qa/one-add/week-bulk.png after the folder was stashed.
-- **Kept:** `stash@{0}` ("qa/one-add screenshots (9 PNGs …)"), recoverable. Not committed (qa/ holds text artifacts only, and the walks regenerate them).
-- **Fixed at the source:** meal-auto-add now writes to tools/harness/out/one-add (gitignored).
-
-**.env.test.local:** at the repo root, gitignored (.gitignore line 19) and untracked. Its 10 keys (OP_TEST_*, OP_USER_A…D and A2 _EMAIL / _PASSWORD) were confirmed by name only. No value was printed, logged or screenshotted. signin.js masks any email address in what it logs: Clerk's device-trust text names the address, so that log line reads "<email>".
-
-## 1. The houses, made the app's own way (dev only)
-
-| House | id | Owner | Members |
+| Step | dev | exp/one-add | main |
 |---|---|---|---|
-| Harness A | bed555d7… | harness-a | harness-a + harness-a2 |
-| Harness B | c5efe7a7… | harness-b | 1 |
-| Harness C | 8a80f811… | harness-c | 1 |
-| Harness D | 83258dab… | harness-d | 1 |
-| Cody Test House | 54787c33… | the dev test account | (recorded, untouched) |
+| Phase 2 to exp | c6e7f54 | dd8fef3 → **5a0af49** | 138f93c |
+| Phases 1–2 onto dev (cherry-picks e62385c, 5a0af49; dd8fef3, the app change, left off) | c6e7f54 → **93edfcf** | 5a0af49 | 138f93c |
+| This round's harness commit (88d90c9 on exp, cherry-picked as d0299cd) | → **d0299cd** | → **88d90c9** | 138f93c |
+| landscape-tip fix (ef372f2 on exp, cherry-picked as 034489b) | → **034489b** | → **ef372f2** | 138f93c |
 
-- **B, C, D:** each user's first sign-in showed the app's welcome sheet, and it named the place.
-- **A, and a mistake of mine, repaired:** harness-a's first sign-in ran before signin.js knew its house, so the welcome sheet got signin.js's default name, "Cody Test House".
-  - It was a separate household. Row-level security keeps each account to its own places, so nothing touched the legacy house.
-  - I recorded the legacy id first, then renamed harness-a's place to "Harness A" through Edit place.
-  - signin.js now names a harness user's place from OP_HOUSE and refuses to run without it.
-- **The pair:** harness-a2's first ever visit was an invite link that Harness A's owner minted in the app (Manage place → Invite aboard). The bootstrap joined it to Harness A. Read back: its only place is Harness A, which has 2 members. The code was kept in a gitignored file, never printed, and deleted after use.
-- **Seed:** house-seed.json was dumped from Cody Test House by local/dump-seed.js: the standing asks Test (pick 2), Wagon (pick 4), Kid (simple, pick 1) and Five (pick 5) with their shelves, plus 38 staples, all global items.
-  - local/seed-house.js writes them through create_ask and the household_staples insert, as the house's owner.
-  - All four houses read back identical. A re-run changes nothing, and Cody Test House is refused as a target.
+- **dev vs exp:** every dev commit in the range is under tools/harness/. dev's harness is now identical to exp's; the only difference between the branches is dd8fef3's app change.
+- **Deploys:** dev 034489b deployed READY. **Vercel made no deployment for exp ef372f2** (list_deployments by sha: none), so the preview still serves 88d90c9's build, main.d290e5ff.js. The app source of 88d90c9 and ef372f2 is identical (the diff is harness-only).
 
-## 2. Isolation: OP_HOUSE, the refuse-to-stray guard, assertHouse
+## 2. Wagon finale: "did it work" split from "was it fast"
 
-- **houses.json** lists every house the harness may touch, by name and id (ids, not secrets).
-- **local/reset-state.js** REFUSES (exit 4, "reset: REFUSED …") before any write:
-  - an OP_HOUSE that isn't in houses.json, before a browser is even attached;
-  - a name that resolves, for the signed-in account, to anything other than houses.json's id.
-- **The house check ("assertHouse"):** after a clean reset, it pins the app to the house (the app's own remembered key), reloads, and requires the header to show that house, before the walk starts. It lives in the reset, which runs first in every walk's attempt, rather than in 35 walk files.
+- **Did it work:** wagon waits up to **15 s** for `.ask-finale` before failing (it was 6 s).
+- **Was it fast:** the finale time is recorded on every run and compared with a baseline measured with the walk alone.
+  - Wagon alone, 3 runs per view: phone 0.3 / 0.4 / 0.7 s (baseline **0.4 s**); desktop 0.3 / 0.3 / 0.3 s (baseline **0.3 s**).
+  - So run 4's miss at 6 s under 4 workers was more than 10× slow. It is now reported as SLOW.
+- **The rule (lib.js):** over 2× the baseline **and** at least 0.5 s over it prints `SLOW …`. It's a note in the walk's summary and in the report's speed column, never a FAIL.
+  - The 0.5 s floor is my addition, so that 40 → 90 ms jitter on near-zero waits isn't flagged.
+  - A wait with no baseline is listed as "not judged".
+- **Baselines:** in `tools/harness/timings-baseline.json`, per target and build ("remote one-add", "local flag-off"). `node tier.js --baseline [--repeat N]` re-measures them, one walk at a time, each on a house that fits it.
 
-**Proven (spec Verify 2):**
-- `OP_HOUSE="Smith Family"` → "reset: REFUSED … not a harness house … nothing touched", exit 4.
-- harness-b's browser told to reset Harness A → "reset: REFUSED 'Harness A' as this account sees it is nothing, not houses.json's bed555d7… — nothing touched", exit 4.
-- All five houses reset PASS, with the header confirmed ("HARNESS A" ✓ and so on).
+**Every other wait under 15 s now gets the same split.** Each is lifted to 15 s, timed, and baselined alone. Observation windows (watching that something does NOT appear) and fixed pacing sleeps are unchanged.
 
-## 3. others.js with the real pair
+| Wait (was) | Walks | Baseline alone |
+|---|---|---|
+| `.ask-finale` (6 s) | wagon | 0.4 s phone / 0.3 s desktop (flag-off build: 0.3 / 0.3) |
+| `.meals-feeder.open` (10 s) | feeder-rail, idle-tap, meal-auto-add, meal-sections, new-meal, rail-desktop, rail-rule, rail-swipe, search-rank, sheet-frame ×2, view-filter, week-card | 0.0 s in every walk (already open when awaited) |
+| `.rv-edit` (10 s) | idle-tap, meal-auto-add, new-meal, search-rank, sheet-frame ×2, week-card | 0.0 s |
+| `.item-picker.open` (10 s; oneadd-nav, home-card, picker-frame) | every one-add walk that opens Add; picker-frame ×2 | 0.0 s |
+| `.item-picker .item-search-field input` (10 s) | meal-auto-add | 0.0 s |
+| `.helm.compact .helm-plus` (5 s) | one-list-walk | 0.0 s |
+| `.ask-run` hidden (5 s) | version-walk | not reached (the walk's known stale "no Ask Test pill" step) |
+| meal-auto-add toasts (6 s) | "Added" ×2, "We already have" | 0.5 s, 1.1 s, 0.6 s |
+| others.js poll waits (8 s): ghost, gone, tray, seen, arrival line, "removed 3" | others | 0.0 – 0.3 s |
+| ask-offline poll waits (9 s): finale / failed | ask-offline ×2 | 0.6 s each |
+| offline-walk poll waits (3, 4, 5, 6, 10 s) | offline-walk | 0.0 – 0.3 s; the beacon wait 1.7 s |
+| one-list-walk poll waits (6 / 8 / 12 s) | one-list-walk | 0.0 – 0.6 s; the picker-rows wait 1.2 s |
+| version-walk notice shows / hides (2, 4, 6 s) | version-walk | 0.0 – 0.3 s |
+| new-tab `waitForTarget` (10 s) | idle-tap, others | lifted to 15 s, not timed (it's the harness opening a tab, not the app) |
 
-- **With a pair** (the pool gives it one on Harness A): the other member is harness-a2 in its own Chrome, and the walk expects its name as the app shows it ("Harness", from the member profiles).
-- **The one read still rewritten:** Butter's "older row" (deleted_by null), which can't be produced for real.
-- **Without a pair:** the old rewritten "Paige" (Cody Test House).
-- **Result:** 20/20 on a single run, and in every pool run.
+- **The checks are the same:** the run-4 split had no other effect.
+- **No SLOW flags yet:** in this round's pooled runs, nothing exceeded 2×.
+- **Not judged yet:** shop-burst / undo-loop's `.item-picker.open` has no baseline yet.
 
-**The "arrival flake" is fixed in the walk.** With the real pair, the first live arrival failed the same way as before, so the rewrite was never the cause. The walk looked too late: the add's own steps take ~2.5 s after the tap, and "Added by" shows for 4 s. The observer now records the marks every 50 ms from before the add, and the check reads what it saw. Since then: pass every time.
+## 3. The full set on every push (walkmap.json `policy`, tier.js, README)
 
-## 4. The pool: tier.js --workers 4 [--final-reset]
+- **Code pushes:** a push changing `src/`, `migrations/`, `supabase/`, `public/`, the package files, the Vercel config or `tools/harness/` runs **Jest (the build's flag off and on) + the full set, both views, on 4 workers**.
+- **Docs and tests only:** **Jest only**.
+- **Anything else:** a file the policy doesn't name runs the full set (fail safe).
+- **Checked on real commits:**
+  - 258f646, docs only → JEST ONLY;
+  - d5bb1ff, a .test.js only → JEST ONLY;
+  - dd8fef3..5a0af49 (harness) and c6e7f54..dd8fef3 (App.js) → FULL SET.
+- **Close pushes → one run of the newest head:** `tier.js --branch <b>` tests origin/<b>'s head from the last head tested for that branch, build and target (`out/tier/tested.json`), and the report's "Covers" line lists every sha in the range. `--settle <s>` waits until the branch stops moving.
+- **Manual tier:** smoke + mapped stays as `--tier` only. Phase 2's new harness files are mapped, so `--tier` no longer escalates on them.
+- **Nightly (proposed, not set up):**
+  - **What:** a Windows Task Scheduler task on this PC at 02:30 ET:
+    - `tier.js --full --branch exp/one-add --base-url <preview>`;
+    - then `--branch dev --build flag-off`.
+  - **Where the result goes:** the report is committed to `origin/relay` as `relay/NIGHTLY.md`.
+  - **When it skips:** a branch whose head was already tested.
+  - **Limits:** it runs only while the PC is awake and signed in.
+  - **Your call to switch on.**
 
-- **Per worker:** its own house and user from houses.json, a phone Chrome (:934w, profile-w<w>), a desktop Chrome (:935w, profile-desk-w<w>) and, on Harness A, the pair's Chrome (:9361). Each profile signs itself in as its user on first use.
-- **Queue:** longest walks first; others only on the pair's worker.
-- **Report:** one table (walk, worker · house, Chrome, result, retry, time), plus a reset per house at the end.
+## 4. Flag-off full set on the pool, twice: prod's build (138f93c, built locally Ask on / one add off, `op-frame-h` ×14, main.10c3ae7e.js), 4 workers, every walk from its own house's reset
 
-## 5. The proof: the full one-add set on 4 workers (exp preview dd8fef3, every walk from its own house's reset)
+| | Run 1 | Run 2 |
+|---|---|---|
+| Time | 11.6 min | 10.8 min |
+| Result | 18/25 | 19/25 |
+| Final read-back, Harness A–D | all PASS (a local reset each) | all PASS |
 
-| Run | Time | Result | Final read-back (A–D) | Notes |
+**Not clean in either run → Cody Test House is NOT retired** (houses.json unchanged).
+
+The failures, set against the Cody Test House runs of the hotfix (relay bd49e92):
+
+| Walk | Run 1 | Run 2 | On Cody (hotfix run) | Why |
 |---|---|---|---|---|
-| 1 | 12.0 min | 30/32 | all PASS | two harness problems, fixed (below) |
-| 2 | 12.0 min | 31/32 | all PASS | the toolbar again, fixed for good (below) |
-| **3** | **13.5 min** | **32/32** | **all PASS** | one infra retry, labelled: feeder-rail on Harness D, "PASS on retry (infra: net::ERR_SSL_PROTOCOL_ERROR)" in its reset |
-| 4 | 12.0 min | 31/32 | all PASS | wagon · phone on Harness C, see below |
-| **5** | **12.0 min** | **32/32** | **all PASS** | |
+| one-list-walk | 77/80 | 77/80 | 77/80 | the 3 RUM span checks need a deployed build's RUM token, which a local build lacks |
+| version-walk | 15/18 | 15/18 | 15/18 | two V3 tag checks read "dev · local" on a local build; no Ask Test pill (stale walk) |
+| app-wide | 23/24 | 23/24 | 23/24 | can't start an Ask run (stale walk) |
+| see-walk | no line | no line | same | stale walk (`null.click` after filling) |
+| verify-walk | 47/48 | 47/48 | 47/48 | the same set-up precondition |
+| top-band | 7/19 | 8/19 | 7–8/19 | header-pixel hashes after rotation (nondeterministic) |
+| **qty-burst** | **FAIL 1 of 20** | 20/20 | 20/20 | **new; see below** |
 
-- **Run 1's two problems:**
-  - meal-auto-add died writing into the stashed qa/one-add/ (fixed: it writes to out/).
-  - sheet-frame · phone on Harness D: the Vercel preview's injected `<vercel-live-feedback>` toolbar covered the Give sheet's Close. It's hosting chrome, not the app.
-- **Run 2's toolbar fix:** it is injected again after load, so it's now hidden by a style on every document and removed before each measurement. Its sheet-frame · phone then passed 21/21 on Harness D alone.
-- **Run 4's wagon · phone on Harness C:** it printed 3 PASS checks, then its 6 s wait for `.ask-finale` ran out under 4 parallel Chromes. It printed checks, so by rule it wasn't retried.
-  - Alone on Harness C it passed twice (30 checks each).
-  - **OPEN, load timing in the walk:** the 6 s finale wait is tight with 4 workers. I didn't lengthen it: a longer wait could hide a real slowdown. Dan's call.
-- **Legacy Cody Test House, read dry after the runs:** untouched. 0 trips, rows, meals and custom items; asks Five, Kid, Test, Wagon. It wasn't in the pool.
+- **The pool covers prod's build:** everything else passed in both runs, from each house's own reset:
+  - picker-frame, sheet-frame, wagon, ask-offline, shop-burst and the Undo loop, in both views;
+  - cold-shop, idle-tap, offline-walk 60/60;
+  - qty-race (0 losses in 80 rounds), empty-state, rotation 105/105.
+- **The six repeat failures are not about the houses:** they fail the same way on Cody. They are local-build limits (no RUM token, no build sha) and walks that have gone stale. Clearing them means:
+  - building the local tree the way Vercel does (the RUM token is an encrypted Vercel value I didn't decrypt unasked);
+  - updating the stale walks (see-walk, version-walk, app-wide, verify-walk, top-band).
+- **Finding, OPEN: qty-burst under load, run 1.** Burst 10 up, on Harness D:
+  - the count shown went **down** mid-burst (4 → 0 → 1 → 5) before settling;
+  - the server ended right at 5;
+  - SPEC_qty_increment V5 says the screen never backtracks.
+  - **Context:** alone on Harness D it passed 20/20, and it passed 20/20 in run 2 and on Cody. So it only shows under load. I didn't retry it away: a failed check stays failed.
+  - (runwalk misread qty-burst's "FAIL: 1 of 20" summary as "no pass/fail line"; it's fixed. It was a FAIL either way.)
 
-**Spec Verify 2:**
-- the full set on 4 workers takes about a quarter of today's time or less (12–13.5 min against about 75);
-- every walk starts from its own house's reset;
-- the final read-back is clean on all four houses, in all 5 runs;
-- a deliberate wrong OP_HOUSE refuses to reset.
+## 5. landscape-tip: the desktop media guard
 
-## Notes
+- **The split:** landscape-tip now has two views.
+  - **Phone:** the phone steps, in the usual Chrome.
+  - **Desktop:** the desktop step only, in the desktop Chrome. It checks the media first, through lib.applyView, then reads `matchMedia` itself: hover, fine pointer, no coarse pointer, 1280 wide.
+- **Proved in the wrong Chrome:** the desktop view in the phone Chrome → **FAIL outright**: "OP_VIEW=desktop, but this Chrome reports no hover / fine pointer". It used to pass unverified.
+- **In the desktop Chrome:** 3/3 PASS.
+- **A side effect of the split, found and fixed (ef372f2):** the phone view's "no staples → no tip" step failed 11/12. The cause was the walk, not the app.
+  - `goto #/shop` from `#/home` is a hash-only navigation, so the still-running app, with 38 real staples, showed the tip and counted it before the reload with faked-empty staples.
+  - The desktop step used to sit between the two steps.
+  - The step now starts from a fresh page. Result: 12/12 alone, twice, and PASS in the full set.
 
-- **The harness Chromes are not the app:** headless Chrome 158 still needs the desktop flags (the earlier relay). Each worker has its own desktop profile.
-- **Tooling commits:** e62385c and dd8fef3 are on exp/one-add (pushed earlier); **5a0af49 (Phase 2) is local only.** The heads stand: dev c6e7f54, exp/one-add dd8fef3, main 138f93c.
-- **Not done (as instructed):** Cody Test House is not retired.
-- **Still open:**
-  - wagon's finale wait under load (above);
-  - landscape-tip's desktop steps (no media guard);
-  - the shop-burst Undo-all miss (blocks one add's prod promotion);
-  - Dan's desktop check of the prod hotfix.
+## 6. Jest
+
+| Tree | Mode | Result |
+|---|---|---|
+| exp/one-add (5a0af49, then 88d90c9 and ef372f2 through tier.js) | one add off | 89 suites, 1479 tests, PASS |
+| exp/one-add | one add on | 89 suites, 1479 tests, PASS |
+| dev 93edfcf | Ask off | 89 / 1479, PASS |
+| dev 93edfcf | Ask on | 89 / 1479, PASS |
+
+## 7. The full set on the exp/one-add preview (4 workers, every walk from its own house's reset, by the new policy: `--branch exp/one-add`)
+
+| Head | Covers | Result | Time | Final read-back A–D |
+|---|---|---|---|---|
+| 88d90c9 | 88d90c9 | 31/33 (others; landscape-tip · phone, the harness bug above) | 13.8 min | all PASS |
+| **ef372f2** | ef372f2 | **32/33**: others only | 13.9 min | all PASS |
+
+- **Same app, newer harness:** ef372f2's run tested 88d90c9's build, main.d290e5ff.js (one add on), because Vercel didn't build ef372f2 (§1). The app source is identical.
+- **No SLOW flags.**
+- **Finding, OPEN: others, "another member's add arrives with the glow, 'Added by Harness' and 'New'".** It failed in 3 runs in a row today: baseline alone; full set 88d90c9; full set ef372f2.
+  - **What the walk sees:** the recorder samples every 50 ms from before the add. The row appears 3.8–5.1 s after the add, with **no glow and no "Added by" in any sample**.
+  - **Not this round's harness change:** the pre-change walk (5a0af49's others.js) fails the same way alone, and that walk passed 20/20 in every Phase 2 pool run.
+  - **Next:** the row seems to arrive by a path that doesn't mark arrivals, perhaps a refetch instead of the live event. Not investigated this round; it needs a look.
+
+## Status
+
+- **OPEN:**
+  - the shop-burst "Undo all" miss (blocks one add's prod promotion);
+  - others' arrival marks missing (above);
+  - qty-burst's count went backwards under load (above);
+  - the stale flag-off walks (see-walk, version-walk, app-wide, verify-walk, top-band);
+  - one-list-walk's RUM checks need a deployed flag-off build.
+- **Closed:**
+  - the prod hotfix: confirmed by Dan on desktop (Save visible and working);
+  - wagon's finale wait: 15 s plus SLOW now;
+  - landscape-tip's desktop steps: they have the guard now.
+- **Kept:** Cody Test House (the flag-off pool wasn't clean).
 
 **Stopped.**
