@@ -32,6 +32,22 @@ line is a FAIL too. `OP_RESET_DRY=1 node local/reset-state.js remote` shows what
 OP_RESET=remote bash runwalk.sh "dev · one-list-walk" timeout 900 node one-list-walk.js
 ```
 
+**Per push: smoke + mapped; promotions: the full set** (SPEC_parallel_testing Phase 1, 2026-11-30). `tier.js` reads
+`walkmap.json` and the push's diff, picks the tier and says why each walk is in it; `--run` runs them (each from its own
+reset, desktop views in the desktop Chrome below) and prints the report table (walk · Chrome · result · retry · time):
+
+```
+node tier.js --base <before> --head <after>                         # the plan only
+node tier.js --base <before> --head <after> --run --out report.md   # run it (dev URL; --base-url <preview> for exp)
+node tier.js --full --build one-add --run                           # a promotion / "full set": every walk, both views
+node tier.js --full --build flag-off --target local --run           # main / a hotfix, against a local build on :3000
+```
+
+A changed file no rule covers, or an App.js / useProvisions.js hunk no line rule matches, means the full set — and
+`walkmap.json` gets the new rule in the same round. `runwalk.sh` retries ONCE, labelled "PASS on retry (infra: …)",
+only an attempt that died before its first check with an infrastructure error (net::ERR_*, a navigation timeout, a
+browser disconnect); a failed check is never retried (`local/retry-probe.js` proves both).
+
 **Desktop views need a desktop Chrome** (2026-11-30): headless Chrome 158 ignores CDP's `hover` / `pointer` media
 emulation, so a page in the usual harness Chrome never matches the app's desktop rules (`(hover: hover) and (pointer:
 fine)`) whatever viewport it has. Run desktop views in a second harness Chrome started with Blink's own settings —

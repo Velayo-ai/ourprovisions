@@ -3,25 +3,70 @@
 # Every walk starts from a clean reset (2026-11-29): OP_RESET=remote (the dev URL, or OP_BASE_URL) or OP_RESET=local
 # (the local build at OP_LOCAL_PORT) runs local/reset-state.js first, on a freshly started harness Chrome; a reset
 # that doesn't read back clean is the walk's FAIL and the walk doesn't run. OP_RESET unset: no reset (a one-off run).
+#
+# ONE INFRA RETRY (SPEC_parallel_testing Phase 1.4, 2026-11-30): an attempt that fails BEFORE the walk's first check
+# (no "HH:MM:SS PASS|FAIL" line printed) with an infrastructure error — net::ERR_*, a navigation timeout, a browser /
+# session disconnect, no Chrome on the port — runs once more from scratch (a fresh Chrome, the reset, the walk), and the
+# result says so: "PASS on retry (infra: …)". A walk that printed any check is never retried; nor is a failed check.
+# The walk sees OP_ATTEMPT=1|2. The last line is machine-readable for tier.js:
+#   RESULT<TAB>label<TAB>PASS|FAIL<TAB>summary<TAB>retry note<TAB>seconds
 label="$1"; shift
 cd "$(dirname "$0")"
-if [ -n "$OP_RESET" ]; then
-  timeout 60 node chrome.js stop >/dev/null 2>&1; timeout 60 node chrome.js start >/dev/null 2>&1
-  reset() { if [ "$OP_RESET" = local ]; then timeout 180 node -r ./local/use-local.js local/reset-state.js 2>&1; else timeout 180 node local/reset-state.js remote 2>&1; fi; }
-  r=$(reset)
-  # signed out (the harness's Clerk session ended): sign in once, say so, and reset again
-  if echo "$r" | grep -q "SIGNED OUT"; then
-    echo "  signed out — signing in again · $label"
-    if [ "$OP_RESET" = local ]; then timeout 150 node -r ./local/use-local.js signin.js >/dev/null 2>&1; else timeout 150 node signin.js >/dev/null 2>&1; fi
+INFRA_RE='net::ERR_[A-Z_]+|Navigation timeout of [0-9]+ ?ms exceeded|TimeoutError: Navigation|Target closed|Session closed|browser has disconnected|Connection closed|ECONNREFUSED|ECONNRESET|socket hang up|no Chrome on :[0-9]+|Protocol error \([A-Za-z.]+\): Target'
+CHECK_RE='^[0-9]{2}:[0-9]{2}:[0-9]{2} +(PASS|FAIL)\b'
+t0=$(date +%s)
+
+# One attempt: a fresh Chrome + the reset (when OP_RESET is set) + the walk. Sets: status (PASS|FAIL), sum, out,
+# shown (the lines to print), infra (the first infra error seen, if any), checked (1 when a check line was printed).
+attempt() {
+  status=FAIL; sum=""; out=""; shown=""; infra=""; checked=0
+  local r="" rl=""
+  if [ -n "$OP_RESET" ]; then
+    timeout 60 node chrome.js stop >/dev/null 2>&1; timeout 60 node chrome.js start >/dev/null 2>&1
+    reset() { if [ "$OP_RESET" = local ]; then timeout 180 node -r ./local/use-local.js local/reset-state.js 2>&1; else timeout 180 node local/reset-state.js remote 2>&1; fi; }
     r=$(reset)
+    # signed out (the harness's Clerk session ended): sign in once, say so, and reset again
+    if echo "$r" | grep -q "SIGNED OUT"; then
+      shown+="  signed out — signing in again · $label"$'\n'
+      if [ "$OP_RESET" = local ]; then timeout 150 node -r ./local/use-local.js signin.js >/dev/null 2>&1; else timeout 150 node signin.js >/dev/null 2>&1; fi
+      r=$(reset)
+    fi
+    rl=$(echo "$r" | grep "reset:" | tail -1)
+    case "$rl" in
+      *"reset: PASS"*) shown+="  reset ✓ · $label"$'\n';;
+      *) sum="FAIL (reset) — ${rl:-$(echo "$r" | tail -2 | tr '\n' ' ')}"
+         infra=$(echo "$r" | grep -oE "$INFRA_RE" | head -1)
+         shown+=$(echo "FAIL (reset) · $label — ${rl:-$(echo "$r" | tail -2 | tr '\n' ' ')}" | cut -c1-400)$'\n'
+         return;;
+    esac
   fi
-  rl=$(echo "$r" | grep "reset:" | tail -1)
-  case "$rl" in
-    *"reset: PASS"*) echo "  reset ✓ · $label";;
-    *) echo "FAIL (reset) · $label — ${rl:-$(echo "$r" | tail -2 | tr '\n' ' ')}" | cut -c1-400; exit 1;;
-  esac
+  out=$(OP_ATTEMPT=${OP_ATTEMPT:-1} "$@" 2>&1)
+  echo "$out" | grep -qE "$CHECK_RE" && checked=1
+  infra=$(echo "$out" | grep -oE "$INFRA_RE" | head -1)
+  sum=$(echo "$out" | grep -E "ALL PASS|[0-9]+/[0-9]+ (PASS|FAIL|ALL PASS)|[0-9]+ FAILED|DONE [0-9]+/[0-9]+|^.{9}[0-9]+ FAIL$" | tail -1)
+  shown+=$(echo "$out" | grep -E "FAIL" | grep -v "ALL PASS" | cut -c1-240)
+  if [ -z "$sum" ]; then
+    shown+=$'\n'"FAIL (no pass/fail line) · $label — tail:"$'\n'$(echo "$out" | tail -4 | cut -c1-240)
+    return
+  fi
+  # PASS: a summary with no FAIL in it, and any "n/m" in it whole (n = m)
+  local frac a b
+  status=PASS
+  echo "$sum" | grep -qE "FAIL" && status=FAIL
+  frac=$(echo "$sum" | grep -oE "[0-9]+/[0-9]+" | tail -1)
+  if [ -n "$frac" ]; then a=${frac%/*}; b=${frac#*/}; [ "$a" = "$b" ] || status=FAIL; fi
+}
+
+OP_ATTEMPT=1 attempt "$@"
+retry=""
+if [ "$status" = FAIL ] && [ "$checked" = 0 ] && [ -n "$infra" ]; then
+  first_infra="$infra"
+  echo "$shown" | sed '/^$/d'
+  echo "  infra failure before the first check ($first_infra) — one retry, from a fresh Chrome and reset · $label"
+  OP_ATTEMPT=2 attempt "$@"
+  if [ "$status" = PASS ]; then retry="PASS on retry (infra: $first_infra)"; else retry="FAIL on retry too (infra first: $first_infra)"; fi
 fi
-out=$("$@" 2>&1)
-sum=$(echo "$out" | grep -E "ALL PASS|[0-9]+/[0-9]+ (PASS|FAIL|ALL PASS)|[0-9]+ FAILED|DONE [0-9]+/[0-9]+|^.{9}[0-9]+ FAIL$" | tail -1)
-echo "$out" | grep -E "FAIL" | grep -v "ALL PASS" | cut -c1-240
-if [ -z "$sum" ]; then echo "FAIL (no pass/fail line) · $label — tail:"; echo "$out" | tail -4 | cut -c1-240; else echo "$label → $sum"; fi
+echo "$shown" | sed '/^$/d'
+note=${retry:+ · $retry}
+if [ -n "$sum" ] && [[ "$sum" != FAIL\ \(reset\)* ]]; then echo "$label → $sum$note"; fi
+printf 'RESULT\t%s\t%s\t%s\t%s\t%s\n' "$label" "$status" "$(echo "$sum" | sed -E 's/^[0-9:]+ //' | cut -c1-160)" "$retry" "$(( $(date +%s) - t0 ))"
