@@ -39,7 +39,10 @@ const near = (a, b) => Math.abs(a - b) <= 1;
     { name: "phone portrait 390×844", vp: { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, media: [{ name: "hover", value: "none" }, { name: "pointer", value: "coarse" }], framed: false },
     { name: "phone sideways 844×390 (frame live)", vp: { width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, media: [{ name: "hover", value: "none" }, { name: "pointer", value: "coarse" }], framed: false },
   ];
-  for (const c of cases) {
+  // OP_FRAME_VIEWS=desktop | phone (2026-11-30): headless Chrome 158 ignores the CDP hover / pointer emulation, so the
+  // desktop case runs in a harness Chrome started as a desktop (OP_CHROME_FLAGS, README) and the phone cases in the usual one.
+  const want = process.env.OP_FRAME_VIEWS || "all";
+  for (const c of cases.filter((c) => want === "all" || (want === "desktop") === c.framed)) {
     await p.setViewport(c.vp); await media(c.media);
     await openPicker(p);
     check(`${c.name}: the emulated pointer reads ${c.framed ? "fine + hover" : "coarse, no hover"}`, (await desk()) === c.framed);

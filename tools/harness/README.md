@@ -32,6 +32,21 @@ line is a FAIL too. `OP_RESET_DRY=1 node local/reset-state.js remote` shows what
 OP_RESET=remote bash runwalk.sh "dev · one-list-walk" timeout 900 node one-list-walk.js
 ```
 
+**Desktop views need a desktop Chrome** (2026-11-30): headless Chrome 158 ignores CDP's `hover` / `pointer` media
+emulation, so a page in the usual harness Chrome never matches the app's desktop rules (`(hover: hover) and (pointer:
+fine)`) whatever viewport it has. Run desktop views in a second harness Chrome started with Blink's own settings —
+its own port and profile (it signs in once, through runwalk), the usual Chrome untouched for phone views:
+
+```
+export OP_PORT=9336 OP_PROFILE=profile-desk OP_CHROME_FLAGS="--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2"
+OP_VIEW=desktop OP_RESET=remote bash runwalk.sh "dev · wagon · desktop" node wagon-walk.js
+OP_SHEET_VIEWS=desktop OP_RESET=remote bash runwalk.sh "dev · sheet-frame · desktop" node local/sheet-frame.js remote
+OP_FRAME_VIEWS=desktop OP_RESET=remote bash runwalk.sh "dev · picker-frame · desktop" node local/picker-frame.js remote
+```
+
+`lib.applyView` (every `OP_VIEW=desktop` walk), `local/sheet-frame.js` and `local/picker-frame.js` check the media
+first and FAIL outright in a Chrome that can't act as the view they claim.
+
 ```
 cd tools/harness
 npm install                      # puppeteer-core only; no browser download

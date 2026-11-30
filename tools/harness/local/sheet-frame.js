@@ -11,6 +11,12 @@
 // Writes (the dev test house, normal app use): one meal "Sheet walk" (made in the New meal sheet, then deleted by the
 // reset), one item on the list and checked (for Wrap up; never wrapped). Every run starts from a reset (runwalk).
 // Signed in; a local build (node -r ./local/use-local.js …) or the dev URL / OP_BASE_URL with `remote`.
+// THE DESKTOP NEEDS A DESKTOP CHROME (2026-11-30): headless Chrome 158 ignores CDP's hover / pointer emulation, and the
+// fix's rule is (hover: hover) and (pointer: fine). So the desktop views run in a harness Chrome started with Blink's
+// own settings, the phone view in the usual one, and each view first checks the media it claims — a mismatch is a FAIL:
+//   OP_PORT=9336 OP_PROFILE=profile-desk OP_CHROME_FLAGS="--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2" \
+//     OP_SHEET_VIEWS=desktop OP_RESET=remote bash runwalk.sh "… desktop" node local/sheet-frame.js remote
+//   OP_SHEET_VIEWS=phone OP_RESET=remote bash runwalk.sh "… phone" node local/sheet-frame.js remote
 const lib = require("../lib.js");
 const nav = require("../oneadd-nav.js");
 const REMOTE = process.argv[2] === "remote";
@@ -177,10 +183,17 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
     await fresh("#/shop");
     oneAdd = await nav.isOneAdd(p);
     log(`build: ${oneAdd ? "one add ON" : "one add off"} · ${BASE}`);
+    const want = process.env.OP_SHEET_VIEWS || "all";
     for (const v of VIEWS) {
+      if (want !== "all" && (want === "desktop") !== v.desk) continue;
       await p.setViewport(v.vp);
       await p.setUserAgent(v.desk ? DESK_UA : lib.UA);
       await cdp.send("Emulation.setEmulatedMedia", { features: v.media });
+      await fresh("#/shop");
+      const isDesk = await p.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches);
+      check(`${v.name}: this Chrome reports ${v.desk ? "a desktop" : "a phone"} ((hover: hover) and (pointer: fine) = ${v.desk})`, isDesk === v.desk,
+        v.desk ? "start the desktop harness Chrome with OP_CHROME_FLAGS (see the header)" : "this Chrome was started as a desktop");
+      if (isDesk !== v.desk) continue;
       for (const s of SHEETS) {
         if (ONLY && !ONLY.has(s.key)) continue;
         let why;
