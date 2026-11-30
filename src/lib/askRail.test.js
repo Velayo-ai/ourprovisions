@@ -153,7 +153,7 @@ test("the funnel opens View & organize: Organize items, Your categories, Asks, i
   // Where it sits (2026-11-14): above the chrome, top-anchored under the inset, the one scroller; the page locked.
   expect(sheet).toContain('style={{ zIndex: 1000, paddingTop: "calc(20px + var(--op-inset-top, 0px))", overflowY: "hidden" }}');
   expect(sheet).toContain('className="modal op-anchor-top" role="dialog" aria-modal="true" aria-label="View and organize"');
-  expect(sheet).toContain('maxHeight: "calc(100dvh - 40px - var(--op-inset-top, 0px))", overflowY: "auto"');
+  expect(sheet).toContain('maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))", overflowY: "auto"');   // the frame's height on a desktop (2026-11-30)
   expect(app).toContain("useScrollLock(!!runAskId || newAskOpen || !!editAskId || browseFilterOpen, scrollRootRef);");
   expect(sheet).toContain("Pick-lists for family and guests, like a kids’ snack shelf.");
   // The managers, reused: rename + delete (with the move picker) per custom category, + New category;
