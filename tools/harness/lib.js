@@ -33,8 +33,11 @@ async function applyView(page) {
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "hover", value: "hover" }, { name: "pointer", value: "fine" }] });
   // Headless Chrome 158 (2026-11-30) ignores that: a desktop walk then ran as a pointer-less, hover-less page and the
   // app's desktop rules never applied. Say so outright: start the harness Chrome as a desktop (OP_CHROME_FLAGS, README).
-  const desk = await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches).catch(() => false);
-  if (!desk) throw new Error('OP_VIEW=desktop, but this Chrome reports no hover / fine pointer — start it with OP_CHROME_FLAGS="--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2" (OP_PORT / OP_PROFILE for a second one)');
+  // A tab opened with newPage() (the reset leaves one) takes the launch flags' pointer / hover only once it navigates.
+  if (/^about:blank/.test(page.url())) await page.goto("data:text/html,<title>desktop</title>").catch(() => {});
+  const st = await page.evaluate(() => ({ desk: matchMedia("(hover: hover) and (pointer: fine)").matches, hover: matchMedia("(hover: hover)").matches, fine: matchMedia("(pointer: fine)").matches, url: location.href.slice(0, 40), w: innerWidth })).catch((e) => ({ desk: false, err: e.message.slice(0, 80) }));
+  const desk = st.desk;
+  if (!desk) throw new Error(`OP_VIEW=desktop, but this Chrome reports no hover / fine pointer (${JSON.stringify(st)})` + ' — start it with OP_CHROME_FLAGS="--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2" (OP_PORT / OP_PROFILE for a second one)');
 }
 
 fs.mkdirSync(OUT, { recursive: true });
