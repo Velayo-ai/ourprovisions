@@ -1,137 +1,83 @@
-Reported: 2026-11-29 19:48 ET · dev b442419 · main 42f89b4 · re: Experiment → dev with the deleted_by migration, Part 1 (stopped for Dan's go)
+Reported: 2026-11-29 21:02 ET · dev 9e1bde4 · main 42f89b4 · re: Experiment → dev with deleted_by, Part 2 (Dan's "go", Wrap up isn't a removal first)
 
-**Part 1 is done and waits for "go". Only exp/one-add was pushed (47d4801 → 310b12c, a fast-forward). dev (b442419) and main (42f89b4) didn't move. 090 is on dev only; prod was not touched.**
+**One add is on dev: dev 9e1bde4, main.279cc91c.js, op-one-add:on on dev.ourprovisions.velayo.ai. main and prod are untouched (42f89b4 / main.62a9028f.js). The full set on deployed dev passed except one-list-walk, which tests the flag-off List one add replaces (details below). The shop-burst Undo-all miss stays OPEN and still blocks one add's prod promotion.**
 
-## 1. Merge dev into exp/one-add: b20c7bb (a merge commit, nothing rebased)
+## First: Wrap up isn't a removal (091, a75d356, dev only)
 
-**Each duplicated fix now exists once, in dev's form.** These auto-merged to code identical to dev's, with exp's own one-add additions kept around them:
-- frame: dev 1c9e548, exp 7921254;
-- wagon: dev bc0c7fd, exp 640b49c;
-- idle: dev 5385071, exp 352cddd;
-- Undo: dev 27b76d9, exp 693b506.
+**The column:** list_items.deleted_via, 'remove' or 'wrap_up'. Null while a row is live; rows removed before 091 aren't backfilled.
 
-**Checked one by one:**
-- motionTap, canActNow, probeUrl, canReach, pickerOffGrid, setPointerCapture / onWagonLost and the frame media query each appear once.
-- shopCheck.js, offlineMode.js, ConnectivityContext.js and AskRun.js equal dev's, except one exp-only constant (UNDO_CAP_ONE_ADD).
+**How a row gets 'wrap_up':** archive_trip_items' two archiving updates write deleted_via = 'wrap_up'. Its signature, definer status, search_path and ACL are unchanged. The stamp trigger keeps 'wrap_up' only from a writer that isn't a client role (authenticated / anon); anything else becomes 'remove'. A revive clears both columns. deleted_by is still stamped on the rows a Wrap up drops.
 
-**Conflicts and how each was resolved:**
-- **src/App.js, the shopCheck import:** kept exp's line, which has UNDO_CAP_ONE_ADD next to motionTap.
-- **src/App.js, pickerCreate:** kept exp's `rawCategory` parameter (the feeder's guessed aisle).
-- **src/lib/offlineMode.test.js:** took dev's per-build gate count (5 with the feeder's stepper, else 4).
-- **tools/harness/lib.js:** kept exp's export list (placeholderFit).
-- **tools/harness/shop-burst.js** auto-merged wrongly: the loop block appeared twice and `isOneAdd` was declared twice, which is a syntax error. I took exp's file whole. It is dev's loop plus support for both builds.
+**The read:** get_list_removals adds `deleted_via is distinct from 'wrap_up'`. So the arrival line and the live ghost never name a Wrap up. No client change was needed.
 
-**What came in from dev:** dev's docs 73706dd and 258f646. Nothing else changed in the tree.
+**Found by the fixture before any apply:**
+- **A real bug: the stamp function was SECURITY DEFINER.** Inside a definer function current_user is always the owner, so a client PATCH could have claimed 'wrap_up'. It is now SECURITY INVOKER; get_current_user_id stays definer, and authenticated can execute it.
+- **My first fixture kept too few rows**, so later checks ran against rows the Wrap up had already archived. Fixed.
+- **My first mechanism** was a transaction-local setting raised by archive_trip_items. It was replaced before any apply by the row's own write. I first blamed that design for a failing check, but the failure was the fixture error above. The header now says so.
 
-**Jest after the merge:** 1478/1478 with one-add off and 1478/1478 with it on (Ask on).
+**Apply on dev:** through the CLI linked to zxwtxjjmssykhqrghouf. A parse check first, then a canary wanting 6 checks failed with "091 fixture: 5 checks passed, want 6", then the real run.
 
-## 2. Migration 090 (bc4134d): `migrations/090_list_items_deleted_by.sql` and `090_rollback.sql`
-
-**The column:** `list_items.deleted_by uuid null references users(id)`. The FK is NO ACTION, like added_by, checked_by and asks.deleted_by. Nothing is backfilled.
-
-**Departure from the prompt, flagged:** deleted_by is set by ONE trigger, not inside each function. This follows 087's asks.deleted_by pattern.
-- **The trigger:** `trg_list_items_stamp_deleted_by`, BEFORE INSERT OR UPDATE.
-  - live → deleted: `get_current_user_id()`, which is null when there's no JWT user;
-  - deleted → live (a revive, by any path): null;
-  - otherwise: kept, so a client can't rewrite it;
-  - INSERT: null, unless the row is inserted already deleted.
-- **Why a trigger:** two paths are direct client PATCHes (removeFromList, clearAll), and phones on older JS would never set it themselves. The other paths all end in remove_list_item. With the trigger, no existing function body changed.
-
-**Every path that soft-deletes a list row (read from dev's pg_proc and from src/), all stamped:**
-1. remove_list_item.
-2. adjust_list_item_quantity at ≤ 0 (it calls remove_list_item).
-3. Meal un-plan / takeMealOffList zeroing (lib/mealLinks → adjust −n).
-4. delete-meal (deleteMeal → removeMealFromList → takeMealOffList).
-5. decrement_meal_from_list (calls remove_list_item).
-6. The client's removeFromList, a direct PATCH of deleted_at.
-7. The client's clearAll, a bulk PATCH.
-8. archive_trip_items at Wrap up. This covers bought rows and the pending rows not rolled over, all stamped as the person wrapping up.
-9. delete_household.
-
-delete_custom_catalog_item is not a soft delete: it hard-deletes the item's list rows, so there's nothing to name.
-
-**Revive paths**, all cleared by the same trigger edge: adjust (+), insert_list_item, add_meal_to_list, land_ask_picks, close_cycle, and the client's direct revive.
-
-**The removals read:** `get_list_removals(p_household_id, p_since)` returns (catalog_item_id, name, category, deleted_by, deleted_at).
-- **What it returns:** this household's rows still removed, with deleted_at after p_since (24 h if null, never more than 30 days), that were pending when removed, newest first, at most 200.
-- **Why pending only:** a bought row archived at Wrap up was bought, not removed.
-- **Access:** members only (42501); SECURITY DEFINER, search_path ''; EXECUTE to authenticated only.
-- **get_list_items_for_household is unchanged:** it filters out removed rows, so it can't carry deleted_by.
-
-**Apply on dev:** through the CLI, linked to ref zxwtxjjmssykhqrghouf (confirmed; sysid 7642734024280108049).
-- A parse check first (rolled back, 0 fixture rows).
-- A canary copy wanting 15 fixture checks failed with "090 fixture: 14 checks passed, want 15". That proves the fixture ran.
-- Then the real run.
-- **The 14 fixture checks cover:** remove_list_item, adjust at 0, a revive, a direct client PATCH, three forgery attempts, a direct revive, archive_trip_items, clearAll, no JWT, insert, the read's filters and remover, p_since and the 30-day floor, and a non-member (42501) / anon with no EXECUTE.
-
-**Read back by object on dev:**
+**Read back by object:**
 
 | Object | Result |
 |---|---|
-| deleted_by column | uuid, nullable, FK to users |
+| deleted_via column | text, nullable |
+| deleted_via check constraint | present |
 | trigger | on |
-| list_items_stamp_deleted_by | 02f326bda9752f2a86cf1ec0dbc9d9d7 · SECURITY DEFINER, search_path "" · no ACL |
-| get_list_removals | d87039c4cd65574c7f38835193103a72 · SECURITY DEFINER, search_path "" · authenticated=EXECUTE |
-| Both bodies | equal the file's (md5 of the text between the $function$ quotes) |
-| list_items ACL | unchanged: authenticated=arwd, postgres=arwdDxtm, service_role=arwdDxtm |
-| list_items RLS and policies | RLS on, 4 policies, md5 5eee2395… — unchanged |
-| remove_list_item | ad4c6c7b… — unchanged |
-| adjust_list_item_quantity | 51141803… — unchanged |
-| get_list_items_for_household | a504014b… — unchanged |
-| archive_trip_items | 09e2a183… — unchanged |
-| stamped_rows | 0 (no backfill) |
-| fixture_rows | 0 |
+| list_items_stamp_deleted_by | cc6224af… · invoker · no ACL |
+| archive_trip_items | 97590587… · authenticated=EXECUTE (unchanged) |
+| get_list_removals | 33190616… · authenticated=EXECUTE |
+| The three bodies | equal the file's |
+| list_items ACL, RLS and 4 policies | unchanged |
+| remove / adjust / get_list_items bodies | unchanged |
 
-**Ledger:** `20261129235118 090_list_items_deleted_by`, the real apply time, read back as the top row above 089.
+**Ledger:** 20261130010625 091_list_items_deleted_via.
 
-**Proof that the app's own writes stamp it:** after others.js ran, every row the walk took off the list carried the test account's id. That covers the feeder's −, the tidy's remove_list_item, and the bought Carrots row.
+**091_rollback.sql** puts back 090's three bodies verbatim (md5-checked) and drops the column.
 
-**Prod: not applied.** The file's header has the prod-apply note: 090 goes before the one-add client. It's safe ahead of any client: flag-off clients never call the read, and the trigger is invisible to them.
+**Prod order:** 090, then 091, before the one-add client. Nothing is on prod.
 
-## 3. Client (310b12c, flag on; flag off unchanged)
+**others.js (9e1bde4), 20/20** on the exp preview and 20/20 on deployed dev. The new Wrap-up checks:
+- "Paige" wraps up dropping Tomatoes while the observer watches: Tomatoes leaves with no ghost.
+- The server stamps it deleted_via 'wrap_up' with deleted_by set.
+- "Paige" wraps up dropping Rice while the observer is away: no line on return.
+- get_list_removals has neither item.
+- Tomatoes and Rice are in the Paige rewrite, so if the server had returned them, the observer would have named Paige.
 
-**useProvisions fetchListRemovals:** calls get_list_removals in one-add builds only, and fails quietly to "show nothing".
+## 6. Merge exp/one-add into dev: a fast-forward, no squash
 
-**Live ghost:** when another member's removal arrives in a poll, the List reads the remover first.
-- someone else → the struck-through ghost "{First} removed this", for 3 s;
-- my own removal on any device, a null deleted_by, or a failed read → the row just leaves.
+**Push:** dev only, b442419 → 9e1bde4, 81 commits. main read 42f89b4 before and after.
 
-**On arrival:** the List reads the removals since this phone last showed it. It keeps other people's removals of rows this phone had shown that are still off the list. They become ONE dismissible line:
-- "Paige removed Milk";
-- several from one person: "Paige removed 3 · see", where "see" lists them per person;
-- several people: joined with " · ";
-- an unknown member reads "Someone".
+**Jest on that tree:** 1479/1479 with one add off and 1479/1479 with it on (Ask on).
 
-The line goes away on × or on leaving the List, and the next visit starts from the new view.
+**exp/one-add on the remote stays at 310b12c.** It lacks 091 and the Wrap-up harness commit, which went straight to dev.
 
-**Things for Dan to rule on:**
-- **"Since this member last viewed the List" is per phone.** It's this phone's own last-view snapshot. A member who looked on another phone in between can be told again here. Making it per person would need a server-side "last viewed" (a further migration). Not done.
-- **Leftovers dropped at Wrap up count as removals.** The person who wrapped up is named, e.g. "Dan removed 3 · see". Bought rows never are.
+## 7. The flag, for dev only
 
-**Code:** lib/othersChanges gains othersRemovals, removedLine and ghostRemover. The retired "Since you were here" helpers go.
+**The new variable:** REACT_APP_FEATURE_ONE_ADD=on, Preview target, git branch dev, id SBk4YEdnKXbWhI5d. I created it before the dev push so that build picked it up.
 
-**Jest:** 1479/1479 with one-add off and 1479/1479 with it on. A CI=true build with the flag on compiled with no warnings.
+**Production has no ONE_ADD variable** (checked in the full env listing). The exp/one-add Preview variable (x08tEfcVPK2VH3Yc) is kept for now; it can go.
 
-## 4. Harness on the preview: dpl_AtzdDpasE4ZEgvXejooEvTiVAHiJ, every walk from a reset
+## 8. Builds
 
-**The build:** READY, main.aa9fda5f.js, build tag "dev · 310b12c". Markers: op-one-add:on ×3, op-ask:on, get_list_removals, "removed this".
+**Dev:** dpl_GgcxKmpVrmJvA6W7V5HwPLwwxDBz is READY at 9e1bde4. dev.ourprovisions.velayo.ai serves main.279cc91c.js.
 
-**others.js updated.** "Paige" removals are rewritten in the observer's get_list_removals reads. The actor's own removals keep deleted_by as the test account, which is the observer's own removal on a second device.
+| Marker | Dev | Prod (main.62a9028f.js) |
+|---|---|---|
+| op-one-add:on | 3 | 0 |
+| op-ask:on | 1 | 1 |
+| get_list_removals | 1 | 0 |
+| build tag 9e1bde4 | present | — |
 
-New checks:
-- the named ghost "Paige removed this";
-- the own removal on another device → no ghost;
-- the arrival line "Paige removed Bananas", with nothing for an own removal or a null one;
-- Dismiss;
-- no line on the next visit;
-- "Paige removed 3 · see", where see lists all three.
+**Prod is unchanged:** main.62a9028f.js, last-modified 22:46:57 UTC.
 
-Results: 16/16 on a local flag-on build, then 16/16 on the preview (re-run).
+**Marker caveat, to fix before one add's prod promotion.** Two of the three "op-one-add:on" hits are CSS attribute selectors in App.js (`.app-root[data-op-one-add="op-one-add:on"]`, from d356962). They ship in every build, flag on or off. featureFlags.js still says the literal can only appear in a flag-on bundle. A flag-off dev build shows 2, so a "no op-one-add:on on prod" check would falsely fail once this code reaches main. The check has to count 3, not "any".
 
-**The full set** (first-run results; re-runs below):
+## 9. Full set on deployed dev, every walk from a reset; every shop-burst run teed to a full log
 
 | Walk | Result |
 |---|---|
+| rail-desktop | 12/12 |
 | rail-swipe | 10/10 |
 | view-filter | 18/18 |
 | home-card | 16/16 |
@@ -147,9 +93,13 @@ Results: 16/16 on a local flag-on build, then 16/16 on the preview (re-run).
 | rail-rule | 12/12 |
 | results-titles | 9/9 |
 | one-add | 35/35 |
+| toasts | 14/14 |
+| others | 20/20 |
+| wagon · phone | PASS |
+| wagon · desktop | PASS |
 | ask-offline · phone | 31/31 |
 | ask-offline · desktop | 31/31 |
-| wagon · desktop | PASS |
+| shop-burst · phone | PASS |
 | shop-burst · desktop | PASS |
 | Undo-all loop ×10 · phone | PASS, 0 misses |
 | Undo-all loop ×10 · desktop | PASS, 0 misses |
@@ -157,23 +107,17 @@ Results: 16/16 on a local flag-on build, then 16/16 on the preview (re-run).
 | picker-frame | 12/12 |
 | cold-shop | 4/4 |
 
-**Five first-run FAILs, all re-run from a reset:**
-- **rail-desktop, toasts and wagon · phone:** each died before its first check, on `net::ERR_SSL_PROTOCOL_ERROR` loading the preview (no pass/fail line). Re-runs: 12/12, 14/14, PASS.
-- **others:** 15/16. Bananas arrived without "Added by Paige". The likeliest cause is the walk's own read rewrite failing in the same window as those SSL errors, which lets the real added_by (the test account) through; the app then correctly treats the row as the observer's own. Re-run: 16/16.
-- **shop-burst · phone:** "Undo all puts all 6 back": unchecked 1 → 6, so one row stayed in the cart.
-  - Re-runs: 3/3 PASS.
-  - A probe of the window just after the collapse (the loop with Undo all at 3.25–4.0 s, 10 loops, a temporary copy deleted after) gave 0 misses.
-  - This round: 40 looped bursts plus 3 burst re-runs, 0 misses.
-  - **It is still unexplained and stays OPEN. I don't claim it's fixed.** The failing run's per-row log wasn't kept, because runwalk prints only FAIL lines. Re-runs now tee the full log.
+**one-list-walk: FAIL on deployed dev, with no pass/fail line.** It checks the flag-off List that one add replaces: the Helm with Browse, the quick picker, the empty-List guide and the welcome. The one-add walks above cover the replacements.
 
-**Final reset:** read back PASS. 0 open trips, 0 list rows, 0 meals, 0 placements, 0 custom items, 0 hidden items; asks Five/Kid/Test/Wagon; storage cleared.
+- **The flag-off build is unchanged:** a local flag-off build of dev's tree (9e1bde4, main.f42826e0.js) passes one-list-walk 77/80. The 3 misses are the RUM span checks, which need the deployed build's token; that's the walk's known local result.
+- **To decide:** one-list-walk needs a flag-off target from now on (prod's tree locally, or a branch preview), or splitting along the flag.
+
+**Test house:** the final reset reads back PASS on dev.
+
+**Still OPEN:** the shop-burst Undo-all miss, 1 in this round's first preview set, unreproduced since. It blocks one add's prod promotion. Every shop-burst run now tees its full log.
 
 **Heads (git ls-remote):**
-- before the push: dev b442419, main 42f89b4, exp 47d4801;
-- after: dev b442419, main 42f89b4, exp 310b12c.
+- before: dev b442419, main 42f89b4;
+- after: dev 9e1bde4, main 42f89b4, exp/one-add 310b12c.
 
-**Stopped.** Part 2 waits for Dan's "go":
-- merge exp/one-add into dev;
-- REACT_APP_FEATURE_ONE_ADD=on for Preview on the dev branch only, never Production;
-- dev's bundle and prod's unchanged bundle;
-- the full set on deployed dev.
+**Stopped here for Part 2.** Next: Dan's desktop Edit Ask footer bug, reported mid-run.
