@@ -11498,8 +11498,8 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck.cooked .deck-title { opacity: 0.55; }
         /* One add: the greeting is Home's largest text (≈28); the card headings sit one step below it (24),
            Playfair regular. */
-        .app-root[data-op-one-add="op-one-add:on"] .home-greeting { font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4)); }
-        .app-root[data-op-one-add="op-one-add:on"] .deck-title { font-weight: 400; }
+        .app-root[data-op-one-add$=":on"] .home-greeting { font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4)); }
+        .app-root[data-op-one-add$=":on"] .deck-title { font-weight: 400; }
         .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 16px; }
         /* Primary: espresso outline (Add to list); teal fill ONLY for Cooked it — the household finished something; deep sand (--op-add) for
            Add a meal, the same as both of Plan's add buttons. */
