@@ -223,7 +223,7 @@ describe("icons (flag on): text-only rail chips; meal types in the aisle icons' 
     expect(rail).not.toContain("categoryGlyph(cat.rawName)");
     expect(rail).toContain('className={`cat-pill txt${isActive ? " on" : ""}`}');
   });
-  test("meal-type headers and photo-less cards: Dinner plate, Lunch sandwich, Dessert cake slice, Drinks glass; untyped none", () => {
+  test("meal-type headers: Dinner plate, Lunch sandwich, Dessert cake slice, Drinks glass; photo-less cards: the cloche (B4)", () => {
     const { OCCASION_GLYPH } = require("../components/LibraryCards");
     expect(OCCASION_GLYPH.dinner).toBe("🍽️");
     expect(OCCASION_GLYPH.lunch).toBe("🥪");
@@ -236,16 +236,13 @@ describe("icons (flag on): text-only rail chips; meal types in the aisle icons' 
     const { ONE_ADD_ENABLED } = require("./featureFlags");
     const typed = renderToStaticMarkup(React.createElement(LibrarySlot, { meal: { id: "m", name: "Pie", occasion: ["dessert"] } }));
     const untyped = renderToStaticMarkup(React.createElement(LibrarySlot, { meal: { id: "u", name: "Stew", occasion: [] } }));
-    if (ONE_ADD_ENABLED) {
-      expect(typed).toContain('<span class="lib-slot-glyph"');
-      expect(typed).toContain("🍰");
-    } else {
-      expect(typed).not.toContain("lib-slot-glyph");
-    }
+    // photo-less cards (2026-12-01, B4): one add shows the "no photo yet" line cloche on every one, typed or not — never
+    // the type's emoji (the headers keep the type icons above); flag off: the occasion marks
+    expect(typed).not.toContain("lib-slot-glyph");
     expect(untyped).not.toContain("lib-slot-glyph");
-    // one add: a plain tile (the band, no glyph) so it can't pass for Dinner's 🍽️; flag off: the untagged plate
-    if (ONE_ADD_ENABLED) { expect(untyped).not.toContain("<svg"); expect(untyped).toContain('class="lib-slot"'); }
-    else expect(untyped).toContain("<svg");
+    if (ONE_ADD_ENABLED) {
+      for (const html of [typed, untyped]) { expect(html).toContain('class="op-nophoto"'); expect(html).not.toContain("🍰"); expect(html).toContain("op-ratio"); }
+    } else expect(untyped).toContain("<svg");
   });
 });
 
