@@ -43,6 +43,7 @@ import { OCCASION_ORDER, OCCASION_WORD, OCCASION_PILL, OCCASION_GLYPH, OCCASION_
 import { leftToBuy, recipeBlockFor, REMOVE_LABEL } from './lib/recipePlan';
 import { isNoShop, NO_SHOP_LABELS, noShopLabel, noShopName, boardCardState } from './lib/boardState';
 import { rowCountsFromProvenance } from './lib/mealLinks';
+import { makeHolds, holdValue, settleHold, releaseHold, readMark, freshRead, applyHoldsToList, applyHoldsToProvenance } from './lib/pendingHolds';
 import { addAllOnHandLine } from './lib/onHand';
 import { cookDateStart, cookHistoryLine } from './lib/cookDate';
 import { photosByMeal, photosFingerprint, photoCaption, photoDetails, replaceSteps, isShowcase, liveCookCount, atPhotoCap } from './lib/mealPhotos';
@@ -6610,6 +6611,12 @@ function ProvisionsApp({ scrollRootRef }) {
   const [addingMealId, setAddingMealId] = useState(null);
   // Provenance for the teal meal facet: catalog_item_id → [{mealId,name,createdBy}].
   const [mealProvenance, setMealProvenance] = useState({});
+  // THE CONFIRMATION FIX (2026-12-02; A1's rule, lib/pendingHolds): a meal shown before its ingredients have landed
+  // (made in the sheet) and an add's "On the list" shown the moment add_meal_to_list answers are HELD against any
+  // meals / provenance read older than them — the 2 s poll can't take them back. Per household.
+  const mealHoldsRef = useRef(makeHolds());
+  const provHoldsRef = useRef(makeHolds());
+  useEffect(() => { mealHoldsRef.current = makeHolds(); provHoldsRef.current = makeHolds(); }, [household?.id]);
   // The household whose provenance the navigation load has read at least once
   // (SPEC_home_v1_essentials D10) — the same shape as mealsLoadedFor. Home's
   // on-deck card derives To buy from mealRowCounts, which derives from
@@ -6791,8 +6798,9 @@ function ProvisionsApp({ scrollRootRef }) {
   const loadMeals = useCallback(async () => {
     setMealsLoading(true);
     try {
+      const holds = mealHoldsRef.current, mark = readMark(holds);
       const [ms] = await Promise.all([fetchMeals(), refreshPlacements()]);
-      setMeals(ms);
+      if (freshRead(holds, mark)) setMeals(applyHoldsToList(ms, holds, mark));   // else a later read is on screen (A1)
     }
     finally { setMealsLoading(false); }
   }, [fetchMeals, refreshPlacements]);
@@ -6803,16 +6811,40 @@ function ProvisionsApp({ scrollRootRef }) {
   // household that hasn't made its first meal yet. The navigation load above
   // keeps the spinner; the poll stays invisible.
   const refreshMeals = useCallback(async () => {
+    const holds = mealHoldsRef.current, mark = readMark(holds);
     const [ms] = await Promise.all([fetchMeals(), refreshPlacements()]);
-    setMeals(ms);
+    if (freshRead(holds, mark)) setMeals(applyHoldsToList(ms, holds, mark));   // else a later read is on screen (A1)
   }, [fetchMeals, refreshPlacements]);
 
   // Provenance powers the SHOP provenance line's teal meal facet, so it's
   // needed on the list surface too — not only the Meals lens. Cheap read; the
   // poll refreshes it only when the list actually changed (Part 3).
   const refreshProvenance = useCallback(async () => {
-    setMealProvenance(await fetchMealProvenance());
+    const holds = provHoldsRef.current, mark = readMark(holds);
+    const map = await fetchMealProvenance();
+    if (freshRead(holds, mark)) setMealProvenance(applyHoldsToProvenance(map, holds, mark));   // else a later read is on screen (A1)
   }, [fetchMealProvenance]);
+  // An add has landed (add_meal_to_list answered): its meals read "On the list" now, before the provenance read —
+  // the entries that read will return (each ingredient the add didn't skip; the toast's own count), held against
+  // any older read. A count of 0 adds nothing here (all on hand: the placement's ready stamp says it, in the hook).
+  const showAddedProvenance = useCallback((mealIds, counts) => {
+    const holds = provHoldsRef.current;
+    const held = [];
+    mealIds.forEach((id, i) => {
+      if (!(counts[i] > 0)) return;
+      const meal = (meals || []).find((m) => m.id === id);
+      if (!meal) return;
+      const entries = {};
+      (meal.meal_ingredients || []).forEach((mi) => {
+        if (mi.on_hand || !mi.catalog_item_id) return;
+        entries[mi.catalog_item_id] = { mealId: id, name: meal.name, createdBy: meal.created_by ?? null, addCount: 1, status: "pending" };
+      });
+      holdValue(holds, id, entries);
+      settleHold(holds, id);   // the add has landed; the next read SENT after this is the server's word
+      held.push(id);
+    });
+    if (held.length) setMealProvenance((prev) => applyHoldsToProvenance(prev, holds, -1));
+  }, [meals]);
 
   // Part 3 — the second trigger for provenance. The effect below covers a
   // client that ARRIVES on a badge-showing surface; this covers one already
@@ -7360,13 +7392,21 @@ function ProvisionsApp({ scrollRootRef }) {
       setAddingMealId(mealId);
       try {
         const flag = {};
-        const count = await addMealToList(mealId, 1, [], { onTransient: () => { flag.transient = true; }, onError: () => { flag.error = true; } });
+        const skipped = skippedOnHand([meal]).length;
+        // THE CONFIRMATION FIX (2026-12-02): confirmed the moment add_meal_to_list answers — the card's "On the
+        // list" (held against older reads) and the toast — not after the reloads behind it (6 round trips, 2.1 s at
+        // +400 ms). Nothing skipped: no toast — the card's mark shows it. Skipped: the toast offers Review.
+        await addMealToList(mealId, 1, [], {
+          onTransient: () => { flag.transient = true; },
+          onError: () => { flag.error = true; },
+          onAdded: (count) => {
+            showAddedProvenance([mealId], [count]);
+            if (skipped > 0) showToast(addedSkippedToast(count || 0, skipped), { label: "Review", onClick: () => openOnHandReview([mealId]) }, HEADSUP);
+          },
+        });
         if (flag.transient) { showToast(PICKER_COPY.needsSignal, null, HEADSUP); return; }
         if (flag.error) return;   // the error pill says it
         await refreshProvenance();
-        const skipped = skippedOnHand([meal]).length;
-        // Nothing skipped: no toast — the card's mark shows it. Skipped: the toast offers Review.
-        if (skipped > 0) showToast(addedSkippedToast(count || 0, skipped), { label: "Review", onClick: () => openOnHandReview([mealId]) }, HEADSUP);
       } finally {
         setAddingMealId(null);
       }
@@ -7403,7 +7443,7 @@ function ProvisionsApp({ scrollRootRef }) {
       })),
       choices: Object.fromEntries(onHand.map((mi) => [mi.catalog_item_id, "skip"])),
     });
-  }, [meals, addMealToList, refreshProvenance, showToast, addedToast, _listRows, openOnHandReview, canReach]);
+  }, [meals, addMealToList, refreshProvenance, showAddedProvenance, showToast, addedToast, _listRows, openOnHandReview, canReach]);
 
   // ONE ADD — "Review ingredients" (This Week card ⋯): the existing on-hand sheet, every on-hand ingredient at its
   // default "I have it". Its confirm adds the "Buy it" ones through the LIST's own add (adjustQty), not
@@ -7846,10 +7886,44 @@ function ProvisionsApp({ scrollRootRef }) {
           on_hand: !!r.on_hand,   // 044
         })),
       };
+      // THE CONFIRMATION FIX (2026-12-02): a new meal is shown — and, made from the feeder, planned: its ✓ / "This
+      // week" — the moment its row lands, ONE round trip after Save. It used to wait for its ingredients, a meals
+      // reload and the placement's read + write: 5 round trips, 2.3 s at +400 ms. The meal is HELD (mealHoldsRef,
+      // the poll's meals read can't show it half-made or take it away) until a read sent after its ingredients
+      // landed; the placement is held the same way in the hook (appendPlacement).
+      let shownId = null, planning = null;
+      const onCreated = (id) => {
+        shownId = id;
+        const holds = mealHoldsRef.current;
+        const me = _internalUserId?.current || null;
+        holdValue(holds, id, {
+          id, name: (name || "").trim(), kind: "meal", from_meal_ids: null, occasion: normalizeOccasion(occasion),
+          attribution: (attribution || "").trim() || null, base_servings: 1, instructions: (instructions || "").trim() || null,
+          created_by: me, created_at: new Date().toISOString(),
+          // the rows createMeal writes (quantity > 0), in fetchMeals' shape
+          meal_ingredients: resolved.filter((r) => r.catalog_item_id && Number(r.quantity_per_serving) > 0).map((r, i) => ({
+            id: `draft:${id}:${i}`, catalog_item_id: r.catalog_item_id, quantity_per_serving: Number(r.quantity_per_serving),
+            on_hand: !!r.on_hand, deleted_at: null,
+            catalog_items: { name: r.name || null, category: (r.name && catalogMap?.[r.name]?.category) || r.category || null },
+          })),
+        });
+        setMeals((ms) => applyHoldsToList(ms, holds, -1));
+        setMealSheet(null);
+        if (mealSheet.planOnSave) planning = handlePlanMeal(id);
+      };
       const ok = mealSheet.mode === "edit"
         ? await updateMeal(mealSheet.meal.id, payload)
-        : await createMeal(payload);
-      if (ok) {
+        : await createMeal(payload, { onCreated });
+      if (shownId) {
+        // Its ingredients landed (settle: the next read SENT is the server's word) or didn't (release: the error
+        // says so, and the read shows the meal as it is, to edit).
+        if (ok) settleHold(mealHoldsRef.current, shownId); else releaseHold(mealHoldsRef.current, shownId);
+        if (planning) await planning;
+        await loadMeals();
+        // A received meal: createMeal returned the new row's id — the receipt and the photo follow.
+        const gift = mealSheet.gift || null;
+        if (gift && typeof ok === "string") await finishGiftArrival(gift, ok);
+      } else if (ok) {
         const gift = mealSheet.mode === "create" ? mealSheet.gift || null : null;
         setMealSheet(null);
         await loadMeals();   // reflect the new name/count on PLAN immediately
@@ -7865,7 +7939,7 @@ function ProvisionsApp({ scrollRootRef }) {
     } finally {
       setMealSaving(false);
     }
-  }, [mealSheet, materializePendingIngredients, updateMeal, createMeal, loadMeals, refreshProvenance, finishGiftArrival, handlePlanMeal]);
+  }, [mealSheet, materializePendingIngredients, updateMeal, createMeal, loadMeals, refreshProvenance, finishGiftArrival, handlePlanMeal, _internalUserId, catalogMap]);
   // Delete the recipe itself. Zeroing of its still-pending list items
   // happens inside deleteMeal (bought items untouched, shared ingredients
   // left for the meals that still need them) — the sheet only drives it.
@@ -8370,22 +8444,30 @@ function ProvisionsApp({ scrollRootRef }) {
     setLockingAll(true);
     try {
       const rowsBefore = _listRows?.current;
-      // { added, readyOnHand }: readyOnHand = the meals 064 stamped ready (every ingredient
-      // on hand), counted from the placement reload inside the hook (SPEC_all_on_hand).
-      const { added: n, readyOnHand: m, items } = await lockInAll(ids);
-      await refreshProvenance();
       if (ONE_ADD_ENABLED) {
         // The bulk card: "Added N · skipped M we have" over every meal it added, with ONE combined review.
+        // THE CONFIRMATION FIX (2026-12-02): the adds go together and are confirmed the moment they have answered
+        // — the cards' "On the list" (held) and this toast — not after each meal's reloads in turn.
         const skipped = skippedOnHand(ids.map((id) => (meals || []).find((x) => x.id === id)).filter(Boolean)).length;
-        if (skipped > 0) showToast(addedSkippedToast(items, skipped), { label: "Review", onClick: () => openOnHandReview(ids) }, HEADSUP);
+        await lockInAll(ids, {
+          onAdded: ({ items }, counts) => {
+            showAddedProvenance(ids, counts);
+            if (skipped > 0) showToast(addedSkippedToast(items, skipped), { label: "Review", onClick: () => openOnHandReview(ids) }, HEADSUP);
+          },
+        });
+        await refreshProvenance();
         return;
       }
+      // { added, readyOnHand }: readyOnHand = the meals 064 stamped ready (every ingredient
+      // on hand), counted from the placement reload inside the hook (SPEC_all_on_hand).
+      const { added: n, readyOnHand: m } = await lockInAll(ids);
+      await refreshProvenance();
       const line = m > 0 ? addAllOnHandLine(n, m) : addedToast(`${n} meal${n === 1 ? "" : "s"}`, rowsBefore);
       showToast(line, { label: "List", onClick: () => goToDoor("list") });
     } finally {
       setLockingAll(false);
     }
-  }, [boardStats, lockInAll, refreshProvenance, showToast, addedToast, _listRows, goToDoor, meals, openOnHandReview]);
+  }, [boardStats, lockInAll, refreshProvenance, showAddedProvenance, showToast, addedToast, _listRows, goToDoor, meals, openOnHandReview]);
 
   // Defined here, below showToast, rather than beside handleAddMealToList where it
   // logically belongs: it needs showToast, and CI=true turns no-use-before-define

@@ -184,12 +184,15 @@ describe("Add all and the placement reload", () => {
   });
   test("addMealToList reloads placements after a 0 count; lockInAll counts the stamped meals from that reload", () => {
     const hook = fs.readFileSync(`${__dirname}/hooks/useProvisions.js`, "utf8");
-    expect(hook).toMatch(/if \(!count\) await loadPlacements\(db, hh\);/);
+    // (2026-12-02, the confirmation fix: the adds go together — addMealsToList — and re-read once after them)
+    expect(hook).toMatch(/if \(!e\.count\) reread = true;/);
+    expect(hook).toMatch(/if \(reread\) await loadPlacements\(db, hh\);/);
     expect(hook).toMatch(/else if \(placementsRef\.current\[id\]\?\.readyAt\) readyOnHand \+= 1;/);
     expect(hook).not.toMatch(/const removeMealIngredients|removeMealIngredients\(/);
     const app = fs.readFileSync(`${__dirname}/App.js`, "utf8");
-    expect(app).toMatch(/const \{ added: n, readyOnHand: m, items \} = await lockInAll\(ids\);/);
-    expect(hook).toMatch(/items \+= count \|\| 0;/);
+    expect(app).toMatch(/const \{ added: n, readyOnHand: m \} = await lockInAll\(ids\);/);   // flag off
+    expect(app).toMatch(/await lockInAll\(ids, \{\s*onAdded: \(\{ items \}, counts\) =>/);   // one add: the toast on the adds' answer
+    expect(hook).toMatch(/items \+= count;/);
     expect(app).toContain(`if (!count) showToast("Everything's on hand — no trip needed.");`);
     expect(app).not.toMatch(/removeMealIngredients|"remove"\)/);
   });
