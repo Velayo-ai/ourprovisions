@@ -4,6 +4,7 @@
 // PASS/FAIL per step and exits 1 on any FAIL.
 //   node version-walk.js [askLabel]        default askLabel: Test (Cody Test House's "Ask Test")
 const { DEV_URL, sleep, log, connect, firstPage, clickText, shot } = require("./lib");
+const lib = require("./lib");
 
 const LABEL = process.argv[2] || "Test";
 const STUB_MAIN = "/static/js/main.harnessstub0.js";   // never a real bundle: always "newer"
@@ -22,7 +23,7 @@ const check = (name, ok, detail = "") => { results.push({ name, ok }); log(`${ok
   });
   const notice = () => page.$(".op-version-notice").then((h) => !!h);
   const foreground = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  const waitNotice = async (want, ms = 6000) => { const t = Date.now(); while (Date.now() - t < ms) { if ((await notice()) === want) return true; await sleep(250); } return (await notice()) === want; };
+  const waitNotice = async (want, ms = 6000) => { const name = `${lib.site()} notice ${want ? "shows" : "hides"}`; ms = lib.funcMs(ms); const t = Date.now(); while (Date.now() - t < ms) { if ((await notice()) === want) { lib.speed(name, Date.now() - t); return true; } await sleep(250); } return (await notice()) === want; };
 
   // ── A fresh load of the deployed build, manifest untouched ──
   await page.goto(DEV_URL, { waitUntil: "networkidle2", timeout: 60000 });
@@ -63,7 +64,12 @@ const check = (name, ok, detail = "") => { results.push({ name, ok }); log(`${ok
   log("tap Browse: " + await clickText(page, /^browse$/i, "button, a"));
   await sleep(2500);
   const pillRe = new RegExp(`Ask\\s*${LABEL}$`);
-  const opened = await page.evaluate((src) => { const r = new RegExp(src); const b = [...document.querySelectorAll("button.cat-pill.people-pill")].find((b) => r.test(b.innerText.replace(/\s+/g, " ").trim())); if (b) { b.click(); return true; } return false; }, pillRe.source);
+  // The rail shows two asks and "+N more" (2026-12-01): an ask past them opens from the more sheet's row.
+  let opened = await page.evaluate((src) => { const r = new RegExp(src); const b = [...document.querySelectorAll("button.cat-pill.people-pill")].find((b) => r.test(b.innerText.replace(/\s+/g, " ").trim())); if (b) { b.click(); return true; } return false; }, pillRe.source);
+  if (!opened && await page.evaluate(() => { const m = document.querySelector(".cat-rail .cat-pill-more"); if (m) m.click(); return !!m; })) {
+    await sleep(700);
+    opened = await page.evaluate((src) => { const r = new RegExp(src); const row = [...document.querySelectorAll(".more-asks-row")].find((e) => r.test(e.innerText.replace(/\s+/g, " ").trim())); if (row) { row.click(); return true; } return false; }, pillRe.source);
+  }
   if (!opened) {
     check(`run hold: Ask ${LABEL} pill found`, false, "no pill — run ask-run.js first");
   } else {
@@ -75,7 +81,7 @@ const check = (name, ok, detail = "") => { results.push({ name, ok }); log(`${ok
     // Close the run: Close is a 1 s hold.
     const box = await page.$eval('.ask-run button[aria-label="Hold to close"]', (b) => { const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
     await page.mouse.move(box.x, box.y); await page.mouse.down(); await sleep(1400); await page.mouse.up();
-    const closed = await page.waitForSelector(".ask-run", { hidden: true, timeout: 5000 }).then(() => true).catch(() => false);
+    const closed = await lib.waitSel(page, ".ask-run", { hidden: true }).then(() => true).catch(() => false);
     check("run closed by the hold", closed);
     check("V2 after the run ends: the notice appears", await waitNotice(true));
   }
@@ -103,7 +109,10 @@ const check = (name, ok, detail = "") => { results.push({ name, ok }); log(`${ok
   page.on("console", onErr);
   await foreground(); await sleep(3000);
   page.off("console", onErr);
-  check("V1 a failed manifest fetch: no notice, no app error", !(await notice()) && !errs.some((t) => !/500|Failed to load resource/i.test(t)), errs.slice(0, 2).join(" | "));
+  // a resource that failed to load is the harness's own doing (the 500 on purpose; a local build's dummy RUM token gets
+  // a 403 from the RUM endpoint) — an app error is anything else
+  const appErrs = errs.filter((t) => !/500|Failed to load resource|rumotlp|OTLP|exporter|Could not send data to BE/i.test(t));
+  check("V1 a failed manifest fetch: no notice, no app error", !(await notice()) && appErrs.length === 0, JSON.stringify({ notice: await notice(), appErrs: appErrs.slice(0, 3), all: errs.length }));
 
   // ── Reload: a plain location.reload(), and the fresh page is quiet ──
   mode = "newer";

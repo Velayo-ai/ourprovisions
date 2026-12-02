@@ -22,7 +22,11 @@ function alive() {
     fs.mkdirSync(PROFILE, { recursive: true });
     const child = spawn(CHROME, [
       "--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${PROFILE}`,
-      "--no-first-run", "--no-default-browser-check", "--window-size=390,844", `--user-agent=${UA}`, "about:blank",
+      "--no-first-run", "--no-default-browser-check", "--window-size=390,844", `--user-agent=${UA}`,
+      // OP_CHROME_FLAGS: extra flags for this harness Chrome, e.g. a desktop one (2026-11-30: headless Chrome 158 ignores
+      // CDP's hover / pointer media emulation, so a desktop pass needs Blink's own settings at launch — see README)
+      ...(process.env.OP_CHROME_FLAGS ? process.env.OP_CHROME_FLAGS.split(/\s+/).filter(Boolean) : []),
+      "about:blank",
     ], { detached: true, stdio: "ignore" });
     child.unref();
     for (let i = 0; i < 20; i++) { if (await alive()) { console.log(`Chrome up on :${PORT} (pid ${child.pid})`); return; } await new Promise((r) => setTimeout(r, 500)); }

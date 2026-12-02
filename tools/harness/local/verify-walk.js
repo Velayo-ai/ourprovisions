@@ -44,7 +44,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, `ls-${name}.
 
   // ── Verify 1 — phone, Browse, rotate → Staples grid; other pills ignored ──
   // Portrait: a category pill ON (not Staples), Staples OFF, scrolled.
-  const pillName = await page.evaluate(() => { const b = [...document.querySelectorAll(".cat-rail .cat-pill")].find((b) => !/Staples|New shelf|Ask /.test(b.innerText)); b.click(); return b.innerText.replace(/\s+/g, " ").trim(); });
+  const pillName = await page.evaluate(() => { const b = [...document.querySelectorAll(".cat-rail .cat-pill:not(.people-pill):not(.cat-pill-more)")].find((b) => !/Staples|New shelf|Ask /.test(b.innerText)); b.click(); return b.innerText.replace(/\s+/g, " ").trim(); });
   await sleep(400);
   await page.evaluate(() => window.scrollTo(0, 260));
   await sleep(400);

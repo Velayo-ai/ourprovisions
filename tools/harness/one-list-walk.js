@@ -57,7 +57,7 @@ async function rest(method, p, body, prefer = "return=representation") {
   return data;
 }
 const rpc = (fn, args) => rest("POST", `rpc/${fn}`, args);
-const waitFor = async (fn, ms = 10000, step = 250) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await fn(); if (v) return v; await sleep(step); } return v; };
+const waitFor = async (fn, ms = 10000, step = 250) => { const name = ms < lib.FUNC_MS ? lib.site() : null; ms = lib.funcMs(ms); const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await fn(); if (v) { if (name) lib.speed(name, Date.now() - t0); return v; } await sleep(step); } return v; };
 const go = (page, hash) => page.evaluate((h) => { window.location.hash = h; }, hash);
 
 // The List screen as A sees it.
@@ -124,7 +124,7 @@ async function openPicker(how) {
     await A.click(".list-header .hdr-action");
   } else {
     await A.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await sleep(900);
-    await A.waitForSelector(".helm.compact .helm-plus", { timeout: 5000 });
+    await lib.waitSel(A, ".helm.compact .helm-plus");
     await A.click(".helm.compact .helm-plus");
   }
   await sleep(350);

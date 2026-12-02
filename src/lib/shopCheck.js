@@ -26,6 +26,8 @@ export const pointerDistance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
 
 // At most this many per-row "✓ {item} checked · Undo" toasts; the next live check folds them (2026-11-14).
 export const UNDO_CAP = 3;
+// One add (2026-11-28): one check-off toast, never a stack — the second check folds it into "✓ N checked · Undo all".
+export const UNDO_CAP_ONE_ADD = 1;
 
 // THE UNDO STACK (2026-11-07; the fold 2026-11-14). State: { entries, folded, groupKey }.
 // entries — one per checked row still in its Undo window, newest last. A row checked again replaces its

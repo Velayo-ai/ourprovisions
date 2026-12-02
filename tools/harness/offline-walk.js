@@ -114,7 +114,7 @@ const queueInStorage = (page) => page.evaluate(() => {
 const queued = async (page) => Object.values(await queueInStorage(page))[0] || {};
 const wrapInStorage = (page) => page.evaluate(() => { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("op_wrap_queue:")) return JSON.parse(localStorage.getItem(k)); } return null; });
 const cacheKeys = (page) => page.evaluate(() => { const o = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("op_list_cache:")) o.push(k); } return o; });
-const waitFor = async (fn, ms = 10000, step = 200) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await fn(); if (v) return v; await sleep(step); } return v; };
+const waitFor = async (fn, ms = 10000, step = 200) => { const name = ms < lib.FUNC_MS ? lib.site() : null; ms = lib.funcMs(ms); const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await fn(); if (v) { if (name) lib.speed(name, Date.now() - t0); return v; } await sleep(step); } return v; };
 const visibility = (page, state) => page.evaluate((state) => {
   Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
   Object.defineProperty(document, "hidden", { value: state === "hidden", configurable: true });

@@ -18,6 +18,7 @@ import { boardCardState } from "./lib/boardState";
 jest.mock("@splunk/otel-web", () => ({ __esModule: true, default: { init: () => {}, setGlobalAttributes: () => {} } }));
 jest.mock("@splunk/otel-web-session-recorder", () => ({ __esModule: true, default: { init: () => {} } }));
 const { RecipeView } = require("./App");
+const { ONE_ADD_ENABLED } = require("./lib/featureFlags");
 
 const MEAL = {
   id: "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", kind: "meal", name: "Grilled Shrimp With Chimichurri",
@@ -53,7 +54,10 @@ describe("the four states (and C1 / R2) render the mockup's three parts", () => 
     ["B · on the list, 4 left", MEAL, { total: 6, bought: 2 }, "✓ On This Week", ["rv-see", "4 left to buy · See list →"], "Remove (and take its items off the list)"],
     ["C1 · all in the cart", MEAL, { total: 6, bought: 6 }, "✓ On This Week · All in your cart", ["rv-plan wrap", "Wrap up →"], "Remove (and take its items off the list)"],
     ["C · ready", MEAL, { readyAt: "2026-10-19T12:00:00Z" }, "✓ On This Week · Everything's in", ["rv-plan teal", "Cooked it"], "Remove from This Week"],
-    ["C · nothing to shop for", EMPTY, {}, "✓ On This Week · Nothing to shop for", ["rv-plan teal", "Cooked it"], "Remove from This Week"],
+    // One add (flag on): a planned meal with no ingredients reads as its card — "No ingredients yet" + "Add ingredients".
+    ONE_ADD_ENABLED
+      ? ["C · nothing to shop for", EMPTY, {}, "✓ On This Week · No ingredients yet", ["rv-plan add", "Add ingredients"], "Remove from This Week"]
+      : ["C · nothing to shop for", EMPTY, {}, "✓ On This Week · Nothing to shop for", ["rv-plan teal", "Cooked it"], "Remove from This Week"],
   ])("%s", (_, meal, inputs, statusText, [cls, main], removeText) => {
     const { row } = view(meal, stateOf(meal, inputs));
     expect(status(row)).toBe(statusText);

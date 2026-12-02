@@ -11,6 +11,9 @@ import { readQueue, writeQueue, putEntry, settleEntry, earliestCheckTap, discard
 import { readAskQueue, writeAskQueue, makeAskLanding, isSynthKey, rekeySynth, synthKeysOf, askSendIsTransient, heldByLanding, planFlushStep, shownListState, ASK_LAND_TIMEOUT_MS } from "../lib/askQueue";
 import { activeKeyFor } from "../lib/rememberedHousehold";
 import { createQtyQueue, adoptQtyResult, seedRowKey, isListEntry, guessChange, adoptCheckedResult } from "../lib/qtyWrites";
+import { applyRemovalHolds } from "../lib/removeHolds";
+import { makeHolds, holdValue, settleHold, releaseHold, readMark, freshRead, applyHoldsToMap } from "../lib/pendingHolds";
+import { currentAdder } from "../lib/othersChanges";
 import { rollbackQty } from "../lib/qtyRollback";
 import { inviteFailureNotice } from "../lib/inviteFailure";
 import { readHeld, clearHeld, heldStore, INVITE_KEY, REF_KEY, INVITE_MAX_AGE_MS, REF_MAX_AGE_MS } from "../lib/preRum";
@@ -28,7 +31,7 @@ import { arrivalFailure, giftSourcePaths, acceptCopyPaths } from "../lib/giftArr
 import { landAskPicksArgs, askCompletedAttributes } from "../lib/askPicks";
 import { createAskArgs, editAskArgs, shapeAsks } from "../lib/askCreate";
 import { asksAfterCatalogDelete } from "../lib/askRun";
-import { ASK_ENABLED } from "../lib/featureFlags";
+import { ASK_ENABLED, ONE_ADD_ENABLED } from "../lib/featureFlags";
 import { ensureTripSession } from "../lib/tripSession";
 
 // RUM custom events ride the provider SplunkOtelWeb.init() registers in src/rum.js
@@ -98,6 +101,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // under `pre:<catalog_item_id>` and the reader falls back to it until the
   // poll delivers the real row.
   const [quantities, setQuantities] = useState({});
+  const quantitiesLiveRef = useRef(quantities);   // the rendered numbers, for a tap's guess (a − to 0 takes the row off)
+  quantitiesLiveRef.current = quantities;
   const [checked, setChecked] = useState({});
   // Live mirrors for code memoized once (the queued Wrap up, SPEC_offline_calm C6).
   const checkedLiveRef = useRef(checked);
@@ -212,6 +217,36 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // until a poll requested after that answer arrives ({ status, seq }). The instant guess reads it
   // (SPEC_qty_followup_086 F2): once a fresh need has landed, the next tap is a bump, not another one.
   const qtyStatusRef = useRef(new Map());
+  // REMOVALS VS. THE POLL (2026-12-01, the removed item that came back for ~20 s on a phone in a moving car).
+  // A row taken off the list stays off until a list read SENT AFTER the removal settled says otherwise —
+  // the same rule as checks and quantities: a pending local change is never overwritten by an older
+  // snapshot. A poll in flight when the swipe happened (or sent while a slow delete was still travelling)
+  // carries the row; it used to put it straight back until a later read caught up.
+  // catalog_item_id → { hhId, busy, seq }; seq shares qtySeqRef (the reads capture it as qtySeqAtStart).
+  const removeHoldRef = useRef(new Map());
+  const holdRemoval = (hhId, cid, taken = []) => { const h = { hhId, busy: true, seq: ++qtySeqRef.current, taken }; removeHoldRef.current.set(cid, h); return h; };
+  const settleRemoval = (h) => { h.busy = false; h.seq = ++qtySeqRef.current; };
+  const releaseRemoval = (cid, h) => { if (removeHoldRef.current.get(cid) === h) removeHoldRef.current.delete(cid); };
+  // Take a catalog item's rows off the rendered list at once (ref and state together); returns the rows taken.
+  const dropRowsOf = (cid) => {
+    const taken = listRowsRef.current.filter((r) => r.catalogItemId === cid);
+    if (taken.length) {
+      listRowsRef.current = listRowsRef.current.filter((r) => r.catalogItemId !== cid);
+      setListRows((rows) => rows.filter((r) => r.catalogItemId !== cid));
+      // With no row the reader falls back to pre:<catalog id>, and a number left there by an earlier burst is older than
+      // this removal — it flashed in qty-burst (a − to 0 read 4 3 2 1 5 0, 2026-12-02). It goes with the rows.
+      const pk = preKey(cid);
+      setQuantities((prev) => { if (!(pk in prev)) return prev; const n = { ...prev }; delete n[pk]; return n; });
+    }
+    return taken;
+  };
+  // A removal the server refused (or one made offline, the known gap): its rows come back as they were.
+  const restoreRows = (taken) => {
+    if (!taken.length) return;
+    const back = (rows) => [...rows, ...taken.filter((t) => !rows.some((r) => r.id === t.id))];
+    listRowsRef.current = back(listRowsRef.current);
+    setListRows(back);
+  };
   // Same guard for optimistic check state: while a toggle write is in flight,
   // the 2s poll must not overwrite the optimistic value with the stale server
   // status (Bug 3: toggle bounces / takes ~3 taps to stick). Keyed by name,
@@ -322,6 +357,11 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // 5→4→5 flicker family, one surface over).
   const [placements, setPlacements] = useState({});
   const placementsRef = useRef({});
+  // A placement shown before its write landed (a plan's ✓ / "This week", an add's "Everything's in") is held
+  // against older reads (lib/pendingHolds — A1's rule). placementsLoadedForRef: the household whose placements
+  // have been read once — only then can the next sort_order come from memory instead of a read.
+  const placementHoldsRef = useRef(makeHolds());
+  const placementsLoadedForRef = useRef(null);
   // Cook log (058, SPEC_replan_cook_history.md): meal_id → { lastCookedAt, count }
   // for the active household, reduced client-side from meal_cooks (SELECT only —
   // rows arrive through the cook_meal RPC, never from here). Loaded with the
@@ -498,7 +538,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     }
     // A Wrap up waiting to replay (C6): the trip it finished stays off screen until it lands, so the list
     // looks wrapped up on this phone. A partner's new row still shows (it is carried, never archived).
-    const items = hideForWrap(polled || [], currentWrap(householdId) || wrapAtStart);
+    let items = hideForWrap(polled || [], currentWrap(householdId) || wrapAtStart);
+    // A removal still pending, or settled after this read was sent, keeps its rows off (removeHoldRef). A read
+    // sent after it settled is the server's word from then on: the hold retires.
+    items = applyRemovalHolds(items, removeHoldRef.current, householdId, qtySeqAtStart);
 
     // The read succeeded (an empty list here is a real empty list, not a dropped
     // connection — the guard above already returned in that case), so retire any
@@ -565,7 +608,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const newPrices = {};
     const newAddedBy = {};
     const newContributors = {};
-    const newListRows = [];
+    let newListRows = [];
 
     items.forEach((item) => {
       const name = catalogNameMap[item.catalog_item_id];
@@ -579,7 +622,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         quantity: item.quantity,
         status: item.status,
         pricePerUnit: item.price_per_unit != null ? parseFloat(item.price_per_unit) : null,
-        addedBy: item.added_by ?? null,
+        // Whoever added it NOW: the newest contribution, not added_by (frozen at the row's first creation — a revived
+        // row still named its first adder; lib/othersChanges currentAdder).
+        addedBy: currentAdder(contributorRows.filter((c) => c.list_item_id === item.id), item.added_by),
         // 077: who picked this need through an Ask (free text, never a user). Null before 077
         // is applied — the RPC simply doesn't return the field.
         pickedByLabels: Array.isArray(item.picked_by_labels) ? item.picked_by_labels : null,
@@ -610,6 +655,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if (item.price_hint != null) mergedPrices[item.name] = parseFloat(item.price_hint);
     });
     Object.assign(mergedPrices, newPrices);
+    // Again, now: a removal made while this read awaited the contributors (after the filter above) is held too — it
+    // otherwise came back for one read (sync-order on dev 2fa3089: gone at 28 ms, back 50 ms later).
+    newListRows = applyRemovalHolds(newListRows, removeHoldRef.current, householdId, qtySeqAtStart, (r) => r.catalogItemId);
     listRowsRef.current = newListRows;
     listReadyForRef.current = householdId;
     // In the same batch as setListRows below, so a landing leaves the overlay on the render its row arrives.
@@ -640,7 +688,24 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     // Preserve optimistic values for items with an in-flight write; commit the
     // rest from the server. Prevents the poll from clobbering a not-yet-
     // committed local edit.
-    setQuantities((prev) => mergePolledById(prev, newQty, qtyBusyRef.current, qtyTouchRef.current, qtySeqAtStart));
+    // A row this read shows for an item with a quantity burst still going (qty-burst's 4 → 0 → 1 → 5 under
+    // load, 2026-12-01): its id joins the burst now, and it shows the burst's number, never the snapshot's
+    // (or a 0 left on that id by an earlier removal). The burst's answer adopts the server's number at the end.
+    const burstSeeds = [];
+    newListRows.forEach((row) => {
+      const ctx = qtyCtxRef.current.get(`${householdId}:${row.catalogItemId}`);
+      if (!ctx || ctx.keys.has(row.id)) return;
+      ctx.keys.add(row.id);
+      qtyBusyRef.current.add(row.id);
+      burstSeeds.push([row.id, ctx.optKey]);
+    });
+    setQuantities((prev) => {
+      const m = mergePolledById(prev, newQty, qtyBusyRef.current, qtyTouchRef.current, qtySeqAtStart);
+      if (!burstSeeds.length) return m;
+      const n = { ...m };
+      burstSeeds.forEach(([rowId, optKey]) => { if (optKey && optKey !== rowId && optKey in prev) n[rowId] = prev[optKey]; });
+      return n;
+    });
     setChecked((prev) => mergePolledById(prev, newChecked, pendingCheckRef.current, checkTouchRef.current, checkSeqAtStart));
     setPrices(mergedPrices);
     setAddedByMap(newAddedBy);
@@ -1023,6 +1088,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     boughtFingerprintRef.current = "";
     setPlacements({});
     placementsRef.current = {};
+    placementHoldsRef.current = makeHolds();
+    placementsLoadedForRef.current = null;
     setCooks({});
     setCookIdsByMeal({});
     setCooksLoadedFor(null);
@@ -1143,6 +1210,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       boughtFingerprintRef.current = "";
       setPlacements({});
       placementsRef.current = {};
+      placementHoldsRef.current = makeHolds();
+      placementsLoadedForRef.current = null;
       setCooks({});
       setCookIdsByMeal({});
       setCooksLoadedFor(null);
@@ -1447,6 +1516,13 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         if (ok) {
           if (isListEntry(result)) emitItemAdded(ctx);
           if (!drained) return;   // a later answer will report; adopt only the last
+          // Stepped down to nothing: the row is off the list, and no read older than this answer puts it back. Not
+          // removed after all (someone added meanwhile): a − hold ends, and the rows it took off come back.
+          if (here) {
+            const h = removeHoldRef.current.get(ctx.cid);
+            if (result?.outcome === "removed") { if (h && h.busy) settleRemoval(h); else settleRemoval(holdRemoval(ctx.hhId, ctx.cid)); dropRowsOf(ctx.cid); }
+            else if (h && h.busy) { releaseRemoval(ctx.cid, h); restoreRows(h.taken || []); }
+          } else { const h = removeHoldRef.current.get(ctx.cid); if (h && h.busy) settleRemoval(h); }   // switched away: the next read there decides
           if (here) {
             setQuantities((prev) => adoptQtyResult(prev, { result, optKey: ctx.optKey, preKey: preKey(ctx.cid) }));
             // The status, too (F2): a wrong guess is corrected here. A row with a check write of its own
@@ -1460,6 +1536,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           reportSuccess();
         } else {
           console.error("adjustQty error:", err?.message, err);
+          // A − to 0 that didn't take: its rows come back with the number (rollback below).
+          if (here) { const h = removeHoldRef.current.get(ctx.cid); if (h && h.busy) { releaseRemoval(ctx.cid, h); restoreRows(h.taken || []); } }
           // The change didn't take, whatever the cause: back to the server's last value
           // (lib/qtyRollback). Nothing retries a delta (Q9) — the next poll shows it if it
           // actually committed. Transient: the pill, no toast.
@@ -1499,7 +1577,21 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     let optKey = null;
     let renewRowId = null;   // a fresh need guessed for this live row (F2)
     const show = (ci) => {
-      optKey = liveRowIdFor(ci.id) || preKey(ci.id);
+      // Putting it back on is a newer change than taking it off: a removal's hold on it ends here (and rows a − still on
+      // its way took off come back at once).
+      if (delta > 0) {
+        const h = removeHoldRef.current.get(ci.id);
+        if (h) { removeHoldRef.current.delete(ci.id); if (h.busy && h.taken?.length) restoreRows(h.taken); }
+      }
+      // A − that takes a live row to 0 is a removal: off the List at once, held from older reads until it settles (the
+      // List draws the server's rows, so it used to wait for the answer — 6.5 s on a slow signal in sync-order.js).
+      const live = liveRowIdFor(ci.id);
+      if (delta < 0 && live) {
+        const srv0 = listRowsRef.current.find((r) => r.id === live);
+        const shown0 = quantitiesLiveRef.current[live] != null ? quantitiesLiveRef.current[live] : srv0?.quantity;
+        if (srv0 && srv0.status !== "bought" && (Number(shown0) || 0) + delta <= 0) holdRemoval(hh.id, ci.id, dropRowsOf(ci.id));
+      }
+      optKey = live || preKey(ci.id);
       qtyBusyRef.current.add(optKey);
       const ctx0 = qtyCtxRef.current.get(`${hh.id}:${ci.id}`);
       // The guess follows the server's rules (lib/qtyWrites guessChange, SPEC_qty_followup_086 F2): a +
@@ -1602,6 +1694,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     qtyBusyRef.current.add(optKey);
     touchQty(optKey);
     setQuantities((prev) => (optKey in prev ? { ...prev, [optKey]: 0 } : prev));
+    // Off the List too, held from older reads (removeHoldRef), as the List's own swipe-remove.
+    const hold = holdRemoval(hh.id, catalogItem.id);
+    const taken = dropRowsOf(catalogItem.id);
     try {
       // Atomic remove: soft-delete the row AND clear its contributor badges in one transaction
       // (remove_list_item, 009 / 077).
@@ -1613,9 +1708,12 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       // 0, not deleted: the poll merge keeps a key that exists, so a snapshot requested before the
       // removal can't put the old number back; the next poll drops the row (lib/qtyWrites adoptQtyResult).
       setQuantities((prev) => adoptQtyResult(prev, { result: { outcome: "removed", list_item_id: null }, optKey, preKey: preKey(catalogItem.id) }));
+      settleRemoval(hold);
       reportSuccess();
     } catch (err) {
       console.error("removeItem error:", err.message, err);
+      releaseRemoval(catalogItem.id, hold);
+      restoreRows(taken);
       setQuantities((prev) => rollbackQty(prev, optKey, listRowsRef.current));
       if (classifyFetchError(err) === 'transient') quietTransient("remove");
       else setError(`Could not update quantity: ${err.message}`);
@@ -1865,6 +1963,25 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     return data?.deleted_by || null;
   }, []);
 
+  // Who took rows off the list (090 list_items.deleted_by, stamped by its trigger on every removal path), for the
+  // one-add List: a live ghost names the remover, the arrival line says who removed what since this phone last
+  // showed the List. get_list_removals(household, since) → removed rows still removed, newest first. Resolves to
+  // [{ catalogItemId, name, category, deletedBy, deletedAt }] (deletedBy null: removed before 090 / no JWT user), or
+  // null when the read failed — the caller then shows nothing. One add only: a flag-off build never calls it.
+  const fetchListRemovals = useCallback(async (sinceMs) => {
+    if (!ONE_ADD_ENABLED) return null;
+    const db = supabaseRef.current;
+    const hh = householdRef.current;
+    if (!db || !hh) return null;
+    const { data, error: err } = await db.rpc("get_list_removals", {
+      p_household_id: hh.id,
+      p_since: sinceMs ? new Date(sinceMs).toISOString() : null,
+    });
+    if (err) { console.warn("[list] removals read failed (non-fatal):", err.code); return null; }
+    if (householdRef.current?.id !== hh.id) return null;   // switched places while it was in flight
+    return (data || []).map((r) => ({ catalogItemId: r.catalog_item_id, name: r.name, category: r.category, deletedBy: r.deleted_by || null, deletedAt: r.deleted_at }));
+  }, []);
+
   // ─────────────────────────────────────────────────────────────
   // SHELF PHOTOS (077 household_item_photos + the item-photos bucket; A23; SPEC_ask_slice2 C3b.2).
   // One live photo per (household, item), reused by every ask that shelves that item.
@@ -1971,7 +2088,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     // listRows). Scoping by catalog_item_id flipped EVERY live row sharing
     // that catalog id (Bug 2: "check one, both check"). The id is unique, so
     // this can only ever touch the tapped row.
-    if (!listItemId) { setError(`"${itemName}" is not on the list`); return; }
+    // A race (the row left the list under the tap): one add reads the list again and says nothing.
+    if (!listItemId) { if (ONE_ADD_ENABLED) { loadListItems(db, hh.id); return; } setError(`"${itemName}" is not on the list`); return; }
 
     // The tap's INTENT: the row's newest pending intent if a write is still
     // running, else the rendered state; opts.to ("bought" | "pending") names it
@@ -1995,9 +2113,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
 
   // THE ONE CHECK WRITE — a tap (toggleChecked) and the offline flush both come through here, on the same
   // per-row chain, so there is no second write path (SPEC_offline_checkoff "extend, don't add").
-  // One row's writes go one at a time (2026-11-08): a newer intent aborts the
-  // write in flight and cancels one still waiting, so "check, then Undo before
-  // the check reached the server" ends unchecked, in order.
+  // One row's writes go one at a time (2026-11-08): a newer intent cancels one still waiting and is sent
+  // once the write in flight answers — never beside it (2026-12-01: an aborted write could still land after
+  // its Undo), so "check, then Undo before the check reached the server" ends unchecked, in order.
   // SPEC_checked_event_duplicate_emission: the write is conditional on the
   // row NOT already being at newStatus, and returns the row it changed. So
   // the resolved status is a server-confirmed before/after transition — a
@@ -2069,8 +2187,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     touchCheck(listItemId);   // settled: a poll requested before now can't put the row back
 
     if (res.error) {
-      // Superseded mid-flight (Undo): the newer write settles the row.
-      if (res.aborted) return null;
+      // Superseded while it ran (Undo): the newer write, sent after this one answered, settles the row.
+      if (res.aborted || !res.latest) return null;
       const err = res.error;
       console.error("toggleChecked error:", err.message);
       // Put the row back, unless a newer intent is already on its way.
@@ -3089,10 +3207,12 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     if (!hh || !db) return;
 
     const resolvedId = catalogItemId ?? catalogRef.current[itemName]?.id;
-    if (!resolvedId) { setError(`"${itemName}" not in catalog`); return; }
+    if (!resolvedId) { if (ONE_ADD_ENABLED) { loadListItems(db, hh.id); return; } setError(`"${itemName}" not in catalog`); return; }
 
-    const prevRows = listRows;
-    setListRows((rows) => rows.filter(r => r.catalogItemId !== resolvedId));
+    // Off the list at once, and held off it from every read older than the removal (removeHoldRef).
+    const hold = holdRemoval(hh.id, resolvedId);
+    const taken = dropRowsOf(resolvedId);
+    const takenIds = taken.map((r) => r.id);
 
     try {
       const { error: rmErr } = await db
@@ -3102,13 +3222,34 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         .eq("catalog_item_id", resolvedId)
         .is("deleted_at", null);
       if (rmErr) throw rmErr;
+      settleRemoval(hold);
+      // Its row ids leave the local maps too, so a list emptied this way reads as empty (the suspect-empty guard).
+      if (takenIds.length) {
+        const without = (prev) => { if (!takenIds.some((id) => id in prev)) return prev; const n = { ...prev }; takenIds.forEach((id) => delete n[id]); return n; };
+        setQuantities(without);
+        setChecked(without);
+      }
+      reportSuccess();
     } catch (err) {
       console.error("removeFromList error:", err.message);
-      if (classifyFetchError(err) === 'transient') quietTransient("remove");
-      else setError(`Could not remove item: ${err.message}`);
-      setListRows(prevRows);
+      const transient = classifyFetchError(err) === 'transient';
+      const offlineNow = offlineRef.current || (typeof navigator !== "undefined" && navigator.onLine === false);
+      if (transient && !offlineNow) {
+        // Sent, but no answer (a weak signal): it may well have landed. The row stays off until a read sent
+        // after now says whether it did — the server's word, never this older snapshot or a guess.
+        settleRemoval(hold);
+        quietTransient("remove");
+      } else {
+        // Refused, or offline (the known gap: a removal needs signal for now): the row comes back as it was.
+        releaseRemoval(resolvedId, hold);
+        restoreRows(taken);
+        if (transient) quietTransient("remove");
+        else setError(`Could not remove item: ${err.message}`);
+      }
     }
-  }, [listRows, quietTransient]);
+  // loadListItems is a stable hook-scope function (uses refs), as in addMealToList.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quietTransient, reportSuccess]);
 
   // ─────────────────────────────────────────────────────────────
   // hideItem: per-user, view-only. Hides any catalog item (global
@@ -4097,12 +4238,16 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // `occasion` (061) is the ordered Good-for list; normalised here so a bad value
   // never reaches the CHECK. Omitted → '{}' (untagged), the column default.
   // `attribution` (062) is the free-text "From" credit; empty saves NULL, never ''.
-  const createMeal = useCallback(async ({ name, baseServings = 1, instructions = null, ingredients = [], occasion = [], attribution = null }) => {
+  // opts.onCreated(id) (2026-12-02, the confirmation fix): called the moment the meals row has landed, before its
+  // ingredients are written — the caller closes the sheet and shows the meal then (held against older reads).
+  // Returns the id once the ingredients have landed too; null on a failure (the error says which part).
+  const createMeal = useCallback(async ({ name, baseServings = 1, instructions = null, ingredients = [], occasion = [], attribution = null }, opts = {}) => {
     const db = supabaseRef.current;
     const hh = householdRef.current;
     if (!db || !hh) return null;
     const trimmed = (name || "").trim();
-    if (!trimmed) { setError("A meal needs a name."); return null; }
+    if (!trimmed) { if (!ONE_ADD_ENABLED) setError("A meal needs a name."); return null; }   // one add: inline, under the name
+    let created = null;
     try {
       const { data: meal, error: mErr } = await db
         .from("meals")
@@ -4118,6 +4263,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         .select("id")
         .single();
       if (mErr) throw mErr;
+      created = meal.id;
+      try { opts.onCreated?.(meal.id); } catch (e) { console.warn("onCreated:", e); }
 
       const rows = (ingredients || [])
         .filter((i) => i.catalog_item_id && Number(i.quantity_per_serving) > 0)
@@ -4138,7 +4285,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       return meal.id;
     } catch (err) {
       console.error("createMeal error:", err.message);
-      setError(`Could not create meal: ${err.message}`);
+      // The meal row landed but its ingredients didn't: say that (the sheet has closed; the meal is there to edit).
+      setError(created ? `Saved "${trimmed}", but not its ingredients: ${err.message}` : `Could not create meal: ${err.message}`);
       return null;
     }
   }, [reportSuccess]);
@@ -4183,7 +4331,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const hh = householdRef.current;
     if (!db || !hh || !mealId) return false;
     const trimmed = (name || "").trim();
-    if (!trimmed) { setError("A meal needs a name."); return false; }
+    if (!trimmed) { if (!ONE_ADD_ENABLED) setError("A meal needs a name."); return false; }   // one add: inline, under the name
     try {
       const { error: mErr } = await db
         .from("meals")
@@ -4800,6 +4948,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   }
 
   async function loadPlacements(db, hh) {
+    const mark = readMark(placementHoldsRef.current);   // A1: this read is older than any hold settled after now
     const { data, error: err, status: plStatus } = await db
       .from("meal_placements")
       .select("meal_id, sort_order, ready_at, cooked_at, skipped_at, planned_at")
@@ -4813,8 +4962,13 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       return;
     }
     placementsBackoffRef.current = { delayMs: PLACEMENTS_BACKOFF_BASE_MS, until: 0 };
-    const next = {};
-    (data || []).forEach((r) => { next[r.meal_id] = rowToPlacement(r); });
+    if (householdRef.current?.id !== hh.id) return;   // switched households mid-read
+    if (!freshRead(placementHoldsRef.current, mark)) return;   // a read sent later is already on screen (A1)
+    placementsLoadedForRef.current = hh.id;
+    const read = {};
+    (data || []).forEach((r) => { read[r.meal_id] = rowToPlacement(r); });
+    // A placement shown before its write landed stays until a read sent after the write settled (pendingHolds).
+    const next = applyHoldsToMap(read, placementHoldsRef.current, mark);
     const prev = placementsRef.current;
     const prevKeys = Object.keys(prev);
     const same = prevKeys.length === Object.keys(next).length
@@ -4841,34 +4995,59 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // THE CONFIRMATION FIX (2026-12-02): the ✓ / "This week" shows at the tap, not after two round trips. The next
+  // sort_order comes from the placements already read (every row, closed ones too — the same max the old read
+  // found); only before the first read of this household does it still ask the server. The placement is shown and
+  // HELD (pendingHolds) before the upsert is sent, settled when it lands, and on a failure released with the old
+  // entry put back — the caller's error says why. Nothing in the order changed: the same row is written.
   async function appendPlacement(db, hh, mealId) {
-    const { data: top, error: mErr } = await db
-      .from("meal_placements")
-      .select("sort_order")
-      .eq("household_id", hh.id)
-      .order("sort_order", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (mErr) throw mErr;
-    const sortOrder = (top?.sort_order ?? -1) + 1;
+    let sortOrder;
+    if (placementsLoadedForRef.current === hh.id) {
+      sortOrder = Object.values(placementsRef.current).reduce((m, p) => Math.max(m, p.sortOrder ?? -1), -1) + 1;
+    } else {
+      const { data: top, error: mErr } = await db
+        .from("meal_placements")
+        .select("sort_order")
+        .eq("household_id", hh.id)
+        .order("sort_order", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (mErr) throw mErr;
+      sortOrder = (top?.sort_order ?? -1) + 1;
+    }
     // 063: planned_at is stamped HERE and only here — the one write that opens (or
     // reopens) a placement. Reorder, Ready, cook and skip never touch it.
     const plannedAt = new Date().toISOString();
-    const { error: uErr } = await db
-      .from("meal_placements")
-      .upsert({
-        household_id: hh.id,
-        meal_id: mealId,
-        sort_order: sortOrder,
-        ready_at: null,
-        cooked_at: null,
-        skipped_at: null,
-        planned_at: plannedAt,
-        updated_at: plannedAt,
-        updated_by: internalUserIdRef.current,
-      }, { onConflict: "household_id,meal_id" });
-    if (uErr) throw uErr;
-    setPlacementsBoth({ ...placementsRef.current, [mealId]: { sortOrder, readyAt: null, cookedAt: null, skippedAt: null, plannedAt } });
+    const had = placementsRef.current[mealId];
+    const placement = { sortOrder, readyAt: null, cookedAt: null, skippedAt: null, plannedAt };
+    const holds = placementHoldsRef.current;
+    holdValue(holds, mealId, placement);
+    setPlacementsBoth({ ...placementsRef.current, [mealId]: placement });
+    let uErr = null;
+    try {
+      ({ error: uErr } = await db
+        .from("meal_placements")
+        .upsert({
+          household_id: hh.id,
+          meal_id: mealId,
+          sort_order: sortOrder,
+          ready_at: null,
+          cooked_at: null,
+          skipped_at: null,
+          planned_at: plannedAt,
+          updated_at: plannedAt,
+          updated_by: internalUserIdRef.current,
+        }, { onConflict: "household_id,meal_id" }));
+    } catch (e) { uErr = e; }
+    if (holds !== placementHoldsRef.current) { if (uErr) throw uErr; return; }   // switched households meanwhile
+    if (uErr) {
+      releaseHold(holds, mealId);
+      const back = { ...placementsRef.current };
+      if (had) back[mealId] = had; else delete back[mealId];
+      setPlacementsBoth(back);
+      throw uErr;
+    }
+    settleHold(holds, mealId);
   }
 
   async function clearReady(db, hh, mealId) {
@@ -5090,61 +5269,109 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // that, because the meal has a new need again.
   // opts.onTransient / opts.onError (the picker's pattern): told when the add did NOT happen, so a caller can tell
   // "nothing to add" (0) from "not sent" — both return 0.
-  const addMealToList = useCallback(async (mealId, servings = 1, includeOnHandIds = [], opts = {}) => {
+  // addMealsToList(entries, opts) → counts, one per entry (0 when it didn't land). entries: [{ mealId, servings,
+  // includeOnHandIds }]. THE CONFIRMATION FIX (2026-12-02): the adds are sent at ONCE — add_meal_to_list takes the
+  // household's advisory lock before it resolves the cycle (064), so the server runs them one at a time and a
+  // second never opens a second cycle — and opts.onAdded(counts) is called the moment they have answered: the add
+  // has landed, so the caller confirms it then (the toast), not after the reloads below (the placement, the cycle,
+  // the list, telemetry — 4–6 more round trips, 2+ s on a slow signal). Everything after onAdded is what one add did
+  // before, in the same order; a failure there is no longer reported as "Could not add" — the add had landed.
+  // opts.onTransient / opts.onError (the picker's pattern): told when an add did NOT happen, so a caller can tell
+  // "nothing to add" (0) from "not sent" — both count 0.
+  const addMealsToList = useCallback(async (entries, opts = {}) => {
     const db = supabaseRef.current;
     const hh = householdRef.current;
-    if (!db || !hh || !mealId) return 0;
-    try {
-      // The RPC resolves the open cycle SERVER-SIDE (opening one if none) — do
-      // NOT auto-open here. A client auto-open is redundant and was itself a
-      // double-open-cycle contributor. Pass activeCycleRef only as a hint; the
-      // RPC ignores it unless it names a genuinely-open cycle.
-      // DXA: which catalog ids were LIVE before the RPC — read from server
-      // state so the per-ingredient emission below can tell a fresh row (new or
-      // revived tombstone) from a bump of a row already on the list.
-      const liveBefore = new Set(listRowsRef.current.map((r) => r.catalogItemId));
-      const { data: count, error: err } = await db.rpc("add_meal_to_list", {
-        p_meal_id: mealId,
-        p_servings: servings,
-        p_cycle_id: activeCycleRef.current?.id || null,
-        p_include_on_hand_ids: includeOnHandIds || [],
-      });
-      if (err) throw err;
-      // The placement is written in the SAME action as the add so the card has
-      // a slot the moment it appears (047). Non-fatal: log, never toast.
+    const list = (entries || []).filter((e) => e && e.mealId);
+    if (!db || !hh || !list.length) return (entries || []).map(() => 0);
+    // DXA: which catalog ids were LIVE before the adds — read from server state so the per-ingredient emission
+    // below can tell a fresh row (new or revived tombstone) from a bump of a row already on the list.
+    const liveBefore = new Set(listRowsRef.current.map((r) => r.catalogItemId));
+    // The RPC resolves the open cycle SERVER-SIDE (opening one if none) — do NOT auto-open here. A client
+    // auto-open is redundant and was itself a double-open-cycle contributor. Pass activeCycleRef only as a hint;
+    // the RPC ignores it unless it names a genuinely-open cycle.
+    const results = await Promise.all(list.map(async (e) => {
       try {
-        const cur = placementsRef.current[mealId];
-        const open = !!cur && !cur.cookedAt && !cur.skippedAt;
-        if (!open) await appendPlacement(db, hh, mealId);
-        else if (cur.readyAt) await clearReady(db, hh, mealId);
-        // 064 (SPEC_all_on_hand): a count of 0 is the all-on-hand add — the RPC stamped the
-        // open placement ready. Re-read so the stamp shows on every surface at once.
-        if (!count) await loadPlacements(db, hh);
-      } catch (pErr) { console.warn("placement on add (non-fatal):", pErr.message); }
+        const { data, error: err } = await db.rpc("add_meal_to_list", {
+          p_meal_id: e.mealId,
+          p_servings: e.servings ?? 1,
+          p_cycle_id: activeCycleRef.current?.id || null,
+          p_include_on_hand_ids: e.includeOnHandIds || [],
+        });
+        if (err) throw err;
+        return { ok: true, count: data || 0 };
+      } catch (err) {
+        return { ok: false, err };
+      }
+    }));
+    results.forEach((r) => {
+      if (r.ok) return;
+      console.error("addMealToList error:", r.err.message);
+      if (classifyFetchError(r.err) === 'transient') { reportTransientFailure(); opts.onTransient?.(); } else { setError(`Could not add meal to list: ${r.err.message}`); opts.onError?.(); }
+    });
+    const landed = [];
+    list.forEach((e, i) => { if (results[i].ok) landed.push({ ...e, count: results[i].count, before: placementsRef.current[e.mealId] }); });
+    const counts = list.map((e, i) => (results[i].ok ? results[i].count : 0));
+    if (!landed.length) return counts;
+    reportSuccess();
+    // 064 (SPEC_all_on_hand): a count of 0 is the all-on-hand add — the RPC stamped the OPEN placement ready. Shown
+    // now ("Everything's in"), held like the ✓ (settled: the RPC has answered) until a read sent after it.
+    const stamp = new Date().toISOString();
+    landed.forEach((e) => {
+      const cur = e.before;
+      if (e.count || !cur || cur.cookedAt || cur.skippedAt || cur.readyAt) return;
+      const p = { ...cur, readyAt: stamp };
+      holdValue(placementHoldsRef.current, e.mealId, p);
+      settleHold(placementHoldsRef.current, e.mealId);
+      setPlacementsBoth({ ...placementsRef.current, [e.mealId]: p });
+    });
+    try { opts.onAdded?.(counts); } catch (e) { console.warn("onAdded:", e); }
+    try {
+      // The placement is written in the SAME action as the add so the card has a slot the moment it appears (047).
+      // Non-fatal: log, never toast. The decision reads the placement as it was when the add answered (e.before).
+      let reread = false;
+      for (const e of landed) {
+        try {
+          const cur = e.before;
+          const open = !!cur && !cur.cookedAt && !cur.skippedAt;
+          if (!open) await appendPlacement(db, hh, e.mealId);
+          else if (cur.readyAt) await clearReady(db, hh, e.mealId);
+          // 064: re-read so the ready stamp shows on every surface at once.
+          if (!e.count) reread = true;
+        } catch (pErr) { console.warn("placement on add (non-fatal):", pErr.message); }
+      }
+      if (reread) await loadPlacements(db, hh);
       // Re-sync the active cycle (the RPC may have opened one) + refresh the
       // list so quantities and provenance reflect immediately.
       await loadActiveCycle(db, hh.id);
       await loadListItems(db, hh.id);
       reportSuccess();
-      // DXA event, source: 'meal' — one item_added_to_list per ingredient row
-      // the RPC put ON the list fresh (new or revived), never for one it merely
-      // bumped. The RPC returns only a count, so the ingredient list is read
-      // here, telemetry-only, with the same on_hand predicate the RPC applies
-      // (044): on_hand rows count only when included this time. Own try/catch,
-      // console.warn only — never blocks or throws into the add.
-      try {
-        const includeSet = new Set(includeOnHandIds || []);
-        const { data: ings, error: iErr } = await db
-          .from("meal_ingredients")
-          .select("catalog_item_id, on_hand, catalog_items(category, is_global)")
-          .eq("meal_id", mealId)
-          .is("deleted_at", null);
+    } catch (err) {
+      console.warn("addMealToList (after the add landed):", err.message);
+      if (classifyFetchError(err) === 'transient') reportTransientFailure();
+    }
+    // DXA event, source: 'meal' — one item_added_to_list per ingredient row the adds put ON the list fresh (new
+    // or revived), never for one they merely bumped, attributed to the FIRST meal (in the order given) that needs
+    // it: the same events the adds made one at a time (the second meal saw the first's row as live). The RPC
+    // returns only a count, so the ingredient lists are read here, telemetry-only, with the same on_hand predicate
+    // the RPC applies (044): on_hand rows count only when included this time. Own try/catch, console.warn only —
+    // never blocks or throws into the add.
+    try {
+      const liveNow = new Set(listRowsRef.current.map((r) => r.catalogItemId));
+      const emitted = new Set();
+      const reads = await Promise.all(landed.map((e) => db
+        .from("meal_ingredients")
+        .select("catalog_item_id, on_hand, catalog_items(category, is_global)")
+        .eq("meal_id", e.mealId)
+        .is("deleted_at", null)));
+      landed.forEach((e, i) => {
+        const { data: ings, error: iErr } = reads[i];
         if (iErr) throw iErr;
-        const liveNow = new Set(listRowsRef.current.map((r) => r.catalogItemId));
+        const includeSet = new Set(e.includeOnHandIds || []);
         for (const ing of ings || []) {
           const cid = ing.catalog_item_id;
           if (ing.on_hand && !includeSet.has(cid)) continue;   // skipped by the RPC
-          if (liveBefore.has(cid) || !liveNow.has(cid)) continue; // bump, or not landed
+          if (liveBefore.has(cid) || !liveNow.has(cid) || emitted.has(cid)) continue; // bump, not landed, or the earlier meal's
+          emitted.add(cid);
           tracer.startSpan("item_added_to_list", {
             attributes: {
               catalog_item_id: cid,
@@ -5152,44 +5379,57 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
               is_custom: ing.catalog_items ? !ing.catalog_items.is_global : null,
               household_id: hh.id,
               source: "meal",
-              meal_id: mealId,
+              meal_id: e.mealId,
               "workflow.name": "item_added_to_list",   // rum.workflow.count (SPEC_one_list_dashboard)
             },
           }).end();
           onItemAddedRef.current();
         }
-      } catch (e) {
-        console.warn("[rum] item_added_to_list (meal) event failed:", e);
-      }
-      return count || 0;
-    } catch (err) {
-      console.error("addMealToList error:", err.message);
-      if (classifyFetchError(err) === 'transient') { reportTransientFailure(); opts.onTransient?.(); } else { setError(`Could not add meal to list: ${err.message}`); opts.onError?.(); }
-      return 0;
+      });
+    } catch (e) {
+      console.warn("[rum] item_added_to_list (meal) event failed:", e);
     }
+    return counts;
   // loadListItems is a stable hook-scope function (uses refs); matches the
   // ref-based pattern used by updateQty et al.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reportTransientFailure, reportSuccess]);
+
+  // One meal: addMealsToList with one entry. opts.onAdded(count) — the moment the add has landed (the toast).
+  const addMealToList = useCallback(async (mealId, servings = 1, includeOnHandIds = [], opts = {}) => {
+    if (!mealId) return 0;
+    const [count] = await addMealsToList([{ mealId, servings, includeOnHandIds }], {
+      onTransient: opts.onTransient,
+      onError: opts.onError,
+      onAdded: opts.onAdded ? (cs) => opts.onAdded(cs[0]) : undefined,
+    });
+    return count || 0;
+  }, [addMealsToList]);
 
   // lockIn is the add path; the placement decision inside addMealToList keeps
   // an open card's slot. Exposed by name so the board's button and the
   // library's Add read as the same act.
   const lockIn = useCallback(async (mealId) => addMealToList(mealId, 1), [addMealToList]);
 
-  // Add all. { added, readyOnHand }: added = meals that put rows on the list; readyOnHand =
-  // meals with every ingredient on hand, which 064 stamped ready instead (read from the
-  // placement reload addMealToList does after a 0 count).
-  const lockInAll = useCallback(async (mealIds) => {
-    let added = 0;
-    let readyOnHand = 0;
-    for (const id of mealIds || []) {
-      const count = await addMealToList(id, 1);
-      if (count > 0) added += 1;
-      else if (placementsRef.current[id]?.readyAt) readyOnHand += 1;
-    }
-    return { added, readyOnHand };
-  }, [addMealToList]);
+  // Add all. { added, readyOnHand, items }: added = meals that put rows on the list; readyOnHand = meals with every
+  // ingredient on hand, which 064 stamped ready instead (the placement shown at once by addMealsToList); items = the
+  // ingredients the adds processed (add_meal_to_list's counts), for "Added N". The adds go together (addMealsToList);
+  // opts.onAdded(tally) is called the moment they have answered — the bulk card's toast.
+  const lockInAll = useCallback(async (mealIds, opts = {}) => {
+    const ids = mealIds || [];
+    const tally = (counts) => {
+      let added = 0, readyOnHand = 0, items = 0;
+      ids.forEach((id, i) => {
+        const count = counts[i] || 0;
+        items += count;
+        if (count > 0) added += 1;
+        else if (placementsRef.current[id]?.readyAt) readyOnHand += 1;
+      });
+      return { added, readyOnHand, items };
+    };
+    const counts = await addMealsToList(ids.map((id) => ({ mealId: id, servings: 1 })), opts.onAdded ? { onAdded: (cs) => opts.onAdded(tally(cs), cs) } : {});
+    return tally(counts);
+  }, [addMealsToList]);
 
   const fetchMealProvenance = useCallback(async () => {
     const db = supabaseRef.current;
@@ -5243,7 +5483,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     asksLoaded: !!household?.id && asksLoadedFor === household.id,
     adjustQty, removeItem, updatePrice, toggleChecked, clearAll, updateBudgetGoal,
     queuedChecks: shown.queuedChecks, queuedWrap, needsSignal, clearNeedsSignal,
-    landAskPicks, asks, fetchAsks, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, itemPhotos, setItemPhoto,
+    landAskPicks, asks, fetchAsks, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, fetchListRemovals, itemPhotos, setItemPhoto,
     hideItem, deleteItem, removeFromList, createInvite, acceptInvite, restoreHiddenByCategory, unhideItem, toggleStaple, renameItem, setItemCategory, refreshCatalog,
     createHousehold, renameHousehold, refreshMembers,
     referralCode, joinHouseholdByCode, discardUnclaimedHousehold,

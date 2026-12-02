@@ -120,8 +120,12 @@ export function adoptQtyResult(prev, { result, optKey, preKey }) {
 // pre:<catalog id>). Seed the id with the number on screen, so the poll merge has a key to keep
 // while taps are still landing: without it, a poll delivering the new row showed the server's
 // partial count under that id (1, then back up to 5; qty-burst.js, V5, 2026-11-16).
+// The caller seeds only an id NEW to this burst, so any number already under it is older than the burst —
+// the 0 an earlier removal left on a row this + revives showed as 4 → 0 → 1 → 5 (2026-12-01): it is
+// overwritten, never kept.
 export function seedRowKey(prev, { rowId, optKey }) {
-  if (!rowId || rowId in prev || !optKey || !(optKey in prev)) return prev;
+  if (!rowId || !optKey || rowId === optKey || !(optKey in prev)) return prev;
+  if (prev[rowId] === prev[optKey]) return prev;
   return { ...prev, [rowId]: prev[optKey] };
 }
 

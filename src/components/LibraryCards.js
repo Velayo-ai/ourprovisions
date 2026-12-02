@@ -7,6 +7,7 @@
 // path throws), which is why these live here and not beside the lens.
 import { createElement } from "react";
 import { displayTitle } from "../lib/displayTitle";
+import { ONE_ADD_ENABLED } from "../lib/featureFlags";
 
 // OCCASIONS (061). Fixed display order for the rail and the Good-for chips:
 // Dinner first because most meals are dinners. The singular word is what the
@@ -15,6 +16,12 @@ import { displayTitle } from "../lib/displayTitle";
 const OCCASION_ORDER = ["dinner", "breakfast", "lunch", "snack", "side", "appetizer", "dessert", "drink"];
 const OCCASION_WORD = { dinner: "Dinner", breakfast: "Breakfast", lunch: "Lunch", snack: "Snack", side: "Side", appetizer: "Appetizer", dessert: "Dessert", drink: "Drink" };
 const OCCASION_PILL = { ...OCCASION_WORD, snack: "Snacks", side: "Sides", appetizer: "Appetizers", drink: "Drinks" };
+// ONE ADD (flag on): each meal type's icon in the AISLE icons' family (the emoji the List's section headers carry,
+// "🥦 Produce") — on the Meals feeder's section headers, and as a photo-less card's placeholder. Dinner is the
+// plate with fork and knife, Lunch the sandwich, Dessert the cake slice, Drinks a glass; the rest follow suit.
+// An untyped meal has none: its header ("No type yet") is bare and its card is a plain tile — the same band and
+// size, no glyph — so it can't be mistaken for Dinner's 🍽️ (the old untagged plate is flag-off only).
+const OCCASION_GLYPH = { dinner: "🍽️", lunch: "🥪", dessert: "🍰", drink: "🍹", breakfast: "🍳", snack: "🥨", side: "🥗", appetizer: "🍢" };
 // OCCASION MARKS (SPEC_meal_library_visual_v2 D5): one line icon + one tint per
 // occasion, keyed on occasion[1] — the same element that drives the meta word.
 // These are occasion marks, not photo placeholders: no camera glyph, no "add a
@@ -92,6 +99,17 @@ function OccasionIcon({ occasion, size = 32, tint = "none" }) {
     </svg>
   );
 }
+// NO PHOTO YET (one add, 2026-12-01, Dan's phone): one mark everywhere a meal has no photo — the grid card, the list
+// row, the meal's own page — the line cloche (dinner's dome, knob and tray), whatever the meal's type, never the 🍽️
+// emoji. CSS sizes it to its image area (.op-nophoto), so it is never a tiny icon in a big tile. The meal-type icons
+// on section headers are unchanged.
+function NoPhotoMark() {
+  return (
+    <svg className="op-nophoto" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {OCCASION_PATHS.dinner.map((d, i) => <path key={i} d={d} />)}
+    </svg>
+  );
+}
 function occasionTint(meal) {
   const first = (meal?.occasion || [])[0];
   return OCCASION_TINT[first] || UNTAGGED_TINT;
@@ -161,8 +179,33 @@ function LibraryMeta({ meal, variant = "grid", onSetType }) {
 // text = status: none → the round "+" (D7, "Plan {meal}"), planned → the same
 // round button in sand with a check (tapping UN-PLANS, fixed aria copy),
 // toBuy / ready → inert text. Behaviour is Meal Library v1 + un-plan, unchanged.
+// ONE ADD (SPEC_results_feeder_standard R5; flag on): one add control and one "it's on there" mark across both
+// feeders, matching the List feeder's row. Not on the board → the outlined circle +. On the board (planned, to
+// buy, ready) → a teal subtitle under the meal's name, "This week" (OnBoardLine), and on the right the teal ✓
+// alone. Readiness stays as information after it ("This week · To buy"), never as the add state. The ✓ of a
+// PLANNED meal is still its one step back (tap un-plans); to buy / ready are inert, as before.
+function OnBoardLine({ stage, canPlan }) {
+  if (!ONE_ADD_ENABLED || !canPlan || stage === "none") return null;
+  const ready = stage === "ready" ? "Ready" : stage === "toBuy" ? "To buy" : null;
+  return <span className="lib-onsub">This week{ready && <span className="lib-onsub-ready"> · {ready}</span>}</span>;
+}
+// The ✓ un-plans in every state (one add: a planned meal's ingredients are on the list at once, so "planned only"
+// would leave no way back) — App's handleUnplanMeal takes off only what this meal put on the list.
+function OneAddMark({ stage, busy, onUnplan, meal }) {
+  return (
+    <>
+      {stage === "planned" || stage === "toBuy" || stage === "ready" ? (
+        <button type="button" className="lib-plan on" disabled={busy} aria-labelledby="lib-verb-unplan"
+          onClick={() => { if (!busy) onUnplan(meal.id); }}><CheckGlyph /></button>
+      ) : (
+        <span className="lib-plan on" aria-hidden="true"><CheckGlyph /></span>
+      )}
+    </>
+  );
+}
 function LibraryAction({ meal, stage, busy, canPlan, onPlan, onUnplan }) {
   if (!canPlan) return null;
+  if (ONE_ADD_ENABLED && stage !== "none") return <OneAddMark stage={stage} busy={busy} onUnplan={onUnplan} meal={meal} />;
   if (stage === "toBuy") return <span className="lib-stage">To buy</span>;
   if (stage === "ready") return <span className="lib-stage"><CheckGlyph />Ready</span>;
   if (stage === "planned") {
@@ -203,7 +246,9 @@ function LibraryAction({ meal, stage, busy, canPlan, onPlan, onUnplan }) {
 const slotPhotoIn = (e) => e.currentTarget.classList.add("in");
 const ReadyChip = () => <span className="lib-ready" aria-hidden="true"><CheckGlyph />Ready</span>;
 function LibrarySlot({ meal, thumb = false, chip = false }) {
-  const base = (thumb ? "lib-thumb" : "lib-slot") + (chip ? " has-chip" : "");
+  // One add: every grid card's image area is the same 4:3, photo or not (op-ratio) — a photo-less card beside a photo
+  // card used to be a short band that stretched, with a tiny icon in it.
+  const base = (thumb ? "lib-thumb" : "lib-slot") + (chip ? " has-chip" : "") + (ONE_ADD_ENABLED && !thumb ? " op-ratio" : "");
   const tint = occasionTint(meal);
   if (meal.cardPhotoUrl || meal.hasCardPhoto) {
     return (
@@ -215,7 +260,7 @@ function LibrarySlot({ meal, thumb = false, chip = false }) {
   }
   return (
     <span className={base} style={{ background: tint.bg, color: tint.ink }} aria-hidden="true">
-      <OccasionIcon occasion={(meal.occasion || [])[0]} size={thumb ? 30 : 32} tint={tint.bg} />
+      {ONE_ADD_ENABLED ? <NoPhotoMark /> : <OccasionIcon occasion={(meal.occasion || [])[0]} size={thumb ? 30 : 32} tint={tint.bg} />}
       {chip && <ReadyChip />}
     </span>
   );
@@ -238,6 +283,7 @@ function LibraryRow({ meal, stage, busy, canPlan, onPlan, onUnplan, onOpen, onSe
         onClick={() => onOpen(meal)}
       >
         <span id={`meal-name-${meal.id}`} className="lib-rname">{displayTitle(meal.name)}</span>
+        <OnBoardLine stage={stage} canPlan={canPlan} />
       </button>
       <span className="lib-rmeta"><LibraryMeta meal={meal} variant="list" onSetType={onSetType} /></span>
       <LibraryAction meal={meal} stage={stage} busy={busy} canPlan={canPlan} onPlan={onPlan} onUnplan={onUnplan} />
@@ -246,7 +292,7 @@ function LibraryRow({ meal, stage, busy, canPlan, onPlan, onUnplan, onOpen, onSe
 }
 function LibraryCard({ meal, stage, busy, canPlan, onPlan, onUnplan, onOpen, onSetType }) {
   // Ready moves up into the band as a chip (grid only); the strip then carries the meta alone.
-  const readyChip = canPlan && stage === "ready";
+  const readyChip = !ONE_ADD_ENABLED && canPlan && stage === "ready";   // one add: Ready is the ✓'s second line
   return (
     <div className="lib-gcard">
       <button
@@ -256,7 +302,13 @@ function LibraryCard({ meal, stage, busy, canPlan, onPlan, onUnplan, onOpen, onS
         onClick={() => onOpen(meal)}
       >
         <LibrarySlot meal={meal} chip={readyChip} />
-        <span id={`meal-name-${meal.id}`} className="lib-gname">{displayTitle(meal.name)}</span>
+        {ONE_ADD_ENABLED ? (
+          // One add: the title row holds the name and, under it, the teal "This week" (the subgrid keeps two rows).
+          <span className="lib-gtitle">
+            <span id={`meal-name-${meal.id}`} className="lib-gname">{displayTitle(meal.name)}</span>
+            <OnBoardLine stage={stage} canPlan={canPlan} />
+          </span>
+        ) : <span id={`meal-name-${meal.id}`} className="lib-gname">{displayTitle(meal.name)}</span>}
       </button>
       <div className="lib-gstrip">
         <span className="lib-gmeta"><LibraryMeta meal={meal} variant="grid" onSetType={onSetType} /></span>
@@ -270,7 +322,7 @@ function LibraryItem({ kind, ...props }) {
 }
 
 export {
-  OCCASION_ORDER, OCCASION_WORD, OCCASION_PILL, OCCASION_TINT, UNTAGGED_TINT, OCCASION_PATHS,
-  OccasionIcon, occasionTint, CheckGlyph, PlusGlyph,
+  OCCASION_ORDER, OCCASION_WORD, OCCASION_PILL, OCCASION_GLYPH, OCCASION_TINT, UNTAGGED_TINT, OCCASION_PATHS,
+  OccasionIcon, NoPhotoMark, occasionTint, CheckGlyph, PlusGlyph,
   LibraryMeta, LibraryAction, ReadyChip, LibrarySlot, LibraryRow, LibraryCard, LibraryItem,
 };

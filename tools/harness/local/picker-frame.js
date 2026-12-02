@@ -17,7 +17,7 @@ async function openPicker(p) {
   await p.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(2000);
   if (await p.$(".list-welcome-ok")) { await p.evaluate(() => document.querySelector(".list-welcome-ok").click()); await sleep(600); }
   await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal")).click());
-  await p.waitForSelector(".item-picker.open", { visible: true, timeout: 10000 }); await sleep(500);
+  await lib.waitSel(p, ".item-picker.open", { visible: true }); await sleep(500);
 }
 const read = (p) => p.evaluate(() => {
   const v = document.querySelector(".item-picker.open"), f = document.querySelector(".phone-frame");
@@ -39,7 +39,10 @@ const near = (a, b) => Math.abs(a - b) <= 1;
     { name: "phone portrait 390×844", vp: { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, media: [{ name: "hover", value: "none" }, { name: "pointer", value: "coarse" }], framed: false },
     { name: "phone sideways 844×390 (frame live)", vp: { width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, media: [{ name: "hover", value: "none" }, { name: "pointer", value: "coarse" }], framed: false },
   ];
-  for (const c of cases) {
+  // OP_FRAME_VIEWS=desktop | phone (2026-11-30): headless Chrome 158 ignores the CDP hover / pointer emulation, so the
+  // desktop case runs in a harness Chrome started as a desktop (OP_CHROME_FLAGS, README) and the phone cases in the usual one.
+  const want = process.env.OP_FRAME_VIEWS || "all";
+  for (const c of cases.filter((c) => want === "all" || (want === "desktop") === c.framed)) {
     await p.setViewport(c.vp); await media(c.media);
     await openPicker(p);
     check(`${c.name}: the emulated pointer reads ${c.framed ? "fine + hover" : "coarse, no hover"}`, (await desk()) === c.framed);

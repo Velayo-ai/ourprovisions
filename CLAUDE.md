@@ -46,7 +46,9 @@ Vercel hosting, Anthropic Claude API.
   per report (the branch was created as an orphan on first use). The file starts with
   a header line: `Reported: <YYYY-MM-DD HH:MM ET> · dev <sha> · main <sha> · re: <the
   prompt it answers>`, then the report exactly as shown here. Write only
-  `relay/REPORT.md` on that branch. Never merge it or check it out into the working
+  `relay/REPORT.md` on that branch (the nightly run's script writes `relay/NIGHTLY.md`;
+  both go through `tools/harness/relay-put.sh`, which replaces one file and keeps the
+  other). Never merge it or check it out into the working
   tree: build the commit with a temporary worktree or `git commit-tree`. Pushing to
   `relay` needs no approval (it deploys nothing and touches no code); every other push
   rule stands. The report is still shown here as usual; the relay is a copy for the
@@ -143,6 +145,26 @@ commits — if the spec carves out follow-on work, do NOT bundle it. Respect the
 ### Step 5 — Test on the deployed dev preview
 Commit + push dev, then verify on dev.ourprovisions.velayo.ai — NOT localhost.
 Local edits don't reach the deployed domain. Report what you verified.
+
+**Run policy — quick and close modes** (SPEC_parallel_testing, revised 2026-12-01;
+`tools/harness/tier.js`, `walkmap.json` "policy"):
+- While building, after each change: Jest + the walks `walkmap.json` maps to it.
+- **Close mode (the default):** at the end of every build prompt, before reporting —
+  the FULL SET, both views (`node tier.js --branch <b> --base-url <preview> --run`, or
+  `--full`). Also always required: on any push to dev, on any promotion (on the exact
+  commit, plus the deployed-build checks), nightly, and on "full test".
+- **"Quick" prompts** (design iteration on `exp/*` only: copy, spacing, colour, layout):
+  Jest + mapped walks (`tier.js --quick`), then report, with "Quick — full set pending"
+  in the report. The close of a quick round runs the full set.
+- **Auto-escalation:** a Quick change that touches shared code (sync / polling,
+  `useProvisions.js`, connectivity, auth, the DB layer, migrations, `lib/shopCheck.js`,
+  `lib/othersChanges.js` — `policy.shared`) or any file not in `walkmap.json` runs close
+  mode anyway, and the report says why.
+- Docs-, tests- or harness-only changes: Jest only. Keep `walkmap.json` current: a new
+  walk or a new file area is mapped in the same round.
+- Every run that resets the harness houses holds the **house lock** first (a lease on
+  dev, `tools/harness/houselock.js`); a second runner waits, then refuses, naming the
+  holder.
 
 **Pre-walk with the harness.** Before handing me a walk, run every step the harness
 in `tools/harness/` can drive (two sessions on the dev URL: saves, reads, landings,

@@ -32,7 +32,9 @@ import { COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH } from "../nav";
 // frame, window.scrollTo(0, 0) if offsetTop is still > 0 (three tries per pan).
 //
 // NO DRAG LEAKS OUT OF THE VIEW (IMG_6891): a non-passive touchmove listener prevents the default unless the
-// touch started inside the list AND the list can scroll in the drag's direction.
+// touch started inside the list AND the list can scroll in the drag's direction — or the touch started in a
+// sideways scroller inside the view (a feeder's rail), the drag is mostly sideways, and that scroller can still
+// move that way.
 
 // The visible area as the view's box, or null when it is the whole screen at the top.
 const visibleBox = () => {
@@ -71,7 +73,18 @@ export function useItemSearch() {
 // it the input and Done share one row (the Ask view). count (optional): the count line between the head and
 // the list. listTestId, className: for the host. children: the list. overlay (optional): drawn over the list
 // inside the view (the picker's toast), so it sits on the visible area, above the keyboard.
-export function ItemSearchView({ search, onClose, query, onQuery, label, input = {}, title = null, count = null, listTestId, className = "", overlay = null, children }) {
+// One add (SPEC_results_feeder_standard R2, flag-on hosts only; every one defaults to today's view):
+//   fieldAside — controls beside the field in the title variant (the layout toggle, View & filter).
+//   tools      — a row under the field (the rail), above the count and the list.
+//   onSubmit   — the return key with text in the field: the host's add (the List feeder adds what was typed);
+//                the field keeps the focus, so the keyboard stays up for the next. Without it, return only
+//                drops the keyboard.
+//   doneLabel  — the Done pill's words (one add: "Done · N" once something was added this visit).
+//   subtitle   — a status line under the title in the title bar ("What do we need? · N items").
+//   suspended  — the view stays open (its state, its query) but is hidden while a sheet the feeder
+//                opened sits over the app (New item, View & filter, the Ask chooser); those sheets live in
+//                the app's tree below this portal's z 2100, so the feeder steps aside rather than out-stack them.
+export function ItemSearchView({ search, onClose, query, onQuery, label, input = {}, title = null, subtitle = null, onSubmit = null, doneLabel = null, count = null, listTestId, className = "", overlay = null, fieldAside = null, tools = null, suspended = false, children }) {
   const { open, viewRef, viewBox, setViewBox, inputRef } = search;
 
   useEffect(() => {
@@ -113,18 +126,43 @@ export function ItemSearchView({ search, onClose, query, onQuery, label, input =
     const view = viewRef.current;
     if (!open || !view) return undefined;
     let list = null;
-    let lastY = 0;
+    let rail = null;      // a sideways scroller the touch started in (a feeder's rail)
+    let axis = null;      // "x" | "y", fixed by the drag's first clear movement
+    let lastY = 0, lastX = 0, startX = 0, startY = 0;
     const onStart = (e) => {
       const t = e.touches && e.touches[0];
       const inList = e.target && e.target.closest ? e.target.closest(".ask-search-list") : null;
       list = inList && view.contains(inList) ? inList : null;
-      lastY = t ? t.clientY : 0;
+      rail = null;
+      for (let el = e.target; el && el !== view && el !== list && el.nodeType === 1; el = el.parentElement) {
+        const ox = window.getComputedStyle(el).overflowX;
+        if ((ox === "auto" || ox === "scroll") && el.scrollWidth - el.clientWidth > 1) { rail = el; break; }
+      }
+      axis = null;
+      lastY = startY = t ? t.clientY : 0;
+      lastX = startX = t ? t.clientX : 0;
     };
     const onMove = (e) => {
       const t = e.touches && e.touches[0];
       const y = t ? t.clientY : lastY;
+      const x = t ? t.clientX : lastX;
       const dy = y - lastY;
+      const dx = x - lastX;
       lastY = y;
+      lastX = x;
+      if (!axis && (Math.abs(x - startX) > 3 || Math.abs(y - startY) > 3)) axis = Math.abs(x - startX) > Math.abs(y - startY) ? "x" : "y";
+      // A SIDEWAYS DRAG ON A RAIL (2026-11-28, Dan's iPhone): the rail sits outside the list, so this guard used to
+      // cancel it and the rail never moved. A mostly-sideways drag that started in a sideways scroller inside the
+      // view scrolls it while it can still go that way; nothing else changes (the page behind still can't move).
+      // Not yet clear which way: let it be (iOS drops the whole gesture's scroll if its first move is cancelled; the
+      // rail's own touch-action: pan-x already keeps a vertical pan from starting there).
+      if (rail && !axis) return;
+      if (rail && axis === "x" && e.touches.length === 1) {
+        const maxX = rail.scrollWidth - rail.clientWidth;
+        const canX = dx > 0 ? rail.scrollLeft > 0 : dx < 0 ? rail.scrollLeft < maxX - 1 : maxX > 1;
+        if (!canX && e.cancelable) e.preventDefault();
+        return;
+      }
       let allowed = false;
       if (list && e.touches.length === 1) {
         const max = list.scrollHeight - list.clientHeight;
@@ -145,22 +183,31 @@ export function ItemSearchView({ search, onClose, query, onQuery, label, input =
     <input ref={inputRef} className={input.className || "modal-input"} type="search" autoComplete="off" placeholder={input.placeholder}
       name={input.name} enterKeyHint="search" autoCorrect="off" tabIndex={open ? 0 : -1}
       aria-label={input.ariaLabel} value={query} onChange={(e) => onQuery(e.target.value)}
-      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} />
+      onKeyDown={(e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        if (onSubmit && query.trim()) onSubmit(); else e.currentTarget.blur();
+      }} />
   );
   const done = (extra = "") => (
-    <button type="button" className={`ask-search-done${extra}`} onClick={onClose} tabIndex={open ? 0 : -1}>Done</button>
+    <button type="button" className={`ask-search-done${extra}`} onClick={onClose} tabIndex={open ? 0 : -1}>{doneLabel || "Done"}</button>
   );
 
   return (
     <>
       {typeof document !== "undefined" && createPortal(
-        <div ref={viewRef} className={`ask-search${className ? ` ${className}` : ""}${open ? " open" : ""}`} role="dialog" aria-modal="true" aria-label={label}
+        <div ref={viewRef} className={`ask-search${className ? ` ${className}` : ""}${open ? " open" : ""}${open && suspended ? " suspended" : ""}`} role="dialog" aria-modal="true" aria-label={label}
           style={open && viewBox ? { top: `${viewBox.top}px`, height: `${viewBox.height}px`, bottom: "auto" } : undefined}
           aria-hidden={open ? undefined : true} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
           {title ? (
             <>
-              <div className="item-search-titlebar">
-                <h2 className="item-search-title">{title}</h2>
+              <div className={`item-search-titlebar${subtitle ? " has-sub" : ""}`}>
+                {subtitle ? (
+                  <div className="item-search-titletext">
+                    <h2 className="item-search-title">{title}</h2>
+                    <div className="item-search-sub">{subtitle}</div>
+                  </div>
+                ) : <h2 className="item-search-title">{title}</h2>}
                 {done(" item-search-done")}
               </div>
               <div className="ask-search-head item-search-field">
@@ -168,6 +215,7 @@ export function ItemSearchView({ search, onClose, query, onQuery, label, input =
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
                 </span>
                 {field}
+                {fieldAside}
               </div>
             </>
           ) : (
@@ -176,6 +224,7 @@ export function ItemSearchView({ search, onClose, query, onQuery, label, input =
               {done()}
             </div>
           )}
+          {tools}
           {count && <div className="ask-search-count">{count}</div>}
           <div data-testid={listTestId} className="ask-search-list">
             {children}
@@ -194,6 +243,7 @@ export const ITEM_SEARCH_CSS = `
   padding-top: env(safe-area-inset-top, 0px); visibility: hidden; opacity: 0; transform: translateY(12px);
   transition: opacity 160ms ease-out, transform 160ms ease-out, visibility 0s linear 160ms; }
 .ask-search.open { visibility: visible; opacity: 1; transform: none; transition: opacity 160ms ease-out, transform 160ms ease-out, visibility 0s; }
+.ask-search.open.suspended { visibility: hidden; opacity: 0; transition: none; }
 /* THE BACKFILL (Dan's iPhone, IMG_6895). Sized to visualViewport.height, the view ends above the keyboard, but
    iOS 26's keyboard bar is translucent and floats with a gap, so the page showed through below the list.
    A cream skirt hangs off the view's bottom edge, a screen tall: whatever the keyboard leaves see-through, or
@@ -209,6 +259,12 @@ export const ITEM_SEARCH_CSS = `
 .item-search-titlebar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 0 16px;
   border-bottom: 1.5px solid #d8bf94; }
 .item-search-title { margin: 0; min-width: 0; font: 400 calc(22px * (1 + (var(--op-text-scale, 1) - 1) * 0.4)) 'Playfair Display', serif; color: #2C1A0E; }
+.item-search-titlebar.has-sub { padding: 10px 16px; }
+.item-search-titletext { min-width: 0; }
+.item-search-sub { margin-top: 4px; font: 400 calc(14px * var(--op-text-scale, 1)) 'Lato', sans-serif; color: #8a7a60; }
+/* One add: the progress line (FeederProgress) — teal, a small outlined check-circle before the text. */
+.item-search-sub .feeder-progress { display: inline-flex; align-items: center; gap: 6px; color: #0A776D; font-weight: 700; }
+.item-search-sub .feeder-progress-ico { flex: none; }
 .ask-search-done.item-search-done { min-height: 44px; padding: 0 22px; border-radius: 999px; background: #3A281C; color: #FFFDF9; }
 .item-search-field { position: relative; padding: 14px 16px 6px; }
 .item-search-glass { position: absolute; left: 30px; top: 50%; margin-top: 4px; transform: translateY(-50%); color: #9A7350; display: flex; pointer-events: none; }
@@ -224,6 +280,17 @@ export const ITEM_SEARCH_CSS = `
 }
 .item-search-field input { flex: 1 1 auto; min-width: 0; margin: 0; height: 52px; padding-left: 42px; border-radius: 16px; border: 1.5px solid #d8bf94; background: #fff;
   font-size: calc(17px * var(--op-text-scale, 1)); }
+/* One add: the feeders' placeholders ("Type anything to add", "Type a meal to add") fit whole on a narrow phone
+   (320): tighter gaps and side padding, and a smaller placeholder. The typed text stays 17 (iOS zooms under 16).
+   The native clear button keeps its room even while the field is empty (Chrome); it's out until there's text. */
+.item-picker.feeder .item-search-field input:placeholder-shown::-webkit-search-cancel-button,
+.meals-feeder .item-search-field input:placeholder-shown::-webkit-search-cancel-button { display: none; }
+@media (max-width: 359px) {
+  .item-picker.feeder .item-search-field, .meals-feeder .item-search-field { gap: 8px; }
+  .item-picker.feeder .item-search-glass, .meals-feeder .item-search-glass { left: 26px; }
+  .item-picker.feeder .item-search-field input, .meals-feeder .item-search-field input { padding-left: 36px; padding-right: 8px; }
+  .item-picker.feeder .item-search-field input::placeholder, .meals-feeder .item-search-field input::placeholder { font-size: calc(14px * var(--op-text-scale, 1)); }
+}
 `;
 
 export default ItemSearchView;

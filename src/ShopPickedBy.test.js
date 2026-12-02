@@ -55,5 +55,6 @@ test("a row nobody picked has no picker initials", () => {
 test("the provenance line's clay div wears .op-name and renders provenanceClayLine (source check)", () => {
   const app = fs.readFileSync(path.join(__dirname, "App.js"), "utf8");
   expect(app).toMatch(/const catalogLine = provenanceClayLine\(contributorNames, item\.pickedByLabels\);/);
-  expect(app).toMatch(/\{catalogLine && <div className="op-name" style=\{\{ \.\.\.base, color: "#8A5F3A" \}\}>\{catalogLine\}<\/div>\}/);
+  // one add (2026-11-29): an arriving row's "New" tag rides the same line ({extra}; null otherwise)
+  expect(app).toMatch(/\{catalogLine && <div className="op-name" style=\{\{ \.\.\.base, color: "#8A5F3A" \}\}>\{catalogLine\}\{extra\}<\/div>\}/);
 });

@@ -7,8 +7,8 @@
 // OP_BURST_LOOP=10: the looped Undo-all check — burst 1's taps 10 times, Undo all timed into the first row's
 // collapse (the 2026-11-29 miss); every row of the group unchecked on screen and on the server. 0 misses passes.
 const lib = require("./lib");
-const { isOneAdd, feederZero } = require("./oneadd-nav");   // the loop's tidy on a build without Browse
 const { sleep, log, connect, firstPage, shot } = lib;
+const { isOneAdd, feederAdd, feederZero } = require("./oneadd-nav");   // a build without Browse: List's + Add instead
 // The target: dev by default, a local build when run with  node -r ./local/use-local.js shop-burst.js
 const BASE = lib.DEV_URL;
 
@@ -53,8 +53,9 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
   let free = await unchecked(page);
   log(`unchecked rows on Shop: ${free}`);
   if (free < 7) {
-    // Top up from Browse: add staples (qty 0 → 1) until 7 rows are free.
-    await page.goto(BASE + "#/browse", { waitUntil: "networkidle2" }); await sleep(2500);
+    // Top up from Browse: add staples (qty 0 → 1) until 7 rows are free. (One add: from List's + Add.)
+    if (await isOneAdd(page)) addedNames = await feederAdd(page, BASE, 7 - free);
+    else { await page.goto(BASE + "#/browse", { waitUntil: "networkidle2" }); await sleep(2500);
     addedNames = await page.evaluate(async (need) => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const rows = [...document.querySelectorAll("button.add-btn")].filter((b) => b.offsetParent && b.innerText.trim() === "Add");
@@ -65,9 +66,19 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
         b.click(); await sleep(400);
       }
       return names;
-    }, 7 - free);
+    }, 7 - free); }
     log(`added ${addedNames.length} items from Browse to make room: ${JSON.stringify(addedNames)}`);
-    await sleep(2500);
+    // Wait until the server has them before reloading (2026-12-02: under 4-worker load a reload 2.5 s after the taps cut
+    // adds still on the wire — 2 of 7 arrived). Did it work: up to lib.FUNC_MS; how fast: timed.
+    {
+      const { rest } = require("./local/rest.js").restFor(page);
+      const HH = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(process.env.OP_HOUSE || "Cody Test House")}&deleted_at=is.null`))[0]?.id;
+      const live = async () => (await rest("GET", `list_items?select=id&household_id=eq.${HH}&quantity=gt.0&status=neq.bought&deleted_at=is.null`)).length;
+      const name = `${lib.site()} server has the top-up`; const t0 = Date.now(); let n = await live();
+      while (n < 7 && Date.now() - t0 < lib.FUNC_MS) { await sleep(400); n = await live(); }
+      if (n >= 7) lib.speed(name, Date.now() - t0);
+      log(`server: ${n} unchecked rows after the top-up`);
+    }
     await page.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(3000);
     free = await unchecked(page);
     log(`unchecked rows now: ${free}`);
@@ -121,8 +132,9 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
   }
   if (reverts > 0) {
     if (addedNames.length) {
+      const removed = (await isOneAdd(page)) ? (await feederZero(page, BASE, addedNames)).length : await (async () => {
       await page.goto(BASE + "#/browse", { waitUntil: "networkidle2" }); await sleep(2500);
-      const removed = await page.evaluate(async (names) => {
+      return page.evaluate(async (names) => {
         const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         let n = 0;
         for (const name of names) {
@@ -131,7 +143,7 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
           if (minus) { minus.click(); n++; await sleep(500); }
         }
         return n;
-      }, addedNames);
+      }, addedNames); })();
       log(`tidied: set ${removed} of ${addedNames.length} added items back to 0`);
     }
     log(fails ? `${fails} FAILED` : "ALL PASS");
@@ -228,15 +240,19 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
   }
 
   // ── Burst 1: 3, then the fold, then a tap during the hold, then 6, then Undo all ──
+  // One add (2026-11-28/29): ONE check-off toast — the second check folds it into "✓ N checked · Undo all".
+  const ONE = await isOneAdd(page);
+  const grp = (n) => (ONE ? new RegExp(`^✓ ${n} checked`, "i") : new RegExp(`^✓ ${n} items in cart`, "i"));
   const names = [];
   for (let i = 0; i < 3; i++) { names.push(await checkNth(page, 0)); await sleep(350); }
   let t = await toasts(page);
   await shot(page, "burst-3");
-  check("3 checks → 3 separate toasts", t.length === 3 && t.every((x) => !x.group && /checked · Undo$/i.test(x.text)), JSON.stringify(t.map((x) => x.text)));
+  if (ONE) check("one add: 3 checks → ONE toast, \"✓ 3 checked · Undo all\"", t.length === 1 && t[0].group && /^✓ 3 checked · Undo all$/i.test(t[0].text), JSON.stringify(t.map((x) => x.text)));
+  else check("3 checks → 3 separate toasts", t.length === 3 && t.every((x) => !x.group && /checked · Undo$/i.test(x.text)), JSON.stringify(t.map((x) => x.text)));
   names.push(await checkNth(page, 0)); await sleep(350);
   t = await toasts(page);
   await shot(page, "burst-4");
-  check("the 4th check folds into one group, n = 4", t.length === 1 && t[0].group && /^✓ 4 items in cart · Undo all$/i.test(t[0].text), JSON.stringify(t.map((x) => x.text)));
+  check("the 4th check folds into one group, n = 4", t.length === 1 && t[0].group && grp(4).test(t[0].text) && /Undo all$/i.test(t[0].text), JSON.stringify(t.map((x) => x.text)));
   check("All done waits while the group is up", !(await allDone(page)));
   // A tap on a row still in its hold (the newest, still struck through in its aisle) takes it out.
   const tapped = await page.evaluate(() => {
@@ -245,7 +261,7 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
   });
   await sleep(400);
   t = await toasts(page);
-  check("a tap during the hold lowers n to 3 and the group stays folded", t.length === 1 && t[0].group && /^✓ 3 items in cart/i.test(t[0].text), `tapped ${JSON.stringify(tapped)} → ${JSON.stringify(t.map((x) => x.text))}`);
+  check("a tap during the hold lowers n to 3 and the group stays folded", t.length === 1 && t[0].group && grp(3).test(t[0].text), `tapped ${JSON.stringify(tapped)} → ${JSON.stringify(t.map((x) => x.text))}`);
   for (let i = 0; i < 3; i++) {
     const hit = await checkNth(page, 0); await sleep(350);
     const state = await page.evaluate(() => [...document.querySelectorAll('button.shop-check[role="checkbox"]')].map((b) => `${b.innerText.trim()}:${b.getAttribute("aria-checked")}`).join(" "));
@@ -253,7 +269,7 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
   }
   t = await toasts(page);
   await shot(page, "burst-6");
-  check("three more checks → n = 6", t.length === 1 && /^✓ 6 items in cart/i.test(t[0].text), JSON.stringify(t.map((x) => x.text)));
+  check("three more checks → n = 6", t.length === 1 && grp(6).test(t[0].text), JSON.stringify(t.map((x) => x.text)));
   const clipped = await page.evaluate(() => { const el = document.querySelector(".check-undo-group .check-undo-text"); return el ? el.scrollWidth > el.clientWidth : null; });
   check("the group's text is not cut off on a phone-width screen", clipped === false, `clipped=${clipped}`);
   const before = await unchecked(page);
@@ -270,7 +286,7 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
   await checkNth(page, 0);                                 // restarts the group's clock
   await sleep(3500);                                       // 7s after the 4th check, 3.5s after the 5th
   t = await toasts(page);
-  check("the group's timer restarted on the 5th check (still up 7s after the 4th)", t.length === 1 && /^✓ 5 items in cart/i.test(t[0].text), JSON.stringify(t.map((x) => x.text)));
+  check("the group's timer restarted on the 5th check (still up 7s after the 4th)", t.length === 1 && grp(5).test(t[0].text), JSON.stringify(t.map((x) => x.text)));
   await sleep(2200);
   t = await toasts(page);
   check("…and the whole group drops UNDO_MS after the last check", t.length === 0, JSON.stringify(t.map((x) => x.text)));
@@ -287,8 +303,9 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
   log(`tidied: unchecked ${restored} rows from burst 2`);
   if (addedNames.length) {
     // Put the list back as it was: the items this walk added go back to 0 from Browse.
+    const removed = (await isOneAdd(page)) ? (await feederZero(page, BASE, addedNames)).length : await (async () => {
     await page.goto(BASE + "#/browse", { waitUntil: "networkidle2" }); await sleep(2500);
-    const removed = await page.evaluate(async (names) => {
+    return page.evaluate(async (names) => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       let n = 0;
       for (const name of names) {
@@ -297,7 +314,7 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
         if (minus) { minus.click(); n++; await sleep(500); }
       }
       return n;
-    }, addedNames);
+    }, addedNames); })();
     log(`tidied: set ${removed} of ${addedNames.length} added items back to 0`);
   }
   log(fails ? `${fails} FAILED` : "ALL PASS");

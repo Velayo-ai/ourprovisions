@@ -12,7 +12,7 @@ import { HeaderAction } from './components/HeaderAction';
 import { WrapUpBar } from './components/WrapUpBar';
 import { SheetPanel } from './components/SheetPanel';
 import { ItemSearchView, useItemSearch, keepFocus } from './components/ItemSearchView';
-import { pickerItems, filterItems, letterGroups, itemStatus, hiddenMatchFor, PICKER_COPY } from './lib/listPicker';
+import { pickerItems, pickerSections, filterItems, letterGroups, itemStatus, hiddenMatchFor, PICKER_COPY } from './lib/listPicker';
 import { welcomeSeen, markWelcomeSeen, shouldShowWelcome } from './lib/listWelcome';
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded, listWelcomeDismissed } from './lib/listTelemetry';
 import { CategorySelect } from './components/CategorySelect';
@@ -39,10 +39,11 @@ import { countFlaggedRows, bannerCheckLine } from './lib/importBanner';
 import { IMPORT_HINTS, GALLEY_HINTS } from './lib/importErrors';
 import { galleyMode, inventTooLong, TEXT_CAP, MODES, MODE_LABEL, MODE_ECHO, MODE_RUM, INVENT_TOO_LONG_ECHO, STARTER_PROMPTS } from './lib/galleyMode';
 import { displayTitle } from './lib/displayTitle';
-import { OCCASION_ORDER, OCCASION_WORD, OCCASION_PILL, OCCASION_TINT, OccasionIcon, occasionTint, PlusGlyph, LibraryItem } from './components/LibraryCards';
+import { OCCASION_ORDER, OCCASION_WORD, OCCASION_PILL, OCCASION_GLYPH, OCCASION_TINT, OccasionIcon, NoPhotoMark, occasionTint, PlusGlyph, LibraryItem } from './components/LibraryCards';
 import { leftToBuy, recipeBlockFor, REMOVE_LABEL } from './lib/recipePlan';
 import { isNoShop, NO_SHOP_LABELS, noShopLabel, noShopName, boardCardState } from './lib/boardState';
 import { rowCountsFromProvenance } from './lib/mealLinks';
+import { makeHolds, holdValue, settleHold, releaseHold, readMark, freshRead, applyHoldsToList, applyHoldsToProvenance } from './lib/pendingHolds';
 import { addAllOnHandLine } from './lib/onHand';
 import { cookDateStart, cookHistoryLine } from './lib/cookDate';
 import { photosByMeal, photosFingerprint, photoCaption, photoDetails, replaceSteps, isShowcase, liveCookCount, atPhotoCap } from './lib/mealPhotos';
@@ -61,19 +62,26 @@ import { clearCheckStorage } from './lib/checkQueue';
 import { shelfCatalog } from './lib/askCreate';
 import { MoreAsksSheet } from './components/MoreAsksSheet';
 import ShopCheckbox from './components/ShopCheckbox';
-import { CHECK_HOLD_MS, undoAllIds, undoSettling, motionTap } from './lib/shopCheck';
+import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD, motionTap } from './lib/shopCheck';
 import { useCheckUndos } from './hooks/useCheckUndos';
+import { listDiff, sinceRead, sinceWrite, slimRows, firstName, othersRemovals, removedLine, ghostRemover, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
-import { useLandscapePhone, isTextEntry, LANDSCAPE_PHONE_QUERY, LANDSCAPE_ELIGIBLE_CLASS } from './hooks/useLandscapePhone';
+import { useLandscapePhone, isTextEntry, LANDSCAPE_PHONE_QUERY, LANDSCAPE_ELIGIBLE_CLASS, LANDSCAPE_MAX_HEIGHT } from './hooks/useLandscapePhone';
 import { landscapeItems, staplesAddedLine } from './lib/landscapeStaples';
 import { LandscapeStaples } from './components/LandscapeStaples';
 import { CategoryHeader, CATEGORY_HEADER_ACTION } from './components/CategoryHeader';
 import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
-import { ASK_ENABLED, ASK_FLAG_MARKER } from './lib/featureFlags';
+import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER } from './lib/featureFlags';
+import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
+  LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
+  AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
+  onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved, ARRIVE_MS } from './lib/oneAdd';
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
+// The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
+const STAPLES_CATEGORY = "⭐ My Custom Items";
 
 // Same proxy pattern as ActiveHouseholdContext: binds to the provider rum.js
 // registers; a no-op provider stands in with no RUM token.
@@ -101,6 +109,13 @@ const CATEGORY_DISPLAY = {
 const CATEGORY_ORDER = [
   "Produce", "Meat & Seafood", "Dairy", "Pantry", "Beverages", "Household", "Bakery"
 ];
+// One add: "Other" is built in (the guess fallback, lib/oneAdd guessAisle), whatever its case or spacing.
+export const isBuiltInOther = (raw) => String(raw || "").trim().toLowerCase() === "other";
+// EVERY AISLE HEADER HAS AN ICON (2026-12-01): a built-in aisle its own (CATEGORY_DISPLAY), "Other" 🛒, a household's
+// own aisle 🏷️ ("🏷️ Asian Mexican"). Headers only — the rail's chips are unchanged. No picker or name-based guess yet.
+export const OTHER_AISLE_ICON = "🛒";
+export const CUSTOM_AISLE_ICON = "🏷️";
+export const aisleTitle = (raw) => CATEGORY_DISPLAY[raw] || `${isBuiltInOther(raw) ? OTHER_AISLE_ICON : CUSTOM_AISLE_ICON} ${raw}`;
 
 // Category glyph lookup, keyed on the normalized (trim + lowercase) category value.
 // The 📦 fallback is REQUIRED, not defensive padding: `catalog_items.category` is an
@@ -408,7 +423,7 @@ const OP_REVEAL_MS = 3100;   // §6: resolve (2.5s) + a short settled hold (~0.6
 const OP_FAILSAFE_MS = 5000; // §6 max: a stuck load must never trap the user (comfortably > reveal)
 const OP_REDUCED_HOLD = 400; // reduced-motion: brief settle before the gate
 const OP_FADE_MS = 700;      // reduced-motion dissolve fade duration
-const OP_SURFACE_MS = 1900;  // surfacing dissolve: scene fade, then unmount
+const OP_SURFACE_MS = 1400;  // surfacing dissolve: wordmark (0–0.3 s), then scene (0.3–1.3 s), then unmount (2026-12-01: was 1900, the wordmark ghosted over Home)
 const OP_GROUP_CENTER = 0.46; // §3 the WORDMARK's optical center, as a fraction of the VISIBLE viewport (a hair above true middle)
 function SplashScreen({ onDone, ready }) {
   const reduced = typeof window !== "undefined" && window.matchMedia
@@ -684,14 +699,19 @@ function SplashScreen({ onDone, ready }) {
         /* ── Surfacing dissolve (§6a) ── The espresso scene recedes (fades) to
            reveal the cream app body and the espresso header beneath. A simple
            surfacing — no water wash, no particles (those move to Trip Complete). */
-        .op-surface .op-scene { animation: opSceneFade 1.4s ${OP_EASE} 0.3s forwards; }
+        .op-surface .op-scene { animation: opSceneFade 1.0s ${OP_EASE} 0.3s forwards; }
         @keyframes opSceneFade { to { opacity: 0; } }
         /* The wordmark fades out with the surfacing. It used to travel to the header
            title's measured rect and hold there (the §6b clone hand-off); that is
            DELETED as of SPEC_wordmark_earned_our.md — the header wordmark is now
            earned from member count, so there is no fixed word to land on. A clean
-           dissolve, and the header renders on its own terms underneath. */
-        .op-surface .op-wm-wrap { animation: opFadeOut 0.6s ease 1.5s forwards; }
+           dissolve, and the header renders on its own terms underneath.
+           2026-12-01 (Dan's phone, cold start): it goes FIRST and fast — gone before the espresso
+           ground starts to fade, so it is never drawn over the app. It used to wait 1.5 s, by when the scene had faded and
+           Home was showing, so a fully drawn "OurProvisions" ghosted over the List card and its
+           "+ Add items". Nothing readable is ever left over the app; taps pass through from the
+           first frame of the dissolve (pointer-events, below). */
+        .op-surface .op-wm-wrap { animation: opFadeOut 0.3s ease 0s forwards; }
       `}</style>
 
       {/* Scene — everything that recedes as the app surfaces. The ground carries the
@@ -796,7 +816,7 @@ const SEARCH_EYEBROW_STYLE = { padding: "0 0 8px", fontFamily: "'Lato', sans-ser
 
 const normalizeSearchName = (s) => (s || "").trim().toLowerCase().replace(/\s+/g, " ");
 
-function SearchResultsList({ query, results, hiddenMatch, onReveal, renderRow, createSlot, listClassName, showCount = true }) {
+function SearchResultsList({ query, results, hiddenMatch, onReveal, renderRow, createSlot, listClassName, showCount = true, noResultsLine = true }) {
   const normQuery = normalizeSearchName(query);
   const exactInResults = results.some(r => normalizeSearchName(r.name) === normQuery);
   // Exact-match-wins: create is offered only when NOTHING matches exactly.
@@ -847,7 +867,7 @@ function SearchResultsList({ query, results, hiddenMatch, onReveal, renderRow, c
           </div>
         </>
       )}
-      {results.length === 0 && !hiddenMatch && (
+      {results.length === 0 && !hiddenMatch && noResultsLine && (
         <div style={SEARCH_EYEBROW_STYLE}>No results for "{query}"</div>
       )}
       {/* ── CREATE: the surface decides what "add as new" looks like ── */}
@@ -877,13 +897,68 @@ function SearchResultsList({ query, results, hiddenMatch, onReveal, renderRow, c
 // Item names and the typed text are household text: no element here is allow-listed except Done.
 // onAdd(item, status) / onCreate(text) / onReveal(match, text) / onUndo(item) resolve to { kind, id?, text? }:
 // "added" (id = the catalog item now on the list), "renewed", "revealed", "undone", "needsSignal", "error".
-export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed }) {
+// ONE ADD (SPEC_results_feeder_standard R2; flag-on hosts pass `feeder`, everyone else gets the picker above
+// unchanged). The picker becomes the List's feeder and takes over Browse's strengths: aisle sections (or A–Z),
+// a grid/list toggle, + New item, "Search our provisions…". The first-tap keyboard rules are untouched (the
+// same ItemSearchView, the same openers). feeder = {
+//   sections: [{ name, rawName, items }] — Browse's category blocks after the rail's filters, items as `items`
+//   flat: the same items A–Z · organize: "category" | "alpha" · layout: "list" | "grid", onLayout(next)
+//   onNewItem(rawCategory | null) — the New item sheet (the feeder steps aside while it is up: suspended)
+//   rail, sheetButton, hint: nodes (R3 / R4) · suspended: bool
+//   wrapRow(item, node) — Browse's swipe (Hide / Edit / ★ Staple) around a row · isStaple(name) — the row's ★
+//   closeRef — set to this view's close, so App can end the visit (an Ask pill hands over to a run) }
+// THE FEEDERS' PROGRESS LINE (one add): the subtitle under the title — the arrival line, or after adds this visit a
+// small teal outlined check-circle and "N item(s) added" / "N meal(s) added" (progressText). Done stays plain.
+function FeederProgress({ n, noun, arrival }) {
+  const text = progressText(n, noun);
+  if (!text) return arrival;
+  return (
+    <span className="feeder-progress" role="status">
+      <svg className="feeder-progress-ico" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.6" /><path d="M5.2 8.2l1.9 1.9 3.7-4" />
+      </svg>
+      {text}
+    </span>
+  );
+}
+// A feeder's section header (one add): the section's name and its link — the List's "+ New {aisle} item"
+// (that aisle prefilled), the Meals feeder's "+ New {type} meal" (that type prefilled) — or the short form
+// ("+ New item" / "+ New meal") when the long one would not fit beside the name on one line (measured, and
+// again on resize).
+function AisleHead({ name, long, short: shortLabel, onNew }) {
+  const ref = useRef(null);
+  const [short, setShort] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const fit = () => {
+      const nm = el.querySelector(".pick-aisle-name"), long = el.querySelector(".pick-aisle-measure");
+      if (!nm || !long) return;
+      setShort(nm.scrollWidth + 12 + long.scrollWidth > el.clientWidth);
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [name, long]);
+  return (
+    <div className="pick-aisle" ref={ref}>
+      <span className="pick-aisle-name">{name}</span>
+      <button type="button" className="pick-aisle-new" onClick={onNew}>{short ? shortLabel : long}</button>
+      <span className="pick-aisle-new pick-aisle-measure" aria-hidden="true">{long}</span>
+    </div>
+  );
+}
+export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed, feeder = null }) {
+  const [pickedAisle, setPickedAisle] = useState(null);   // one add: the aisle chosen over the guess, for this name
+  const [aislePick, setAislePick] = useState(false);      // one add: every aisle shown, to change the guess
   const [query, setQuery] = useState("");
   const [toast, setToast] = useState(null);   // { text }
   const [fresh, setFresh] = useState(() => new Set());   // catalog ids added this visit
   const freshRef = useRef(fresh);
   freshRef.current = fresh;
-  const inFlight = useRef(new Set());   // a second tap on a row whose change is still out does nothing
+  const inFlight = useRef(new Set());   // rows whose circle-+ add is still out (a quick second tap there is one more, never dropped)
   const toastTimer = useRef(null);
   const openedAt = useRef(0);
   const wasOpen = useRef(false);
@@ -914,17 +989,21 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
     setQuery("");
     clearTimeout(toastTimer.current);
     setToast(null);
-    onClosed({ added: freshRef.current.size, openMs: Date.now() - openedAt.current });
+    onClosed({ added: freshRef.current.size, ids: [...freshRef.current], openMs: Date.now() - openedAt.current });
     setFresh(new Set());
   };
-  const once = async (id, run) => {
-    if (inFlight.current.has(id)) return;
+  // EVERY TAP COUNTS (Dan, 2026-12-01: five quick taps on + land as 5). The stepper is never gated: each tap goes to
+  // adjustQty, which shows it at once and sends the taps' sum (lib/qtyWrites createQtyQueue — one request out per item,
+  // taps meanwhile added up). The circle + used to drop a second tap while its add was still out (`once`); now that tap
+  // is one more +1 on the same queue.
+  const once = async (id, run, whileBusy = null) => {
+    if (inFlight.current.has(id)) { if (whileBusy) await whileBusy(); return; }
     inFlight.current.add(id);
     try { await run(); } finally { inFlight.current.delete(id); }
   };
   const tap = (item) => once(item.id, async () => {
     const status = statusOf(item.id);
-    if (status === "on" && fresh.has(item.id)) {
+    if (status === "on" && fresh.has(item.id) && !feeder) {
       const r = await onUndo(item);
       if (r && r.kind === "undone") mark(item.id, false);
       else answer(r);
@@ -932,15 +1011,49 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
     }
     if (status === "on") { onTapListed(item); return; }
     answer(await onAdd(item, status));
-  });
+  }, feeder ? () => step(item, 1) : null);
+  if (feeder?.closeRef) feeder.closeRef.current = close;
+  // ONE ADD (R5): the stepper, after the ✓, for quantity — Browse's ±1 (− at 1 takes the item off). A row that
+  // leaves the list stops counting as added this visit.
+  const step = async (item, delta) => answer(await feeder.onStep(item, delta));
+  useEffect(() => {
+    if (!feeder) return;
+    const gone = [...fresh].filter((id) => statusOf(id) === "off");
+    if (gone.length) setFresh((prev) => { const n = new Set(prev); gone.forEach((id) => n.delete(id)); return n; });
+  }, [feeder, fresh, statusOf]);   // statusOf is new each render; the guard (only when a fresh row has gone) ends the chain
+  // The feeder's row: one add control (the circle +) and one "it's on there" mark — a teal line under the name,
+  // "On the list" — with the stepper on the right as the row's one control (no ✓ beside it; meals show the ✓). A div, so the stepper's buttons never sit inside the row's own.
+  const feederRow = (item) => {
+    const on = statusOf(item.id) === "on";
+    const node = (
+      <div key={item.id} className={`pick-row pick-frow${on ? " on" : ""}`}>
+        <button type="button" className="pick-hit" aria-disabled={on ? "true" : undefined} onMouseDown={keepFocus} onClick={() => tap(item)}>
+          <span className="pick-main">
+            <span className="pick-name">{feeder.isStaple?.(item.name) && <span className="pick-star" aria-hidden="true">★ </span>}{item.name}</span>
+            {on && <span className="pick-sub">On the list</span>}
+          </span>
+          {!on && <span className="pick-mark" aria-hidden="true">+</span>}
+        </button>
+        {on && (
+          <span className="pick-step">
+            <button type="button" className="pick-step-btn" aria-label="One fewer" onMouseDown={keepFocus} onClick={() => step(item, -1)}>−</button>
+            <span className="pick-qty">{feeder.qtyOf(item)}</span>
+            <button type="button" className="pick-step-btn" aria-label="One more" onMouseDown={keepFocus} onClick={() => step(item, 1)}>+</button>
+          </span>
+        )}
+      </div>
+    );
+    return feeder.wrapRow ? feeder.wrapRow(item, node) : node;
+  };
   const row = (item) => {
+    if (feeder) return feederRow(item);
     const on = statusOf(item.id) === "on";
     const isFresh = on && fresh.has(item.id);
-    return (
+    const node = (
       <button key={item.id} type="button" className={`pick-row${on ? " on" : ""}${isFresh ? " fresh" : ""}`} aria-disabled={on && !isFresh ? "true" : undefined}
         onMouseDown={keepFocus} onClick={() => tap(item)}>
         <span className="pick-main">
-          <span className="pick-name">{item.name}</span>
+          <span className="pick-name">{feeder?.isStaple?.(item.name) && <span className="pick-star" aria-hidden="true">★ </span>}{item.name}</span>
           {isFresh ? <span className="pick-sub">Added · tap to undo</span> : on && <span className="pick-sub">On the list</span>}
         </span>
         <span className={`pick-mark${on ? " on" : ""}`} aria-hidden="true">
@@ -950,33 +1063,145 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
         </span>
       </button>
     );
+    return feeder?.wrapRow ? feeder.wrapRow(item, node) : node;
   };
   const q = query.trim();
+  // While a sheet the feeder opened is up, the field gives the keyboard back (the view is hidden, not closed).
+  const suspended = !!feeder?.suspended;
+  useEffect(() => { if (suspended) search.inputRef.current?.blur(); }, [suspended, search.inputRef]);
+  const grid = feeder?.layout === "grid";
+  const rows = (list) => (grid ? <div className="pick-grid">{list.map(row)}</div> : list.map(row));
+  const feederBody = () => {
+    const groups = feeder.organize === "alpha"
+      ? letterGroups(feeder.flat).map((g) => (
+        <div key={g.letter} className="pick-group">
+          <div className="pick-letter" aria-hidden="true">{g.letter}</div>
+          {rows(g.items)}
+        </div>
+      ))
+      : feeder.sections.map((sec) => (
+        <div key={sec.rawName} className="pick-group">
+          <AisleHead name={sec.name} long={`＋ New ${categoryRailLabel(sec.rawName)} item`} short="＋ New item" onNew={() => feeder.onNewItem(sec.rawName)} />
+          {rows(sec.items)}
+        </div>
+      ));
+    return (
+      <>
+        {groups.length === 0 && (feeder.emptyNote ? (
+          <div className="pick-empty-note" role="note">
+            <p className="pick-empty">{feeder.emptyNote.text}</p>
+            <button type="button" className="pick-empty-link" onMouseDown={keepFocus} onClick={feeder.emptyNote.onLink}>{feeder.emptyNote.link}</button>
+          </div>
+        ) : <div className="pick-empty">Nothing here yet.</div>)}
+        {groups}
+        <button type="button" className="pick-row pick-create" onClick={() => feeder.onNewItem(null)}>
+          <span className="pick-main"><span className="pick-name">+ New item</span></span>
+        </button>
+      </>
+    );
+  };
+  // ONE ADD — the feeder's create path is search (Dan's household test). The matches list first; with no exact
+  // match (and no hidden one) the teal "+ Add “{query}”" row comes after them (alone when there are none). It is
+  // one line: the + and the name, and at its right end a small collapsed pill with the aisle GUESSED from the
+  // household's catalog (guessAisle). The pill opens the aisles in a small sheet over the feeder, never an inline
+  // grid; pick another before adding. Under 3 characters there's no pill and no guess shown: the add takes the
+  // guess (Other, at that length). The return key adds an exact match, otherwise creates. After an add the field
+  // empties and keeps the focus, for the next name. While the query is non-empty the rail steps away.
+  // The feeder's search matches word starts, ranked (rankedMatches); the flag-off picker keeps its substring.
+  const results = q ? (feeder ? rankedMatches(items, q) : filterItems(items, q)) : [];
+  const exact = q ? results.find((it) => normalizeSearchName(it.name) === normalizeSearchName(q)) : null;
+  const hidden = q ? hiddenFor(q) : null;
+  const offerAdd = !!feeder && !!q && !exact && !hidden;
+  const guessed = offerAdd ? guessAisle(q, items, { skip: [STAPLES_CATEGORY] }) : null;
+  const showPill = offerAdd && q.length >= AISLE_PILL_MIN;
+  const aisleNow = offerAdd ? ((showPill && pickedAisle) || guessed) : null;
+  const aisleOf = (raw) => (feeder?.aisles || []).find((c) => c.rawName === raw) || { rawName: raw, label: categoryRailLabel(raw), glyph: categoryGlyph(raw) };
+  const cleared = () => { setQuery(""); setPickedAisle(null); setAislePick(false); };
+  const done = (r) => { answer(r); if (r && (r.kind === "added" || r.kind === "renewed" || r.kind === "revealed")) cleared(); };
+  const addTyped = () => { const text = q; const cat = aisleNow; once(`new:${text}`, async () => done(await onCreate(text, cat))); };
+  const submit = () => {
+    if (!q) return;
+    if (offerAdd) { addTyped(); return; }
+    if (exact) { if (statusOf(exact.id) !== "on") once(exact.id, async () => done(await onAdd(exact, statusOf(exact.id)))); return; }
+    if (hidden) once(hidden.item.id, async () => done(await onReveal(hidden, q)));
+  };
+  const addCard = offerAdd && (
+    <div className="pick-addcard">
+      <button type="button" className="pick-row pick-add-new" onMouseDown={keepFocus} onClick={addTyped}>
+        <span className="pick-mark on" aria-hidden="true">+</span>
+        <span className="pick-main"><span className="pick-name">Add <b>“{q}”</b></span></span>
+      </button>
+      {showPill && (
+        <button type="button" className="pick-aisle-pill" aria-haspopup="dialog" aria-expanded={aislePick} onMouseDown={keepFocus}
+          aria-label={`Aisle: ${aisleOf(aisleNow).label}. Change the aisle`} onClick={() => setAislePick(true)}>
+          <span className="pick-aisle-pill-label">{aisleOf(aisleNow).label}</span><span className="pick-aisle-caret" aria-hidden="true">▾</span>
+        </button>
+      )}
+    </div>
+  );
+  // The aisle choices: a small sheet over the feeder (above the keyboard — the view follows the visible area).
+  const aisleSheet = showPill && aislePick && (
+    <div className="pick-aisle-sheet-back" onMouseDown={keepFocus} onClick={() => setAislePick(false)}>
+      <div className="pick-aisle-sheet" role="dialog" aria-label="Choose an aisle" onClick={(e) => e.stopPropagation()}>
+        <div className="pick-aisle-sheet-head">Add “{q}” to</div>
+        <div className="pick-aisle-sheet-list">
+          {(feeder.aisles || []).map((cat) => (
+            <button key={cat.rawName} type="button" className={`pick-aisle-opt${cat.rawName === aisleNow ? " on" : ""}`} aria-pressed={cat.rawName === aisleNow}
+              onMouseDown={keepFocus} onClick={() => { setPickedAisle(cat.rawName); setAislePick(false); }}>
+              <span className="cat-em" aria-hidden="true">{cat.glyph}</span><span className="pick-aisle-opt-label">{cat.label}</span>
+              {cat.rawName === aisleNow && <span className="pick-aisle-opt-tick" aria-hidden="true">✓</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
   return (
     <ItemSearchView search={search} onClose={close} query={query} onQuery={setQuery} label="Add to our list" title="Add to our list"
-      input={{ className: "modal-input", placeholder: "Type, or scroll and tap", name: "list-pick-search", ariaLabel: "Type to find an item" }}
-      listTestId="list-picker" className="item-picker"
-      overlay={toast && (
-        <div className="pick-toast" role="status">
-          <span className="pick-toast-text">{toast.text}</span>
-        </div>
+      subtitle={feeder ? <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" /> : null}
+      onSubmit={feeder ? submit : null}
+      input={{ className: "modal-input", placeholder: feeder ? "Type anything to add" : "Type, or scroll and tap", name: "list-pick-search", ariaLabel: "Type to find an item" }}
+      listTestId="list-picker" className={`item-picker${feeder ? " feeder" : ""}`}
+      fieldAside={feeder ? (
+        <>
+          <button type="button" className="pick-tool" onMouseDown={keepFocus} aria-label={grid ? "Show as a list" : "Show as a grid"}
+            onClick={() => feeder.onLayout(grid ? "list" : "grid")}>
+            {grid ? <ListGlyph /> : <GridGlyph />}
+          </button>
+          {feeder.sheetButton}
+        </>
+      ) : null}
+      tools={feeder && !q ? <>{feeder.rail}{feeder.hint}</> : null}
+      suspended={suspended}
+      overlay={(toast || aisleSheet) && (
+        <>
+          {aisleSheet}
+          {toast && (
+            <div className="pick-toast" role="status">
+              <span className="pick-toast-text">{toast.text}</span>
+            </div>
+          )}
+        </>
       )}>
       {q ? (
-        <SearchResultsList
-          query={query}
-          results={filterItems(items, q)}
-          hiddenMatch={hiddenFor(q)}
-          onReveal={(m) => once(m.item.id, async () => answer(await onReveal(m, q)))}
-          showCount={false}
-          renderRow={row}
-          createSlot={
-            <button type="button" className="pick-row pick-create" onMouseDown={keepFocus}
-              onClick={() => once(`new:${q}`, async () => answer(await onCreate(q)))}>
-              <span className="pick-main"><span className="pick-name">+ Add <b>“{q}”</b> as a new item</span></span>
-            </button>
-          }
-        />
-      ) : letterGroups(items).map((g) => (
+        <>
+          <SearchResultsList
+            query={query}
+            results={results}
+            hiddenMatch={hidden}
+            onReveal={(m) => once(m.item.id, async () => answer(await onReveal(m, q)))}
+            showCount={false}
+            noResultsLine={!feeder}
+            renderRow={row}
+            createSlot={feeder ? addCard : (
+              <button type="button" className="pick-row pick-create" onMouseDown={keepFocus}
+                onClick={() => once(`new:${q}`, async () => answer(await onCreate(q)))}>
+                <span className="pick-main"><span className="pick-name">+ Add <b>“{q}”</b> as a new item</span></span>
+              </button>
+            )}
+          />
+        </>
+      ) : feeder ? feederBody() : letterGroups(items).map((g) => (
         <div key={g.letter} className="pick-group">
           <div className="pick-letter" aria-hidden="true">{g.letter}</div>
           {g.items.map(row)}
@@ -997,7 +1222,31 @@ const GUIDE_ICONS = {
   browse: <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></svg>,
   plan: <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 6v3M5 10l2 1.5M19 10l-2 1.5" /></svg>,
 };
-export function ListGuide({ hasStaples, onAdd, onBrowse, onPlan }) {
+// THE LANDSCAPE TIP (one add; rules in src/lib/oneAdd.js). Visible when the surface says it may be (eligible)
+// and this device's record says it is still due; a show is counted once per appearance. The record is read when
+// the surface mounts; App takes `eligible` away the moment the phone is used sideways.
+const RotatePhoneIcon = () => (
+  <svg className="tip-rotate" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="7" y="3" width="10" height="16" rx="2" transform="rotate(-30 12 11)" /><path d="M3.5 15.5a8.5 8.5 0 0 0 6 5" /><path d="m9.2 22.2.3-1.7-1.6-.6" />
+  </svg>
+);
+function useLandscapeTip(eligible) {
+  const [state] = useState(() => { let st = null; try { st = window.localStorage; } catch { st = null; } return st ? landscapeTipRead(st) : null; });
+  const visible = ONE_ADD_ENABLED && !!eligible && landscapeTipDue(state);
+  const counted = useRef(false);
+  useEffect(() => {
+    if (!visible || counted.current) return;
+    counted.current = true;
+    try { landscapeTipShown(window.localStorage); } catch { /* storage blocked: nothing counted, nothing shown next time */ }
+  }, [visible]);
+  return visible;
+}
+export function ListLandscapeTip({ eligible }) {
+  const visible = useLandscapeTip(eligible);
+  return visible ? <p className="list-landscape-tip" role="note"><RotatePhoneIcon />{LANDSCAPE_TIP}</p> : null;
+}
+// tip (one add): the landscape tip, under the rows.
+export function ListGuide({ hasStaples, onAdd, onBrowse, onPlan, tip = null }) {
   const row = (key, label, sub, onClick, teal = false) => (
     <button type="button" className={`list-guide-row${teal ? " teal" : ""}`} onClick={onClick}>
       <span className="list-guide-ico">{GUIDE_ICONS[key]}</span>
@@ -1011,9 +1260,10 @@ export function ListGuide({ hasStaples, onAdd, onBrowse, onPlan }) {
   return (
     <div className="list-guide">
       <p className="list-guide-ask">What do we need?</p>
-      {row("add", "Add items", "I know what we need.", onAdd, true)}
-      {row("browse", hasStaples ? "Browse our staples" : "Browse the aisles", "Remind me what we might need.", onBrowse)}
-      {row("plan", "Plan a meal", "I know what I want to cook.", onPlan)}
+      {row("add", "Add items", ONE_ADD_ENABLED ? "Search, or pick from our aisles and staples." : "I know what we need.", onAdd, true)}
+      {!ONE_ADD_ENABLED && row("browse", hasStaples ? "Browse our staples" : "Browse the aisles", "Remind me what we might need.", onBrowse)}
+      {row("plan", "Plan a meal", ONE_ADD_ENABLED ? PLAN_SUB : "I know what I want to cook.", onPlan)}
+      {tip}
       <p className="list-guide-foot">One list for everyone in your household.<br />At the store, check things off here.</p>
     </div>
   );
@@ -1025,7 +1275,11 @@ export function ListGuide({ hasStaples, onAdd, onBrowse, onPlan }) {
 // on rollout — accepted as a "what's new". The household's name is household text: it sits in the heading's
 // text only (masked on prod, never allow-listed) and never in an attribute — the dialog is named by the
 // heading (aria-labelledby), not an aria-label. Got it (.list-welcome-ok) is fixed copy, allow-listed.
-const WELCOME_LINES = [
+const WELCOME_LINES = ONE_ADD_ENABLED ? [
+  { key: "add", head: "+ Add brings things onto the list", sub: "Type it, or pick from our aisles and staples." },
+  { key: "browse", head: "Ask when someone else should choose", sub: "Like letting the kids pick their snacks, from + Add." },
+  { key: "check", head: "Check off in the store", sub: "Tick items as they go in the cart. Wrap up when you are done." },
+] : [
   { key: "add", head: "+ Add when you know what you need", sub: "Type it or tap it. The fastest way onto the list." },
   { key: "browse", head: "Browse when you want to choose", sub: "Quantities, staples, and letting the kids pick their snacks." },
   { key: "check", head: "Check off in the store", sub: "Tick items as they go in the cart. Wrap up when you are done." },
@@ -1106,7 +1360,7 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
       {/* Cream fade above the pill so the last row stays legible as it scrolls under (§6). */}
       <div className="helm-fade" aria-hidden="true" />
     <nav className={`helm ${compact ? "compact" : ""} ${armed ? "" : "no-anim"}`} aria-label="Main">
-      {NAV_DOORS.map(({ key, label, view: v, Icon, badge }) => {
+      {helmDoors(NAV_DOORS).map(({ key, label, view: v, Icon, badge }) => {
         const active = view === v;
         return (
           <button
@@ -1142,7 +1396,10 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 // and nothing renders under the date until it is true: the three essentials
 // appear together, never one popping in above another, and never a state the
 // data then contradicts (a To-buy meal reading as Planned for a beat).
-function Home({ firstName, ready, deck, list, budget }) {
+// ONE ADD (flag on; Dan's household test with Helen and Elly): `listCard` puts the list's results card near the
+// top, in the meal card's style, in place of the list line: empty → "Let's build our list." + "+ Add items" (the
+// List feeder); with items → "N things to get" + "Open list". Without it, Home is today's.
+function Home({ firstName, ready, deck, list, budget, listCard = null }) {
   const hour = new Date().getHours();
   const part = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
   const dateLine = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
@@ -1152,8 +1409,9 @@ function Home({ firstName, ready, deck, list, budget }) {
       <div className="home-date">{dateLine}</div>
       {ready && (
         <>
+          {listCard && <HomeListCard {...listCard} />}
           <OnDeckCard {...deck} />
-          <HomeListLine {...list} />
+          {!listCard && <HomeListLine {...list} />}
           {budget && <HomeBudgetLine {...budget} />}
         </>
       )}
@@ -1223,9 +1481,52 @@ function HomeWelcome({ signUpInitialValues, ready }) {
 // copy only — meal names live in .deck-title / .deck-status, which are not on
 // the allow-list, and no allow-listed element has household text in its
 // aria-label either. The body tap target (.deck-body) is masked.
+// ONE ADD — skipped on-hand items are never silent: the card's quiet line under its mark, "M we already have ·
+// Review" (the on-hand sheet) with × to dismiss, until reviewed or dismissed (App keeps that per placement). Its own
+// events stop at the line, so a tap never opens the recipe or starts a board drag (.onhand-note is a board control).
+// A write that may take rows off the list (un-plan, delete a meal): the catalog ids it took off are this phone's own.
+function trackMine(fn, rowsRef, mineRef) {
+  return async (...args) => {
+    const before = new Set((rowsRef?.current || []).map((r) => r.catalogItemId));
+    const out = await fn(...args);
+    const after = new Set((rowsRef?.current || []).map((r) => r.catalogItemId));
+    const now = Date.now();
+    before.forEach((id) => { if (!after.has(id)) mineRef.current.set(id, now); });
+    return out;
+  };
+}
+// The toast's tones (one add). The ⚠ problem pill keeps today's look; these two are the toast's.
+const PROBLEM = { tone: "problem" };
+const HEADSUP = { tone: "headsup" };
+const CONFIRM = { tone: "confirm" };
+const TOAST_TONE_STYLE = {
+  headsup: { background: "#F1E7D8", color: "#2C1A0E", border: "1px solid #C9A97A", boxShadow: "0 4px 16px rgba(44,26,14,0.18)" },
+  confirm: { background: "#FFFDF8", color: "#2C1A0E", border: "1px solid #E8D5B7", boxShadow: "0 4px 16px rgba(44,26,14,0.14)" },
+};
+// "Copied ✓" in place (one add): flash(key) shows the key for COPIED_MS; a new flash restarts it.
+export const COPIED_MS = 2000;
+function useCopiedFlash() {
+  const [key, setKey] = useState(null);
+  const t = useRef(null);
+  useEffect(() => () => clearTimeout(t.current), []);
+  const flash = useCallback((k) => { clearTimeout(t.current); setKey(k); t.current = setTimeout(() => setKey(null), COPIED_MS); }, []);
+  return [key, flash];
+}
+function oaStorage() { try { return typeof window !== "undefined" ? window.localStorage : null; } catch { return null; } }
+export function OnHandNote({ count, onReview, onDismiss }) {
+  return (
+    <div className="onhand-note" onClick={(e) => e.stopPropagation()}>
+      <span className="onhand-note-text">{skippedLine(count)} ·</span>
+      <button type="button" className="onhand-review" onClick={(e) => { e.stopPropagation(); onReview(); }}>Review</button>
+      <button type="button" className="onhand-dismiss" aria-label="Dismiss" onClick={(e) => { e.stopPropagation(); onDismiss(); }}>×</button>
+    </div>
+  );
+}
+// onHand (one add): { countFor(mealId) → M (0 = no line), onReview(mealId), onDismiss(mealId) }; onEdit (one add): the
+// recipe editor, for "Add ingredients" on a planned meal with none.
 export function OnDeckCard({
   boardMeals, boardCards, placements, rows, mealById, cookedIds, busyMealId, switching, holdNight,
-  onAdd, onView, onLockIn, onCooked, onSkip, onSwitch, onLeftovers, onOut, onOther, afterglow,
+  onAdd, onView, onLockIn, onCooked, onSkip, onSwitch, onLeftovers, onOut, onOther, afterglow, onEdit = null, onHand = null,
 }) {
   // Row 0 — the afterglow reads the RENDERED list: boardMeals has already
   // dropped the cooked meal, boardCards keeps it until the next load.
@@ -1258,10 +1559,11 @@ export function OnDeckCard({
         <div className="deck-eyebrow">On deck</div>
         <div className="deck-body">
           <h3 className="deck-title">What sounds good?</h3>
-          <p className="deck-status">Plan a meal and we'll turn it into your list.</p>
+          {/* One add: the empty List's "Plan a meal" line, and "+ Add" like the list card's button. */}
+          <p className="deck-status">{ONE_ADD_ENABLED ? PLAN_SUB : "Plan a meal and we'll turn it into your list."}</p>
         </div>
         <div className="deck-actions">
-          <button type="button" className="deck-primary add" onClick={onAdd}>Add a meal</button>
+          <button type="button" className="deck-primary add" onClick={onAdd}>{ONE_ADD_ENABLED ? "+ Add a meal" : "Add a meal"}</button>
         </div>
         {holdNight && <HoldANightButtons label="OR HOLD A NIGHT" onLeftovers={onLeftovers} onOut={onOut} onOther={onOther} />}
       </section>
@@ -1271,9 +1573,19 @@ export function OnDeckCard({
   const st = boardCardState(m, { placements, rows, mealById, cookedIds });
   const busy = busyMealId === m.id || switching;
   const canSwitch = boardMeals.length >= 2;
+  // ONE ADD (flag on): This Week's rule — ingredients not on the list → "Add to list" (no "Not on the list yet");
+  // once added → the teal mark "On the list" (no button) or "Everything's in" + Cooked it. Switch stays beside any.
+  const oaMark = ONE_ADD_ENABLED && !st.noShop && (st.toBuy || st.ready) ? (st.ready ? "Everything's in" : "On the list") : null;
+  const showLine = !(ONE_ADD_ENABLED && (st.canAdd || st.toBuy || st.ready));
+  // One add: a planned meal with no ingredients reads "No ingredients yet" with "Add ingredients" (the recipe editor).
+  const noIngr = ONE_ADD_ENABLED && st.planned && !st.canAdd;
+  const lineText = noIngr ? NO_INGREDIENTS_LINE : st.line;
+  const skipped = oaMark && onHand ? onHand.countFor(m.id) : 0;
   let primary = null;
-  if (st.noShop || st.toBuy) {
-    primary = null;                                   // D9 / D4
+  if (st.noShop || st.toBuy || (oaMark && !st.ready)) {
+    primary = null;                                   // D9 / D4 (one add: the mark instead; Ready keeps Cooked it)
+  } else if (noIngr && onEdit) {
+    primary = <button type="button" className="deck-primary" disabled={busy} onClick={() => { if (!busy) onEdit(m); }}>Add ingredients</button>;
   } else if (st.ready || !st.canAdd) {
     // Ready (row 3) — and a planned meal with nothing to shop for (row 6).
     primary = <button type="button" className="deck-primary teal" disabled={busy} onClick={() => { if (!busy) onCooked(m.id); }}>Cooked it</button>;
@@ -1299,7 +1611,9 @@ export function OnDeckCard({
         >
           {/* Display casing only (displayTitle, visual v2 D11) — the meal branch; a held night's title is its label. */}
           <h3 className="deck-title">{displayTitle(st.title)}</h3>
-          {st.line && <p className="deck-status">{st.line}</p>}
+          {lineText && showLine && <p className="deck-status">{lineText}</p>}
+          {oaMark && <div className="board-mark deck-mark"><span className="board-mark-tick" aria-hidden="true">✓</span>{oaMark}</div>}
+          {skipped > 0 && <OnHandNote count={skipped} onReview={() => onHand.onReview(m.id)} onDismiss={() => onHand.onDismiss(m.id)} />}
         </div>
       )}
       {(primary || st.noShop || canSwitch) && (
@@ -1313,6 +1627,34 @@ export function OnDeckCard({
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+// THE LIST CARD (one add) — the deck's card, eyebrow "List". total = live rows, open = unchecked (the Helm's
+// badge number), checked = in the cart. Counts sit in .deck-title (masked); the buttons carry fixed copy only.
+function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible = false }) {
+  const empty = !total;
+  const tip = useLandscapeTip(empty && tipEligible);
+  const title = empty ? "Let's build our list."   // the deck's title style, as "What sounds good?"
+    : open > 0 ? `${open} thing${open === 1 ? "" : "s"} to get`
+    : `All ${checked} in the cart`;
+  return (
+    // Empty: the highlight — the empty List's primary "Add items" treatment (light teal fill, teal border, a teal
+    // button). With items: sand, like ON DECK. ON DECK is never highlighted, so Home has at most one.
+    <section className={`deck home-list-card${empty ? " hl" : ""}`} aria-label="Our list">
+      <div className="deck-eyebrow">List</div>
+      <div className="deck-body">
+        <h3 className="deck-title">{title}</h3>
+        {/* Empty: the meal card's subtitle style. The landscape tip (beside + Add items) takes its place when it shows. */}
+        {empty && !tip && <p className="deck-status">{HOME_LIST_EMPTY_SUB}</p>}
+      </div>
+      <div className="deck-actions">
+        {empty
+          ? <button type="button" className="deck-primary hl-add" onClick={onAdd}>+ Add items</button>
+          : <button type="button" className="deck-primary" onClick={onOpen}>Open list</button>}
+        {empty && tip && <span className="home-list-tip" role="note"><RotatePhoneIcon /><span>· {LANDSCAPE_TIP_HOME}</span></span>}
+      </div>
     </section>
   );
 }
@@ -1396,7 +1738,7 @@ function ShopLensSegment({ lens, onChange }) {
 // D2: checked items get a PLACE, not a toggle. Collapsed by default, hidden
 // entirely at 0. Rows un-check from inside the tray. `initialFor` returns a
 // small initial for rows the current user did not check (partner's check).
-export function InCartTray({ items, count, motionClass = () => "", open, onToggle, onUncheck, isUnsynced = () => false, initialFor, pickPool = [] }) {
+export function InCartTray({ items, count, motionClass = () => "", open, onToggle, onUncheck, isUnsynced = () => false, initialFor, pickPool = [], nameFor = null }) {
   if (items.length === 0 && count === 0) return null;
   return (
     <div className="in-cart-tray">
@@ -1414,7 +1756,8 @@ export function InCartTray({ items, count, motionClass = () => "", open, onToggl
                 <ShopCheckbox checked filled unsynced={isUnsynced(item.listItemId)} name={item.name} onToggle={() => onUncheck(item)} />
                 <div className="li-name">{item.name}</div>
                 {item.qty > 1 && <span className="li-qty">×{item.qty}</span>}
-                {initial && <span className="tray-initial" title="Checked by another member">{initial}</span>}
+                {nameFor ? (nameFor(item.listItemId) && <span className="tray-by op-name">✓ {nameFor(item.listItemId)}</span>)
+                  : initial && <span className="tray-initial" title="Checked by another member">{initial}</span>}
                 {/* A19: the pickers' initials, outlined so they never read as "checked by". The
                     group wears .op-name, and the spoken "Picked by …" is .sr-only text inside it —
                     never an attribute, which the recorder would copy. */}
@@ -1765,10 +2108,12 @@ function PlanWelcome({ firstMeal, onAdd, children }) {
 // works; the slide transitions are off.
 const BOARD_PRESS_MS = 350;
 const BOARD_SLOP_PX = 8;
-const BOARD_CONTROLS = ".board-x, .board-cook, .board-lock, .board-see, .board-more, .board-menu";
+const BOARD_CONTROLS = ".board-x, .board-cook, .board-lock, .board-see, .board-more, .board-menu, .onhand-note";
 
 
-export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen, onSkip, onCooked, onLockIn, onSeeList, onReorder, busyMealId, afterglow }) {
+// onReview (one add): ⋯ → "Review ingredients" on a meal with ingredients marked on hand — the on-hand sheet, to add
+// the ones its plan skipped.
+export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen, onSkip, onCooked, onLockIn, onSeeList, onReorder, busyMealId, afterglow, onReview = null, onEditMeal = null, onHand = null, arriveIds = null }) {
   // A card cooked THIS board load stays in place, muted, until the next load
   // (cookedIds, owned by App). It is not in the queue: no drag, no number, no
   // rail word, excluded from upNext / counts / numbering.
@@ -1891,10 +2236,24 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
         // A cooked card opens the recipe view too (ruling 2026-10-16: the recipe is
         // still worth reading after the cook); only a held night has nothing to open.
         const open = () => { if (!noShop) onOpen(m); };
+        // One add: a planned meal with no ingredients → "No ingredients yet" + "Add ingredients" (never Add to list).
+        const noIngr = ONE_ADD_ENABLED && planned && !canAdd;
+        // One add, on the list and nothing to tap but ⋯: the ⋯ rides the mark's row, so no empty band under the mark.
+        const moreInMark = ONE_ADD_ENABLED && toBuy;
+        const skipped = ONE_ADD_ENABLED && (toBuy || ready) && onHand ? onHand.countFor(m.id) : 0;
+        const more = (
+          <button
+            type="button"
+            className="board-more"
+            aria-labelledby={`board-verb-more board-title-${m.id}`}
+            aria-expanded={menuFor === m.id}
+            onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === m.id ? null : m.id); }}
+          >⋯</button>
+        );
         return (
           <div
             key={m.id}
-            className={`board-card${lifted ? " lifted" : ""}${ready ? " ready" : ""}${noShop ? " noshop" : ""}${cooked ? " cooked" : ""}`}
+            className={`board-card${lifted ? " lifted" : ""}${ready ? " ready" : ""}${noShop ? " noshop" : ""}${cooked ? " cooked" : ""}${arriveIds?.has(m.id) ? " op-arrive" : ""}`}
             role={noShop ? undefined : "button"}
             tabIndex={noShop ? undefined : 0}
             onClick={() => { if (swallowClickRef.current) { swallowClickRef.current = false; return; } open(); }}
@@ -1914,7 +2273,8 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
               <div className="board-top">
                 {/* Display casing only (displayTitle, visual v2 D11) on a meal; a held night's title is its label. */}
                 <span id={`board-title-${m.id}`} className="board-card-title">{noShop ? title : displayTitle(title)}</span>
-                {chip && <span className={`board-chip${ready ? " ready" : ""}`}>{chip}</span>}
+                {/* One add: no state chip — the card's one action, or its teal mark, says where it is. */}
+                {chip && !ONE_ADD_ENABLED && <span className={`board-chip${ready ? " ready" : ""}`}>{chip}</span>}
                 {/* × at rest only on a no-shop card — it is that card's one action.
                     A meal card shows NO destructive control at rest: Remove lives
                     behind ⋯ (the rule, logged 2026-09-21). */}
@@ -1939,7 +2299,17 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
                   </svg>
                 )}
               </div>
-              {line && <div className="board-line">{line}</div>}
+              {/* ONE ADD (flag on): ingredients not on the list → the "Add to list" button alone (no "Not on the list
+                  yet"); once added → the teal mark "On the list" and no button; "Everything's in" (all on hand, or
+                  wrapped up) → the mark AND Cooked it beside it. A planned meal with no ingredients keeps its line. */}
+              {line && !(ONE_ADD_ENABLED && (canAdd || toBuy || ready)) && <div className="board-line">{noIngr ? NO_INGREDIENTS_LINE : line}</div>}
+              {ONE_ADD_ENABLED && (toBuy || ready) && (
+                <div className="board-mark-row">
+                  <div className="board-mark"><span className="board-mark-tick" aria-hidden="true">✓</span>{ready ? "Everything's in" : "On the list"}</div>
+                  {moreInMark && <><span className="board-actions-gap" />{more}</>}
+                </div>
+              )}
+              {skipped > 0 && <OnHandNote count={skipped} onReview={() => onHand.onReview(m.id)} onDismiss={() => onHand.onDismiss(m.id)} />}
               {/* Cooked this load: the card mutes in place; the button reads ✓ Cooked
                   (teal outline, disabled). It leaves on the next board load. */}
               {cooked && (
@@ -1952,8 +2322,16 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
               {cooked && afterglow && afterglow.cookIdFor(m.id) && (
                 <BoardAfterglow mealId={m.id} cookId={afterglow.cookIdFor(m.id)} ag={afterglow} />
               )}
-              {!noShop && !cooked && (
+              {!noShop && !cooked && !moreInMark && (
               <div className="board-actions">
+                {noIngr && onEditMeal && (
+                  <button
+                    type="button"
+                    className="board-lock board-ingr"
+                    disabled={busy}
+                    onClick={(e) => { e.stopPropagation(); if (!busy) onEditMeal(m); }}
+                  >Add ingredients</button>
+                )}
                 {canAdd && (
                   <button
                     type="button"
@@ -1964,7 +2342,7 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
                 )}
                 {/* At 0 left (everything in the cart, not wrapped up) the same door reads "Wrap up →"
                     — the recipe view's nudge, word for word (Amendment C, ruling 4). Wording only. */}
-                {toBuy && (
+                {toBuy && !ONE_ADD_ENABLED && (
                   <button
                     type="button"
                     className="board-see"
@@ -1980,13 +2358,7 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
                   >Cooked it</button>
                 )}
                 <span className="board-actions-gap" />
-                <button
-                  type="button"
-                  className="board-more"
-                  aria-labelledby={`board-verb-more board-title-${m.id}`}
-                  aria-expanded={menuFor === m.id}
-                  onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === m.id ? null : m.id); }}
-                >⋯</button>
+                {more}
               </div>
               )}
               {/* ⋯ — Remove, Cooked it (Planned only), Open recipe. Remove is the
@@ -2002,6 +2374,10 @@ export function PlanBoard({ meals, rows, placements, mealById, cookedIds, onOpen
                   {planned && (
                     <button type="button" role="menuitem" disabled={busy}
                       onClick={(e) => { e.stopPropagation(); setMenuFor(null); if (!busy) onCooked(m.id); }}>Cooked it</button>
+                  )}
+                  {onReview && (m.meal_ingredients || []).some((mi) => mi.on_hand) && (
+                    <button type="button" role="menuitem" disabled={busy}
+                      onClick={(e) => { e.stopPropagation(); setMenuFor(null); if (!busy) onReview(m.id); }}>Review ingredients</button>
                   )}
                   <button type="button" role="menuitem"
                     onClick={(e) => { e.stopPropagation(); setMenuFor(null); onOpen(m); }}>Open recipe</button>
@@ -2061,6 +2437,19 @@ function PlanSwitch({ screen, onSwitch, subtitle, action, rowRef, className }) {
       >{label}</button>
     );
   };
+  // One add (R1/R2): Plan is This Week only — Meals leaves the results header and opens from + Add as the
+  // Meals feeder, the List feeder's full-screen layer (MealsLens `feeder`). One title, no switch.
+  if (ONE_ADD_ENABLED) {
+    return (
+      <div className={`plan-ctl results-head${className ? ` ${className}` : ""}`} ref={rowRef}>
+        <div className="plan-ctl-text">
+          <h2 className="plan-view on results-title">This Week</h2>
+          {subtitle && <div className="plan-sub results-status">{subtitle}</div>}
+        </div>
+        {action}
+      </div>
+    );
+  }
   return (
     <div className={`plan-ctl${className ? ` ${className}` : ""}`} ref={rowRef}>
       <div className="plan-ctl-text">
@@ -2106,6 +2495,83 @@ function matchesQuery(meal, q) {
     || (OCCASION_PILL[o] || "").toLowerCase().includes(q));
 }
 
+// ONE ADD — A FEEDER RAIL ON DESKTOP (mouse / trackpad; 2026-11-28). Touch keeps the browser's own pan (and
+// ItemSearchView's guard, 9d1d2a9); this adds, for a mouse pointer only:
+//   click-and-drag  past RAIL_DRAG_PX the rail follows the pointer (scrollLeft), snap off while dragging; a drag ends
+//                   without a click (the chip under the release is not toggled); a plain click still selects
+//   wheel           a vertical wheel over the rail moves it sideways while it can still move that way; at its end
+//                   the wheel is left alone, so the page (the list) scrolls
+// Returns the detach.
+export const RAIL_DRAG_PX = 5;
+export function attachDesktopRail(rail) {
+  if (!rail) return () => {};
+  let d = null;
+  let swallow = false;
+  let wheelT = null;
+  const down = (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    d = { id: e.pointerId, x: e.clientX, left: rail.scrollLeft, dragging: false };
+  };
+  const move = (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.x;
+    if (!d.dragging) {
+      if (Math.abs(dx) < RAIL_DRAG_PX) return;
+      d.dragging = true;
+      rail.classList.add("rail-dragging");
+      try { rail.setPointerCapture(e.pointerId); } catch (err) { /* the pointer already left */ }
+    }
+    rail.scrollLeft = d.left - dx;
+    e.preventDefault();
+  };
+  const up = (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    if (d.dragging) {
+      swallow = true;                                   // the click this release makes is not a chip tap
+      setTimeout(() => { swallow = false; }, 0);
+      rail.classList.remove("rail-dragging");
+      try { rail.releasePointerCapture(e.pointerId); } catch (err) { /* released */ }
+    }
+    d = null;
+  };
+  const click = (e) => { if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); } };
+  const wheel = (e) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;   // a sideways swipe: the browser's own
+    const max = rail.scrollWidth - rail.clientWidth;
+    if (max <= 0) return;
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * rail.clientWidth : e.deltaY;
+    if ((dy > 0 && rail.scrollLeft >= max - 1) || (dy < 0 && rail.scrollLeft <= 0)) return;   // at its end: the page
+    e.preventDefault();
+    rail.classList.add("rail-dragging");               // snap off while the wheel runs
+    rail.scrollLeft = Math.max(0, Math.min(max, rail.scrollLeft + dy));
+    clearTimeout(wheelT);
+    wheelT = setTimeout(() => rail.classList.remove("rail-dragging"), 160);
+  };
+  rail.addEventListener("pointerdown", down);
+  rail.addEventListener("pointermove", move);
+  rail.addEventListener("pointerup", up);
+  rail.addEventListener("pointercancel", up);
+  rail.addEventListener("click", click, true);
+  rail.addEventListener("wheel", wheel, { passive: false });
+  return () => {
+    clearTimeout(wheelT);
+    rail.removeEventListener("pointerdown", down);
+    rail.removeEventListener("pointermove", move);
+    rail.removeEventListener("pointerup", up);
+    rail.removeEventListener("pointercancel", up);
+    rail.removeEventListener("click", click, true);
+    rail.removeEventListener("wheel", wheel);
+  };
+}
+// A ref callback that keeps attachDesktopRail on whatever node it's given (flag on).
+function useDesktopRail() {
+  const detach = useRef(null);
+  return useCallback((node) => {
+    if (detach.current) { detach.current(); detach.current = null; }
+    if (node && ONE_ADD_ENABLED) detach.current = attachDesktopRail(node);
+  }, []);
+}
+
 // Browse's rail, reused: the same .cat-rail-wrap / .cat-rail classes (scroll-snap,
 // pan-x, the styled scrollbar, the edge fades), so the scroll behaviour is not
 // forked — only the pills differ (.lib-occ: espresso on-state, no glyph). The
@@ -2114,6 +2580,8 @@ function matchesQuery(meal, q) {
 // so it never yanks a rail the user is mid-scroll.
 function OccasionRail({ present, value, onChange }) {
   const node = useRef(null);
+  const desktopRail = useDesktopRail();
+  const railRef = useCallback((el) => { node.current = el; desktopRail(el); }, [desktopRail]);
   const [edges, setEdges] = useState({ atStart: true, atEnd: true });
   const sync = useCallback(() => {
     const rail = node.current;
@@ -2138,6 +2606,20 @@ function OccasionRail({ present, value, onChange }) {
     window.addEventListener("resize", sync);
     return () => { rail.removeEventListener("scroll", sync); window.removeEventListener("resize", sync); };
   }, [sync]);
+  // One add: the List rail's chips (.cat-pill) and no "All" — none selected is all; the selected chip again clears it.
+  // On desktop it drags and wheels like the List rail (attachDesktopRail).
+  if (ONE_ADD_ENABLED) {
+    return (
+      <div className={`cat-rail-wrap lib-rail${edges.atStart ? " at-start" : ""}${edges.atEnd ? " at-end" : ""}`}>
+        <div className="cat-rail" ref={railRef} role="group" aria-label="Good for">
+          {present.map((k) => (
+            <button key={k} type="button" aria-pressed={value === k} data-active={value === k ? "1" : undefined}
+              className={`cat-pill occ${value === k ? " on" : ""}`} onClick={() => onChange(value === k ? "all" : k)}>{OCCASION_PILL[k]}</button>
+          ))}
+        </div>
+      </div>
+    );
+  }
   const pills = [["all", "All"], ...present.map((k) => [k, OCCASION_PILL[k]])];
   return (
     <div className={`cat-rail-wrap lib-rail${edges.atStart ? " at-start" : ""}${edges.atEnd ? " at-end" : ""}`}>
@@ -2167,13 +2649,43 @@ function OccasionRail({ present, value, onChange }) {
 // these three in the draft only — never the occasion or the search. The count
 // on Show is the live grid count with the draft applied (occasion and search
 // included), so a chip that would return nothing says so before it does.
-function LibraryFilterSheet({ draft, setDraft, fromMembers, countFor, onShow, onClose }) {
+// ONE ADD (R4, flag-on hosts pass `oneAdd`): the Meals feeder's ONE sheet, "View & filter" — Organize (By type /
+// A–Z, applied at once; grid / list is the toolbar's toggle, not here) → Filter (From, History, and Type: the
+// List sheet's aisle chips, no "All" — none selected is all; in the draft like the rest) → Clear / Show N meals.
+// No Manage: "+ New meal" lives in the feeder itself. Without it, Filter meals as above. oneAdd = { present,
+// organize, onOrganize }.
+export function LibraryFilterSheet({ draft, setDraft, fromMembers, countFor, onShow, onClose, oneAdd = null }) {
   const n = countFor(draft);
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label="Filter meals" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={oneAdd ? "View and filter" : "Filter meals"} onClick={(e) => e.stopPropagation()}>
         <SheetClose onClose={onClose} />
-        <h2>Filter meals</h2>
+        <h2>{oneAdd ? "View & filter" : "Filter meals"}</h2>
+        {oneAdd && (
+          <>
+            {oneAdd.onOrganize && (
+              <>
+                <span className="lib-sheet-lbl" id="meals-organize" style={{ display: "block" }}>Organize</span>
+                {/* The List feeder's radio cards (name + a line under it). */}
+                <div role="radiogroup" aria-labelledby="meals-organize" style={{ display: "flex", gap: "8px" }}>
+                  {[
+                    { key: "type", name: "By type", sub: "Dinner, lunch, dessert, and more" },
+                    { key: "alpha", name: "A–Z", sub: "All meals from A to Z" },
+                  ].map((o) => (
+                    <button key={o.key} type="button" role="radio" aria-checked={oneAdd.organize === o.key}
+                      className={`cat-pill${oneAdd.organize === o.key ? " on" : ""}`}
+                      style={{ flex: "1 1 0", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "2px", padding: "10px 12px", textAlign: "left", borderRadius: "14px", whiteSpace: "normal" }}
+                      onClick={() => oneAdd.onOrganize(o.key)}>
+                      <span style={{ fontWeight: 700 }}>{o.name}</span>
+                      <span style={{ fontSize: "0.8rem", fontWeight: 400 }}>{o.sub}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            <div className="lib-sheet-lbl" style={oneAdd.onOrganize ? { borderTop: "1px solid #e8ddd0", paddingTop: "16px", marginTop: "20px" } : undefined}>Filter</div>
+          </>
+        )}
         <div className="lib-sheet-lbl">From</div>
         {fromMembers.length > 0 && (
           <div className="lib-chips">
@@ -2201,9 +2713,34 @@ function LibraryFilterSheet({ draft, setDraft, fromMembers, countFor, onShow, on
           <span><span className="lib-sw-l">Ours</span><span className="lib-sw-d">Made in this household, not shared in</span></span>
           <span className="lib-track" aria-hidden="true" />
         </button>
+        {oneAdd && oneAdd.present.length > 0 && (
+          <>
+            <div className="lib-sheet-lbl">Type</div>
+            {/* The List sheet's aisle chips (cat-pill, glyph + name). No "All": none selected is all; a tap on the
+                selected one clears it. One type at a time (the rail's rule). */}
+            <div className="meal-type-chips" role="group" aria-label="Type" style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+              {oneAdd.present.map((k) => {
+                const on = draft.occ === k;
+                return (
+                  <button key={k} type="button" aria-pressed={on} className={`cat-pill${on ? " on" : ""}`}
+                    onClick={() => setDraft({ ...draft, occ: on ? "all" : k })}>
+                    <span className="cat-em">{OCCASION_GLYPH[k]}</span>{OCCASION_PILL[k]}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+        {/* One add: with no filter on (From, History, Type), one Done; with any, Clear + Show N meals. */}
         <div className="lib-sheet-btns">
-          <button type="button" className="lib-clear" onClick={() => setDraft({ ...NO_LIB_FILTERS })}>Clear</button>
-          <button type="button" className="lib-show" onClick={onShow}>Show {n} {n === 1 ? "meal" : "meals"}</button>
+          {oneAdd && !(draft.from || draft.made || draft.ours || (draft.occ && draft.occ !== "all")) ? (
+            <button type="button" className="lib-show" onClick={onShow}>Done</button>
+          ) : (
+            <>
+              <button type="button" className="lib-clear" onClick={() => setDraft(oneAdd ? { ...NO_LIB_FILTERS, occ: "all" } : { ...NO_LIB_FILTERS })}>Clear</button>
+              <button type="button" className="lib-show" onClick={onShow}>Show {n} {n === 1 ? "meal" : "meals"}</button>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -2515,7 +3052,7 @@ function RecipePhotos({ meal, tint, first, members, photos, canEdit, busy, onAdd
     <>
       {n === 0 && !placeholder && (
         <div className="rv-hero" style={{ background: tint.bg, color: tint.ink }} aria-hidden="true">
-          <OccasionIcon occasion={first} size={44} tint={tint.bg} />
+          {ONE_ADD_ENABLED ? <NoPhotoMark /> : <OccasionIcon occasion={first} size={44} tint={tint.bg} />}
         </div>
       )}
       {placeholder && (
@@ -3031,6 +3568,8 @@ const ShareGlyph = () => (
 //   Giving   (Dan 2026-10-30) while the meal has an unrevoked gift the sheet opens with one line at the top,
 //            "You’re giving this meal · Stop giving"; Stop giving hands over to the existing confirm.
 function GiveSheet({ meal, photo, members, onlyReceived = false, referralCode, give, onClose, onShowStrip, onStopGiving }) {
+  // One add: a copy answers on its own button — "Copied ✓" for COPIED_MS — never a toast.
+  const [copied, flashCopied] = useCopiedFlash();
   // S48 / B1: "Made showcase by {First}." — the first name is household text (masked); the copy around it is fixed.
   const showcaser = photo && photo.showcased_by ? memberFirstName((members || []).find((mb) => mb && mb.user_id === photo.showcased_by), members) : "";
   const [note, setNote] = useState("");
@@ -3116,8 +3655,8 @@ function GiveSheet({ meal, photo, members, onlyReceived = false, referralCode, g
               <div className="give-mini-m">{whatTheySee(meal)}</div>
             </div>
           </div>
-          <button type="button" className="give-go give-send" onClick={() => give.share(payload)}>Send it</button>
-          <button type="button" className="give-copy" onClick={() => give.copyLink(payload.url)}>Copy link</button>
+          <button type="button" className="give-go give-send" onClick={async () => { if ((await give.share(payload)) === "copied") flashCopied("send"); }}>{copied === "send" ? "Copied ✓" : "Send it"}</button>
+          <button type="button" className="give-copy" onClick={async () => { if ((await give.copyLink(payload.url)) === "copied") flashCopied("link"); }}>{copied === "link" ? "Copied ✓" : "Copy link"}</button>
           <div className="give-fine">Anyone with the link can add it. You can stop giving it any time from this sheet.</div>
         </>
       )}
@@ -3242,9 +3781,15 @@ export function RecipeView({ meal, state, members, cookCount, lastCookedAt, cook
   // come off Shop as they do from the board). No toast on Remove, as on the board: the view
   // moving to "+ Add to This Week" / "+ Plan again" is the feedback and the undo (B4).
   // A meal with any cook reads "+ Plan again" off This Week, whether or not this load cooked it (A5).
-  const block = recipeBlockFor(state, { cookedBefore: (cookCount || 0) > 0 || !!lastCookedAt });
+  const block0 = recipeBlockFor(state, { cookedBefore: (cookCount || 0) > 0 || !!lastCookedAt });
+  // One add: a planned meal with no ingredients reads as its card does — "No ingredients yet" + "Add ingredients"
+  // (the recipe editor), never Cooked it as its main action here.
+  const noIngr = ONE_ADD_ENABLED && !!state?.planned && !state?.canAdd && !state?.ready && !state?.cooked;
+  const block = noIngr ? { ...block0, soft: NO_INGREDIENTS_LINE, action: "addIngredients" } : block0;
   let plan;
-  if (block.action === "add") {
+  if (block.action === "addIngredients") {
+    plan = <button type="button" className="rv-plan add" disabled={busy} onClick={() => { if (!busy) onEdit(meal); }}>Add ingredients</button>;
+  } else if (block.action === "add") {
     plan = <button type="button" className="rv-plan add" disabled={busy} onClick={() => { if (!busy) onPlan(meal.id); }}>+ Add to This Week</button>;
   } else if (block.action === "cooked") {
     // A5 revision: every pill acts. Cooked offers + Plan again through the same
@@ -3376,13 +3921,25 @@ export function RecipeView({ meal, state, members, cookCount, lastCookedAt, cook
   );
 }
 
-function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate, onOpen, isSignedIn, stages, madeBefore, householdId, members, textSizeIdx, onSetOccasion }) {
+// ONE ADD (flag on): `feeder` = { search, onDone, suspended } puts the library on the List feeder's full-screen
+// layer (ItemSearchView): title bar + Done, the search field (the keyboard rises on the first tap, the view
+// follows the visible area — the layer's own iOS rules), grid/list · View & filter beside it, the rail under
+// it; only the cards scroll. The lens keeps every piece of its own state. Its two sheets (Set type, View &
+// filter) render beside the layer in the app's tree and the layer steps aside while they are up, as the List
+// feeder does for its sheets. Without `feeder` the lens is the Plan library screen, unchanged.
+// feeder.onNewMeal(name) — the feeder's own "+ New meal" doors, as the List feeder's "+ New item": beside the
+// first section header ("Our meals", or the rail's word while one is picked), and the no-match row of a
+// search, "Create “{query}” as a new meal" (the name prefilled). The host opens the new-meal sheet and, on
+// save, puts the meal on This Week.
+function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate, onOpen, isSignedIn, stages, madeBefore, householdId, members, textSizeIdx, onSetOccasion, feeder = null }) {
   const [query, setQuery] = useState("");
   const [libView, toggleLibView] = useLibraryView(textSizeIdx);
   // The meal whose "Set meal type" sheet is open (Amendment A4/A5); null when closed.
   const [typeFor, setTypeFor] = useState(null);
   const canSetType = !!(isSignedIn && onSetOccasion);
   const [occ, setOcc] = useState("all");
+  // One add (the feeder): sections By type (the default) or A–Z, from View & filter → View, as the List feeder's.
+  const [organize, setOrganize] = useState("type");
   const [filters, setFilters] = useState(NO_LIB_FILTERS);
   // null while closed; the sheet's draft (a copy of `filters`) while open.
   const [draft, setDraft] = useState(null);
@@ -3411,13 +3968,24 @@ function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate,
   }, [filters.from, fromMembers]);
 
   const q = query.trim().toLowerCase();
+  // ONE ADD: the feeder's search is the List feeder's — word starts, ranked (wordRank); a meal's type words
+  // ("dessert", "snacks") still find it, ranked after the names. The flag-off library keeps matchesQuery.
+  const isFeeder = !!feeder;
+  const mealRank = useCallback((m) => {
+    const r = wordRank(m.name, q);
+    if (r !== null) return r;
+    return (m.occasion || []).some((o) => [o, OCCASION_WORD[o], OCCASION_PILL[o]].some((w) => wordRank(w, q) !== null)) ? 3 : null;
+  }, [q]);
   const passes = useCallback((m, f, o) => (o === "all" || (m.occasion || []).includes(o))
-    && matchesQuery(m, q)
+    && (isFeeder ? (!q || mealRank(m) !== null) : matchesQuery(m, q))
     && (!f.from || m.created_by === f.from)
     && (!f.made || !!madeBefore?.has(m.id))
-    && (!f.ours || !m.household_id || m.household_id === householdId), [q, madeBefore, householdId]);
-  const shown = useMemo(() => meals.filter((m) => passes(m, filters, occ)), [meals, filters, occ, passes]);
-  const countFor = (f) => meals.filter((m) => passes(m, f, occ)).length;
+    && (!f.ours || !m.household_id || m.household_id === householdId), [q, madeBefore, householdId, isFeeder, mealRank]);
+  // While typing in the feeder the rail (and its filter chips) step away, so the search looks at the whole
+  // library — a chip you can't see never narrows it (the List feeder's search is the whole catalog too).
+  const searchAll = isFeeder && !!q;
+  const shown = useMemo(() => meals.filter((m) => passes(m, searchAll ? NO_LIB_FILTERS : filters, searchAll ? "all" : occ)), [meals, filters, occ, passes, searchAll]);
+  const countFor = (f) => meals.filter((m) => passes(m, f, f.occ || occ)).length;
   const activeCount = (filters.from ? 1 : 0) + (filters.made ? 1 : 0) + (filters.ours ? 1 : 0);
   const fromMember = filters.from ? fromMembers.find((mb) => mb.id === filters.from) : null;
 
@@ -3449,16 +4017,39 @@ function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate,
     </div>
   );
 
+  // The feeder's layer around whatever the lens shows (the loading line, the empty library, the cards).
+  const feederShell = (body, aside = null, tools = null, sheets = null) => (
+    <>
+      {/* Done empties the search, as the List feeder's does (the lens's other state — filters, view — stays). */}
+      <ItemSearchView search={feeder.search} onClose={() => { setQuery(""); feeder.onDone(); }} query={query} onQuery={setQuery}
+        label="Add to this week" title="Add to this week"
+        subtitle={<FeederProgress n={feeder.added || 0} noun="meal" arrival="What sounds good?" />}
+        input={{ className: "modal-input", placeholder: "Type a meal to add", name: "meals-feeder-search", ariaLabel: "Search our meals" }}
+        listTestId="meals-feeder" className="meals-feeder" fieldAside={aside} tools={tools}
+        suspended={!!(feeder.suspended || typeFor || draft)}>
+        {body}
+      </ItemSearchView>
+      {sheets}
+    </>
+  );
   if (loading && meals.length === 0) {
-    return (
+    const node = (
       <div style={{ padding: "40px 20px", textAlign: "center", color: "#8a7a60",
         fontFamily: "'Playfair Display', serif", fontStyle: "italic", fontSize: ts(16.8, 0.5) }}>
         Loading meals…
       </div>
     );
+    return feeder ? feederShell(node) : node;
   }
+  // The create row (one add): a search with no exact name offers to make it — after the matches, alone when none.
+  const newName = query.trim();
+  const createRow = feeder?.onNewMeal && isSignedIn && newName ? (
+    <button type="button" className="pick-row pick-create meal-create" onMouseDown={keepFocus} onClick={() => feeder.onNewMeal(newName)}>
+      <span className="pick-main"><span className="pick-name">Create <b>“{newName}”</b> as a new meal</span></span>
+    </button>
+  ) : null;
   if (meals.length === 0) {
-    return (
+    const node = (
       <div style={{ padding: "32px 0 0" }}>
         <div style={{ textAlign: "center" }}>
           <p style={{ fontFamily: "'Playfair Display', serif", fontStyle: "italic",
@@ -3471,13 +4062,190 @@ function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate,
         <div style={{ marginTop: "6px" }}>{createTile}</div>
       </div>
     );
+    return feeder ? feederShell(<>{createRow}{node}</>) : node;
   }
 
+  // The search row's two tools; ONE toggle (D8): it shows the view you'd switch TO and names the action.
+  const filterBtn = (
+    <button
+      type="button"
+      className="lib-fbtn"
+      aria-label={ONE_ADD_ENABLED ? (activeCount ? `View and filter, ${activeCount} active` : "View and filter") : activeCount ? `Filter meals, ${activeCount} active` : "Filter meals"}
+      onClick={() => setDraft(ONE_ADD_ENABLED ? { ...filters, occ } : { ...filters })}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z" /></svg>
+      {activeCount > 0 && <span className="lib-fdot" aria-hidden="true" />}
+    </button>
+  );
+  const viewToggle = (
+    <button
+      type="button"
+      className="lib-vtog"
+      aria-label={TOGGLE_LABEL[libView]}
+      onClick={toggleLibView}
+    >
+      {libView === "list" ? <GridGlyph /> : <ListGlyph />}
+    </button>
+  );
   // Made before alone emptying the grid keeps its own line; everything else
   // is "Nothing matches that yet."
   const madeAlone = filters.made && !filters.from && !filters.ours && !q && occ === "all";
+  // Active filters are always visible (decision 10): a filtered grid must never read as a short library.
+  const activeChips = activeCount > 0 && (
+    <div className="lib-active">
+      {fromMember && (
+        <button type="button" className="lib-chip-x" aria-labelledby="lib-verb-unfilter lib-from-chip-name" onClick={() => setFilters((f) => ({ ...f, from: null }))}>
+          <span className="lib-mini" aria-hidden="true">{fromMember.initial}</span><span id="lib-from-chip-name">{fromMember.firstName}'s</span> <span aria-hidden="true">×</span>
+        </button>
+      )}
+      {filters.made && (
+        <button type="button" className="lib-chip-x" aria-label="Remove filter: Made before" onClick={() => setFilters((f) => ({ ...f, made: false }))}>Made before <span aria-hidden="true">×</span></button>
+      )}
+      {filters.ours && (
+        <button type="button" className="lib-chip-x" aria-label="Remove filter: Ours" onClick={() => setFilters((f) => ({ ...f, ours: false }))}>Ours <span aria-hidden="true">×</span></button>
+      )}
+    </div>
+  );
+  const rail = anyTagged
+    ? <OccasionRail present={present} value={occ} onChange={setOcc} />
+    : <div className="lib-hint">Sort meals by when you eat them — open any meal to mark it Dinner, Lunch…</div>;
+  const emptyLine = shown.length === 0 && (
+    <div className="lib-empty">
+      {madeAlone ? "Nothing cooked from This Week yet — Cooked it fills this." : "Nothing matches that yet."}
+    </div>
+  );
+  const cards = (
+    <div className={libView === "list" ? "lib-list" : "lib-grid"}>
+      {shown.map((m) => (
+        <LibraryItem
+          kind={libView}
+          key={m.id}
+          onSetType={canSetType ? setTypeFor : null}
+          meal={m}
+          stage={stages?.[m.id] || "none"}
+          busy={planningMealId === m.id}
+          canPlan={!!(isSignedIn && onPlan)}
+          onPlan={onPlan}
+          onUnplan={onUnplan}
+          onOpen={(meal) => onOpen && onOpen(meal)}
+        />
+      ))}
+    </div>
+  );
+  const sheets = (
+    <>
+      {typeFor && (
+        <SetTypeSheet
+          meal={typeFor}
+          onSave={(occ) => onSetOccasion(typeFor.id, occ)}
+          onClose={() => setTypeFor(null)}
+        />
+      )}
+
+      {draft && (
+        <LibraryFilterSheet
+          draft={draft}
+          setDraft={setDraft}
+          fromMembers={fromMembers}
+          countFor={countFor}
+          onShow={() => {
+            if (ONE_ADD_ENABLED) { const { occ: o, ...f } = draft; setFilters(f); setOcc(o || "all"); }
+            else setFilters(draft);
+            setDraft(null);
+          }}
+          onClose={() => setDraft(null)}
+          oneAdd={ONE_ADD_ENABLED ? { present, organize, onOrganize: feeder ? setOrganize : null } : null}
+        />
+      )}
+    </>
+  );
+  const verbs = (
+    <>
+      {/* The fixed VERB half of every aria-labelledby name on this screen, rendered once, outside
+          every button: "Plan {meal}", "Remove from this week", "Set meal type for {meal}",
+          "Open {meal}", "Remove filter: {name}'s". The other half is the masked title element
+          (id meal-name-{uuid} / lib-from-chip-name). Closes the v1 .lib-plan replay gap:
+          no attribute carries a meal or member name. */}
+      <span id="lib-verb-plan" className="sr-only">Plan</span>
+      <span id="lib-verb-unplan" className="sr-only">Remove from this week</span>
+      <span id="lib-verb-settype" className="sr-only">Set meal type for</span>
+      <span id="lib-verb-open" className="sr-only">Open</span>
+      <span id="lib-verb-unfilter" className="sr-only">Remove filter:</span>
+    </>
+  );
+  if (feeder) {
+    // The List feeder's tools beside the field: grid/list, then View & filter (dark while a filter is on).
+    const aside = (
+      <>
+        <button type="button" className="pick-tool" onMouseDown={keepFocus} aria-label={TOGGLE_LABEL[libView]} onClick={toggleLibView}>
+          {libView === "list" ? <GridGlyph /> : <ListGlyph />}
+        </button>
+        <button type="button" className={`pick-tool${activeCount > 0 ? " on" : ""}`} aria-haspopup="dialog"
+          aria-label={activeCount ? `View and filter, ${activeCount} active` : "View and filter"} onClick={() => setDraft({ ...filters, occ })}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z" /></svg>
+        </button>
+      </>
+    );
+    // "✨ Ask the Galley" first (the new-meal sheet opened at its Galley card), above the sections.
+    const canNew = !!(feeder.onNewMeal && isSignedIn);
+    const galleyCard = canNew && feeder.onAskGalley && !q ? (
+      <button type="button" className="lib-newrow galley" onClick={feeder.onAskGalley}>
+        <span className="lib-new-plus" aria-hidden="true">✨</span>
+        <span className="lib-new-text"><span className="lib-new-t">Ask the Galley</span><span className="lib-new-s">Not sure what to cook? Get ideas.</span></span>
+      </button>
+    ) : null;
+    const box = (items) => <div className={libView === "list" ? "lib-list" : "lib-grid"}>{items}</div>;
+    const cardList = cards.props.children;   // the shown meals' cards, in the lens's order
+    const cardOf = new Map(shown.map((m, i) => [m.id, cardList[i]]));
+    // By type: one section per type in the app's fixed order (a meal under its first type, the one its card
+    // names), "No type yet" last; with a rail chip picked, everything shown sits under that one. Each header has
+    // "+ New {type} meal" (the type prefilled), "+ New meal" on "No type yet". A–Z: letter headers and one
+    // "+ New meal" at the top. A search is one flat set, as the List feeder's, ranked (exact, starts, a later word).
+    let body;
+    if (q) body = box(rankedMatches(shown, q, { nameOf: (m) => displayTitle(m.name), rankOf: mealRank }).map((m) => cardOf.get(m.id)));
+    else if (organize === "alpha") {
+      const sorted = [...shown].sort((a, b) => displayTitle(a.name).localeCompare(displayTitle(b.name)));
+      body = (
+        <>
+          {canNew && (
+            <div className="meal-az-top"><button type="button" className="pick-aisle-new" onClick={() => feeder.onNewMeal("")}>＋ New meal</button></div>
+          )}
+          {letterGroups(sorted.map((m) => ({ ...m, name: displayTitle(m.name) }))).map((g) => (
+            <div key={g.letter} className="pick-group meal-section">
+              <div className="pick-letter" aria-hidden="true">{g.letter}</div>
+              {box(g.items.map((m) => cardOf.get(m.id)))}
+            </div>
+          ))}
+        </>
+      );
+    } else {
+      const typeOf = (m) => { const t = (m.occasion || [])[0]; return OCCASION_ORDER.includes(t) ? t : null; };
+      const groups = occ !== "all"
+        ? [{ key: occ, items: shown }]
+        : [...OCCASION_ORDER.map((k) => ({ key: k, items: shown.filter((m) => typeOf(m) === k) })), { key: null, items: shown.filter((m) => !typeOf(m)) }];
+      body = groups.filter((g) => g.items.length > 0).map((g) => (
+        <div key={g.key || "none"} className="pick-group meal-section">
+          {canNew ? (
+            <AisleHead name={g.key ? `${OCCASION_GLYPH[g.key]} ${OCCASION_PILL[g.key]}` : "No type yet"} long={g.key ? `＋ New ${OCCASION_WORD[g.key]} meal` : "＋ New meal"} short="＋ New meal"
+              onNew={() => feeder.onNewMeal("", g.key ? [g.key] : [])} />
+          ) : (
+            <div className="pick-aisle"><span className="pick-aisle-name">{g.key ? `${OCCASION_GLYPH[g.key]} ${OCCASION_PILL[g.key]}` : "No type yet"}</span></div>
+          )}
+          {box(g.items.map((m) => cardOf.get(m.id)))}
+        </div>
+      ));
+    }
+    return feederShell(
+      <div className="lib oneadd">{verbs}{galleyCard}{q
+        ? <>{body}{(!shown.some((m) => wordRank(m.name, q) === 0) && createRow) || emptyLine}</>
+        : <>{emptyLine}{body}</>}{createTile}</div>,
+      aside,
+      q ? null : <div className="feeder-rail meals-rail">{activeChips}{rail}</div>,
+      sheets,
+    );
+  }
   return (
-    <div className="lib">
+    <div className={ONE_ADD_ENABLED ? "lib oneadd" : "lib"}>
       {/* The fixed VERB half of every aria-labelledby name on this screen, rendered once, outside
           every button: "Plan {meal}", "Remove from this week", "Set meal type for {meal}",
           "Open {meal}", "Remove filter: {name}'s". The other half is the masked title element
@@ -3495,92 +4263,23 @@ function MealsLens({ meals, loading, onPlan, onUnplan, planningMealId, onCreate,
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search your meals…"
-            aria-label="Search your meals"
+            placeholder={ONE_ADD_ENABLED ? "Search our meals…" : "Search your meals…"}
+            aria-label={ONE_ADD_ENABLED ? "Search our meals" : "Search your meals"}
           />
         </label>
-        <button
-          type="button"
-          className="lib-fbtn"
-          aria-label={activeCount ? `Filter meals, ${activeCount} active` : "Filter meals"}
-          onClick={() => setDraft({ ...filters })}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z" /></svg>
-          {activeCount > 0 && <span className="lib-fdot" aria-hidden="true" />}
-        </button>
-        {/* ONE toggle (D8): it shows the view you'd switch TO and names the action. */}
-        <button
-          type="button"
-          className="lib-vtog"
-          aria-label={TOGGLE_LABEL[libView]}
-          onClick={toggleLibView}
-        >
-          {libView === "list" ? <GridGlyph /> : <ListGlyph />}
-        </button>
+        {/* One add: search · grid/list · filter, the List feeder's order. */}
+        {ONE_ADD_ENABLED ? <>{viewToggle}{filterBtn}</> : <>{filterBtn}{viewToggle}</>}
       </div>
 
-      {/* Active filters are always visible (decision 10): a filtered grid must never read as a short library. */}
-      {activeCount > 0 && (
-        <div className="lib-active">
-          {fromMember && (
-            <button type="button" className="lib-chip-x" aria-labelledby="lib-verb-unfilter lib-from-chip-name" onClick={() => setFilters((f) => ({ ...f, from: null }))}>
-              <span className="lib-mini" aria-hidden="true">{fromMember.initial}</span><span id="lib-from-chip-name">{fromMember.firstName}'s</span> <span aria-hidden="true">×</span>
-            </button>
-          )}
-          {filters.made && (
-            <button type="button" className="lib-chip-x" aria-label="Remove filter: Made before" onClick={() => setFilters((f) => ({ ...f, made: false }))}>Made before <span aria-hidden="true">×</span></button>
-          )}
-          {filters.ours && (
-            <button type="button" className="lib-chip-x" aria-label="Remove filter: Ours" onClick={() => setFilters((f) => ({ ...f, ours: false }))}>Ours <span aria-hidden="true">×</span></button>
-          )}
-        </div>
-      )}
+      {activeChips}
 
-      {anyTagged
-        ? <OccasionRail present={present} value={occ} onChange={setOcc} />
-        : <div className="lib-hint">Sort meals by when you eat them — open any meal to mark it Dinner, Lunch…</div>}
+      {rail}
 
-      {shown.length === 0 && (
-        <div className="lib-empty">
-          {madeAlone ? "Nothing cooked from This Week yet — Cooked it fills this." : "Nothing matches that yet."}
-        </div>
-      )}
-      <div className={libView === "list" ? "lib-list" : "lib-grid"}>
-        {shown.map((m) => (
-          <LibraryItem
-            kind={libView}
-            key={m.id}
-            onSetType={canSetType ? setTypeFor : null}
-            meal={m}
-            stage={stages?.[m.id] || "none"}
-            busy={planningMealId === m.id}
-            canPlan={!!(isSignedIn && onPlan)}
-            onPlan={onPlan}
-            onUnplan={onUnplan}
-            onOpen={(meal) => onOpen && onOpen(meal)}
-          />
-        ))}
-      </div>
+      {emptyLine}
+      {cards}
       {createTile}
 
-      {typeFor && (
-        <SetTypeSheet
-          meal={typeFor}
-          onSave={(occ) => onSetOccasion(typeFor.id, occ)}
-          onClose={() => setTypeFor(null)}
-        />
-      )}
-
-      {draft && (
-        <LibraryFilterSheet
-          draft={draft}
-          setDraft={setDraft}
-          fromMembers={fromMembers}
-          countFor={countFor}
-          onShow={() => { setFilters(draft); setDraft(null); }}
-          onClose={() => setDraft(null)}
-        />
-      )}
+      {sheets}
     </div>
   );
 }
@@ -3647,9 +4346,12 @@ function GoodForChips({ value, onChange, style }) {
 // received meal lands through landDraft like any outside draft (source "gift"), under a banner and the
 // giver's note (not editable, never saved on the meal). The doors stay folded, Cancel reads "Not for us"
 // and Save reads "Add to our meals". The receipt and the photo copy run in the caller after the save.
-export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting, onCancel, onCommit, onDelete, onCreateCatalogItem, onRegisterCategory, onRequestSuggestion, onRequestImport, isSignedIn, gift = null }) {
+// initialName (one add): a create opened from the Meals feeder's search ("Create “{query}” as a new meal") starts named.
+export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting, onCancel, onCommit, onDelete, onCreateCatalogItem, onRegisterCategory, onRequestSuggestion, onRequestImport, isSignedIn, gift = null, initialName = "", openAtGalley = false, initialOccasion = [] }) {
   const isEdit = mode === "edit";
-  const [name, setName] = useState(isEdit ? (meal?.name || "") : "");
+  const [name, setName] = useState(isEdit ? (meal?.name || "") : initialName);
+  // One add: validation goes inline — once the name has been touched and is empty, "A meal needs a name." under it.
+  const [nameTouched, setNameTouched] = useState(false);
   const [rows, setRows] = useState(() =>
     isEdit
       ? (meal?.meal_ingredients || []).map((mi) => ({
@@ -3676,7 +4378,8 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
   // Good for (061) — the ordered occasion list. Edit loads what is stored
   // (normalised: the client never trusts an array it did not write); create
   // starts untagged. Galley drafts arrive untagged in v1 and are tagged here.
-  const [occasion, setOccasion] = useState(() => (isEdit ? normalizeOccasion(meal?.occasion) : []));
+  // One add: "+ New {type} meal" starts with that type (initialOccasion).
+  const [occasion, setOccasion] = useState(() => (isEdit ? normalizeOccasion(meal?.occasion) : normalizeOccasion(initialOccasion)));
   // From (062 `meals.attribution`, SPEC_recipe_import D6): free text, editable,
   // never validated; '' saves NULL. The FIELD shows only when a draft carried an
   // attribution or the meal already has one — a hand-built meal never shows it.
@@ -3722,6 +4425,14 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
   const aiSnapshotRef = useRef(null);
   const aiCardRef = useRef(null);   // the thinking card, scrolled into view on Ask (either door)
   const galleyCardRef = useRef(null);   // the Galley card: "inside the Galley" for its focus state (galleyFocused)
+  // One add: the Meals feeder's "✨ Ask the Galley" opens the sheet AT its Galley card — scrolled to it, never
+  // focused (no autofocus in this sheet: iOS would raise the keyboard over the fields).
+  useEffect(() => {
+    if (!openAtGalley) return undefined;
+    const t = setTimeout(() => galleyCardRef.current?.scrollIntoView({ block: "start", behavior: "auto" }), 60);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on open
+  }, []);
 
   // Reading a recipe (SPEC_recipe_import chunk 2, now inside the one Galley card —
   // SPEC_galley_composer). The text box is `aiText` above, shared by every mode;
@@ -4513,9 +5224,11 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
           <input
             className="modal-input"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => { setName(e.target.value); setNameTouched(true); }}
             placeholder="Taco Night"
+            aria-invalid={ONE_ADD_ENABLED && nameTouched && !name.trim() ? true : undefined}
           />
+          {ONE_ADD_ENABLED && nameTouched && !name.trim() && <div className="field-error" role="alert">A meal needs a name.</div>}
         </div>
 
         {/* From (D6). Only when a recipe arrived with a source, or the meal already
@@ -5348,7 +6061,7 @@ export function OnHandPrompt({ prompt, onChoose, onCancel, onConfirm }) {
         <h2>Already on hand</h2>
         <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14),
           color: "#5c4a36", lineHeight: 1.5, marginBottom: "14px" }}>
-          <strong>{prompt.mealName}</strong> has ingredients you marked as on hand.
+          <strong>{prompt.mealName}</strong> {prompt.many ? "have" : "has"} ingredients you marked as on hand.
           Need to buy any of them this time?
         </div>
 
@@ -5395,7 +6108,7 @@ export function OnHandPrompt({ prompt, onChoose, onCancel, onConfirm }) {
             Edit Meal sheet's own Cancel/Save footer uses. */}
         <div className="modal-actions">
           <button className="modal-cancel" onClick={onCancel}>Cancel</button>
-          <button className="modal-confirm" onClick={onConfirm}>{haveEverything ? "I have everything" : "Add to list"}</button>
+          <button className="modal-confirm" onClick={onConfirm}>{haveEverything ? "I have everything" : prompt.review && !anyBuy ? "Done" : "Add to list"}</button>
         </div>
       </div>
     </div>
@@ -5505,7 +6218,7 @@ function ProvisionsApp({ scrollRootRef }) {
     catalogLoaded,
     error,
     dismissError,
-    adjustQty,
+    adjustQty: adjustQtyRaw,
     removeItem,
     updatePrice,
     toggleChecked,
@@ -5516,7 +6229,7 @@ function ProvisionsApp({ scrollRootRef }) {
     updateBudgetGoal,
     hideItem,
     deleteItem,
-    removeFromList,
+    removeFromList: removeFromListRaw,
     hiddenCatalogItems,
     restoreHiddenByCategory,
     unhideItem,
@@ -5531,7 +6244,7 @@ function ProvisionsApp({ scrollRootRef }) {
     setMealOccasion,
     requestMealSuggestion,
     requestRecipeImport,
-    deleteMeal,
+    deleteMeal: deleteMealRaw,
     onListChangedRef,
     onItemAddedRef,
     createCatalogItem,
@@ -5543,7 +6256,7 @@ function ProvisionsApp({ scrollRootRef }) {
     refreshPlacements,
     reorderBoard,
     markCooked,
-    skipMeal,
+    skipMeal: skipMealRaw,
     planMeal,
     lockInAll,
     planNoShop,
@@ -5570,7 +6283,7 @@ function ProvisionsApp({ scrollRootRef }) {
     updateHouseholdBanner,
     addMealPhoto, uploadMealPhoto, saveMealPhoto, setPhotoKind, removeMealPhoto, fetchMealPhotos, rateCook, fetchCookRatings, cookIdsByMeal,
     giveMeal, copyGiftPhoto, revokeMealGifts, fetchMealGifts, previewMealGift, recordMealGiftReceipt, acceptGiftPhoto,
-    asks, asksLoaded, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, landAskPicks, itemPhotos, setItemPhoto,
+    asks, asksLoaded, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, fetchListRemovals, landAskPicks, itemPhotos, setItemPhoto,
     supabase,
     _supabase,
     _household,
@@ -5587,6 +6300,21 @@ function ProvisionsApp({ scrollRootRef }) {
     sessionId,
     sessionLive,
   });
+  // ONE ADD — this phone's own removals (lib/othersChanges `mine`): every path that can take a row off the list —
+  // −1 at 1, a swipe, un-plan, a deleted meal — records the catalog ids it took off, with when, so a removal this
+  // phone made is never shown as someone else's (the ghost; "Since you were here").
+  const mineRef = useRef(new Map());   // catalogItemId → ms
+  const adjustQty = useMemo(() => async (name, delta, ...rest) => {
+    if (delta < 0) { const id = catalogMap[name]?.id; if (id) mineRef.current.set(id, Date.now()); }
+    return adjustQtyRaw(name, delta, ...rest);
+  }, [adjustQtyRaw, catalogMap]);
+  const removeFromList = useMemo(() => async (name, catalogItemId) => {
+    const id = catalogItemId ?? catalogMap[name]?.id;
+    if (id) mineRef.current.set(id, Date.now());
+    return removeFromListRaw(name, catalogItemId);
+  }, [removeFromListRaw, catalogMap]);
+  const skipMeal = useMemo(() => trackMine(skipMealRaw, _listRows, mineRef), [skipMealRaw, _listRows]);
+  const deleteMeal = useMemo(() => trackMine(deleteMealRaw, _listRows, mineRef), [deleteMealRaw, _listRows]);
 
   // ── authPhase (SPEC_auth_state_ui_gating.md D2, D3; Amendment 2026-09-24 —
   // offline is not auth loss) ──
@@ -5847,7 +6575,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // and Back land on the right door. No hash → Home until the landing rule has
   // spoken (SPEC_auth_state_ui_gating D4/D4a, §Landing — the effect sits below
   // the list counts it reads).
-  const [view, setView] = useState(() => viewForHash(window.location.hash) || "home");
+  const [view, setView] = useState(() => routeView(viewForHash(window.location.hash)) || "home");
   // §Landing — has THIS load decided where it lands? True from the start when the
   // URL named a door (deep link, invite, bookmark: that hash wins, and while signed
   // out the kept `view` IS the pendingRoute — the Home welcome renders over it and
@@ -5883,6 +6611,12 @@ function ProvisionsApp({ scrollRootRef }) {
   const [addingMealId, setAddingMealId] = useState(null);
   // Provenance for the teal meal facet: catalog_item_id → [{mealId,name,createdBy}].
   const [mealProvenance, setMealProvenance] = useState({});
+  // THE CONFIRMATION FIX (2026-12-02; A1's rule, lib/pendingHolds): a meal shown before its ingredients have landed
+  // (made in the sheet) and an add's "On the list" shown the moment add_meal_to_list answers are HELD against any
+  // meals / provenance read older than them — the 2 s poll can't take them back. Per household.
+  const mealHoldsRef = useRef(makeHolds());
+  const provHoldsRef = useRef(makeHolds());
+  useEffect(() => { mealHoldsRef.current = makeHolds(); provHoldsRef.current = makeHolds(); }, [household?.id]);
   // The household whose provenance the navigation load has read at least once
   // (SPEC_home_v1_essentials D10) — the same shape as mealsLoadedFor. Home's
   // on-deck card derives To buy from mealRowCounts, which derives from
@@ -6020,7 +6754,19 @@ function ProvisionsApp({ scrollRootRef }) {
   // The drag hint earns its line only once there is an order to change: two
   // or more open cards, and no banner in its place. The head's bottom margin
   // follows it (8px to the hint, else 20px to the first card / banner).
-  const showDragHint = boardReady && !showWelcome && !boardBanner && boardMeals.length >= 2;
+  // One add: only until the household's first reorder, then never (lib/oneAdd boardOrderMoved / reordered*): a
+  // reorder seen on this phone, or a board whose order disagrees with the planned order (a reorder elsewhere).
+  const [reorderedHere, setReorderedHere] = useState(false);
+  useEffect(() => { setReorderedHere(!!household?.id && reorderedRead(oaStorage(), household.id)); }, [household?.id]);
+  const orderMoved = ONE_ADD_ENABLED && boardReady && boardOrderMoved(placements);
+  useEffect(() => {
+    if (orderMoved && household?.id && !reorderedHere) { reorderedWrite(oaStorage(), household.id); setReorderedHere(true); }
+  }, [orderMoved, household?.id, reorderedHere]);
+  const reorderBoardOA = useCallback((ids) => {
+    if (ONE_ADD_ENABLED && household?.id) { reorderedWrite(oaStorage(), household.id); setReorderedHere(true); }
+    return reorderBoard(ids);
+  }, [reorderBoard, household?.id]);
+  const showDragHint = boardReady && !showWelcome && !boardBanner && boardMeals.length >= 2 && !(ONE_ADD_ENABLED && (reorderedHere || orderMoved));
   const [editingPrice, setEditingPrice] = useState(null);
   const [priceInput, setPriceInput] = useState("");
   const [editModalItem, setEditModalItem] = useState(null);
@@ -6052,8 +6798,9 @@ function ProvisionsApp({ scrollRootRef }) {
   const loadMeals = useCallback(async () => {
     setMealsLoading(true);
     try {
+      const holds = mealHoldsRef.current, mark = readMark(holds);
       const [ms] = await Promise.all([fetchMeals(), refreshPlacements()]);
-      setMeals(ms);
+      if (freshRead(holds, mark)) setMeals(applyHoldsToList(ms, holds, mark));   // else a later read is on screen (A1)
     }
     finally { setMealsLoading(false); }
   }, [fetchMeals, refreshPlacements]);
@@ -6064,16 +6811,40 @@ function ProvisionsApp({ scrollRootRef }) {
   // household that hasn't made its first meal yet. The navigation load above
   // keeps the spinner; the poll stays invisible.
   const refreshMeals = useCallback(async () => {
+    const holds = mealHoldsRef.current, mark = readMark(holds);
     const [ms] = await Promise.all([fetchMeals(), refreshPlacements()]);
-    setMeals(ms);
+    if (freshRead(holds, mark)) setMeals(applyHoldsToList(ms, holds, mark));   // else a later read is on screen (A1)
   }, [fetchMeals, refreshPlacements]);
 
   // Provenance powers the SHOP provenance line's teal meal facet, so it's
   // needed on the list surface too — not only the Meals lens. Cheap read; the
   // poll refreshes it only when the list actually changed (Part 3).
   const refreshProvenance = useCallback(async () => {
-    setMealProvenance(await fetchMealProvenance());
+    const holds = provHoldsRef.current, mark = readMark(holds);
+    const map = await fetchMealProvenance();
+    if (freshRead(holds, mark)) setMealProvenance(applyHoldsToProvenance(map, holds, mark));   // else a later read is on screen (A1)
   }, [fetchMealProvenance]);
+  // An add has landed (add_meal_to_list answered): its meals read "On the list" now, before the provenance read —
+  // the entries that read will return (each ingredient the add didn't skip; the toast's own count), held against
+  // any older read. A count of 0 adds nothing here (all on hand: the placement's ready stamp says it, in the hook).
+  const showAddedProvenance = useCallback((mealIds, counts) => {
+    const holds = provHoldsRef.current;
+    const held = [];
+    mealIds.forEach((id, i) => {
+      if (!(counts[i] > 0)) return;
+      const meal = (meals || []).find((m) => m.id === id);
+      if (!meal) return;
+      const entries = {};
+      (meal.meal_ingredients || []).forEach((mi) => {
+        if (mi.on_hand || !mi.catalog_item_id) return;
+        entries[mi.catalog_item_id] = { mealId: id, name: meal.name, createdBy: meal.created_by ?? null, addCount: 1, status: "pending" };
+      });
+      holdValue(holds, id, entries);
+      settleHold(holds, id);   // the add has landed; the next read SENT after this is the server's word
+      held.push(id);
+    });
+    if (held.length) setMealProvenance((prev) => applyHoldsToProvenance(prev, holds, -1));
+  }, [meals]);
 
   // Part 3 — the second trigger for provenance. The effect below covers a
   // client that ARRIVES on a badge-showing surface; this covers one already
@@ -6164,8 +6935,12 @@ function ProvisionsApp({ scrollRootRef }) {
   // A new version deployed while this page was open (SPEC_app_version_check V1, V2): its own notice in
   // the bottom stack, held while an Ask run is open or a toast is up (rendered below).
   const versionCheck = useVersionCheck();
+  // ONE ADD — three tones (2026-11-28; lib/oneAdd TOAST_TONES): opts.tone "confirm" (light, ✓ — only when the result
+  // isn't on screen), "headsup" (sand; the default), "problem" (a real failure: the ⚠ pill with Dismiss, no timer).
+  const [problem, setProblem] = useState(null);
   const showToast = useCallback((message, action = null, opts = {}) => {
-    setToastMessage({ text: message, action, line: !!opts.line });
+    if (ONE_ADD_ENABLED && opts.tone === "problem") { setProblem(message); return; }
+    setToastMessage({ text: message, action, line: !!opts.line, tone: ONE_ADD_ENABLED ? (opts.tone || "headsup") : null });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMessage(null), opts.ms || (action ? 4000 : 2500));
   }, []);
@@ -6225,8 +7000,8 @@ function ProvisionsApp({ scrollRootRef }) {
     const ids = boardMeals.map((m) => m.id);
     [ids[0], ids[1]] = [ids[1], ids[0]];
     setDeckSwitching(true);
-    try { await reorderBoard(ids); } finally { setDeckSwitching(false); }
-  }, [boardMeals, reorderBoard, deckSwitching]);
+    try { await reorderBoardOA(ids); } finally { setDeckSwitching(false); }
+  }, [boardMeals, reorderBoardOA, deckSwitching]);
 
   // Plan (library): the placement only — the one door out of the library. The
   // toast names the meal and carries no action (v1.1 A7: the week line is the
@@ -6240,16 +7015,224 @@ function ProvisionsApp({ scrollRootRef }) {
   // names the meal and teaches what "+" means. (A once-per-session "Added to
   // This Week" toast was tried in the 2026-10-16 polish and reverted the same
   // day — the design chat hadn't known A7 existed.)
+  // ONE ADD — adding a meal adds its ingredients (flag on). Every "put it on This Week" door (the Meals feeder's +,
+  // the recipe view's "+ Add to This Week", a meal saved from the feeder) goes through the existing add-ingredients
+  // path, addMealToList → add_meal_to_list: it places the meal (appendPlacement when it isn't open), adds every
+  // ingredient not marked on hand (on-hand ones are skipped — the on-hand prompt's own default), and with nothing
+  // left to buy stamps the placement ready (064: "Everything's in"). A meal with no ingredients adds nothing and is
+  // not stamped (064 needs ingredients), so it reads "Nothing to shop for" as before. Returns the items added.
+  // The items each meal planned this feeder visit put on the list (the toast's M); an un-plan forgets its meal.
+  const mealsItemsRef = useRef(new Map());
   const handlePlanMeal = useCallback(async (mealId) => {
     setPlanningMealId(mealId);
     try {
+      if (ONE_ADD_ENABLED) {
+        // PLAN, THEN ADD (Dan, 2026-11-28): planning only puts the meal on This Week; its card then shows "Add to
+        // list" (or This Week's bulk card does it for 2+). The add-on-plan path below stays, behind the constant.
+        if (!AUTO_ADD_INGREDIENTS) {
+          await planMeal(mealId);
+          mealsItemsRef.current.set(mealId, 0);
+          return 0;
+        }
+        // Offline (the connectivity hold, or the browser says so): plan it only — its card then shows "Add to list",
+        // today's behaviour, for when the signal is back. The button appears only then (or for meals planned before).
+        if (!(await canReach())) {
+          await planMeal(mealId);
+          mealsItemsRef.current.set(mealId, 0);
+          return 0;
+        }
+        // Place first, then add: add_meal_to_list's 064 stamp ("Everything's in" when nothing is left to buy) needs
+        // the OPEN placement to exist when it runs, and addMealToList only places the meal after its RPC — so an
+        // all-on-hand meal planned fresh would otherwise sit at "Add to list". planMeal is a no-op when it's open.
+        await planMeal(mealId);
+        const count = await addMealToList(mealId, 1, []);
+        mealsItemsRef.current.set(mealId, count || 0);
+        await refreshProvenance();   // the card's mark ("On the list" / "Everything's in") in the same beat
+        return count || 0;
+      }
       const ok = await planMeal(mealId);
       if (ok) showToast(`${mealById[mealId]?.name || "Meal"} added to your week ✓`);
+      return 0;
     } finally {
       setPlanningMealId(null);
     }
-  }, [planMeal, showToast, mealById]);
+  }, [planMeal, addMealToList, refreshProvenance, showToast, mealById, canReach]);
   const onBoardIds = useMemo(() => new Set(boardMeals.map((m) => m.id)), [boardMeals]);
+  // One add (R2): the Meals feeder is the library on the List feeder's full-screen layer (ItemSearchView),
+  // "Add to this week". It opens INSIDE the tap (show(): visible + focused synchronously, so the keyboard rises
+  // on the first tap, as the List feeder's). Done returns to This Week with a toast "N added": the meals on the
+  // board now that weren't when the feeder opened.
+  // THE ARRIVAL GLOW (one add, 2026-11-28): after Done in either feeder, what was added this visit glows soft teal
+  // on the screen Done lands on and fades in ~1.2 s (.op-arrive) — the result shown, not a toast. ids: catalog item
+  // ids (List rows) or meal ids (This Week cards); a new glow replaces the last.
+  const [arrive, setArrive] = useState(() => ({ ids: new Set(), n: 0 }));
+  const arriveTimerRef = useRef(null);
+  // A row added just before Done may not be on the List yet (the List takes it on its next read): it glows when it
+  // arrives, within LATE_GLOW_MS, instead of missing the glow (2026-12-01: toasts / done-count, the newest of 3 adds).
+  const LATE_GLOW_MS = 8000;
+  const lateGlowRef = useRef(null);   // { ids: Set, until } — glowed ids not on the List when Done was tapped
+  const listRowsForGlowRef = useRef(listRows);
+  listRowsForGlowRef.current = listRows;
+  const glowArrivals = useCallback((ids) => {
+    if (!ids || !ids.length) return;
+    clearTimeout(arriveTimerRef.current);
+    setArrive((a) => ({ ids: new Set(ids), n: a.n + 1 }));
+    arriveTimerRef.current = setTimeout(() => setArrive((a) => ({ ...a, ids: new Set() })), ARRIVE_MS + 200);
+    const on = new Set((listRowsForGlowRef.current || []).map((r) => r.catalogItemId));
+    const late = ids.filter((id) => !on.has(id));
+    lateGlowRef.current = late.length ? { ids: new Set(late), until: Date.now() + LATE_GLOW_MS } : null;
+  }, []);
+  useEffect(() => {
+    const lg = lateGlowRef.current;
+    if (!lg) return;
+    if (Date.now() > lg.until) { lateGlowRef.current = null; return; }
+    const arrived = listRows.filter((r) => lg.ids.has(r.catalogItemId)).map((r) => r.catalogItemId);
+    if (!arrived.length) return;
+    arrived.forEach((id) => lg.ids.delete(id));
+    if (!lg.ids.size) lateGlowRef.current = null;
+    clearTimeout(arriveTimerRef.current);
+    setArrive((a) => ({ ids: new Set([...a.ids, ...arrived]), n: a.n + 1 }));
+    arriveTimerRef.current = setTimeout(() => setArrive((a) => ({ ...a, ids: new Set() })), ARRIVE_MS + 200);
+  }, [listRows]);
+  useEffect(() => () => clearTimeout(arriveTimerRef.current), []);
+  // ONE ADD — CHANGES BY OTHERS, IN PLACE (lib/othersChanges). While the List is open, each read is compared with
+  // the last: another member's new rows glow with "Added by {name}" (ARRIVAL_LABEL_MS); a row another member took
+  // off fades as a struck-through ghost, "{name} removed this" (GHOST_MS) — the remover from 090's deleted_by
+  // (get_list_removals), by person: my own removal on any device, or one with no name, leaves no ghost. Arriving on
+  // the List: other people's removals since this phone last showed it, as one dismissible line (removedNote).
+  const ghostRow = (g) => (
+    <div key={`ghost-${g.catalogItemId}`} className="list-item op-ghost">
+      <span className="op-ghost-name op-name">{g.name}</span>
+      <span className="op-ghost-by op-name">{firstNameOf(g.by) || "Someone"} removed this</span>
+    </div>
+  );
+  const firstNameOf = useCallback((uid) => firstName(householdMembers.find((m) => m.user_id === uid)?.users?.full_name), [householdMembers]);
+  const [othersFx, setOthersFx] = useState({ arrivals: {}, ghosts: [] });
+  const othersPrevRef = useRef({ hh: null, rows: null });
+  const othersTimers = useRef([]);
+  useEffect(() => () => othersTimers.current.forEach(clearTimeout), []);
+  const mineSince = (t) => new Set([...mineRef.current].filter(([, at]) => at >= t).map(([id]) => id));
+  useEffect(() => {
+    if (!ONE_ADD_ENABLED) return;
+    const hh = household?.id || null;
+    const rows = slimRows(listRows);
+    const prev = othersPrevRef.current;
+    othersPrevRef.current = householdReady ? { hh, rows } : { hh: null, rows: null };
+    if (!householdReady || !hh || prev.hh !== hh || !prev.rows || view !== "list") return;
+    // Arriving on the List, the first fresh read belongs to "Since you were here" (below), not to the glow / ghosts.
+    if (!sinceStateRef.current.locked) return;
+    const now = Date.now();
+    const { added, removed } = listDiff(prev.rows, rows, { me: _internalUserId?.current || null, mine: mineSince(now - 60000) });
+    if (!added.length && !removed.length) return;
+    if (added.length) {
+      glowArrivals(added.map((r) => r.catalogItemId));
+      setOthersFx((fx) => {
+        const arrivals = { ...fx.arrivals };
+        added.forEach((r) => { arrivals[r.catalogItemId] = r.addedBy; });
+        return { ...fx, arrivals };
+      });
+      othersTimers.current.push(setTimeout(() => setOthersFx((fx) => {
+        const arrivals = { ...fx.arrivals };
+        added.forEach((r) => { delete arrivals[r.catalogItemId]; });
+        return { ...fx, arrivals };
+      }), ARRIVAL_LABEL_MS));
+    }
+    // A removal names its remover before it's drawn (deleted_by, read once for this batch): someone else's → a
+    // ghost; mine on another phone, unnamed, or a failed read → it simply leaves.
+    if (removed.length) {
+      fetchListRemovals(now - 10 * 60000).then((rs) => {
+        if (!rs || othersPrevRef.current.hh !== hh) return;
+        const me = _internalUserId?.current || null;
+        const ghosts = removed.map((r) => ({ ...r, by: ghostRemover(rs, r.catalogItemId, me), at: Date.now() })).filter((g) => g.by);
+        if (!ghosts.length) return;
+        setOthersFx((fx) => ({ ...fx, ghosts: [...fx.ghosts.filter((g) => !ghosts.some((x) => x.catalogItemId === g.catalogItemId)), ...ghosts] }));
+        othersTimers.current.push(setTimeout(() => setOthersFx((fx) => ({ ...fx, ghosts: fx.ghosts.filter((g) => !ghosts.includes(g)) })), GHOST_MS));
+      });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listRows, householdReady, household?.id]);
+  // A ghost is never drawn over a live row (the same item added back): it steps aside at once.
+  const ghostRows = useMemo(() => othersFx.ghosts.filter((g) => !listRows.some((r) => r.catalogItemId === g.catalogItemId)), [othersFx.ghosts, listRows]);
+  // The since line: computed once per arrival on the List, before the snapshot moves on; the snapshot follows the
+  // list while it's open (and so holds what this phone last showed).
+  // Per arrival on the List: the snapshot as this phone left it; the line is worked out on arrival and again on the
+  // first read after it (the list isn't read while away), then it locks and the snapshot follows the list again.
+  const sinceStateRef = useRef({ hh: null, snap: null, reads: 0, at: 0, locked: true });
+  const listRowsLatestRef = useRef(listRows);
+  listRowsLatestRef.current = listRows;
+  useEffect(() => () => clearTimeout(sinceStateRef.current.timer), []);
+  // The arrival line (090): other people's removals since this phone last showed the List — rows it had shown, still
+  // off — "{name} removed {item}" / "{name} removed 3 · see". Read once per arrival; gone on Dismiss or on leaving.
+  const [removedNote, setRemovedNote] = useState(null);   // null | { rows, open }
+  const removedNoteText = useMemo(() => (removedNote ? removedLine(removedNote.rows, firstNameOf) : null), [removedNote, firstNameOf]);
+  useEffect(() => {
+    if (!ONE_ADD_ENABLED) return;
+    const hh = household?.id;
+    if (view !== "list") { clearTimeout(sinceStateRef.current.timer); sinceStateRef.current = { hh: null, snap: null, reads: 0, at: 0, locked: true }; setRemovedNote(null); return; }
+    if (!hh || !householdReady) return;
+    if (sinceStateRef.current.hh !== hh) {
+      setRemovedNote(null);
+      // An idle read changes nothing on screen (no new rows), so the window also closes on a timer: SINCE_SETTLE_MS
+      // covers the first read after arriving (the list polls every 2 s); a later change is in-place (glow / ghost).
+      // No snapshot (this phone's first look at this List): nothing to compare, so no window — a live add is in-place
+      // from the first read (an add landing in the window was otherwise shown by neither path).
+      const snap0 = sinceRead(oaStorage(), hh);
+      const st0 = { hh, snap: snap0, reads: 0, at: Date.now(), locked: !(snap0 && Array.isArray(snap0.rows)) };
+      st0.timer = setTimeout(() => {
+        if (sinceStateRef.current !== st0 || st0.locked) return;
+        st0.locked = true;
+        sinceWrite(oaStorage(), hh, { at: Date.now(), rows: slimRows(listRowsLatestRef.current) });
+      }, SINCE_SETTLE_MS);
+      sinceStateRef.current = st0;
+      if (!st0.locked) {
+        const since = snap0.at || 0;
+        const seen = new Set(snap0.rows.filter((r) => r.status !== "bought").map((r) => r.catalogItemId));
+        fetchListRemovals(since).then((rs) => {
+          if (!rs || sinceStateRef.current !== st0) return;
+          const rows = othersRemovals(rs, { me: _internalUserId?.current || null, seen,
+            live: new Set(listRowsLatestRef.current.map((r) => r.catalogItemId)), mine: mineSince(since) });
+          setRemovedNote(rows.length ? { rows, open: false } : null);
+        });
+      }
+    }
+    const st = sinceStateRef.current;
+    if (!st.locked) {
+      // Adds by others since this phone last showed the List — only rows still on it — arrive in place, as a live
+      // add does: the glow, "Added by {name}" and a "New" tag, the first time they're shown (ARRIVAL_LABEL_MS).
+      // Removals say nothing for now (no deleted_by to name the remover; see lib/othersChanges).
+      if (st.snap && Array.isArray(st.snap.rows)) {
+        const { added } = listDiff(st.snap.rows, slimRows(listRows), { me: _internalUserId?.current || null, mine: mineSince(st.snap.at || 0) });
+        const fresh = added.filter((r) => !(st.shown || new Set()).has(r.catalogItemId));
+        if (fresh.length) {
+          st.shown = new Set([...(st.shown || []), ...fresh.map((r) => r.catalogItemId)]);
+          glowArrivals(fresh.map((r) => r.catalogItemId));
+          setOthersFx((fx) => { const arrivals = { ...fx.arrivals }; fresh.forEach((r) => { arrivals[r.catalogItemId] = r.addedBy; }); return { ...fx, arrivals }; });
+          othersTimers.current.push(setTimeout(() => setOthersFx((fx) => { const arrivals = { ...fx.arrivals }; fresh.forEach((r) => { delete arrivals[r.catalogItemId]; }); return { ...fx, arrivals }; }), ARRIVAL_LABEL_MS));
+        }
+      }
+      st.reads += 1;
+      if (st.reads >= 2 || Date.now() - st.at > SINCE_SETTLE_MS) { st.locked = true; clearTimeout(st.timer); }
+    }
+    if (st.locked) sinceWrite(oaStorage(), hh, { at: Date.now(), rows: slimRows(listRows) });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, listRows, householdReady, household?.id]);
+  const mealsFeeder = useItemSearch();
+  const mealsVisitRef = useRef(null);
+  const openMealsFeeder = () => {
+    mealsVisitRef.current = new Set(onBoardIds);
+    mealsItemsRef.current = new Map();
+    mealsFeeder.show();
+  };
+  // SHOW THE RESULT, NOT A MESSAGE (2026-11-28): Done lands on This Week, where the meals are — no toast.
+  const closeMealsFeeder = () => {
+    const before = mealsVisitRef.current || new Set();
+    const addedIds = [...onBoardIds].filter((id) => !before.has(id));
+    mealsVisitRef.current = null;
+    mealsFeeder.hide();
+    glowArrivals(addedIds);   // the meals planned this visit glow on This Week
+  };
+  // Every "add a meal" door: the feeder with the flag on, the library screen without it.
+  const openMealsAdd = () => { if (ONE_ADD_ENABLED) openMealsFeeder(); else setPlanScreen("library"); };
   // The library's stage per meal (SPEC_meal_library_unplan D4): the board's own
   // derivation, so the pill can never disagree with This Week or Home. A meal
   // outside onBoardIds — never planned, removed, or cooked (afterglow included:
@@ -6270,15 +7253,27 @@ function ProvisionsApp({ scrollRootRef }) {
   // as a preference; the stamp is cleared by the next re-plan). closePlacement
   // is optimistic, so the pill, the week line and the queue move in the same
   // render as the tap; a failure reloads the rows and the card comes back.
+  // One add (flag on): un-planning from the feeder (the ✓ tapped again) takes the meal off This Week AND off the list —
+  // only what THIS meal put there: skipMeal's zeroList path (takeMealOffList, src/lib/mealLinks.js) subtracts this
+  // meal's recorded share (039 list_item_meals.quantity_contributed) from each still-pending row, so an item another
+  // planned meal needs, or a person added, keeps the rest of its quantity and stays; a row this meal alone put there
+  // comes off. Checked / in-cart rows are never touched (their link to the meal is released). The feeder's progress
+  // line is the feedback, so no toast.
   const handleUnplanMeal = useCallback(async (mealId) => {
     setPlanningMealId(mealId);
     try {
+      if (ONE_ADD_ENABLED) {
+        await skipMeal(mealId, { zeroList: true });
+        mealsItemsRef.current.delete(mealId);
+        await refreshProvenance();
+        return;
+      }
       const ok = await skipMeal(mealId, { zeroList: false });
       if (ok) showToast(`${mealById[mealId]?.name || "Meal"} removed from your week`);
     } finally {
       setPlanningMealId(null);
     }
-  }, [skipMeal, showToast, mealById]);
+  }, [skipMeal, showToast, mealById, refreshProvenance]);
   // "Set meal type" (visual v2 Amendment A5): OPTIMISTIC — the card shows the
   // new tint, icon and meta word at once; the narrow write follows; on failure
   // the one meal reverts and the quiet toast says so. On success the quiet
@@ -6291,7 +7286,7 @@ function ProvisionsApp({ scrollRootRef }) {
       await refreshMeals();
     } else {
       setMeals((ms) => ms.map((m) => (m.id === mealId ? { ...m, occasion: prev } : m)));
-      showToast("Couldn't save the meal type");
+      showToast("Couldn't save the meal type", null, PROBLEM);
     }
     return ok;
   }, [mealById, setMealOccasion, refreshMeals, showToast]);
@@ -6343,11 +7338,80 @@ function ProvisionsApp({ scrollRootRef }) {
   //   { mealId, mealName, items: [...], choices: { [catalogItemId]: 'include'|'skip'|'remove' } }
   const [onHandPrompt, setOnHandPrompt] = useState(null);
 
+  // ONE ADD — the review of what an add skipped: the existing on-hand sheet (review mode), every skipped item at
+  // "I have it", "Buy it" puts it on the list (confirmOnHandPrompt's review branch). One meal (the toast's Review,
+  // the card's quiet line, ⋯ Review ingredients) or several (the bulk card's one combined review).
+  const openOnHandReview = useCallback((mealIds) => {
+    const ms = (mealIds || []).map((id) => (meals || []).find((m) => m.id === id)).filter(Boolean);
+    const items = skippedOnHand(ms);
+    if (items.length === 0) return;
+    setOnHandPrompt({
+      mealId: ms[0].id, mealIds: ms.map((m) => m.id), review: true, allOnHand: false,
+      mealName: ms.length === 1 ? (ms[0].name || "this meal") : `${ms.length} meals`, many: ms.length > 1,
+      items,
+      choices: Object.fromEntries(items.map((it) => [it.catalog_item_id, "skip"])),
+    });
+  }, [meals]);
+  // Reviewed or dismissed, per placement (its planned_at), on this phone: the card's quiet line stops showing.
+  const [onHandSeen, setOnHandSeen] = useState(() => onHandSeenRead(oaStorage()));
+  const markOnHandSeen = useCallback((mealIds) => {
+    setOnHandSeen((prev) => {
+      const next = { ...prev };
+      (mealIds || []).forEach((id) => { next[id] = placements[id]?.plannedAt || "seen"; });
+      onHandSeenWrite(oaStorage(), next);
+      return next;
+    });
+  }, [placements]);
+  // The card's M: what an add skipped (live on-hand ingredients), while the meal is on the list and not yet seen.
+  const onHandNotes = useMemo(() => {
+    if (!ONE_ADD_ENABLED) return null;
+    return {
+      countFor: (mealId) => {
+        const meal = mealById[mealId];
+        if (!meal || isNoShop(meal)) return 0;
+        const seenAt = onHandSeen[mealId];
+        if (seenAt && seenAt === (placements[mealId]?.plannedAt || "seen")) return 0;
+        return skippedOnHand([meal]).length;
+      },
+      onReview: (mealId) => openOnHandReview([mealId]),
+      onDismiss: (mealId) => markOnHandSeen([mealId]),
+    };
+  }, [mealById, onHandSeen, placements, openOnHandReview, markOnHandSeen]);
+
   const handleAddMealToList = useCallback(async (mealId) => {
     // The ingredients are already in memory from loadMeals — no fetch, so the
     // no-on-hand path costs nothing and behaves exactly as it did before.
     const meal = (meals || []).find((m) => m.id === mealId);
     const onHand = (meal?.meal_ingredients || []).filter((mi) => mi.on_hand);
+
+    // ONE ADD: no question first. The add skips what's marked on hand (add_meal_to_list's default) and says so:
+    // "Added N · skipped M we have" with Review (the on-hand sheet) — just "Added N" when nothing was skipped.
+    if (ONE_ADD_ENABLED) {
+      // Act-now check first (idle → first tap): no signal → say so, nothing sent.
+      if (!(await canReach())) { showToast(PICKER_COPY.needsSignal, null, HEADSUP); return; }
+      setAddingMealId(mealId);
+      try {
+        const flag = {};
+        const skipped = skippedOnHand([meal]).length;
+        // THE CONFIRMATION FIX (2026-12-02): confirmed the moment add_meal_to_list answers — the card's "On the
+        // list" (held against older reads) and the toast — not after the reloads behind it (6 round trips, 2.1 s at
+        // +400 ms). Nothing skipped: no toast — the card's mark shows it. Skipped: the toast offers Review.
+        await addMealToList(mealId, 1, [], {
+          onTransient: () => { flag.transient = true; },
+          onError: () => { flag.error = true; },
+          onAdded: (count) => {
+            showAddedProvenance([mealId], [count]);
+            if (skipped > 0) showToast(addedSkippedToast(count || 0, skipped), { label: "Review", onClick: () => openOnHandReview([mealId]) }, HEADSUP);
+          },
+        });
+        if (flag.transient) { showToast(PICKER_COPY.needsSignal, null, HEADSUP); return; }
+        if (flag.error) return;   // the error pill says it
+        await refreshProvenance();
+      } finally {
+        setAddingMealId(null);
+      }
+      return;
+    }
 
     if (onHand.length === 0) {
       setAddingMealId(mealId);
@@ -6379,7 +7443,14 @@ function ProvisionsApp({ scrollRootRef }) {
       })),
       choices: Object.fromEntries(onHand.map((mi) => [mi.catalog_item_id, "skip"])),
     });
-  }, [meals, addMealToList, refreshProvenance, showToast, addedToast, _listRows]);
+  }, [meals, addMealToList, refreshProvenance, showAddedProvenance, showToast, addedToast, _listRows, openOnHandReview, canReach]);
+
+  // ONE ADD — "Review ingredients" (This Week card ⋯): the existing on-hand sheet, every on-hand ingredient at its
+  // default "I have it". Its confirm adds the "Buy it" ones through the LIST's own add (adjustQty), not
+  // add_meal_to_list — that would add every other ingredient a second time, and recording a single item's meal link
+  // needs a server change (list_item_meals has no client UPDATE policy, by design — 041). So a reviewed item sits on
+  // the list as one a person added: un-planning the meal leaves it.
+  const openIngredientReview = useCallback((mealId) => openOnHandReview([mealId]), [openOnHandReview]);
 
   // Create/edit sheet. `mealSheet` is null when closed, otherwise
   // { mode: 'create' | 'edit', meal } — one piece of state drives both modes.
@@ -6463,7 +7534,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // recipe's view copies (up to 3). Minted in one batch, reused for the session by path,
   // re-minted only near expiry; the <img> is loading="lazy", so a card below the fold
   // costs its URL, not its bytes, until it scrolls in.
-  const libraryOnScreen = view === "plan" && planScreen === "library";
+  const libraryOnScreen = (view === "plan" && planScreen === "library") || mealsFeeder.open;
   const wantedPhotoPaths = useMemo(() => {
     const paths = [];
     if (libraryOnScreen) libraryMeals.forEach((m) => { const p = (photosByMealId[m.id] || [])[0]; if (p) paths.push(p.thumb_path); });
@@ -6500,7 +7571,7 @@ function ProvisionsApp({ scrollRootRef }) {
     setPhotoBusyMealId(mealId);
     try {
       const r = await addMealPhoto(mealId, file, cookId);
-      if (!r.ok) showToast(r.reason === "decode" ? "Couldn't read that photo" : "Couldn't add the photo. Try again.");
+      if (!r.ok) showToast(r.reason === "decode" ? "Couldn't read that photo" : "Couldn't add the photo. Try again.", null, PROBLEM);
       await loadMealPhotos();
     } finally { setPhotoBusyMealId(null); }
   }, [photoBusyMealId, addMealPhoto, loadMealPhotos, showToast]);
@@ -6513,13 +7584,13 @@ function ProvisionsApp({ scrollRootRef }) {
     setPhotoBusyMealId(mealId);
     try {
       const r = await setPhotoKind(photoId, kind);
-      if (!r.ok) showToast(r.line);   // the RPC's message or its plain line (setKindFailure) — never swallowed
+      if (!r.ok) showToast(r.line, null, PROBLEM);   // the RPC's message or its plain line (setKindFailure) — never swallowed
       await loadMealPhotos();
     } finally { setPhotoBusyMealId(null); }
   }, [photoBusyMealId, setPhotoKind, loadMealPhotos, showToast]);
   const handleRemoveMealPhoto = useCallback(async (photoId) => {
     const ok = await removeMealPhoto(photoId);
-    if (!ok) showToast("Couldn't remove the photo. Try again.");
+    if (!ok) showToast("Couldn't remove the photo. Try again.", null, PROBLEM);
     await loadMealPhotos();
   }, [removeMealPhoto, loadMealPhotos, showToast]);
   // Replace (SPEC_photo_menu DAN-1, ruled 2026-10-25): no replace RPC, and the cap of 3 AGES OUT
@@ -6540,15 +7611,15 @@ function ProvisionsApp({ scrollRootRef }) {
       for (const step of replaceSteps(old, liveCookCount(photosByMealId[mealId]))) {
         if (step === "upload") {
           const up = await uploadMealPhoto(mealId, file);
-          if (!up.ok) { showToast(up.reason === "decode" ? "Couldn't read that photo" : "Couldn't add the photo. Try again."); return; }
+          if (!up.ok) { showToast(up.reason === "decode" ? "Couldn't read that photo" : "Couldn't add the photo. Try again.", null, PROBLEM); return; }
           upload = up.upload;
         } else if (step === "saveCook" || step === "save") {
           const r = await saveMealPhoto(upload, step === "saveCook" ? old.meal_cook_id : null);
-          if (!r.ok) { showToast(removed ? "Couldn't add the new photo. The old one was removed." : "Couldn't replace the photo. Try again."); return; }
+          if (!r.ok) { showToast(removed ? "Couldn't add the new photo. The old one was removed." : "Couldn't replace the photo. Try again.", null, PROBLEM); return; }
           saved = true;
         } else if (step === "removeOld") {
           if (!(await removeMealPhoto(old.id))) {
-            showToast(saved ? "Added the new photo, but couldn't remove the old one." : "Couldn't replace the photo. Try again.");
+            showToast(saved ? "Added the new photo, but couldn't remove the old one." : "Couldn't replace the photo. Try again.", null, PROBLEM);
             return;
           }
           removed = true;
@@ -6588,7 +7659,7 @@ function ProvisionsApp({ scrollRootRef }) {
     const ok = await rateCook(cookId, rating, note);
     if (!ok) {
       setRatingsByCook((prev) => ({ ...prev, [cookId]: before }));
-      showToast("Couldn't save that. Try again.");
+      showToast("Couldn't save that. Try again.", null, PROBLEM);
       return;
     }
     const rows = await fetchCookRatings([cookId]);
@@ -6698,21 +7769,26 @@ function ProvisionsApp({ scrollRootRef }) {
   useEffect(() => { if (MEALS_ENABLED && rvMealId && authPhase === "ready") loadRvGifts(rvMealId); }, [rvMealId, authPhase, loadRvGifts]);
   // Send it (C3): navigator.share is called INSIDE the tap — the first await here IS the share. No
   // share API (desktop) → the text and the link go to the clipboard, as the invite does.
-  const handleShareGift = useCallback(async (payload) => {
+  const handleShareGift = useCallback(async (payload, opts = {}) => {
     if (!payload) return;
     if (typeof navigator !== "undefined" && navigator.share) {
       try { await navigator.share(payload); } catch (e) { if (e && e.name !== "AbortError") console.error("share failed:", e); }
     } else if (typeof navigator !== "undefined" && navigator.clipboard) {
       // The thank-you (S24) has no url: the message alone is copied.
-      try { await navigator.clipboard.writeText(payload.url ? `${payload.text} ${payload.url}` : payload.text); showToast(payload.url ? "Link copied" : "Message copied"); } catch (e) { showToast("Couldn’t copy."); }
+      try {
+        await navigator.clipboard.writeText(payload.url ? `${payload.text} ${payload.url}` : payload.text);
+        // One add: the button that asked says "Copied ✓"; the thank-you's send (its card already gone) keeps the toast.
+        if (ONE_ADD_ENABLED && !opts.toast) return "copied";
+        showToast(payload.url ? "Link copied" : "Message copied", null, CONFIRM);
+      } catch (e) { showToast("Couldn’t copy.", null, PROBLEM); }
     }
   }, [showToast]);
   const handleCopyGiftLink = useCallback(async (url) => {
-    try { await navigator.clipboard.writeText(url); showToast("Link copied"); } catch (e) { showToast("Couldn’t copy the link."); }
+    try { await navigator.clipboard.writeText(url); if (ONE_ADD_ENABLED) return "copied"; showToast("Link copied"); } catch (e) { showToast("Couldn’t copy the link.", null, PROBLEM); }
   }, [showToast]);
   const handleStopGiving = useCallback(async (mealId) => {
     const r = await revokeMealGifts(mealId);
-    showToast(r.ok ? "Stopped giving this meal." : "Couldn’t stop giving. Try again.");
+    if (!r.ok || !ONE_ADD_ENABLED) showToast(r.ok ? "Stopped giving this meal." : "Couldn’t stop giving. Try again.", null, r.ok ? CONFIRM : PROBLEM);   // one add: the sheet shows it
     loadRvGifts(mealId);
   }, [revokeMealGifts, showToast, loadRvGifts]);
   const giveProps = useMemo(() => (!isSignedIn ? null : {
@@ -6772,11 +7848,11 @@ function ProvisionsApp({ scrollRootRef }) {
   // thank-you, once. The toast is the 10-07 line.
   const finishGiftArrival = useCallback(async (gift, mealId) => {
     const rec = await recordMealGiftReceipt(gift.code, mealId);
-    showToast("Added to your meals.");
+    showToast("Added to your meals.", null, CONFIRM);
     if (!rec.ok) console.warn("[gift] the receipt did not save; the meal is theirs regardless (10-07 residual)");
     if (gift.hasPhoto && rec.ok) {
       const p = await acceptGiftPhoto(gift.giftId, mealId, gift.photoExt);   // S47: the gift's own format
-      if (!p.ok) showToast("Added, but the photo couldn’t come along.");
+      if (!p.ok) showToast("Added, but the photo couldn’t come along.", null, HEADSUP);
       await loadMealPhotos();
     }
     setThankYou({ mealId, ...thankYouPayload(gift.mealName, gift.giverFirst) });
@@ -6810,13 +7886,50 @@ function ProvisionsApp({ scrollRootRef }) {
           on_hand: !!r.on_hand,   // 044
         })),
       };
+      // THE CONFIRMATION FIX (2026-12-02): a new meal is shown — and, made from the feeder, planned: its ✓ / "This
+      // week" — the moment its row lands, ONE round trip after Save. It used to wait for its ingredients, a meals
+      // reload and the placement's read + write: 5 round trips, 2.3 s at +400 ms. The meal is HELD (mealHoldsRef,
+      // the poll's meals read can't show it half-made or take it away) until a read sent after its ingredients
+      // landed; the placement is held the same way in the hook (appendPlacement).
+      let shownId = null, planning = null;
+      const onCreated = (id) => {
+        shownId = id;
+        const holds = mealHoldsRef.current;
+        const me = _internalUserId?.current || null;
+        holdValue(holds, id, {
+          id, name: (name || "").trim(), kind: "meal", from_meal_ids: null, occasion: normalizeOccasion(occasion),
+          attribution: (attribution || "").trim() || null, base_servings: 1, instructions: (instructions || "").trim() || null,
+          created_by: me, created_at: new Date().toISOString(),
+          // the rows createMeal writes (quantity > 0), in fetchMeals' shape
+          meal_ingredients: resolved.filter((r) => r.catalog_item_id && Number(r.quantity_per_serving) > 0).map((r, i) => ({
+            id: `draft:${id}:${i}`, catalog_item_id: r.catalog_item_id, quantity_per_serving: Number(r.quantity_per_serving),
+            on_hand: !!r.on_hand, deleted_at: null,
+            catalog_items: { name: r.name || null, category: (r.name && catalogMap?.[r.name]?.category) || r.category || null },
+          })),
+        });
+        setMeals((ms) => applyHoldsToList(ms, holds, -1));
+        setMealSheet(null);
+        if (mealSheet.planOnSave) planning = handlePlanMeal(id);
+      };
       const ok = mealSheet.mode === "edit"
         ? await updateMeal(mealSheet.meal.id, payload)
-        : await createMeal(payload);
-      if (ok) {
+        : await createMeal(payload, { onCreated });
+      if (shownId) {
+        // Its ingredients landed (settle: the next read SENT is the server's word) or didn't (release: the error
+        // says so, and the read shows the meal as it is, to edit).
+        if (ok) settleHold(mealHoldsRef.current, shownId); else releaseHold(mealHoldsRef.current, shownId);
+        if (planning) await planning;
+        await loadMeals();
+        // A received meal: createMeal returned the new row's id — the receipt and the photo follow.
+        const gift = mealSheet.gift || null;
+        if (gift && typeof ok === "string") await finishGiftArrival(gift, ok);
+      } else if (ok) {
         const gift = mealSheet.mode === "create" ? mealSheet.gift || null : null;
         setMealSheet(null);
         await loadMeals();   // reflect the new name/count on PLAN immediately
+        // One add: a meal made from the Meals feeder's "+ New meal" doors goes on This Week (its card then shows
+        // the teal "This week"). createMeal returned the new row's id.
+        if (mealSheet.mode === "create" && mealSheet.planOnSave && typeof ok === "string") await handlePlanMeal(ok);
         // An edit can take dropped ingredients off Shop (updateMeal): re-read provenance so
         // the card's "{n} left" and the board's counts move in the same beat.
         if (mealSheet.mode === "edit") await refreshProvenance();
@@ -6826,7 +7939,7 @@ function ProvisionsApp({ scrollRootRef }) {
     } finally {
       setMealSaving(false);
     }
-  }, [mealSheet, materializePendingIngredients, updateMeal, createMeal, loadMeals, refreshProvenance, finishGiftArrival]);
+  }, [mealSheet, materializePendingIngredients, updateMeal, createMeal, loadMeals, refreshProvenance, finishGiftArrival, handlePlanMeal, _internalUserId, catalogMap]);
   // Delete the recipe itself. Zeroing of its still-pending list items
   // happens inside deleteMeal (bought items untouched, shared ingredients
   // left for the meals that still need them) — the sheet only drives it.
@@ -6868,7 +7981,7 @@ function ProvisionsApp({ scrollRootRef }) {
     return `${n.slice(0, -1).join(", ")} & ${n[n.length - 1]}`;
   };
 
-  const provenanceLines = useCallback((item) => {
+  const provenanceLines = useCallback((item, extra = null) => {
     // Facet 1 — who put it on the list directly: the members who added it, and anyone who picked
     // it through an Ask, on ONE line — "Added by you · Picked by Easton" (SPEC_ask_slice2 C4; the
     // 11-04 ruling puts "Picked by" on the "Added by" line). The whole line wears .op-name below.
@@ -6892,7 +8005,7 @@ function ProvisionsApp({ scrollRootRef }) {
     const mealNames = joinNames(links.map((l) => l.name));
     const mealLine = mealNames ? `For ${mealNames}` : null;
 
-    if (!catalogLine && !mealLine) return null;
+    if (!catalogLine && !mealLine) return extra;
     // Text size pass 2: both sub-lines are meta 14 at k 1 (they sat fixed at 12.5 px, the same
     // size at Default and XXL). The "For {meal}" line is teal TEXT at body size, so it takes the
     // text teal #0A776D (4.96:1 on cream; brand #0D9488 read 3.43:1) — ruling 2026-10-07: brand
@@ -6901,7 +8014,7 @@ function ProvisionsApp({ scrollRootRef }) {
     return (
       <>
         {/* .op-name on the WHOLE clay line (Dan, 2026-11-07): it names members and pickers. */}
-        {catalogLine && <div className="op-name" style={{ ...base, color: "#8A5F3A" }}>{catalogLine}</div>}
+        {catalogLine && <div className="op-name" style={{ ...base, color: "#8A5F3A" }}>{catalogLine}{extra}</div>}
         {mealLine && <div style={{ ...base, color: "#0A776D" }}>{mealLine}</div>}
       </>
     );
@@ -6930,6 +8043,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // ── Edit household sheet (OurBanner) — draft state, committed on Save ──
   const [showEditHousehold, setShowEditHousehold] = useState(false);
   const [edName, setEdName] = useState("");
+  const [edNameErr, setEdNameErr] = useState(false);   // one add: "Place needs a name." under the field, not a toast
   const [edPhotoPath, setEdPhotoPath] = useState(null); // existing stored path; null = none/removed
   const [edFile, setEdFile] = useState(null);           // newly chosen File, not yet uploaded
   const [edLocalUrl, setEdLocalUrl] = useState(null);   // object URL preview for edFile
@@ -7017,7 +8131,8 @@ function ProvisionsApp({ scrollRootRef }) {
     const col = document.querySelector(".phone-scroll");
     if (col) col.scrollTop = 0;
   };
-  const goToDoor = useCallback((v) => {
+  const goToDoor = useCallback((door) => {
+    const v = routeView(door);   // one add (SPEC_results_feeder_standard R1): Browse is not a door, its routes land on List
     // D4 (SPEC_auth_state_ui_gating): without a live session, every door but Home
     // opens the sign-in modal instead of switching view — no household-shaped
     // shell renders behind a SIGN IN header. (Browse's signed-out preview went
@@ -7050,7 +8165,7 @@ function ProvisionsApp({ scrollRootRef }) {
   useEffect(() => {
     const onHashChange = () => {
       const v = viewForHash(window.location.hash);
-      if (v) { setLandingDecided(true); setView(v); }   // Back/forward/typed: the user's route
+      if (v) { setLandingDecided(true); setView(routeView(v)); }   // Back/forward/typed: the user's route (one add: #/browse → List)
       if (window.location.hash !== WRAP_UP_HASH) setShowWrapUpModal(false);
     };
     window.addEventListener("hashchange", onHashChange);
@@ -7109,7 +8224,8 @@ function ProvisionsApp({ scrollRootRef }) {
   // "✓ {n} items in cart · Undo all" with ONE UNDO_MS timer that restarts on every new check, and the
   // whole group drops when it runs out. The rules are pure (lib/shopCheck); the clocks live in
   // hooks/useCheckUndos, which mirrors the stack in a ref so a burst of taps reads the latest one.
-  const { undos: checkUndos, offer: offerCheckUndo, dismiss: dismissCheckUndo, current: currentCheckUndos } = useCheckUndos();
+  // One add: one toast — a second check folds it ("✓ N checked · Undo all"), each further check restarts its timer.
+  const { undos: checkUndos, offer: offerCheckUndo, dismiss: dismissCheckUndo, current: currentCheckUndos } = useCheckUndos(undefined, ONE_ADD_ENABLED ? UNDO_CAP_ONE_ADD : undefined);
   const [storePromptOpen, setStorePromptOpen] = useState(false);
   const [storePromptSkippedFor, setStorePromptSkippedFor] = useState(null);
   const [storeSaving, setStoreSaving] = useState(false);
@@ -7328,6 +8444,20 @@ function ProvisionsApp({ scrollRootRef }) {
     setLockingAll(true);
     try {
       const rowsBefore = _listRows?.current;
+      if (ONE_ADD_ENABLED) {
+        // The bulk card: "Added N · skipped M we have" over every meal it added, with ONE combined review.
+        // THE CONFIRMATION FIX (2026-12-02): the adds go together and are confirmed the moment they have answered
+        // — the cards' "On the list" (held) and this toast — not after each meal's reloads in turn.
+        const skipped = skippedOnHand(ids.map((id) => (meals || []).find((x) => x.id === id)).filter(Boolean)).length;
+        await lockInAll(ids, {
+          onAdded: ({ items }, counts) => {
+            showAddedProvenance(ids, counts);
+            if (skipped > 0) showToast(addedSkippedToast(items, skipped), { label: "Review", onClick: () => openOnHandReview(ids) }, HEADSUP);
+          },
+        });
+        await refreshProvenance();
+        return;
+      }
       // { added, readyOnHand }: readyOnHand = the meals 064 stamped ready (every ingredient
       // on hand), counted from the placement reload inside the hook (SPEC_all_on_hand).
       const { added: n, readyOnHand: m } = await lockInAll(ids);
@@ -7337,7 +8467,7 @@ function ProvisionsApp({ scrollRootRef }) {
     } finally {
       setLockingAll(false);
     }
-  }, [boardStats, lockInAll, refreshProvenance, showToast, addedToast, _listRows, goToDoor]);
+  }, [boardStats, lockInAll, refreshProvenance, showAddedProvenance, showToast, addedToast, _listRows, goToDoor, meals, openOnHandReview]);
 
   // Defined here, below showToast, rather than beside handleAddMealToList where it
   // logically belongs: it needs showToast, and CI=true turns no-use-before-define
@@ -7347,6 +8477,16 @@ function ProvisionsApp({ scrollRootRef }) {
     if (!onHandPrompt) return;
     const { mealId, mealName, choices } = onHandPrompt;
     const includeIds = Object.entries(choices).filter(([, v]) => v === "include").map(([k]) => k);
+    if (onHandPrompt.review) {
+      // Review ingredients: the chosen items onto the list (the list's own add), one write each.
+      setOnHandPrompt(null);
+      markOnHandSeen(onHandPrompt.mealIds || [mealId]);
+      const chosen = onHandPrompt.items.filter((it) => includeIds.includes(it.catalog_item_id));
+      for (const it of chosen) await adjustQty(it.name, Math.max(1, Math.round(it.quantity_per_serving)), it.category || undefined);
+      await refreshProvenance();
+      if (chosen.length) showToast(`${chosen.length} added to your list`, null, CONFIRM);
+      return;
+    }
 
     setOnHandPrompt(null);
     setAddingMealId(mealId);
@@ -7362,7 +8502,7 @@ function ProvisionsApp({ scrollRootRef }) {
     } finally {
       setAddingMealId(null);
     }
-  }, [onHandPrompt, addMealToList, refreshProvenance, showToast, addedToast, _listRows]);
+  }, [onHandPrompt, addMealToList, refreshProvenance, showToast, addedToast, _listRows, adjustQty, markOnHandSeen]);
 
 
   const budgetNum = household?.budget_goal ? parseFloat(household.budget_goal) : null;
@@ -7389,7 +8529,7 @@ function ProvisionsApp({ scrollRootRef }) {
     CATEGORY_ORDER.forEach(catKey => {
       if (catMap[catKey]) {
         sorted.push({
-          name: CATEGORY_DISPLAY[catKey] || catKey,
+          name: aisleTitle(catKey),
           rawName: catKey,
           items: catMap[catKey].sort((a, b) => a.name.localeCompare(b.name)),
         });
@@ -7399,7 +8539,7 @@ function ProvisionsApp({ scrollRootRef }) {
     Object.keys(catMap).forEach(catKey => {
       if (!CATEGORY_ORDER.includes(catKey)) {
         sorted.push({
-          name: CATEGORY_DISPLAY[catKey] || catKey,
+          name: aisleTitle(catKey),
           rawName: catKey,
           items: catMap[catKey].sort((a, b) => a.name.localeCompare(b.name)),
         });
@@ -7428,7 +8568,10 @@ function ProvisionsApp({ scrollRootRef }) {
     // Layer 2 — Category chips narrow within whatever Layer 1 produced.
     // Only narrow by categories that still exist, so a stale filter id
     // (e.g. a category deleted here or on another device) can never blank the view.
-    const liveNames = new Set(result.map(cat => cat.rawName));
+    // One add (the rail rule): Staples + a category is the INTERSECTION — that category's staples only, even
+    // when there are none (the feeder says so). "Still exists" is read before Layer 1 there; without one add,
+    // a category Staples emptied stops narrowing (the union, as before).
+    const liveNames = new Set((ONE_ADD_ENABLED ? categories : result).map(cat => cat.rawName));
     const activeSelected = [...selectedCategories].filter(n => liveNames.has(n));
     if (activeSelected.length > 0) {
       result = result.filter(cat => activeSelected.includes(cat.rawName));
@@ -7983,12 +9126,13 @@ function ProvisionsApp({ scrollRootRef }) {
   // navigator.share(). No in-app share UI is rendered, so nothing can linger
   // after sending (the old banner bug is deleted by construction). On a platform
   // with no share sheet (desktop) we copy the message so the invite still lands.
+  const [shareCopied, flashShareCopied] = useCopiedFlash();
   const handleInviteShare = async () => {
     if (invitePreparing) return;
     setInvitePreparing(true);
     try {
       const url = await createInvite();
-      if (!url) { showToast("Couldn't prepare an invite link. Try again."); return; }
+      if (!url) { showToast("Couldn't prepare an invite link. Try again.", null, PROBLEM); return; }
       const name = household?.name || "my place";
       // The link rides the `url` field, not the prose, so platforms that render a
       // preview card get a clean target instead of parsing it out of the sentence.
@@ -8007,7 +9151,7 @@ function ProvisionsApp({ scrollRootRef }) {
         // reattached here. Copying bare `text` would put a linkless invitation on
         // the desktop path — an invite that cannot be accepted.
         await navigator.clipboard.writeText(`${text} ${url}`);
-        showToast("Invite copied");
+        if (ONE_ADD_ENABLED) flashShareCopied("invite"); else showToast("Invite copied");
       }
     } finally {
       setInvitePreparing(false);
@@ -8045,7 +9189,7 @@ function ProvisionsApp({ scrollRootRef }) {
       // a copied recommendation with no link is D8's naked-share failure in reverse:
       // not an ambiguous link, but no link at all.
       await navigator.clipboard.writeText(`${text} ${url}`);
-      showToast("Link copied");
+      if (ONE_ADD_ENABLED) flashShareCopied("app"); else showToast("Link copied");
     }
   };
 
@@ -8246,11 +9390,11 @@ function ProvisionsApp({ scrollRootRef }) {
     // surfaced the error and the list is untouched — show nothing and leave
     // the user where they were. carriedCount is the set actually handed to
     // wrapUpTrip, never openWrapUp's pre-selection.
-    setTripSummary(
-      closed && snapshot && snapshot.itemCount > 0
-        ? { ...snapshot, carriedCount: rollNames.length }
-        : null
-    );
+    // ONE ADD (Dan, 2026-12-01: wrap-up is two motions, not three): All done → "Wrap up trip" → the List resets in
+    // place to its empty state with a light, self-dismissing "Trip wrapped" toast. No card, no Done, no modal — the
+    // card only repeated All done's summary. Flag off keeps the card until one add is promoted.
+    if (ONE_ADD_ENABLED) { if (closed) showToast("Trip wrapped", null, CONFIRM); }
+    else setTripSummary(closed && snapshot && snapshot.itemCount > 0 ? { ...snapshot, carriedCount: rollNames.length } : null);
     // The trip is over: the tray, the "added here" tags and the prompt state
     // were all scoped to it.
     setTrayOpen(false);
@@ -8373,6 +9517,24 @@ function ProvisionsApp({ scrollRootRef }) {
     if (!status) return;
     recordListEvent(status === "bought" ? "checked" : "unchecked", { listItemId: item.listItemId, catalogItemId: item.catalogItemId });
   };
+  // ONE ADD — the check-off toast never covers the In cart tray: when it shows (or grows), if the tray's head sits
+  // under it, the List moves up just enough (the spacer below the list makes the room). The scroll root is the
+  // document on a phone, the phone column's own scroller on desktop.
+  const undoShowing = ONE_ADD_ENABLED && view === "list" && checkUndos.entries.length > 0;
+  useEffect(() => {
+    if (!undoShowing) return undefined;
+    const raf = requestAnimationFrame(() => {
+      const toast = document.querySelector(".bottom-stack .check-undo");
+      const head = document.querySelector(".in-cart-tray .tray-head");
+      if (!toast || !head) return;
+      const overlap = head.getBoundingClientRect().bottom + 8 - toast.getBoundingClientRect().top;
+      if (overlap <= 0 || head.getBoundingClientRect().top - overlap < 0) return;
+      const root = scrollRootRef.current;
+      if (root && root.scrollHeight > root.clientHeight + 1 && getComputedStyle(root).overflowY !== "visible") root.scrollBy({ top: overlap, behavior: "smooth" });
+      else window.scrollBy({ top: overlap, behavior: "smooth" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [undoShowing, checkUndos.entries.length, scrollRootRef]);
   // Undo on a "✓ {item} checked" toast: the same uncheck as a tap on the row's
   // checkbox (handleShopToggle → toggleChecked → the list_items write the other
   // devices sync from), named outright as an uncheck. If the check is still on
@@ -8461,14 +9623,19 @@ function ProvisionsApp({ scrollRootRef }) {
   const [listWelcomeOpen, setListWelcomeOpen] = useState(false);
   const pickerDoorRef = useRef("list");
   const pickerScrollRef = useRef(null);
+  const hasStaples = useMemo(() => Object.values(catalogMap).some((i) => i && i.is_staple), [catalogMap]);
+  const [feederHint, setFeederHint] = useState(false);
   const openPicker = (from) => {
+    // One add (R3): the staples hint, while the household has no staples, on this device's first 3 visits.
+    if (ONE_ADD_ENABLED) { let s = null; try { s = window.localStorage; } catch { s = null; } setFeederHint(!hasStaples && !!s && staplesHintVisit(s)); }
     pickerDoorRef.current = from === "guide" ? "guide" : view === "input" ? "browse" : "list";
     pickerScrollRef.current = { y: window.scrollY, root: scrollRootRef.current ? scrollRootRef.current.scrollTop : 0 };
     picker.show();
     pickerOpened(from, household?.id);
   };
-  const onPickerClosed = ({ added, openMs }) => {
+  const onPickerClosed = ({ added, ids, openMs }) => {
     pickerClosed(added, openMs, household?.id);
+    if (ONE_ADD_ENABLED) glowArrivals(ids);   // the rows added this visit glow on the list Done lands on
     const at = pickerScrollRef.current;
     if (!at) return;
     const back = () => {
@@ -8493,7 +9660,7 @@ function ProvisionsApp({ scrollRootRef }) {
     ...(MEALS_ENABLED
       ? (planScreen === "library"
         ? (isSignedIn ? { plan: { label: "Create a new meal", run: () => setMealSheet({ mode: "create", meal: null }) } } : {})
-        : { plan: { label: "Add a meal to this week", run: () => setPlanScreen("library") } })
+        : { plan: { label: "Add a meal to this week", run: openMealsAdd } })
       : {}),
   };
   // "Added here" means added DURING YOUR TRIP, and an add never starts one (SPEC_one_list R5, 2026-11-26).
@@ -8545,10 +9712,11 @@ function ProvisionsApp({ scrollRootRef }) {
   };
   // No match → a new item under `Other` (D7), through Browse's addSearchedItem, which resolves hidden items
   // before anything else (F1b). Its row is fresh, so it is undoable like any other.
-  const pickerCreate = async (text) => {
+  // rawCategory: the List feeder's guessed (or chosen) aisle; the quick picker keeps "Other".
+  const pickerCreate = async (text, rawCategory = "Other") => {
     if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
-    const res = await addSearchedItem("Other", text, pickOpts(flag));
+    const res = await addSearchedItem(rawCategory || "Other", text, pickOpts(flag));
     if (!res) return pickFailed(flag);
     noteAddedHere(res);
     return { kind: "added", id: res.catalogItemId };
@@ -8568,13 +9736,130 @@ function ProvisionsApp({ scrollRootRef }) {
     pickerTapOnListed(household?.id);
   };
   const pickerList = useMemo(() => pickerItems(categories, catalogMap), [categories, catalogMap]);
+  // ONE ADD — the List's feeder (SPEC_results_feeder_standard R2). Browse's own state drives it: the rail's
+  // Staples and categories, View & filter's organize (By category / A–Z), the declutter phase. Its sections are
+  // Browse's category blocks after those filters, as picker rows. The layout (list / grid) is this device's.
+  const [feederLayout, setFeederLayout] = useState(() => {
+    try { return localStorage.getItem("op_feeder_layout") === "grid" ? "grid" : "list"; } catch { return "list"; }
+  });
+  const chooseFeederLayout = (next) => {
+    setFeederLayout(next);
+    try { localStorage.setItem("op_feeder_layout", next); } catch { /* storage unavailable: this visit only */ }
+  };
+  const feederSections = useMemo(() => (ONE_ADD_ENABLED ? pickerSections(categoryBlocks, catalogMap) : []), [categoryBlocks, catalogMap]);
+  const feederFlat = useMemo(() => feederSections.flatMap((sec) => sec.items).sort((a, b) => a.name.localeCompare(b.name)), [feederSections]);
+  // A sheet the feeder opened is up (it lives below the portal): the feeder steps aside until it closes.
+  const feederSuspended = !!(addSheet || browseFilterOpen || moreAsksOpen || newAskOpen || editAskId || deleteAskId || deletingCategory || editModalItem);
+  // THE RAIL (R3): [ ★ Staples ] [ Ask… ] | [ categories ]. Staples and the ONE Ask pill are shortcuts; every
+  // pill after the divider is a filter (Browse's category chips). 0 asks → no Ask pill; 1 → "Ask {name}", a tap
+  // hands over (the feeder closes first: the run sits under its portal); 2+ → "Ask…", the chooser of every ask
+  // in the rail's frozen order with "+ New ask". Names sit in .op-name (K3), never an attribute.
+  const feederCloseRef = useRef(null);
+  const orderedAsks = useMemo(() => {
+    const byId = new Map(asks.map(a => [a.id, a]));
+    return ASK_ENABLED ? askOrder.ids.map(id => byId.get(id)).filter(Boolean) : [];
+  }, [asks, askOrder]);
+  const feederAsk = askPill(orderedAsks);
+  const feederHandover = (askId) => { feederCloseRef.current?.(); handoverAsk(askId); };
+  const feederRailRef = useDesktopRail();   // one add: drag and wheel on desktop
+  const feederRail = ONE_ADD_ENABLED ? (
+    <div className="cat-rail-wrap feeder-rail">
+      <div className="cat-rail" ref={feederRailRef}>
+        <button type="button" className={`cat-pill${stapleFilter ? " on" : ""}`} data-active={stapleFilter ? "1" : undefined}
+          onMouseDown={keepFocus} onClick={() => setStapleFilter(f => !f)}>
+          <span className="cat-em">★</span>Staples
+        </button>
+        {/* Ask is an action, never a filter: it never shows a selected state. */}
+        {feederAsk.kind === "one" && (
+          <button type="button" className="cat-pill people-pill" onClick={() => feederHandover(feederAsk.ask.id)}>
+            <span className="cat-em"><AskIcon /></span>
+            <span>Ask <span className="op-name">{feederAsk.ask.label}</span></span>
+          </button>
+        )}
+        {feederAsk.kind === "many" && (
+          <button type="button" className="cat-pill people-pill" aria-haspopup="dialog" onClick={() => setMoreAsksOpen(true)}>
+            <span className="cat-em"><AskIcon /></span>Ask…
+          </button>
+        )}
+        <span className="cat-rail-divider" aria-hidden="true" />
+        {categories.map(cat => {
+          const isActive = selectedCategories.has(cat.rawName);
+          return (
+            <button key={cat.rawName} type="button" className={`cat-pill txt${isActive ? " on" : ""}`} data-active={isActive ? "1" : undefined}
+              onMouseDown={keepFocus}
+              onClick={() => setSelectedCategories(prev => railCategoryTap(prev, cat.rawName))}>
+              {/* Text only on the feeder's rail; ★ Staples and ✋ Ask… keep their symbols, the headers keep theirs. */}
+              {categoryRailLabel(cat.rawName)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  ) : null;
+  // The empty intersection (Staples + one category with no staples): the line, and the way back to that aisle.
+  const railOneCat = ONE_ADD_ENABLED && stapleFilter
+    ? categories.filter((cat) => selectedCategories.has(cat.rawName))
+    : [];
+  const feederEmptyNote = railOneCat.length === 1 && categoryBlocks.length === 0 ? {
+    text: `No ${categoryRailLabel(railOneCat[0].rawName)} staples yet. Star one to keep it up front.`,
+    link: `Show all ${categoryRailLabel(railOneCat[0].rawName)}`,
+    onLink: () => setStapleFilter(false),
+  } : null;
+  const feeder = ONE_ADD_ENABLED ? {
+    sections: feederSections,
+    flat: feederFlat,
+    organize: browseOrganize,
+    layout: feederLayout,
+    onLayout: chooseFeederLayout,
+    onNewItem: (rawCategory) => openAddItem({ category: rawCategory }),
+    emptyNote: feederEmptyNote,
+    // The search create's aisle pills: every household aisle (the Ask create card's set), plus "Other" (the
+    // guess's fallback) when the household has none of that name.
+    aisles: [
+      ...categories.filter((cat) => cat.rawName !== STAPLES_CATEGORY).map((cat) => ({ rawName: cat.rawName, label: categoryRailLabel(cat.rawName), glyph: categoryGlyph(cat.rawName) })),
+      ...(categories.some((cat) => cat.rawName === "Other") ? [] : [{ rawName: "Other", label: "Other", glyph: categoryGlyph("Other") }]),
+    ],
+    rail: feederRail,
+    hint: feederHint && !hasStaples ? <div className="feeder-hint" role="note"><span aria-hidden="true">★</span> {STAPLES_HINT}</div> : null,
+    sheetButton: (
+      <button type="button" className={`pick-tool${stapleFilter || selectedCategories.size > 0 || browseOrganize === "alpha" ? " on" : ""}`}
+        aria-label="View and filter" aria-haspopup="dialog" onClick={() => setBrowseFilterOpen(true)}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z" /></svg>
+      </button>
+    ),
+    suspended: feederSuspended,
+    closeRef: feederCloseRef,
+    isStaple: (name) => !!catalogMap[name]?.is_staple,
+    // R5: the stepper after the ✓ — Browse's ±1 through adjustQty (− at 1 takes it off; the server decides).
+    // Off grid nothing is sent and the feeder says so, like its adds.
+    qtyOf: (item) => qtyFor(item),
+    onStep: async (item, delta) => {
+      if (await pickerOffGrid()) return pickNeedsSignal;
+      const flag = {};
+      await adjustQty(item.name, delta, item.rawCategory, undefined, pickOpts(flag, delta > 0));
+      if (flag.transient || flag.error) return pickFailed(flag);
+      return { kind: "stepped" };
+    },
+    // Browse's swipe on a feeder row: Hide (this person's view), Edit (custom items, or prices on), ★ Staple.
+    wrapRow: (item, node) => {
+      const isCustom = catalogMap[item.name]?.is_global === false;
+      return (
+        <SwipeToRemove key={item.id} onRemove={() => hideItem(item.name)} onEdit={() => openEditModal(item.name)} onStaple={() => toggleStaple(item.name)}
+          isStaple={!!catalogMap[item.name]?.is_staple} canEdit={isCustom || showPrices}>
+          {node}
+        </SwipeToRemove>
+      );
+    },
+  } : null;
   // The guide's rows (R10). Add items opens the picker in the tap; Browse goes to Browse on everything, or
   // with Staples selected when the household has staples (the selection waits in a ref: the view effect
   // resets Browse's filters on every door switch, and applies it there); Plan a meal opens the library.
-  const hasStaples = useMemo(() => Object.values(catalogMap).some((i) => i && i.is_staple), [catalogMap]);
   const guideAdd = () => { openPicker("guide"); listGuideCta("add", null, household?.id); };
   const guideBrowse = () => { listGuideCta("browse", hasStaples ? "staples" : "aisles", household?.id); pendingStaplesRef.current = hasStaples; goToDoor("input"); };
-  const guidePlan = () => { listGuideCta("plan", null, household?.id); setPlanScreen("library"); goToDoor("plan"); };
+  const guidePlan = () => {
+    listGuideCta("plan", null, household?.id);
+    if (ONE_ADD_ENABLED) { goToDoor("plan"); openMealsFeeder(); } else { setPlanScreen("library"); goToDoor("plan"); }
+  };
   const pickerStatus = (cid) => itemStatus(cid, { listRows, quantities, checked });
   const pickerHidden = (typed) => hiddenMatchFor(typed, hiddenCatalogItems, listRows);
   const handleStorePick = async (name) => {
@@ -8595,6 +9880,12 @@ function ProvisionsApp({ scrollRootRef }) {
     const member = householdMembers.find(m => m.user_id === uid);
     const parts = (member?.users?.full_name || "").trim().split(/\s+/).filter(Boolean);
     return parts.length > 0 ? parts.slice(0, 2).map(p => p[0].toUpperCase()).join("") : "?";
+  };
+  // One add: who checked it, by first name — only a check someone else made.
+  const checkerNameFor = (listItemId) => {
+    const uid = checkedByMap[listItemId];
+    if (!uid || uid === _internalUserId?.current) return null;
+    return firstName(householdMembers.find((m) => m.user_id === uid)?.users?.full_name) || "Someone";
   };
   const storeChips = useMemo(() => {
     const seen = new Set();
@@ -8664,9 +9955,9 @@ function ProvisionsApp({ scrollRootRef }) {
       if (error) throw error;
       await refreshMembers();
       await refreshHouseholds();
-      showToast(`${name} removed`);
+      if (!ONE_ADD_ENABLED) showToast(`${name} removed`);   // one add: the member list shows it
     } catch (err) {
-      showToast(err.message || "Could not remove member");
+      showToast(err.message || "Could not remove member", null, PROBLEM);
     }
   };
 
@@ -8683,9 +9974,9 @@ function ProvisionsApp({ scrollRootRef }) {
       await refreshHouseholds();
       const remaining = myHouseholds.filter(h => h.id !== leftId);
       if (remaining.length > 0) switchHousehold(remaining[0].id);
-      showToast("You left the place");
+      showToast("You left the place", null, HEADSUP);
     } catch (err) {
-      showToast(err.message || "Could not leave place");
+      showToast(err.message || "Could not leave place", null, PROBLEM);
     } finally {
       endDeliberateLoss();                     // always clears, even on error
     }
@@ -8700,10 +9991,10 @@ function ProvisionsApp({ scrollRootRef }) {
       setShowEditHousehold(false);
       setEdDeleteConfirm(false);
       setShowHouseholdModal(false);
-      showToast("Place deleted");
+      showToast("Place deleted", null, CONFIRM);
       await resolveAfterHouseholdLoss(deletedId, false);
     } catch (err) {
-      showToast(err.message || "Could not delete place");
+      showToast(err.message || "Could not delete place", null, PROBLEM);
     } finally {
       endDeliberateLoss();                     // always clears, even on error
     }
@@ -8733,7 +10024,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const openEditHousehold = () => {
     // Seed drafts from the active household. banner_wordmark is read raw (not the
     // photo-gated header value) so the segment reflects the persisted choice.
-    setEdName(household?.name || "");
+    setEdName(household?.name || ""); setEdNameErr(false);
     setEdPhotoPath(household?.photo_path || null);
     setEdFile(null); setEdLocalUrl(null);
     setEdX(household?.photo_position_x ?? 50);
@@ -8804,7 +10095,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const saveEditHousehold = async () => {
     if (edSaving) return;
-    if (!edName.trim()) { showToast("Place needs a name"); return; }
+    if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast("Place needs a name"); return; }
     setEdSaving(true);
     try {
       const patch = { name: edName, banner_wordmark: edWordmark };
@@ -8814,7 +10105,7 @@ function ProvisionsApp({ scrollRootRef }) {
         const path = await uploadHouseholdPhoto(edFile);
         if (!path) {
           // The hook already logged the exact failing stage; make it visible.
-          showToast("Couldn't save the photo. Please try again.");
+          showToast("Couldn't save the photo. Please try again.", null, PROBLEM);
           setEdSaving(false); return;
         }
         patch.photo_path = path;
@@ -8834,7 +10125,7 @@ function ProvisionsApp({ scrollRootRef }) {
         try { await supabase.storage.from("household-photos").remove([removedPath]); } catch (_e) {}
       }
       await refreshHouseholds();   // name change propagates to the switcher list
-      showToast("Saved");
+      if (!ONE_ADD_ENABLED) showToast("Saved");   // one add: the sheet closing is the confirmation
       closeEditHousehold();
     } finally {
       setEdSaving(false);
@@ -8876,7 +10167,8 @@ function ProvisionsApp({ scrollRootRef }) {
     ];
 
     return orderedRaw.map(rawCat => ({
-      category: CATEGORY_DISPLAY[rawCat] || rawCat,
+      category: aisleTitle(rawCat),   // the header: every aisle has an icon
+      rawCategory: rawCat,
       items: groups[rawCat].sort((a, b) => a.name.localeCompare(b.name)),
     }));
   }, [listRows, prices, supabasePrices, localPrices, contributorsMap, user?.id]);
@@ -9039,6 +10331,20 @@ function ProvisionsApp({ scrollRootRef }) {
   // landscape VISIT, 300ms behind the display, and never decides what is on screen.
   const landscapePhone = useLandscapePhone();
   const landscapeStaples = landscapePhone && landscapeEligible;
+  // One add — the landscape tip (src/lib/oneAdd.js): a phone (coarse pointer, short screen side ≤ landscape
+  // staples' 500), 8+ staples, no Ask run. The first time the landscape view really shows, the device's record
+  // says "used" and the tip goes at once.
+  const tipPhone = useMemo(() => {
+    try { return window.matchMedia("(pointer: coarse)").matches && Math.min(window.screen.width, window.screen.height) <= LANDSCAPE_MAX_HEIGHT; } catch { return false; }
+  }, []);
+  const stapleCount = useMemo(() => Object.values(catalogMap).filter((it) => it.is_staple).length, [catalogMap]);
+  const [tipUsedNow, setTipUsedNow] = useState(false);
+  useEffect(() => {
+    if (!ONE_ADD_ENABLED || !landscapeStaples) return;
+    try { landscapeTipUsed(window.localStorage); } catch { /* blocked storage: the tip never showed there */ }
+    setTipUsedNow(true);
+  }, [landscapeStaples]);
+  const tipEligible = ONE_ADD_ENABLED && !tipUsedNow && landscapeTipEligible({ phone: tipPhone, staples: stapleCount, askRun: !!runAskId });
   // Really sideways with a field focused: drop the focus (and the keyboard) so the class
   // above comes on and the view can show. A keyboard-shrunk portrait never gets here — the
   // hook's guard reads the screen as portrait.
@@ -9056,7 +10362,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const flushLandscapeAdds = useCallback(() => {
     const line = staplesAddedLine(landscapeAddedRef.current.size);
     landscapeAddedRef.current.clear();
-    if (line) showToast(line);
+    if (line) showToast(line, null, CONFIRM);
   }, [showToast]);
   const landscapeAddedThisVisit = useCallback((item) => landscapeAddedRef.current.has(item.name), []);
   useEffect(() => {
@@ -9149,6 +10455,9 @@ function ProvisionsApp({ scrollRootRef }) {
   // make checkedCount exceed totalItems, and the All done card's
   // `checkedCount === totalItems` gate would then never fire at 100%.
   const checkedCount = boughtItems.length;
+  // The All done state (the last item checked, its hold and Undo window over): the panel shows, and the store
+  // question ("Where are you shopping?") doesn't — the trip is over but for Wrap up (Dan, 2026-12-01).
+  const shopAllDone = checkedCount === totalItems && totalItems > 0 && !shopCheckSettling;
   // ── §Landing (SPEC_auth_state_ui_gating.md D4a) — decided ONCE per load ──
   // No hash at load and the session is `ready`:
   //   list has arrived (householdReady) → unbought items ≥ 1 → Shop, else Home;
@@ -9313,7 +10622,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const WORDMARK_SHADOW = bannerHasPhoto ? "0 2px 14px rgba(0,0,0,0.85), 0 1px 3px rgba(0,0,0,0.7)" : "none";
 
   return (
-      <div className="app-root" data-op-ask={ASK_FLAG_MARKER} style={{ fontFamily: "'Georgia', serif", background: "#FAF4EC", color: "#2C1A0E" }}>
+      <div className="app-root" data-op-ask={ASK_FLAG_MARKER} data-op-one-add={ONE_ADD_FLAG_MARKER} style={{ fontFamily: "'Georgia', serif", background: "#FAF4EC", color: "#2C1A0E" }}>
       {/* ready (§5): Clerk auth resolved, and — if signed in — household/provisions
           loaded. Signed-out has nothing to load, so it's ready once auth resolves. */}
       {/* Gated on householdReady for the same reason as the landing effect — the list must have actually arrived, not merely stopped loading — so the landing tab is settled before the splash dissolves and there is no flash of Browse before Shop; the 5s failsafe still bounds it. */}
@@ -9370,16 +10679,16 @@ function ProvisionsApp({ scrollRootRef }) {
         {offlineNote && <OfflineNote />}
 
         {/* Error toast — carries a Dismiss button, so it opts into pointer events */}
-        {error && (
-          <div style={{
+        {(error || problem) && (
+          <div className="op-problem" role="alert" style={{
             background: "#2C1A0E", color: "#FAF4EC", borderRadius: "8px",
             padding: "12px 20px", display: "flex", alignItems: "center", gap: "14px",
             boxShadow: "0 4px 20px rgba(0,0,0,0.25)",
             fontFamily: "'Lato', sans-serif", fontSize: "0.82rem", maxWidth: "90vw",
             pointerEvents: "auto",
           }}>
-            <span>⚠ {error}</span>
-            <button className="op-chrome" onClick={dismissError} style={{
+            <span>⚠ {error || problem}</span>
+            <button className="op-chrome" onClick={() => { if (error) dismissError(); else setProblem(null); }} style={{
               background: "none", border: "1px solid rgba(255,255,255,0.3)", color: "#FAF4EC",
               borderRadius: "4px", padding: "3px 10px", cursor: "pointer", fontSize: "0.75rem",
             }}>Dismiss</button>
@@ -9390,7 +10699,7 @@ function ProvisionsApp({ scrollRootRef }) {
             element sharing the pill's exact anchor. Purely presentational, so it
             stays pointer-transparent. */}
         {toastMessage && (
-          <div style={{
+          <div className={`op-toast${toastMessage.tone ? ` tone-${toastMessage.tone}` : ""}`} style={{
             background: "rgba(44,26,14,0.92)", color: "#FAF4EC",
             fontFamily: "'Lato', sans-serif", fontSize: toastMessage.line ? "14px" : "0.85rem",
             // The one-line variant is a fixed 44px pill with 16px sides; the
@@ -9405,8 +10714,9 @@ function ProvisionsApp({ scrollRootRef }) {
             // A toast with an action is the one bottom-stack child that opts
             // back into pointer events; a plain one stays transparent.
             pointerEvents: toastMessage.action ? "auto" : "none",
+            ...(toastMessage.tone ? TOAST_TONE_STYLE[toastMessage.tone] : null),
           }}>
-            <span>{toastMessage.text}</span>
+            <span>{toastMessage.tone === "confirm" && <span className="op-toast-tick" aria-hidden="true">✓ </span>}{toastMessage.text}</span>
             {toastMessage.action && (
               <button
                 type="button"
@@ -9421,6 +10731,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   borderRadius: "999px", padding: "5px 12px", cursor: "pointer",
                   fontFamily: "'Lato', sans-serif", fontSize: "0.7rem", fontWeight: 900, letterSpacing: "1px", textTransform: "uppercase",
                 }}
+                className={toastMessage.tone ? "op-toast-act" : undefined}
               >{toastMessage.action.label}</button>
             )}
           </div>
@@ -9439,14 +10750,14 @@ function ProvisionsApp({ scrollRootRef }) {
             "✓ {n} items in cart · Undo all" (2026-11-14). Shop only; the item name
             is plain text, the Undo button opts into pointer events. */}
         {view === "list" && (checkUndos.folded ? (
-          <div key="check-undo-group" className="check-undo check-undo-group" role="status">
-            <span className="check-undo-text">✓ {checkUndos.entries.length} {checkUndos.entries.length === 1 ? "item" : "items"} in cart</span>
+          <div key="check-undo-group" className={`check-undo check-undo-group${ONE_ADD_ENABLED ? " tone-headsup" : ""}`} role="status">
+            <span className="check-undo-text">{ONE_ADD_ENABLED ? <><span className="check-undo-tick" aria-hidden="true">✓</span> {checkUndos.entries.length} checked</> : `✓ ${checkUndos.entries.length} ${checkUndos.entries.length === 1 ? "item" : "items"} in cart`}</span>
             <span className="check-undo-sep" aria-hidden="true">·</span>
             <button type="button" className="check-undo-btn op-chrome" onClick={undoAllChecks}>Undo all</button>
           </div>
         ) : checkUndos.entries.map((u) => (
-          <div key={u.key} className="check-undo" role="status">
-            <span className="check-undo-text">✓ {u.name} checked</span>
+          <div key={u.key} className={`check-undo${ONE_ADD_ENABLED ? " tone-headsup" : ""}`} role="status">
+            <span className="check-undo-text">{ONE_ADD_ENABLED ? <span className="check-undo-tick" aria-hidden="true">✓</span> : "✓"} {u.name} checked</span>
             <span className="check-undo-sep" aria-hidden="true">·</span>
             <button type="button" className="check-undo-btn op-chrome" onClick={() => undoCheck(u.id)}>Undo</button>
           </div>
@@ -9592,6 +10903,9 @@ function ProvisionsApp({ scrollRootRef }) {
         .hdr-action { flex: none; border: none; background: var(--op-add); color: var(--op-add-ink); border-radius: 999px; height: 44px; padding: 0 18px; cursor: pointer;
                       font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; white-space: nowrap; }
         .hdr-action:disabled { opacity: 0.6; cursor: default; }
+        /* One add: List's status line. */
+        .list-title-wrap { min-width: 0; }
+        .list-status { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; margin-top: 4px; }
         /* "add to the list →" — the subtitle's tap target at N ≥ 2. Prose-sized, underlined, espresso. 15px vertical padding gives a ≥44px
            hit box; the matching negative margins keep the line box exactly where it was. Not a bar, not teal. */
         .plan-addall { display: inline-block; vertical-align: baseline; border: none; background: none; color: #6f5a45; cursor: pointer;
@@ -9637,7 +10951,38 @@ function ProvisionsApp({ scrollRootRef }) {
                       border: 1px solid #E8D5B7; border-radius: 999px; padding: 2px 7px; }
         .board-line { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; line-height: 1.25; }
         .board-card.ready .board-line { color: #6f5a45; }
+        /* One add: the card's teal mark once its ingredients are on the list (or all in). */
+        .board-mark { display: flex; align-items: center; gap: 6px; font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #0A776D; }
+        .deck-mark { margin-top: 8px; }
+        /* Home's highlight (one add): the empty LIST card in the guide's teal "Add items" treatment; 2px border, the
+           padding 2px less, so the card keeps its size. */
+        .deck.home-list-card.hl { background: #E3F1EE; border: 2px solid #13877C; padding: 16px 18px 14px; }
+        .deck.home-list-card.hl .deck-eyebrow { color: #0A5049; }
+        .deck-primary.hl-add { border-color: #13877C; background: #13877C; color: #fff; }
+        .board-mark-tick { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #13877C; color: #fff; font-size: 12px; }
         .board-actions { display: flex; align-items: center; gap: 2px; margin-top: 3px; }
+        /* Toast tones (one add): the action and the ✓ in dark-on-light (the inline style is the dark pill's). */
+        .op-toast .op-toast-act { color: #8A5F3A !important; border-color: rgba(138,95,58,0.45) !important; }
+        .op-toast-tick { color: #0A776D; font-weight: 900; }
+        /* Validation, inline (one add): under its field, never a toast. */
+        .field-error { margin: 6px 2px 0; font-family: 'Lato', sans-serif; font-size: calc(13.5px * var(--op-text-scale)); color: #A3402A; }
+        /* One add: the mark's row carries ⋯ when there's nothing else to tap (no empty band under the mark). */
+        .board-mark-row { display: flex; align-items: center; gap: 2px; min-height: 30px; }
+        /* The quiet line: what the add skipped, "M we already have · Review" and × (until reviewed or dismissed). */
+        .onhand-note { display: flex; align-items: center; flex-wrap: wrap; gap: 0 2px; font-family: 'Lato', sans-serif; font-size: calc(13px * var(--op-text-scale)); color: #8a7a60; cursor: default; }
+        .onhand-review { border: none; background: transparent; padding: 4px 4px; min-height: 32px; color: #8A5F3A; font: 700 calc(13px * var(--op-text-scale)) 'Lato', sans-serif; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+        .onhand-dismiss { border: none; background: transparent; width: 32px; height: 32px; padding: 0 0 2px; color: #b5a58f; font: 300 1.1rem 'Lato', sans-serif; line-height: 1; cursor: pointer; }
+        .onhand-dismiss:hover, .onhand-review:hover { color: #6f5a45; }
+        .deck .onhand-note { margin-top: 4px; }
+        /* This Week's bulk card (one add): "Add ingredients to our list" · "{N} meals ready to shop for" · chevron. Deep sand = adding things. */
+        .plan-bulk { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; margin: 0 0 12px; padding: 12px 14px 12px 16px; text-align: left; cursor: pointer;
+                     background: #fff; border: 2px solid var(--op-add); border-radius: 12px; box-shadow: 0 3px 10px rgba(44,26,14,0.13); color: #2C1A0E; }
+        .plan-bulk:disabled { opacity: .6; cursor: default; }
+        .plan-bulk:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .plan-bulk-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+        .plan-bulk-title { font-family: 'Playfair Display', serif; font-size: calc(1.02rem * (1 + (var(--op-text-scale) - 1) * 0.5)); font-weight: 700; line-height: 1.2; }
+        .plan-bulk-sub { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; line-height: 1.25; }
+        .plan-bulk-chev { flex: none; color: #8A5F3A; }
         .board-actions-gap { flex: 1; }
         /* One primary per state. Add to list / See on list: espresso outline. Cooked it: teal fill — the household finished something. */
         .board-lock, .board-see, .board-cook { flex: none; border-radius: 999px; padding: 6px 12px; cursor: pointer; white-space: nowrap;
@@ -9830,6 +11175,12 @@ function ProvisionsApp({ scrollRootRef }) {
                          font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; }
         .lib-type-save:disabled { opacity: 0.5; cursor: default; }
         .lib-slot-img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s ease; }
+        /* One add (2026-12-01): every grid card's image area is the same 4:3, photo or not; "no photo yet" is the line
+           cloche, sized to the area (never a tiny icon in a tall tile, never the 🍽️ emoji). */
+        .lib-slot.op-ratio, .lib-slot.op-ratio.photo { height: auto; min-height: 0; aspect-ratio: 4 / 3; }
+        .op-nophoto { display: block; width: 36%; max-width: 96px; height: auto; max-height: 64%; }
+        .lib-thumb .op-nophoto { width: 52%; }
+        .rv-hero .op-nophoto { width: auto; height: 48%; max-width: none; max-height: none; }
         .lib-slot-img.in { opacity: 1; }
         @media (prefers-reduced-motion: reduce) { .lib-slot-img { transition: none; } }
         /* ── The recipe view (SPEC_recipe_view, 2026-10-18). A full-height SheetPanel: the scrim is the
@@ -10272,6 +11623,10 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck-title { margin: 0; font-family: 'Playfair Display', serif; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.5)); font-weight: 700; line-height: 1.15; color: #2C1A0E; overflow-wrap: anywhere; }
         .deck-status { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(14.7px * var(--op-text-scale)); line-height: 1.45; color: #6E5A4A; }
         .deck.cooked .deck-title { opacity: 0.55; }
+        /* One add: the greeting is Home's largest text (≈28); the card headings sit one step below it (24),
+           Playfair regular. */
+        .app-root[data-op-one-add$=":on"] .home-greeting { font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4)); }
+        .app-root[data-op-one-add$=":on"] .deck-title { font-weight: 400; }
         .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 16px; }
         /* Primary: espresso outline (Add to list); teal fill ONLY for Cooked it — the household finished something; deep sand (--op-add) for
            Add a meal, the same as both of Plan's add buttons. */
@@ -10329,8 +11684,8 @@ function ProvisionsApp({ scrollRootRef }) {
            partly covered and hard to hit (iPhone, the 2026-10-11 walk). Hidden, not
            lowered: a lowered Helm would still read as reachable. SAME SIGNAL as the
            stack rule above, so the two cannot disagree. Restored on close. */
-        body:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .board-menu-backdrop, .ask-editor) .helm,
-        body:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .board-menu-backdrop, .ask-editor) .helm-fade { display: none; }
+        body:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .meals-feeder.open, .board-menu-backdrop, .ask-editor) .helm,
+        body:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .meals-feeder.open, .board-menu-backdrop, .ask-editor) .helm-fade { display: none; }
         /* …under EVERY bottom sheet, not only the modal overlay (Dan 2026-10-31): the thank-you sheet's Send / Skip and
            the arrival sheet's Open it sat under the pill. The same six surfaces as the Wrap Up bar's rule below. */
         .container { max-width: 680px; margin: 0 auto; padding: 24px 16px; }
@@ -10592,6 +11947,11 @@ function ProvisionsApp({ scrollRootRef }) {
         .list-welcome-sub { font-size: calc(13px * var(--op-text-scale)); line-height: 1.45; color: #5B4A3A; }
         .list-welcome-ok { margin-top: 4px; min-height: 50px; border: none; border-radius: 999px; background: #3A281C; color: #FFFDF9; cursor: pointer;
                            font: 700 calc(16px * var(--op-text-scale)) 'Lato', sans-serif; }
+        /* One add: the landscape tip under the guide's rows, and in Home's list card beside + Add items. */
+        .list-landscape-tip { display: flex; align-items: center; gap: 8px; margin: 12px 4px 0; font: 400 calc(13px * var(--op-text-scale)) 'Lato', sans-serif; color: #5B4A3A; }
+        .tip-rotate { flex: none; color: #8A5F3A; }
+        .home-list-tip { display: inline-flex; align-items: center; gap: 6px; font: 400 calc(13px * var(--op-text-scale)) 'Lato', sans-serif; color: #5B4A3A; }
+        .home-list-card .deck-actions { flex-wrap: wrap; }
         .list-guide-foot { margin: 10px 0 0; text-align: center; font-family: 'Lato', sans-serif; font-size: calc(13px * var(--op-text-scale)); line-height: 1.5; color: #5B4A3A; }
         /* THE LIST HEADER (SPEC_one_list R2, mockup "Our List — one list, one screen" screens 2 + 4): "Our list" in
            Playfair 400 at 28 (the page-title rate k .4), the list tools on the right, then a 1.5px sand hairline
@@ -10602,6 +11962,15 @@ function ProvisionsApp({ scrollRootRef }) {
         .list-title { flex: 1 0 auto; margin: 0; white-space: nowrap; font-family: 'Playfair Display', serif; font-weight: 400;
                       font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4)); line-height: 1.15; color: #2C1A0E; }
         .list-controls { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
+        /* One add (flag on only): ONE results title for "This Week" and "Our list". Playfair regular at the page-title
+           rate (28, k .4), no rule underneath, the same 6px top on both rows, the status line 4px under the title.
+           The List row drops its sand hairline and top-aligns like Plan's, so + Add sits on the title line. */
+        .results-head { margin-top: 6px; }
+        .list-header.results-head { align-items: flex-start; border-bottom: none; padding-bottom: 0; margin-bottom: 20px; }
+        .results-title, .plan-view.results-title { margin: 0; padding: 0; border: none; cursor: default; white-space: nowrap;
+                      font-family: 'Playfair Display', serif; font-weight: 400; font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4));
+                      line-height: 1.15; color: #2C1A0E; }
+        .results-status, .plan-sub.results-status { margin-top: 4px; font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; }
         /* ── The Wrap Up bar (src/components/WrapUpBar.js; docs/mockups/mockup_shop_wrapup_bar.html) ──
            Pinned above the Helm: bottom = the Helm's 18px + its 56px + a 10px gap (+ safe area); 16px sides = the container's
            content edge. z 900 = the Helm's (they never overlap) and above .helm-fade (899). Cream, hairline border, soft shadow.
@@ -10614,7 +11983,7 @@ function ProvisionsApp({ scrollRootRef }) {
         /* While ANY sheet or modal is open the bar hides and returns on close (Dan 2026-10-30: at z 900 it
            floated over every sheet and partly covered the arrival form's Not for us / Add to our meals).
            Keyed off the document like the Helm rule above: every surface that owns a scrim or overlay. */
-        body:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .board-menu-backdrop, .ask-editor) .wrapbar { display: none; }
+        body:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .meals-feeder.open, .board-menu-backdrop, .ask-editor) .wrapbar { display: none; }
         .wrapbar:disabled { cursor: default; opacity: 0.7; }
         /* No hard edge on the fill: its 2px right border was the line through the "W" of
            the label at XXL (pass 2, Shop). The soft tint alone marks progress. */
@@ -10669,6 +12038,29 @@ function ProvisionsApp({ scrollRootRef }) {
         @keyframes opRowIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
         @keyframes opRowInDown { from { opacity: 0; transform: translateY(6px); } to { opacity: 0.55; transform: none; } }
         .shop-row-in { animation: opRowIn .22s ease; }
+        /* The arrival glow (one add): soft teal, held a beat, faded over ~1.2 s. A list row tints its own ground; a
+           This Week card keeps its drop shadow under the tint. */
+        @keyframes opArrive { 0%, 30% { background-color: #DDF0EC; box-shadow: inset 3px 0 0 #13877C; } 100% { background-color: transparent; box-shadow: inset 3px 0 0 transparent; } }
+        @keyframes opArriveCard { 0%, 30% { box-shadow: 0 3px 10px rgba(44,26,14,0.13), inset 0 0 0 999px rgba(19,135,124,0.14), inset 3px 0 0 #13877C; }
+                                  100% { box-shadow: 0 3px 10px rgba(44,26,14,0.13), inset 0 0 0 999px rgba(19,135,124,0), inset 3px 0 0 transparent; } }
+        .list-item.op-arrive { animation: opArrive 1.2s ease-out both; border-radius: 8px; }
+        /* Changes by others (one add): "Added by {name}" + "New" on an arriving row (live, or added since this phone
+           last showed the List); a removed row's ghost, struck through, fading over 3 s (live only); the checker's name
+           in the In cart tray. */
+        .op-new { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #DDF0EC; color: #0A5049; font: 900 calc(11px * var(--op-text-scale)) 'Lato', sans-serif; letter-spacing: 0.4px; text-transform: uppercase; vertical-align: 1px; }
+        .op-by { margin-left: 8px; font: 700 calc(12.5px * var(--op-text-scale)) 'Lato', sans-serif; color: #0A776D; }
+        @keyframes opGhost { 0% { opacity: 1; } 100% { opacity: 0; } }
+        .list-item.op-ghost { display: flex; align-items: center; gap: 10px; animation: opGhost 3s ease-in both; pointer-events: none; }
+        .op-ghost-name { flex: 1; min-width: 0; font-family: 'Lato', sans-serif; font-size: calc(16px * var(--op-text-scale)); color: #8a7a60; text-decoration: line-through; }
+        .op-ghost-by { font: italic calc(13px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60; }
+        /* The arrival line (090): other people's removals since this phone last showed the List; one line, dismissible. */
+        .op-since { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 12px; padding: 8px 6px 8px 12px; border-radius: 10px; background: #F1E7D8; border: 1px solid #E3D2B5; }
+        .op-since-line { flex: 1; min-width: 0; padding: 4px 0; font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #2C1A0E; }
+        .op-since-see { border: none; background: transparent; padding: 0 2px; font: inherit; color: #0A776D; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+        .op-since-x { flex: none; width: 32px; height: 32px; border: none; background: transparent; color: #8a7a60; font: 300 1.15rem 'Lato', sans-serif; cursor: pointer; }
+        .op-since-details { flex-basis: 100%; margin: 0; padding: 0 0 2px 16px; font: calc(13.5px * var(--op-text-scale)) 'Lato', sans-serif; color: #5c4a36; }
+        .tray-by { flex: none; font: 700 calc(12.5px * var(--op-text-scale)) 'Lato', sans-serif; color: #0A776D; white-space: nowrap; }
+        .board-card.op-arrive { animation: opArriveCard 1.2s ease-out both; }
         .tray-body .shop-row-in { animation-name: opRowInDown; }
         @media (prefers-reduced-motion: reduce) { .shop-row-in { animation: none; } }
         /* Check motion — presentation only, the write is on the tap.
@@ -10736,6 +12128,11 @@ function ProvisionsApp({ scrollRootRef }) {
         .check-undo { background: rgba(44,26,14,0.92); color: #FAF4EC; font-family: 'Lato', sans-serif; font-size: 14px; height: 44px; padding: 0 6px 0 18px; border-radius: 999px; box-shadow: 0 4px 20px rgba(0,0,0,0.35); max-width: 90vw; display: flex; align-items: center; gap: 10px; animation: fadeIn 0.18s ease; pointer-events: auto; }
         .check-undo-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .check-undo-sep { opacity: 0.6; }
+        /* One add: the check-off toast in the Heads-up tone (sand, a teal ✓, dark text, the brown action). */
+        .check-undo.tone-headsup { background: #F1E7D8; color: #2C1A0E; border: 1px solid #C9A97A; box-shadow: 0 4px 16px rgba(44,26,14,0.18); }
+        .check-undo.tone-headsup .check-undo-tick { color: #0A776D; font-weight: 900; }
+        .check-undo.tone-headsup .check-undo-btn { color: #8A5F3A; }
+        .check-undo-spacer { height: 60px; }
         .check-undo-btn { flex: none; align-self: stretch; min-width: 64px; background: none; border: none; color: #FAF4EC; padding: 0 12px; cursor: pointer; font-family: 'Lato', sans-serif; font-size: 12px; font-weight: 900; letter-spacing: 1.4px; text-transform: uppercase; border-radius: 999px; }
         .tray-body .list-item.unchecking .checkbox.checked { background: transparent; border-color: #c8b89a; }
         .tray-body .list-item.unchecking .checkmark { opacity: 0; transition: opacity .12s ease; }
@@ -10775,6 +12172,113 @@ function ProvisionsApp({ scrollRootRef }) {
         .pick-create .pick-name { color: #8A5F3A; }
         .pick-create .pick-name b { color: #2C1A0E; }
         .item-picker .ask-search-list { padding-bottom: 96px; }
+        /* ONE ADD — the feeder (SPEC_results_feeder_standard R2): aisle headers with + New item, the grid layout
+           (two columns of the same rows as cards), the tools beside the field. */
+        .pick-aisle { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 16px 0 4px; }
+        .pick-aisle-name { font-family: 'Playfair Display', serif; font-weight: 700; font-size: calc(17px * (1 + (var(--op-text-scale) - 1) * 0.5)); color: #2C1A0E; }
+        .pick-aisle-new { flex: none; border: none; background: none; padding: 10px 0; cursor: pointer; font: 700 calc(13px * var(--op-text-scale)) 'Lato', sans-serif; color: #8A5F3A; }
+        /* The link's long form, measured off screen: AisleHead falls back to "+ New item" when it won't fit beside the name. */
+        .pick-aisle { position: relative; }
+        .pick-aisle-measure { position: absolute; visibility: hidden; pointer-events: none; white-space: nowrap; left: 0; top: 0; }
+        .pick-aisle-new { white-space: nowrap; }
+        /* The search create (one add): one line after the matches — the teal "+ Add “…”", and at its right end the
+           guessed aisle as a small collapsed pill (tap: the aisles in a small sheet). */
+        .pick-addcard { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; border-top: 1px solid #EADFCF; }
+        .pick-addcard:first-child { border-top: none; }
+        .pick-addcard .pick-add-new { flex: 1 1 auto; min-width: 0; border-bottom: none; }
+        .pick-add-new .pick-name { color: #0A776D; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pick-add-new .pick-name b { font-weight: 700; color: #0A776D; }
+        .pick-add-new .pick-mark.on { font-size: 22px; }
+        .pick-aisle-pill { flex: none; display: inline-flex; align-items: center; max-width: 42%; min-height: 32px; padding: 4px 10px 4px 12px;
+          border: 1.5px solid #D8C8B0; border-radius: 999px; background: #fff; cursor: pointer;
+          font: 700 calc(13px * var(--op-text-scale)) 'Lato', sans-serif; color: #5A3E26; }
+        .pick-aisle-pill-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pick-aisle-caret { margin-left: 6px; font-size: 0.7em; opacity: 0.8; }
+        .pick-aisle-sheet-back { position: absolute; inset: 0; z-index: 2; display: flex; align-items: flex-end; background: rgba(44,26,14,0.28); }
+        .pick-aisle-sheet { width: 100%; max-height: 55%; display: flex; flex-direction: column; background: #FAF4EC; border-radius: 18px 18px 0 0;
+          box-shadow: 0 -6px 24px rgba(44,26,14,0.18); padding: 14px 16px 10px; }
+        .pick-aisle-sheet-head { font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60; margin: 0 0 6px;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pick-aisle-sheet-list { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+        .pick-aisle-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 4px; border: none;
+          border-bottom: 1px solid #EADFCF; background: none; cursor: pointer; text-align: left;
+          font: 400 calc(15px * var(--op-text-scale)) 'Lato', sans-serif; color: #2C1A0E; }
+        .pick-aisle-opt:last-child { border-bottom: none; }
+        .pick-aisle-opt-label { flex: 1 1 auto; }
+        .pick-aisle-opt.on { font-weight: 700; }
+        .pick-aisle-opt-tick { color: #0A776D; font-weight: 700; }
+        .pick-empty { padding: 24px 4px; font: italic 400 calc(15px * var(--op-text-scale)) 'Playfair Display', serif; color: #8a7a60; }
+        .pick-empty-note .pick-empty { margin: 0; padding: 24px 4px 6px; }
+        .pick-empty-link { border: none; background: none; padding: 10px 4px; cursor: pointer; font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif;
+          color: #8A5F3A; text-decoration: underline; text-underline-offset: 3px; }
+        .pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 4px; }
+        .pick-grid .pick-row { min-height: 72px; padding: 10px 10px 10px 12px; border: 1.5px solid #EADFCF; border-radius: 14px; background: #fff; align-items: flex-start; }
+        .pick-grid .pick-row.on { border-color: #13877C; }
+        .pick-tool { flex: none; width: 46px; height: 46px; border-radius: 14px; border: 1.5px solid #d8bf94; background: #fff; color: #6f5a45; display: grid; place-items: center; cursor: pointer; }
+        .pick-tool.on { background: #3A281C; border-color: #3A281C; color: #FFFDF9; }
+        .item-picker.feeder .item-search-field input { min-width: 0; }
+        /* The rail inside the feeder (R3): Browse's pills, edge to edge under the field; the staples hint under it. */
+        .feeder-rail { flex: none; margin: 4px 0 6px; padding: 0 16px; }
+        .feeder-hint { flex: none; margin: 0 16px 8px; padding: 10px 12px; border-radius: 12px; background: rgba(201,169,122,0.18);
+                       font: 400 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #6f5a45; }
+        .item-picker.feeder .pick-row { background: #FAF4EC; }
+        .item-picker.feeder .pick-grid .pick-row { background: #fff; }
+        .pick-star { color: #B8862F; }
+        /* R5 — the feeder's row: the hit area (name + the circle +), then, once on the list, the stepper and the ✓. */
+        .pick-frow { cursor: default; }
+        .pick-hit { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; align-self: stretch; padding: 0; border: none; background: none;
+                    text-align: left; font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .pick-frow.on .pick-hit { cursor: default; }
+        .pick-step { flex: none; display: inline-flex; align-items: center; gap: 2px; border: 1.5px solid #E8D5B7; border-radius: 999px; padding: 2px; background: #fff; }
+        .pick-step-btn { width: 32px; height: 32px; border: none; border-radius: 50%; background: none; color: #6f5a45; font: 700 18px 'Lato', sans-serif; cursor: pointer; }
+        .pick-qty { min-width: 18px; text-align: center; font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #2C1A0E; }
+        .pick-grid .pick-frow { flex-wrap: wrap; row-gap: 8px; }
+        .pick-grid .pick-frow .pick-hit { flex-basis: 100%; }
+        .pick-grid .pick-frow.on .pick-step { margin-left: auto; }
+        .pick-frow.on .pick-sub { color: #0A776D; font-weight: 700; }
+        /* R5 on meal cards (matching the List feeder's row): the teal subtitle under the name ("This week", readiness
+           after it in quiet ink), the teal ✓ alone on the right, and the outlined circle + before it's on. */
+        .lib-onsub { display: block; margin-top: 2px; font: 700 calc(12px * var(--op-text-scale)) 'Lato', sans-serif; color: #0A776D; }
+        .lib-onsub-ready { font-weight: 400; color: #8a7a60; }
+        .lib-gtitle { display: block; min-width: 0; }
+        .lib-gtitle .lib-onsub { padding: 0 12px; }
+        .lib-plan.on { background: #13877C; border-color: #13877C; color: #fff; display: inline-grid; place-items: center; }
+        .lib.oneadd .lib-plan, .lib.oneadd .lib-row .lib-plan { width: 36px; height: 36px; display: inline-grid; place-items: center; }
+        .lib.oneadd .lib-plan:not(.on) { background: none; border: 1.5px solid #C9A26A; color: #9A7350; }
+        .lib.oneadd .lib-plan.on { border: 1.5px solid #13877C; }
+        .lib.oneadd .lib-plan svg { width: 16px; height: 16px; }
+        /* THE MEALS FEEDER on the List feeder's layer (ItemSearchView, .meals-feeder): the rail and any active filter
+           chips sit in the fixed top under the field, edge to edge like the List rail; only the cards scroll. */
+        .meals-feeder .item-search-field input { min-width: 0; }
+        .meals-feeder .meals-rail .lib-rail { margin: 0; }
+        /* One add, desktop: the Meals rail gets the List rail's scroll track (the library's rail hides it), and a
+           drag across either feeder rail never selects chip text; snap waits while a drag or wheel runs. The feeders
+           are portaled to <body> (outside .app-root) and exist only with the flag on, so these need no flag scope. */
+        .meals-feeder .meals-rail .lib-rail .cat-rail { scrollbar-width: auto; }
+        .meals-feeder .meals-rail .lib-rail .cat-rail::-webkit-scrollbar { display: block; height: 4px; }
+        .feeder-rail .cat-rail { user-select: none; -webkit-user-select: none; }
+        .feeder-rail .cat-rail.rail-dragging { scroll-snap-type: none; cursor: grabbing; }
+        .meals-feeder .meals-rail .lib-active { margin: 0 0 8px; }
+        .meals-feeder .meals-rail .lib-hint { margin: 2px 0 4px; }
+        .meals-feeder .ask-search-list { padding-top: 8px; padding-bottom: 96px; }
+        /* "✨ Ask the Galley" above the sections (a dashed full-width card), the A–Z top link, the sections, and the
+           search's no-match create row. */
+        .meals-feeder .meal-create { margin: 8px 0 12px; border-top: 1px solid #EADFCF; }
+        .meals-feeder .lib.oneadd > .meal-create:first-child { border-top: none; }
+        .meals-feeder .meal-create .pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .meals-feeder .meal-az-top { display: flex; justify-content: flex-end; margin: 0 0 2px; }
+        .meals-feeder .meal-section .pick-aisle { margin-top: 12px; }
+        .meals-feeder .meal-section .pick-letter { margin-top: 14px; }
+        .meals-feeder .meal-section .lib-grid, .meals-feeder .meal-section .lib-list { margin-top: 6px; }
+        .meals-feeder .lib-newrow { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 4px; margin-bottom: 8px;
+          border: 1.5px dashed #C9A26A; border-radius: 12px; background: transparent; cursor: pointer; font: 700 calc(15px * var(--op-text-scale)) 'Lato', sans-serif; color: #8A5F3A; }
+        .meals-feeder .lib-newrow.galley .lib-new-plus { font-size: 18px; }
+        .meals-feeder .lib-new-text { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+        .meals-feeder .lib-new-s { font: 400 calc(13px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60; }
+        .meals-feeder .lib-newrow .lib-new-plus { width: 36px; height: 36px; margin-left: 12px; border-radius: 50%; border: 1.5px solid #C9A26A; display: grid; place-items: center;
+          font: 400 22px/1 'Lato', sans-serif; color: #9A7350; }
+        .cat-pill.occ { padding: 9px 16px; flex: none; }
+        .cat-pill.txt { padding: 9px 16px; }   /* one add: the feeder rail's text-only category chips */
         .pick-toast { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px;
                       padding: 14px 16px; border-radius: 14px; background: #2C1A0E; color: #FBF4EC; font: 400 calc(14px * var(--op-text-scale)) 'Lato', sans-serif;
                       box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
@@ -11324,7 +12828,7 @@ function ProvisionsApp({ scrollRootRef }) {
                             switchHousehold(newId);
                             setShowHouseholdModal(false);
                             setCreating(false); setNewHouseholdName("");
-                            showToast(`"${n}" created`);
+                            if (!ONE_ADD_ENABLED) showToast(`"${n}" created`);   // one add: the header names it
                           }
                         } finally {
                           setCreatingInFlight(false);            // clear on every exit path
@@ -11451,7 +12955,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     meta 14, both k 1 so the title stays above its sub-line at every step. */}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(15), fontWeight: 900, color: "#FAF4EC" }}>
-                    {invitePreparing ? "Preparing…" : "Invite aboard"}
+                    {invitePreparing ? "Preparing…" : shareCopied === "invite" ? "Copied ✓" : "Invite aboard"}
                   </div>
                   {/* Light-on-espresso: the sand stays — #8A5F3A on #2C1A0E would be ~2.6:1 (gold copy sweep, 2026-10-06). */}
                   <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#C9A97A", marginTop: "1px" }}>
@@ -11489,7 +12993,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(15), fontWeight: 700, color: "#2C1A0E" }}>
-                      Share the app
+                      {shareCopied === "app" ? "Copied ✓" : "Share the app"}
                     </div>
                     <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#8A5F3A", marginTop: "1px" }}>
                       Recommend the app — not this place
@@ -11912,10 +13416,12 @@ function ProvisionsApp({ scrollRootRef }) {
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A", margin: "18px 0 8px" }}>Place name</div>
               <input
                 value={edName}
-                onChange={(e) => setEdName(e.target.value)}
+                onChange={(e) => { setEdName(e.target.value); setEdNameErr(false); }}
+                aria-invalid={edNameErr || undefined}
                 style={{ width: "100%", background: "#FBF7F0", border: "1px solid rgba(44,26,14,0.10)", borderRadius: "12px", padding: "13px 14px", fontFamily: "'Lato', sans-serif", fontSize: "0.95rem", color: "#2C1A0E", boxSizing: "border-box" }}
               />
 
+              {edNameErr && <div className="field-error" role="alert">Place needs a name.</div>}
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.72rem", color: "#9a8a78", lineHeight: 1.5, margin: "12px 2px 0" }}>
                 Anyone in the place can change the photo, the name, and the wordmark.
               </div>
@@ -12046,7 +13552,7 @@ function ProvisionsApp({ scrollRootRef }) {
               boardMeals, boardCards, placements, rows: mealRowCounts, mealById, cookedIds: afterglowIds,
               busyMealId: busyMealId || addingMealId, switching: deckSwitching,
               holdNight: MEALS_ENABLED && isSignedIn,
-              onAdd: () => { setPlanScreen("library"); goToDoor("plan"); },
+              onAdd: () => { if (ONE_ADD_ENABLED) { goToDoor("plan"); openMealsFeeder(); } else { setPlanScreen("library"); goToDoor("plan"); } },
               // The recipe view over Home (SPEC_recipe_view D1/D2): a sheet, no route change —
               // closing it lands back here. openRecipe ignores a held night itself.
               onView: (m) => openRecipe(m, "make"),
@@ -12058,7 +13564,15 @@ function ProvisionsApp({ scrollRootRef }) {
               onOut: () => setNoShopSheet({ kind: "out", name: "", fromMealIds: [] }),
               onOther: () => setNoShopSheet({ kind: "other", name: "", fromMealIds: [] }),
               afterglow: boardAfterglow,   // the same "How was it?" + "Add a meal photo" as the board (no thumbnail on Home)
+              ...(ONE_ADD_ENABLED ? { onEdit: (m) => setMealSheet({ mode: "edit", meal: m }), onHand: onHandNotes } : {}),
             }}
+            // One add: the list's card near the top. + Add items opens the List feeder inside the tap (its keyboard
+            // rule), on List, so Done lands on Our list.
+            listCard={ONE_ADD_ENABLED ? {
+              total: totalItems, open: totalItems - checkedCount, checked: checkedCount, tipEligible,
+              onAdd: () => { goToDoor("list"); openPicker("home"); },
+              onOpen: () => goToDoor("list"),
+            } : null}
             list={{
               openCount: totalItems - checkedCount,
               checkedCount,
@@ -12097,8 +13611,8 @@ function ProvisionsApp({ scrollRootRef }) {
               className={`board${showDragHint ? " with-hint" : ""}`}
               subtitle={boardReady && !showWelcome ? (
                 <>
-                  {boardSubtitle.head}{boardSubtitle.tail}
-                  {boardSubtitle.link > 0 && (isSignedIn ? (
+                  {boardSubtitle.head}{ONE_ADD_ENABLED && boardSubtitle.link > 0 ? "" : boardSubtitle.tail}
+                  {boardSubtitle.link > 0 && !ONE_ADD_ENABLED && (isSignedIn ? (
                     <button type="button" className="plan-addall" disabled={lockingAll} onClick={handleLockInAll}>
                       {lockingAll ? "adding…" : "add to the list →"}
                     </button>
@@ -12106,11 +13620,11 @@ function ProvisionsApp({ scrollRootRef }) {
                 </>
               ) : null}
               action={boardReady && !showWelcome ? (
-                <HeaderAction verb="add" label="Add a meal to this week" onClick={() => setPlanScreen("library")} />
+                <HeaderAction verb="add" label="Add a meal to this week" onClick={openMealsAdd} />
               ) : null}
             />
             {!boardReady ? null : showWelcome ? (
-              <PlanWelcome firstMeal={!everCooked} onAdd={() => setPlanScreen("library")}>
+              <PlanWelcome firstMeal={!everCooked} onAdd={openMealsAdd}>
                 {MEALS_ENABLED && isSignedIn && (
                   <HoldANightButtons
                     label="OR HOLD A NIGHT"
@@ -12122,6 +13636,17 @@ function ProvisionsApp({ scrollRootRef }) {
               </PlanWelcome>
             ) : (
               <>
+                {/* ONE ADD — the bulk card: 2+ meals on This Week with ingredients not on the list. One tap adds all of
+                    them (on-hand skipped, the toast says so); with nothing left waiting it's gone. */}
+                {ONE_ADD_ENABLED && isSignedIn && boardStats.stillToAdd.length >= BULK_ADD_MIN && (
+                  <button type="button" className="plan-bulk" disabled={lockingAll} onClick={handleLockInAll}>
+                    <span className="plan-bulk-text">
+                      <span className="plan-bulk-title">{BULK_ADD_TITLE}</span>
+                      <span className="plan-bulk-sub">{lockingAll ? "Adding…" : bulkAddSub(boardStats.stillToAdd.length)}</span>
+                    </span>
+                    <svg className="plan-bulk-chev" viewBox="0 0 10 16" width="10" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m2 2 6 6-6 6" /></svg>
+                  </button>
+                )}
                 {boardBanner === "stocked" ? (
                   <div className="plan-banner stocked" role="status">
                     <span className="plan-banner-check" aria-hidden="true">✓</span>
@@ -12152,7 +13677,11 @@ function ProvisionsApp({ scrollRootRef }) {
                   onCooked={handleCookedMeal}
                   onLockIn={handleAddMealToList}
                   onSeeList={() => goToDoor("list")}
-                  onReorder={reorderBoard}
+                  onReorder={reorderBoardOA}
+                  onReview={ONE_ADD_ENABLED ? openIngredientReview : null}
+                  onEditMeal={ONE_ADD_ENABLED ? (m) => setMealSheet({ mode: "edit", meal: m }) : null}
+                  onHand={onHandNotes}
+                  arriveIds={ONE_ADD_ENABLED ? arrive.ids : null}
                   busyMealId={busyMealId || addingMealId}
                   afterglow={boardAfterglow}
                 />
@@ -12537,7 +14066,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 store is set, or re-opened from the eyebrow. Eyebrow renders only
                 while a session is open AND has a store: the session is a
                 sentence, not a widget. */}
-            {storePromptVisible && (
+            {storePromptVisible && !shopAllDone && (
               <StorePrompt chips={storeChips} onPick={handleStorePick} onSkip={handleStoreSkip} busy={storeSaving} />
             )}
             {/* Rendered for the null store too ("Set store") — Skip must leave a
@@ -12559,12 +14088,12 @@ function ProvisionsApp({ scrollRootRef }) {
                 {/* Empty form of the header row: "Our list" alone (mockup screen 1) — the guide's Add items is
                     the add, so no "+ Add", no lens, no Wrap up. Still the compact sentinel (ref), though the
                     page is too short to scroll. */}
-                <div className="list-header empty" ref={controlRowRef}>
-                  <h2 className="list-title">Our list</h2>
+                <div className={`list-header empty${ONE_ADD_ENABLED ? " results-head" : ""}`} ref={controlRowRef}>
+                  <h2 className={`list-title${ONE_ADD_ENABLED ? " results-title" : ""}`}>Our list</h2>
                 </div>
                 {/* THE GUIDE (R10): the empty list's three ways in. It goes with the first item and returns
                     whenever the list is empty again. */}
-                <ListGuide hasStaples={hasStaples} onAdd={guideAdd} onBrowse={guideBrowse} onPlan={guidePlan} />
+                <ListGuide hasStaples={hasStaples} onAdd={guideAdd} onBrowse={guideBrowse} onPlan={guidePlan} {...(ONE_ADD_ENABLED ? { tip: <ListLandscapeTip eligible={tipEligible} /> } : {})} />
               </>
             ) : (
               <>
@@ -12574,14 +14103,32 @@ function ProvisionsApp({ scrollRootRef }) {
                     scrolls away with the list and hands off to the Helm's compact + (D9′, controlRowRef).
                     The header holds LIST TOOLS only (2026-10-05): Wrap up is the WrapUpBar above the Helm —
                     one Wrap Up control per state, the All done card's teal button at 100%. */}
-                <div className="list-header" ref={controlRowRef}>
-                  <h2 className="list-title">Our list</h2>
+                <div className={`list-header${ONE_ADD_ENABLED ? " results-head" : ""}`} ref={controlRowRef}>
+                  {ONE_ADD_ENABLED ? (
+                    /* One add (R1): the results title gets a status line under it. Counts only (draft copy, flagged). */
+                    <div className="list-title-wrap">
+                      <h2 className="list-title results-title">Our list</h2>
+                      <div className="list-status results-status">{listStatusLine({ open: totalItems - checkedCount, cart: checkedCount, aisles: shopAisles.length })}</div>
+                    </div>
+                  ) : (
+                    <h2 className="list-title">Our list</h2>
+                  )}
                   <div className="list-controls">
                     <ShopLensSegment lens={shopLens} onChange={setShopLens} />
                     <HeaderAction verb="add" label="Add something" onClick={() => openPicker("list_add")} />
                   </div>
                 </div>
-                {checkedCount === totalItems && totalItems > 0 && !shopCheckSettling && (() => {
+                {ONE_ADD_ENABLED && removedNoteText && (
+                  <div className="op-since" role="status">
+                    <span className="op-since-line op-name">
+                      {removedNoteText.line}
+                      {removedNoteText.see && <> · <button type="button" className="op-since-see" aria-expanded={!!removedNote.open} onClick={() => setRemovedNote((x) => x && { ...x, open: !x.open })}>see</button></>}
+                    </span>
+                    <button type="button" className="op-since-x" aria-label="Dismiss" onClick={() => setRemovedNote(null)}>×</button>
+                    {removedNote.open && <ul className="op-since-details op-name">{removedNoteText.details.map((d) => <li key={d}>{d}</li>)}</ul>}
+                  </div>
+                )}
+                {shopAllDone && (() => {
                   /* All done (mockup_shop_all_done.html) — the one earned moment on
                      Shop; typography does the celebrating. States 1 and 2 built:
                      minutes = now − session.started_at (rounded), omitted with no
@@ -12625,14 +14172,15 @@ function ProvisionsApp({ scrollRootRef }) {
                       <div className="list-cat-title">{cat.category}</div>
                       {cat.items.map((item) => (
                         <SwipeToRemove key={item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
-                          <div className={`list-item shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}`}>
+                          <div className={`list-item shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}${arrive.ids.has(item.catalogItemId) ? " op-arrive" : ""}`}>
                             <ShopCheckbox checked={!!checked[item.listItemId]} unsynced={!checked[item.listItemId] && unsynced(item.listItemId)} name={item.name} onToggle={() => handleShopToggle(item)} />
                             <div style={{ flex: 1 }}>
                               <div className="li-name">
                                 {item.name}
                                 {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
+                                {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
                               </div>
-                              {provenanceLines(item)}
+                              {provenanceLines(item, othersFx.arrivals[item.catalogItemId] && (item.contributors || []).length ? <span className="op-new">New</span> : null)}
                             </div>
                             {item.qty > 1 && (
                               <span className="li-qty">×{item.qty}</span>
@@ -12646,18 +14194,21 @@ function ProvisionsApp({ scrollRootRef }) {
                           </div>
                         </SwipeToRemove>
                       ))}
+                      {ghostRows.filter((g) => g.category === cat.rawCategory).map(ghostRow)}
                     </div>
                   ))
                 ) : (
                   /* ── A–Z — a different mode: one flat alphabetical list, no provenance, no per-row prices. ── */
+                  /* (one add: a ghost whose aisle is gone, in Aisles, is drawn below the aisles) */
                   <div>
                     {shopFlatItems.map((item) => (
                       <SwipeToRemove key={item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
-                        <div className={`list-item az shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}`}>
+                        <div className={`list-item az shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}${arrive.ids.has(item.catalogItemId) ? " op-arrive" : ""}`}>
                           <ShopCheckbox checked={!!checked[item.listItemId]} unsynced={!checked[item.listItemId] && unsynced(item.listItemId)} name={item.name} onToggle={() => handleShopToggle(item)} />
                           <div className="li-name">
                             {item.name}
                             {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
+                            {othersFx.arrivals[item.catalogItemId] && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
                           </div>
                           {item.qty > 1 && (
                             <span className="li-qty">×{item.qty}</span>
@@ -12665,8 +14216,10 @@ function ProvisionsApp({ scrollRootRef }) {
                         </div>
                       </SwipeToRemove>
                     ))}
+                    {ghostRows.map(ghostRow)}
                   </div>
                 )}
+                {shopLens === "aisles" && ghostRows.filter((g) => !shopAisles.some((c) => c.rawCategory === g.category)).map(ghostRow)}
                 <InCartTray
                   items={trayItems}
                   count={trayCount}
@@ -12677,6 +14230,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   isUnsynced={unsynced}
                   initialFor={initialFor}
                   pickPool={pickPool}
+                  nameFor={ONE_ADD_ENABLED ? checkerNameFor : null}
                 />
                 {showPrices && (
                 <div className={`list-total ${overBudget ? "over" : ""}`}>
@@ -12701,6 +14255,9 @@ function ProvisionsApp({ scrollRootRef }) {
                     spacer keeps the last rows above it; both go with the list. */}
                 {/* R4: the spacer follows the bar's own rule — none at 0 checked, none at 100%. */}
                 {checkedCount > 0 && checkedCount < totalItems && <div className="wrapbar-spacer" aria-hidden="true" />}
+                {/* One add: while the check-off toast shows, the List keeps room for it at its end (the last rows and the
+                    In cart tray can always scroll clear of it). */}
+                {ONE_ADD_ENABLED && checkUndos.entries.length > 0 && <div className="check-undo-spacer" aria-hidden="true" />}
                 <WrapUpBar checked={checkedCount} total={totalItems} onWrapUp={openWrapUp} busy={wrappingUp} />
               </>
             )}
@@ -12775,7 +14332,7 @@ function ProvisionsApp({ scrollRootRef }) {
         <OnHandPrompt
           prompt={onHandPrompt}
           onChoose={(catalogItemId, key) => setOnHandPrompt((prev) => prev && ({ ...prev, choices: { ...prev.choices, [catalogItemId]: key } }))}
-          onCancel={() => setOnHandPrompt(null)}
+          onCancel={() => { if (onHandPrompt.review) markOnHandSeen(onHandPrompt.mealIds || [onHandPrompt.mealId]); setOnHandPrompt(null); }}
           onConfirm={confirmOnHandPrompt}
         />
       )}
@@ -12798,6 +14355,9 @@ function ProvisionsApp({ scrollRootRef }) {
           onRequestImport={requestRecipeImport}
           isSignedIn={isSignedIn}
           gift={mealSheet.mode === "create" ? mealSheet.gift || null : null}
+          initialName={mealSheet.mode === "create" ? mealSheet.name || "" : ""}
+          openAtGalley={mealSheet.mode === "create" && !!mealSheet.galley}
+          initialOccasion={mealSheet.mode === "create" ? mealSheet.occasion || [] : []}
         />
       )}
 
@@ -12809,7 +14369,7 @@ function ProvisionsApp({ scrollRootRef }) {
       )}
       {thankYou && !mealSheet && (
         <ThankYouSheet ask={thankYou.ask}
-          onSend={() => { const t = thankYou; setThankYou(null); handleShareGift({ title: t.title, text: t.text }); }}
+          onSend={() => { const t = thankYou; setThankYou(null); handleShareGift({ title: t.title, text: t.text }, { toast: true }); }}
           onSkip={() => setThankYou(null)} />
       )}
 
@@ -12953,17 +14513,23 @@ function ProvisionsApp({ scrollRootRef }) {
           scroller, and the page behind it is locked (useScrollLock). */}
       {browseFilterOpen && (
         <div className="modal-overlay" onClick={closeOrganize} style={{ zIndex: 1000, paddingTop: "calc(20px + var(--op-inset-top, 0px))", overflowY: "hidden" }}>
-          <div className="modal op-anchor-top" role="dialog" aria-modal="true" aria-label="View and organize" onClick={(e) => e.stopPropagation()}
+          <div className="modal op-anchor-top" role="dialog" aria-modal="true" aria-label="View and organize" {...(ONE_ADD_ENABLED ? { "aria-label": "View and filter" } : {})} onClick={(e) => e.stopPropagation()}
             style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))", overflowY: "auto" }}>
             <SheetClose onClose={closeOrganize} />
-            <h2>View &amp; organize</h2>
+            {/* ONE ADD (R4): the feeder's ONE sheet, "View & filter" — Organize (By category / A–Z; list / grid is
+                the toolbar's toggle, not here) → Filter (Staples, aisles) → Manage (your categories, your asks,
+                + New item) → Clear / Show N items. Changes apply as they are made (as View & organize's always
+                have); Show closes. Flag off: View & organize as it was. */}
+            {ONE_ADD_ENABLED ? <h2>View &amp; filter</h2> : <h2>View &amp; organize</h2>}
             <div className="modal-field" style={{ marginTop: "18px" }}>
-              <span className="modal-label" id="browse-view">Organize items</span>
+              {ONE_ADD_ENABLED
+                ? <span className="lib-sheet-lbl" id="browse-view" style={{ display: "block", marginTop: 0 }}>Organize</span>
+                : <span className="modal-label" id="browse-view">Organize items</span>}
               {/* The same radio cards as the shelf sheet's "How it looks" (name + a line under it). */}
               <div role="radiogroup" aria-labelledby="browse-view" style={{ display: "flex", gap: "8px" }}>
                 {[
                   { key: "category", name: "By category", sub: "Produce, dairy, pantry, and more" },
-                  { key: "alpha", name: "Alphabetically", sub: "All items from A to Z" },
+                  { key: "alpha", name: ONE_ADD_ENABLED ? "A–Z" : "Alphabetically", sub: "All items from A to Z" },
                 ].map((o) => (
                   <button key={o.key} type="button" role="radio" aria-checked={browseOrganize === o.key}
                     className={`cat-pill${browseOrganize === o.key ? " on" : ""}`}
@@ -12974,8 +14540,9 @@ function ProvisionsApp({ scrollRootRef }) {
                   </button>
                 ))}
               </div>
-              {/* The Library filter sheet's switch (.lib-sw). By category only: Alphabetically has no rail. */}
-              {browseOrganize === "category" && (
+              {/* The Library filter sheet's switch (.lib-sw). By category only: Alphabetically has no rail.
+                  One add: the feeder's rail always shows (it carries Staples and Ask), so no switch. */}
+              {!ONE_ADD_ENABLED && browseOrganize === "category" && (
                 <button type="button" role="switch" aria-checked={browsePhase === 0} className="lib-sw" style={{ marginTop: "10px", borderBottom: "none" }}
                   onClick={() => chooseShortcuts(browsePhase !== 0)}>
                   <span><span className="lib-sw-l">Show category shortcuts</span><span className="lib-sw-d">Quickly jump to staples, produce, and more</span></span>
@@ -12983,6 +14550,31 @@ function ProvisionsApp({ scrollRootRef }) {
                 </button>
               )}
             </div>
+            {ONE_ADD_ENABLED && (
+              <div className="modal-field" style={{ borderTop: "1px solid #e8ddd0", marginTop: "20px", paddingTop: "16px" }}>
+                <span className="lib-sheet-lbl" style={{ marginTop: 0 }}>Filter</span>
+                <button type="button" role="switch" aria-checked={stapleFilter} className="lib-sw" style={{ borderBottom: "none" }}
+                  onClick={() => setStapleFilter(f => !f)}>
+                  <span><span className="lib-sw-l">Staples</span><span className="lib-sw-d">What we always buy</span></span>
+                  <span className="lib-track" aria-hidden="true" />
+                </button>
+                <span className="modal-label" id="feeder-aisles" style={{ marginTop: "10px" }}>Aisles</span>
+                <div role="group" aria-labelledby="feeder-aisles" style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  {categories.map(cat => {
+                    const isActive = selectedCategories.has(cat.rawName);
+                    return (
+                      <button key={cat.rawName} type="button" aria-pressed={isActive} className={`cat-pill${isActive ? " on" : ""}`}
+                        onClick={() => setSelectedCategories(prev => { const next = new Set(prev); if (next.has(cat.rawName)) next.delete(cat.rawName); else next.add(cat.rawName); return next; })}>
+                        <span className="cat-em">{categoryGlyph(cat.rawName)}</span>{categoryRailLabel(cat.rawName)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {ONE_ADD_ENABLED && isSignedIn && (
+              <span className="lib-sheet-lbl" style={{ display: "block", borderTop: "1px solid #e8ddd0", marginTop: "20px", paddingTop: "16px" }}>Manage</span>
+            )}
             {/* Categories (Dan, 2026-11-10): one row per CUSTOM category (name · "{n} items"); a tap on the
                 row turns the name into an inline input (Save / Cancel → renameCategory); a trash opens a
                 centred confirmation with the required move-items picker (Pantry preselected; never
@@ -12990,14 +14582,15 @@ function ProvisionsApp({ scrollRootRef }) {
                 "+ New category" at the end. The
                 rows are text: no category name in an <option> value or an aria-label (replay, 2026-10-19). */}
             {isSignedIn && (
-              <div className="modal-field" style={{ borderTop: "1px solid #e8ddd0", marginTop: "20px", paddingTop: "16px" }}>
+              <div className="modal-field" style={ONE_ADD_ENABLED ? { marginTop: "6px" } : { borderTop: "1px solid #e8ddd0", marginTop: "20px", paddingTop: "16px" }}>
                 <span className="modal-label" id="manage-categories">Your categories</span>
                 <p className="picker-sub" style={{ margin: "0 0 8px" }}>Built-in categories like Produce and Dairy stay as they are.</p>
                 {categoryError && (
                   <div className="modal-error" role="alert" style={{ margin: "0 0 8px" }}>{categoryError}</div>
                 )}
                 <div role="list" aria-labelledby="manage-categories">
-                  {categories.filter(cat => !CATEGORY_ORDER.includes(cat.rawName)).map(cat => {
+                  {/* One add: "Other" is built in — the fallback aisle for guesses — so it is never listed or deleted here. */}
+                  {categories.filter(cat => !CATEGORY_ORDER.includes(cat.rawName) && !(ONE_ADD_ENABLED && isBuiltInOther(cat.rawName))).map(cat => {
                     const n = cat.items.length;
                     const renaming = renamingCategory === cat.rawName;
                     const iconButton = { flex: "0 0 44px", minHeight: "44px", border: "none", background: "transparent", color: "#8A5F3A", cursor: "pointer", display: "grid", placeItems: "center" };
@@ -13101,9 +14694,24 @@ function ProvisionsApp({ scrollRootRef }) {
               </div>
             )}
 
-            <div className="modal-actions">
-              <button className="modal-confirm" onClick={closeOrganize}>Done</button>
-            </div>
+            {ONE_ADD_ENABLED ? (
+              // One add: no "+ New item" here (creating lives in the picker). The footer: with no filter on, one Done;
+              // with any (★ Staples, an aisle), Clear + Show N items.
+              <div className="lib-sheet-btns">
+                {stapleFilter || selectedCategories.size > 0 ? (
+                  <>
+                    <button type="button" className="lib-clear" onClick={() => { setStapleFilter(false); setSelectedCategories(new Set()); }}>Clear</button>
+                    <button type="button" className="lib-show" onClick={closeOrganize}>Show {feederFlat.length} {feederFlat.length === 1 ? "item" : "items"}</button>
+                  </>
+                ) : (
+                  <button type="button" className="lib-show" onClick={closeOrganize}>Done</button>
+                )}
+              </div>
+            ) : (
+              <div className="modal-actions">
+                <button className="modal-confirm" onClick={closeOrganize}>Done</button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -13131,11 +14739,12 @@ function ProvisionsApp({ scrollRootRef }) {
             const label = runAsk.label;
             const style = runAsk.screenStyle;
             setRunAskId(null);
-            setView("input");                                   // Browse: where the run was handed over
+            if (ONE_ADD_ENABLED) setView(routeView("input"));   // one add: List, where + Add handed it over
+            else setView("input");                              // Browse: where the run was handed over
             showToast(<><span className="op-name">{label}</span> added {count}</>, {
               label: "See",
               onClick: () => { emitAskEvent("ask_see_tapped", count, style); setView("list"); landed.start(label, ids); },
-            }, { ms: 10000 });                                    // ~10s: time to notice it and tap See
+            }, { ms: 10000, tone: "headsup" });                   // ~10s: time to notice it and tap See
           }}
         />
       )}
@@ -13145,12 +14754,23 @@ function ProvisionsApp({ scrollRootRef }) {
         <div className="modal-overlay" onClick={() => setMoreAsksOpen(false)}>
           <div className="modal" role="dialog" aria-modal="true" aria-label="More asks" onClick={(e) => e.stopPropagation()}
             style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)", overflowY: "auto" }}>
-            <MoreAsksSheet
-              asks={askRail.more}
-              activeAskId={activeAskId}
-              onOpen={(askId) => { setMoreAsksOpen(false); handoverAsk(askId); }}
-              closeButton={<SheetClose onClose={() => setMoreAsksOpen(false)} />}
-            />
+            {ONE_ADD_ENABLED ? (
+              <MoreAsksSheet
+                asks={orderedAsks}
+                activeAskId={activeAskId}
+                title="Ask…"
+                onOpen={(askId) => { setMoreAsksOpen(false); feederHandover(askId); }}
+                onNew={canMakeShelf ? () => { setMoreAsksOpen(false); openNewAsk("rail"); } : null}
+                closeButton={<SheetClose onClose={() => setMoreAsksOpen(false)} />}
+              />
+            ) : (
+              <MoreAsksSheet
+                asks={askRail.more}
+                activeAskId={activeAskId}
+                onOpen={(askId) => { setMoreAsksOpen(false); handoverAsk(askId); }}
+                closeButton={<SheetClose onClose={() => setMoreAsksOpen(false)} />}
+              />
+            )}
           </div>
         </div>
       )}
@@ -13194,9 +14814,10 @@ function ProvisionsApp({ scrollRootRef }) {
               // The growth moment (S4-6): the parent's own move, said once, to the parent. No span.
               const outcome = saveOutcome(editAsk, draft);
               const r = await updateAsk(editAsk.id, draft);
-              if (r?.ok) showToast(outcome === "grown"
+              // One add: a plain save closes the sheet — that's the confirmation; the growth moment is a heads-up.
+              if (r?.ok && (outcome === "grown" || !ONE_ADD_ENABLED)) showToast(outcome === "grown"
                 ? <><span className="op-name">{draft.label.trim()}</span>'s ready for more.</>
-                : "Saved.");
+                : "Saved.", null, HEADSUP);
               return r;
             } : undefined}
             onClose={close}
@@ -13416,8 +15037,37 @@ function ProvisionsApp({ scrollRootRef }) {
 
       {/* ── THE QUICK PICKER (SPEC_one_list R7) — always mounted, so an opener's tap can raise the keyboard.
           It replaced the Shop Add sheet (AddSheetPanel, its disabled mic) on 2026-11-26. ── */}
+      {/* THE MEALS FEEDER (one add, flag on): the library on the List feeder's layer, mounted while hidden so
+          its field can take focus inside the opening tap. It steps aside while a sheet from the app's tree is
+          up (a meal's recipe view, the new-meal sheet, a gift, the on-hand prompt). */}
+      {ONE_ADD_ENABLED && MEALS_ENABLED && (
+        <MealsLens
+          // The recipe view counts only while it RENDERS (rvMeal): a meal deleted from it leaves recipeView set but the
+          // view gone, and the feeder must come back rather than stay stepped aside, hidden, for good.
+          feeder={{ search: mealsFeeder, onDone: closeMealsFeeder, suspended: !!(rvMeal || mealSheet || giftArrival || thankYou || onHandPrompt),
+            onNewMeal: (name, occasion = []) => setMealSheet({ mode: "create", meal: null, name, occasion, planOnSave: true }),
+            onAskGalley: () => setMealSheet({ mode: "create", meal: null, name: "", planOnSave: true, galley: true }),
+            // The progress line's N: the meals on This Week now that weren't when the feeder opened (an un-plan takes one back off).
+            added: mealsFeeder.open && mealsVisitRef.current ? [...onBoardIds].filter((id) => !mealsVisitRef.current.has(id)).length : 0 }}
+          textSizeIdx={textSizeIdx}
+          onSetOccasion={handleSetOccasion}
+          meals={libraryCards}
+          loading={mealsLoading}
+          onPlan={handlePlanMeal}
+          onUnplan={handleUnplanMeal}
+          planningMealId={planningMealId}
+          onCreate={() => setMealSheet({ mode: "create", meal: null })}
+          isSignedIn={isSignedIn}
+          onOpen={(m) => openRecipe(m, "top")}
+          stages={libraryStages}
+          madeBefore={madeBefore}
+          householdId={household?.id}
+          members={householdMembers}
+        />
+      )}
       <ListPicker search={picker} items={pickerList} statusOf={pickerStatus} hiddenFor={pickerHidden}
-        onAdd={pickerAdd} onCreate={pickerCreate} onReveal={pickerReveal} onUndo={pickerUndo} onTapListed={pickerTapListed} onClosed={onPickerClosed} />
+        onAdd={pickerAdd} onCreate={pickerCreate} onReveal={pickerReveal} onUndo={pickerUndo} onTapListed={pickerTapListed} onClosed={onPickerClosed}
+        feeder={feeder} />
       {/* ── THE NEW MEMBER WELCOME (R12) — over the dimmed list, once per person per household. ── */}
       {listWelcomeOpen && <ListWelcome householdName={household?.name || ""} onDone={dismissWelcome} />}
 
@@ -13718,13 +15368,15 @@ function ProvisionsApp({ scrollRootRef }) {
                     carried case — it is the one place the trip says WHERE it
                     happened. The carried sentence is appended to it, not
                     swapped for it; with no store recognised, it stands alone. */}
-                <p className="all-done-sub">
-                  {tripSummary.storeName
-                    ? <>Your trip to {tripSummary.storeName} is closed out.{carried > 0 && " The rest is on your next list."}</>
-                    : carried > 0
-                      ? "The rest is on your next list."
-                      : "Your trip is closed out."}
-                </p>
+                {/* 2026-12-01: no subtitle when it would only repeat the title ("Your trip is closed out."); the
+                    store line and the carried sentence say something the title doesn't, so they stay. */}
+                {(tripSummary.storeName || carried > 0) && (
+                  <p className="all-done-sub">
+                    {tripSummary.storeName
+                      ? <>Your trip to {tripSummary.storeName} is closed out.{carried > 0 && " The rest is on your next list."}</>
+                      : "The rest is on your next list."}
+                  </p>
+                )}
                 <div className="all-done-meta">
                   {carried > 0 ? (
                     <>

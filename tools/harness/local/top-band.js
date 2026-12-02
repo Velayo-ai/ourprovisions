@@ -16,6 +16,48 @@ const sha = (buf) => crypto.createHash("sha1").update(buf).digest("hex").slice(0
   const browser = await connect();
   const page = await firstPage(browser);
   const go = async (hash) => { await page.evaluate((h) => { window.location.hash = h; }, hash); await sleep(1500); };
+  // count the pixels that differ between two PNG captures, decoded in the page
+  // decoded here in Node (a PNG: zlib-inflated IDAT, per-row filters undone) — a second tab would push the app's tab into
+  // the background, where screenshots hang, and the app's page won't load a data: image
+  const decodePng = (buf) => {
+    const zlib = require("zlib");
+    let p = 8, w = 0, h = 0, ct = 0; const idat = [];
+    while (p < buf.length) {
+      const len = buf.readUInt32BE(p), type = buf.toString("ascii", p + 4, p + 8), data = buf.subarray(p + 8, p + 8 + len);
+      if (type === "IHDR") { w = data.readUInt32BE(0); h = data.readUInt32BE(4); ct = data[9]; }
+      else if (type === "IDAT") idat.push(data);
+      else if (type === "IEND") break;
+      p += 12 + len;
+    }
+    const bpp = ct === 6 ? 4 : ct === 2 ? 3 : ct === 4 ? 2 : 1;
+    const raw = zlib.inflateSync(Buffer.concat(idat)), stride = w * bpp, out = Buffer.alloc(h * stride);
+    for (let y = 0; y < h; y++) {
+      const f = raw[y * (stride + 1)], row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+      for (let x = 0; x < stride; x++) {
+        const A = x >= bpp ? out[y * stride + x - bpp] : 0, B = y > 0 ? out[(y - 1) * stride + x] : 0, C = x >= bpp && y > 0 ? out[(y - 1) * stride + x - bpp] : 0;
+        let v = row[x];
+        if (f === 1) v += A; else if (f === 2) v += B; else if (f === 3) v += (A + B) >> 1;
+        else if (f === 4) { const pp = A + B - C, pa = Math.abs(pp - A), pb = Math.abs(pp - B), pc = Math.abs(pp - C); v += pa <= pb && pa <= pc ? A : pb <= pc ? B : C; }
+        out[y * stride + x] = v & 255;
+      }
+    }
+    return { w, h, bpp, px: out };
+  };
+  // Same = the 8×8-pixel block averages match: no block off by more than 48 in any channel (the small dots' antialiased edges reach ~42 after a rotation; a 1 px move or an overlay is far past it). Text edges re-rasterised after
+  // a rotation (headless compositing switches antialiasing) differ pixel by pixel but not in block averages; a header that
+  // moved, a fade or blur layer, or anything newly painted changes whole blocks.
+  const pixelDiff = async (a, b) => {
+    const A = decodePng(Buffer.from(a)), B = decodePng(Buffer.from(b));
+    if (A.w !== B.w || A.h !== B.h || A.bpp !== B.bpp) return { same: false, note: "size differs" };
+    const S = 8; let blocks = 0, off = 0, worst = 0, px = 0;
+    for (let i = 0; i < A.w * A.h; i++) { const o = i * A.bpp; if (Math.abs(A.px[o] - B.px[o]) > 24 || Math.abs(A.px[o + 1] - B.px[o + 1]) > 24 || Math.abs(A.px[o + 2] - B.px[o + 2]) > 24) px++; }
+    for (let by = 0; by + S <= A.h; by += S) for (let bx = 0; bx + S <= A.w; bx += S) {
+      blocks++; let d = 0;
+      for (let c = 0; c < 3; c++) { let sa = 0, sb = 0; for (let y = by; y < by + S; y++) for (let x = bx; x < bx + S; x++) { const o = (y * A.w + x) * A.bpp + c; sa += A.px[o]; sb += B.px[o]; } d = Math.max(d, Math.abs(sa - sb) / (S * S)); }
+      worst = Math.max(worst, d); if (d > 48) off++;
+    }
+    return { same: off === 0, note: `${off} of ${blocks} 8×8 blocks off by > 48 (worst ${Math.round(worst)}); ${px} edge pixels differ` };
+  };
   const shotTop = async () => { await page.evaluate(() => window.scrollTo(0, 0)); await sleep(350); return page.screenshot({ clip: TOP }); };
   // everything that paints in the top band, front to back, at three x positions
   const topStack = () => page.evaluate(() => {
@@ -61,9 +103,11 @@ const sha = (buf) => crypto.createHash("sha1").update(buf).digest("hex").slice(0
     for (const kind of ["plain", "add", "rapid"]) {
       await cycle(kind);
       const after = await shotTop();
-      const same = Buffer.compare(before, after) === 0;
-      if (!same) fs.writeFileSync(path.join(OUT, `top-${name}-after-${kind}.png`), after);
-      check(`${name}: header + status-bar area pixel-identical after a ${kind} rotation cycle`, same, same ? sha(after) : `${sha(before)} → ${sha(after)}`);
+      // Not PNG bytes (2026-12-01): byte-equality failed 12/12 on bands that look identical — text edges re-rasterise.
+      const diff = await pixelDiff(before, after);
+      const same = diff.same;
+      fs.writeFileSync(path.join(OUT, `top-${name}-after-${kind}.png`), after);
+      check(`${name}: header + status-bar area unchanged after a ${kind} rotation cycle (block averages)`, same, `${diff.note}${same ? "" : ` · ${sha(before)} → ${sha(after)}`}`);
     }
     const s1 = await topStack();
     check(`${name}: nothing new paints in the top band after rotating (same layers, landscape view display:none, inset unchanged)`,

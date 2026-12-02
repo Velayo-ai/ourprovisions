@@ -1,0 +1,1094 @@
+{
+  "about": "Which walks a push runs (SPEC_parallel_testing; policy ruled by Dan 2026-11-30). THE POLICY: a push changing src/, migrations/, supabase/, public/, the package files, the Vercel config or tools/harness/ runs Jest + the FULL SET (every walk of the build, both views, 4 workers); a docs- and tests-only push runs Jest only; a file the policy names nowhere runs the full set (fail safe) and gets named here in the same round. Several close pushes: one run of the newest head (tier.js --branch), the report lists the shas it covers. The smoke / rules / lineRules below are the MANUAL tier only (tier.js --tier). Keep it current: a new walk goes in walks and full.",
+  "updated": "2026-12-02",
+  "policy": {
+    "about": "Run policy (2026-12-01, quick and close modes; SPEC_parallel_testing). CLOSE MODE, the default (the end of every build prompt, any push to dev, any promotion on the exact commit, nightly, \"full test\"): each changed file is classified in order: tests -> Jest only; harness -> Jest only; full -> the full set, both views; docs -> Jest only; anything else -> the full set (fail safe). QUICK (tier.js --quick; design iteration on exp/* only): Jest + the mapped walks, reported as \"Quick — full set pending\"; it escalates to close mode for any file in \"shared\", any file the rules do not map, or a branch that is not exp/*. Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
+    "tests": [
+      "src/**/*.test.js",
+      "src/setupTests.js",
+      "src/**/__tests__/**"
+    ],
+    "full": [
+      "src/**",
+      "migrations/**",
+      "supabase/**",
+      "public/**",
+      "package.json",
+      "package-lock.json",
+      "vercel.json",
+      ".vercelignore"
+    ],
+    "docs": [
+      "docs/**",
+      "handoff/**",
+      "qa/**",
+      "*.md"
+    ],
+    "nightly": "Task Scheduler on Dan's desktop, 2:30 am: tools/harness/nightly/ (README, Nightly).",
+    "harness": [
+      "tools/harness/**"
+    ],
+    "shared": [
+      "src/hooks/useProvisions.js",
+      "src/lib/shopCheck.js",
+      "src/lib/othersChanges.js",
+      "src/lib/checkWrites.js",
+      "src/lib/checkQueue.js",
+      "src/lib/qtyWrites.js",
+      "src/lib/qtyRollback.js",
+      "src/lib/removeHolds.js",
+      "src/lib/askQueue.js",
+      "src/contexts/ConnectivityContext.js",
+      "src/lib/offlineMode.js",
+      "src/lib/authHealth.js",
+      "src/lib/classifyFetchError.js",
+      "src/lib/supabaseClient.js",
+      "src/lib/supabaseAnon.js",
+      "src/lib/featureFlags.js",
+      "migrations/**",
+      "supabase/**"
+    ]
+  },
+  "walks": {
+    "one-add": {
+      "cmd": "local/one-add.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.9
+    },
+    "results-titles": {
+      "cmd": "local/results-titles.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.6
+    },
+    "toasts": {
+      "cmd": "local/toasts.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.9
+    },
+    "rail-swipe": {
+      "cmd": "local/rail-swipe.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.6
+    },
+    "rail-desktop": {
+      "cmd": "local/rail-desktop.js",
+      "builds": [
+        "one-add"
+      ],
+      "chrome": "desk",
+      "note": "desktop-only walk: the desktop Chrome",
+      "mins": 0.8
+    },
+    "rail-rule": {
+      "cmd": "local/rail-rule.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.6
+    },
+    "feeder-rail": {
+      "cmd": "local/feeder-rail.js",
+      "builds": [
+        "one-add"
+      ],
+      "chrome": "desk",
+      "note": "mixes phone + desktop steps; 17/17 in the desktop Chrome, its desktop steps fail without desktop media",
+      "mins": 0.7
+    },
+    "view-filter": {
+      "cmd": "local/view-filter.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.5
+    },
+    "search-rank": {
+      "cmd": "local/search-rank.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 1.5
+    },
+    "return-add": {
+      "cmd": "local/return-add.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.6
+    },
+    "home-card": {
+      "cmd": "local/home-card.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.5
+    },
+    "landscape-tip": {
+      "cmd": "local/landscape-tip.js",
+      "builds": [
+        "one-add"
+      ],
+      "note": "two views: the phone steps in the usual Chrome; the desktop step in the desktop Chrome, media checked first (fails outright in a Chrome that cannot be a desktop)",
+      "mins": 0.9,
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      }
+    },
+    "meal-auto-add": {
+      "cmd": "local/meal-auto-add.js",
+      "builds": [
+        "one-add"
+      ],
+      "timeout": 900,
+      "mins": 4.1
+    },
+    "week-card": {
+      "cmd": "local/week-card.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.7
+    },
+    "new-meal": {
+      "cmd": "local/new-meal.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.7
+    },
+    "meal-sections": {
+      "cmd": "local/meal-sections.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.4
+    },
+    "done-count": {
+      "cmd": "local/done-count.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.6
+    },
+    "others": {
+      "cmd": "local/others.js",
+      "builds": [
+        "one-add"
+      ],
+      "timeout": 900,
+      "tee": true,
+      "mins": 4,
+      "needsPair": true,
+      "note": "on a pooled run, always the worker whose house has a pair (Harness A + harness-a2): the other member is real; without a pair, the rewritten \"Paige\""
+    },
+    "wagon": {
+      "cmd": "wagon-walk.js",
+      "builds": [
+        "one-add",
+        "flag-off"
+      ],
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      },
+      "mins": 1.3
+    },
+    "ask-offline": {
+      "cmd": "ask-offline-walk.js",
+      "builds": [
+        "one-add",
+        "flag-off"
+      ],
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      },
+      "mins": 3.7
+    },
+    "shop-burst": {
+      "cmd": "shop-burst.js",
+      "builds": [
+        "one-add",
+        "flag-off"
+      ],
+      "tee": true,
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      },
+      "mins": 0.9
+    },
+    "sync-order": {
+      "cmd": "local/sync-order.js",
+      "builds": [
+        "one-add"
+      ],
+      "tee": true,
+      "timeout": 700,
+      "mins": 2.5,
+      "note": "A1 (2026-12-01): a pending local change is never overwritten by an older snapshot or request — removals held on the wire on a slow network (car), a check's request arriving again after its Undo (late), a removed row revived by a quick burst (revive)"
+    },
+    "polish": {
+      "cmd": "local/polish-walk.js",
+      "builds": [
+        "one-add"
+      ],
+      "tee": true,
+      "timeout": 700,
+      "mins": 2.5,
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      },
+      "note": "Part B (2026-12-01): the splash never ghosts over Home; Wrap up shows its card over the frozen trip, never the empty List first; every aisle header has an icon; meal cards share one image height and the cloche placeholder"
+    },
+    "undo-loop": {
+      "cmd": "shop-burst.js",
+      "builds": [
+        "one-add",
+        "flag-off"
+      ],
+      "tee": true,
+      "env": {
+        "OP_BURST_LOOP": "10"
+      },
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      },
+      "note": "the looped Undo-all check, 10 bursts",
+      "mins": 2.5
+    },
+    "picker-frame": {
+      "cmd": "local/picker-frame.js",
+      "builds": [
+        "one-add",
+        "flag-off"
+      ],
+      "timeout": 300,
+      "views": {
+        "phone": {
+          "OP_FRAME_VIEWS": "phone"
+        },
+        "desktop": {
+          "OP_FRAME_VIEWS": "desktop"
+        }
+      },
+      "mins": 0.6
+    },
+    "sheet-frame": {
+      "cmd": "local/sheet-frame.js",
+      "builds": [
+        "one-add",
+        "flag-off"
+      ],
+      "timeout": 1500,
+      "tee": true,
+      "views": {
+        "phone": {
+          "OP_SHEET_VIEWS": "phone"
+        },
+        "desktop": {
+          "OP_SHEET_VIEWS": "desktop"
+        }
+      },
+      "mins": 3
+    },
+    "idle-tap": {
+      "cmd": "local/idle-tap.js",
+      "builds": [
+        "one-add",
+        "flag-off"
+      ],
+      "timeout": 400,
+      "env": {
+        "OP_OPEN_AFTER": "1",
+        "OP_EXPECT": "fixed",
+        "OP_IDLE_MIN": "0"
+      },
+      "mins": 1
+    },
+    "cold-shop": {
+      "cmd": "local/cold-shop.js",
+      "builds": [
+        "one-add",
+        "flag-off"
+      ],
+      "timeout": 300,
+      "mins": 0.6
+    },
+    "one-list-walk": {
+      "cmd": "one-list-walk.js",
+      "builds": [
+        "flag-off"
+      ],
+      "tee": true,
+      "note": "the flag-off List; its 3 RUM span checks need a deployed build's token",
+      "mins": 3
+    },
+    "offline-walk": {
+      "cmd": "offline-walk.js",
+      "builds": [
+        "flag-off"
+      ],
+      "mins": 3.4,
+      "solo": true,
+      "note": "solo: it checks the one-member off-grid words (C10), so a pooled run never gives it Harness A (two members)"
+    },
+    "see-walk": {
+      "cmd": "see-walk.js",
+      "builds": [
+        "flag-off"
+      ],
+      "note": "stale since One list (null click after filling the list, on prod's tree too) — fails until updated",
+      "mins": 1
+    },
+    "qty-burst": {
+      "cmd": "qty-burst.js",
+      "builds": [
+        "flag-off"
+      ],
+      "mins": 1.5
+    },
+    "qty-race": {
+      "cmd": "qty-race.js",
+      "builds": [
+        "flag-off"
+      ],
+      "timeout": 600,
+      "mins": 0.6
+    },
+    "version-walk": {
+      "cmd": "version-walk.js",
+      "builds": [
+        "flag-off"
+      ],
+      "timeout": 600,
+      "mins": 0.5
+    },
+    "app-wide": {
+      "cmd": "local/app-wide.js",
+      "builds": [
+        "flag-off"
+      ],
+      "mins": 1.2
+    },
+    "empty-state": {
+      "cmd": "local/empty-state.js",
+      "builds": [
+        "flag-off"
+      ],
+      "mins": 0.3
+    },
+    "rotation": {
+      "cmd": "local/rotation.js",
+      "builds": [
+        "flag-off"
+      ],
+      "mins": 1.4
+    },
+    "top-band": {
+      "cmd": "local/top-band.js",
+      "builds": [
+        "flag-off"
+      ],
+      "note": "nondeterministic header-pixel hashes (7 or 8 of 19 on prod's own tree)",
+      "mins": 1.5
+    },
+    "verify-walk": {
+      "cmd": "local/verify-walk.js",
+      "builds": [
+        "flag-off"
+      ],
+      "mins": 1.2
+    },
+    "retry-probe": {
+      "cmd": "local/retry-probe.js",
+      "builds": [
+        "one-add",
+        "flag-off"
+      ],
+      "noReset": true,
+      "timeout": 60,
+      "note": "no browser: proves the one infra retry (net before a check: retried + labelled; a failed check: never)",
+      "variants": {
+        "net": {
+          "OP_INJECT": "net",
+          "_expect": "PASS on retry"
+        },
+        "check": {
+          "OP_INJECT": "check",
+          "_expect": "FAIL, not retried"
+        }
+      },
+      "mins": 0.05
+    },
+    "meal-confirm-timing": {
+      "cmd": "local/meal-confirm-timing.js",
+      "builds": [
+        "one-add"
+      ],
+      "timeout": 900,
+      "mins": 4,
+      "unloaded": true,
+      "about": "the confirmation fix (2026-12-02): ceilings at +400 ms (Save → ✓ ≤ 1.0 s, Add to list → toast ≤ 0.6 s, Add all → toast ≤ 0.6 s), A1 (a stale snapshot after the write settled never takes the ✓ / meal back), a failed plan. UNLOADED: tier.js runs it alone after the pool — it asserts timings.",
+      "tee": true
+    }
+  },
+  "smoke": {
+    "one-add": [
+      "one-add",
+      "picker-frame",
+      "toasts",
+      "wagon:phone",
+      "results-titles"
+    ],
+    "flag-off": [
+      "one-list-walk",
+      "picker-frame",
+      "wagon:phone",
+      "shop-burst:phone",
+      "cold-shop"
+    ],
+    "flag-off-note": "the spec names the one-add smoke only; this flag-off smoke (for a hotfix on main) is Claude Code's proposal"
+  },
+  "smokeIf": [
+    {
+      "why": "connectivity code changed",
+      "walks": [
+        "idle-tap"
+      ],
+      "files": [
+        "src/contexts/ConnectivityContext.js",
+        "src/lib/offlineMode.js",
+        "src/components/OfflineMode.js",
+        "src/lib/authHealth.js",
+        "src/lib/classifyFetchError.js",
+        "src/lib/holdRetry.js",
+        "src/lib/transientPhrases.js"
+      ],
+      "lines": "canReach|canActNow|offline|Offline|OFF GRID|reportTransientFailure|navigator\\.onLine|beacon"
+    }
+  ],
+  "full": {
+    "one-add": [
+      "rail-desktop",
+      "rail-swipe",
+      "view-filter",
+      "home-card",
+      "landscape-tip:phone",
+      "landscape-tip:desktop",
+      "search-rank",
+      "return-add",
+      "meal-auto-add",
+      "feeder-rail",
+      "done-count",
+      "week-card",
+      "new-meal",
+      "meal-sections",
+      "rail-rule",
+      "results-titles",
+      "one-add",
+      "toasts",
+      "others",
+      "wagon:phone",
+      "ask-offline:phone",
+      "sync-order",
+      "shop-burst:phone",
+      "undo-loop:phone",
+      "idle-tap",
+      "cold-shop",
+      "picker-frame:phone",
+      "sheet-frame:phone",
+      "wagon:desktop",
+      "ask-offline:desktop",
+      "shop-burst:desktop",
+      "undo-loop:desktop",
+      "picker-frame:desktop",
+      "sheet-frame:desktop",
+      "polish:phone",
+      "polish:desktop",
+      "meal-confirm-timing"
+    ],
+    "flag-off": [
+      "one-list-walk",
+      "picker-frame:phone",
+      "cold-shop",
+      "idle-tap",
+      "wagon:phone",
+      "ask-offline:phone",
+      "shop-burst:phone",
+      "undo-loop:phone",
+      "offline-walk",
+      "see-walk",
+      "qty-burst",
+      "qty-race",
+      "version-walk",
+      "app-wide",
+      "empty-state",
+      "rotation",
+      "top-band",
+      "verify-walk",
+      "sheet-frame:phone",
+      "picker-frame:desktop",
+      "wagon:desktop",
+      "ask-offline:desktop",
+      "shop-burst:desktop",
+      "undo-loop:desktop",
+      "sheet-frame:desktop"
+    ]
+  },
+  "groups": {
+    "FEEDER": [
+      "feeder-rail",
+      "rail-swipe",
+      "rail-desktop",
+      "return-add",
+      "search-rank",
+      "view-filter",
+      "picker-frame"
+    ],
+    "MEALS": [
+      "meal-auto-add",
+      "week-card",
+      "new-meal",
+      "meal-sections",
+      "home-card",
+      "polish",
+      "meal-confirm-timing"
+    ],
+    "CHECK": [
+      "shop-burst:phone",
+      "shop-burst:desktop",
+      "undo-loop:phone",
+      "undo-loop:desktop",
+      "toasts",
+      "sync-order"
+    ],
+    "ASK": [
+      "wagon:phone",
+      "wagon:desktop",
+      "ask-offline:phone",
+      "ask-offline:desktop"
+    ],
+    "CONNECT": [
+      "idle-tap",
+      "ask-offline:phone",
+      "ask-offline:desktop",
+      "cold-shop"
+    ],
+    "SHEETS": [
+      "sheet-frame:phone",
+      "sheet-frame:desktop",
+      "picker-frame"
+    ],
+    "LANDSCAPE": [
+      "landscape-tip",
+      "app-wide",
+      "empty-state",
+      "rotation",
+      "top-band",
+      "verify-walk"
+    ],
+    "FLAGOFF-LIST": [
+      "one-list-walk",
+      "cold-shop"
+    ],
+    "QTY": [
+      "qty-burst",
+      "qty-race",
+      "shop-burst:phone"
+    ]
+  },
+  "rules": [
+    {
+      "why": "a migration",
+      "files": [
+        "migrations/**",
+        "supabase/migrations/**"
+      ],
+      "walks": "FULL"
+    },
+    {
+      "why": "an edge function",
+      "files": [
+        "supabase/functions/**"
+      ],
+      "walks": "FULL"
+    },
+    {
+      "why": "global app code (entry, styles, routing, flags, clients, RUM)",
+      "walks": "FULL",
+      "files": [
+        "src/index.js",
+        "src/index.css",
+        "src/App.css",
+        "src/nav.js",
+        "src/rum.js",
+        "src/lib/preRum.js",
+        "src/lib/featureFlags.js",
+        "src/lib/supabaseAnon.js",
+        "src/lib/supabaseClient.js",
+        "src/contexts/ActiveHouseholdContext.js",
+        "src/lib/rememberedHousehold.js",
+        "package.json",
+        "package-lock.json",
+        "public/**",
+        "vercel.json"
+      ]
+    },
+    {
+      "why": "household switching / invites (no walk exercises them end to end)",
+      "walks": "FULL",
+      "files": [
+        "src/lib/inviteFailure.js",
+        "src/lib/inviteLink.js"
+      ]
+    },
+    {
+      "why": "tests only (Jest covers them)",
+      "files": [
+        "src/**/*.test.js",
+        "src/setupTests.js",
+        "src/reportWebVitals.js"
+      ],
+      "walks": []
+    },
+    {
+      "why": "docs only",
+      "files": [
+        "docs/**",
+        "*.md",
+        "handoff/**",
+        "qa/**",
+        "CLAUDE.md"
+      ],
+      "walks": []
+    },
+    {
+      "why": "the item search layer / feeder",
+      "walks": "@FEEDER",
+      "files": [
+        "src/components/ItemSearchView.js",
+        "src/lib/listPicker.js",
+        "src/lib/oneAdd.js",
+        "src/components/HeaderAction.js"
+      ]
+    },
+    {
+      "why": "categories (aisles, rail, View & filter)",
+      "walks": [
+        "view-filter",
+        "feeder-rail",
+        "rail-rule"
+      ],
+      "files": [
+        "src/components/CategoryHeader.js",
+        "src/components/CategorySelect.js",
+        "src/components/EditItemCategoryField.js",
+        "src/lib/itemCategory.js",
+        "src/lib/deleteCategory.js"
+      ]
+    },
+    {
+      "why": "Plan / meals / board",
+      "walks": "@MEALS",
+      "files": [
+        "src/lib/boardState.js",
+        "src/components/LibraryCards.js",
+        "src/lib/libraryView.js",
+        "src/lib/recipePlan.js",
+        "src/lib/cookDate.js",
+        "src/lib/cooks.js",
+        "src/lib/displayTitle.js",
+        "src/lib/galleyDraft.js",
+        "src/lib/galleyMode.js",
+        "src/lib/importBanner.js",
+        "src/lib/importErrors.js",
+        "src/lib/ingredientTags.js",
+        "src/lib/mealLinks.js",
+        "src/lib/onHand.js",
+        "src/lib/parseSteps.js",
+        "src/lib/pendingHolds.js"
+      ]
+    },
+    {
+      "why": "meal photos / gifts (the Give sheet is the only walked surface)",
+      "walks": [
+        "sheet-frame:phone",
+        "sheet-frame:desktop",
+        "new-meal"
+      ],
+      "files": [
+        "src/lib/mealPhotos.js",
+        "src/lib/savePhoto.js",
+        "src/lib/stagePhotos.js",
+        "src/lib/image.js",
+        "src/lib/signedUrls.js",
+        "src/components/GiftCard.js",
+        "src/lib/giftArrival.js",
+        "src/lib/giftCard.js",
+        "src/lib/giveMeal.js"
+      ]
+    },
+    {
+      "why": "check-off / undo",
+      "walks": "@CHECK",
+      "files": [
+        "src/lib/shopCheck.js",
+        "src/components/ShopCheckbox.js",
+        "src/hooks/useCheckUndos.js",
+        "src/hooks/useHold.js",
+        "src/lib/checkQueue.js",
+        "src/lib/checkWrites.js",
+        "src/lib/removeHolds.js"
+      ]
+    },
+    {
+      "why": "quantity writes",
+      "walks": [
+        "shop-burst:phone",
+        "undo-loop:phone",
+        "one-add",
+        "return-add",
+        "qty-burst",
+        "qty-race",
+        "sync-order"
+      ],
+      "files": [
+        "src/lib/qtyWrites.js",
+        "src/lib/qtyRollback.js"
+      ]
+    },
+    {
+      "why": "trips / Wrap up",
+      "walks": [
+        "shop-burst:phone",
+        "others",
+        "sheet-frame:phone",
+        "sheet-frame:desktop"
+      ],
+      "files": [
+        "src/lib/tripSession.js",
+        "src/components/WrapUpBar.js"
+      ]
+    },
+    {
+      "why": "Ask",
+      "walks": "@ASK",
+      "files": [
+        "src/components/AskRun.js",
+        "src/components/AskIcon.js",
+        "src/components/AskScreen.js",
+        "src/components/AskSearchDebug.js",
+        "src/components/MoreAsksSheet.js",
+        "src/components/NewShelfSheet.js",
+        "src/components/ShelfPhotoStrip.js",
+        "src/lib/ask*.js",
+        "src/hooks/useLandedHighlight.js"
+      ]
+    },
+    {
+      "why": "the Ask editor is a sheet",
+      "walks": [
+        "sheet-frame:phone",
+        "sheet-frame:desktop"
+      ],
+      "files": [
+        "src/components/AskScreen.js",
+        "src/components/NewShelfSheet.js"
+      ]
+    },
+    {
+      "why": "connectivity / offline",
+      "walks": "@CONNECT",
+      "files": [
+        "src/contexts/ConnectivityContext.js",
+        "src/lib/offlineMode.js",
+        "src/components/OfflineMode.js",
+        "src/lib/authHealth.js",
+        "src/lib/classifyFetchError.js",
+        "src/lib/holdRetry.js",
+        "src/lib/transientPhrases.js"
+      ]
+    },
+    {
+      "why": "changes by others / list polling",
+      "walks": [
+        "others",
+        "sync-order"
+      ],
+      "files": [
+        "src/lib/othersChanges.js",
+        "src/lib/removeHolds.js"
+      ]
+    },
+    {
+      "why": "sheets / scroll lock / keyboard",
+      "walks": "@SHEETS",
+      "files": [
+        "src/components/SheetPanel.js",
+        "src/hooks/useSheetDrag.js",
+        "src/hooks/useScrollLock.js",
+        "src/hooks/useKeyboardInset.js"
+      ]
+    },
+    {
+      "why": "landscape / standalone geometry",
+      "walks": "@LANDSCAPE",
+      "files": [
+        "src/components/LandscapeStaples.js",
+        "src/hooks/useLandscapePhone.js",
+        "src/lib/landscapeHint.js",
+        "src/lib/landscapeStaples.js",
+        "src/lib/standaloneInset.js",
+        "src/lib/viewportSettled.js"
+      ]
+    },
+    {
+      "why": "the version notice / build tag",
+      "walks": [
+        "version-walk",
+        "toasts"
+      ],
+      "files": [
+        "src/components/VersionNotice.js",
+        "src/components/BuildTag.js",
+        "src/hooks/useVersionCheck.js",
+        "src/lib/versionCheck.js"
+      ]
+    },
+    {
+      "why": "List telemetry / welcome",
+      "walks": [
+        "one-add",
+        "one-list-walk",
+        "cold-shop"
+      ],
+      "files": [
+        "src/lib/listTelemetry.js",
+        "src/lib/listWelcome.js"
+      ]
+    },
+    {
+      "why": "harness: a walk changed (it runs itself)",
+      "files": [
+        "tools/harness/**/*.js"
+      ],
+      "walks": "SELF"
+    },
+    {
+      "why": "harness core (the smoke run exercises it; the retry probe proves the retry)",
+      "walks": [
+        "retry-probe"
+      ],
+      "files": [
+        "tools/harness/runwalk.sh",
+        "tools/harness/lib.js",
+        "tools/harness/chrome.js",
+        "tools/harness/oneadd-nav.js",
+        "tools/harness/signin.js",
+        "tools/harness/tier.js",
+        "tools/harness/walkmap.json",
+        "tools/harness/README.md",
+        "tools/harness/.gitignore",
+        "tools/harness/local/rest.js",
+        "tools/harness/local/reset-state.js",
+        "tools/harness/local/use-local.js",
+        "tools/harness/local/serve.js",
+        "tools/harness/local/clear-list.js",
+        "tools/harness/local/delete-asks.js",
+        "tools/harness/local/unlist.js",
+        "tools/harness/local/wrap-open-trip.js",
+        "tools/harness/local/cleanup-flagoff.js",
+        "tools/harness/houses.js",
+        "tools/harness/houses.json",
+        "tools/harness/house-seed.json",
+        "tools/harness/timings-baseline.json",
+        "tools/harness/local/seed-house.js",
+        "tools/harness/local/make-house.js",
+        "tools/harness/local/mint-invite.js",
+        "tools/harness/local/join-pair.js",
+        "tools/harness/local/dump-seed.js",
+        "tools/harness/houselock.js",
+        "tools/harness/houselock.sql",
+        "tools/harness/relay-put.sh",
+        "tools/harness/nightly/**"
+      ]
+    }
+  ],
+  "lineRules": {
+    "about": "App.js and useProvisions.js span every area: each changed hunk is matched on its +/- lines; a hunk no rule matches -> the full set.",
+    "files": [
+      "src/App.js",
+      "src/hooks/useProvisions.js"
+    ],
+    "rules": [
+      {
+        "why": "Part B polish (splash, wrap-up freeze, aisle icons, meal card image)",
+        "walks": [
+          "polish"
+        ],
+        "lines": "wrapFreeze|aisleTitle|OTHER_AISLE_ICON|CUSTOM_AISLE_ICON|NoPhotoMark|op-nophoto|op-ratio|op-surface|OP_SURFACE_MS|op-wm-wrap|Trip wrapped|all-done-sub"
+      },
+      {
+        "why": "removal holds / quick taps (A1)",
+        "walks": [
+          "sync-order",
+          "others"
+        ],
+        "lines": "removeHold|holdRemoval|settleRemoval|releaseRemoval|dropRowsOf|restoreRows|burstSeeds|quantitiesLiveRef|whileBusy"
+      },
+      {
+        "why": "feeder / picker / item search",
+        "walks": "@FEEDER",
+        "lines": "[Pp]icker|ItemSearch|item-picker|item-search|pick-row|pick-name|pick-hit|[Ff]eeder|\\brail\\b|rail-|lib-g|lib-r|lib-sheet|lib-show|lib-clear|searchResults|hiddenMatch|addSearchedItem|catalogMap|unhideItem|hideItem"
+      },
+      {
+        "why": "Plan / meals / board",
+        "walks": "@MEALS",
+        "lines": "MealSheet|mealSheet|PlanBoard|board-|plan-|\\bplan\\b|placement|Placement|[Rr]ecipe|rv-|onHand|OnHand|[Mm]eal|[Cc]ook|[Gg]alley|addMealToList|skipMeal|deleteMeal|lockIn|upNext|onBoard"
+      },
+      {
+        "why": "Home cards",
+        "walks": [
+          "home-card"
+        ],
+        "lines": "home-|[Hh]omeCard|greeting|deck-|ON DECK|OnDeck"
+      },
+      {
+        "why": "check-off / undo / the In cart tray",
+        "walks": "@CHECK",
+        "lines": "handleShopToggle|rowMotion|motionTap|[Cc]heckUndo|undoAll|undoCheck|shop-check|CHECK_HOLD|InCartTray|tray-|toggleChecked|checkWrites|checkQueue|checked\\["
+      },
+      {
+        "why": "Wrap up / trips",
+        "walks": [
+          "shop-burst:phone",
+          "others",
+          "sheet-frame:phone",
+          "sheet-frame:desktop"
+        ],
+        "lines": "[Ww]rap ?[Uu]p|wrapbar|archive_trip_items|close_cycle|activeSession|ensureSession|tripSnapshot"
+      },
+      {
+        "why": "Ask",
+        "walks": "@ASK",
+        "lines": "[Aa]sk[A-Z(_-]|\\bask\\b|asks\\b|askRail|handover|[Ww]agon|land_ask_picks|AskRun|AskScreen|NewShelfSheet|shelf"
+      },
+      {
+        "why": "changes by others",
+        "walks": [
+          "others"
+        ],
+        "lines": "othersFx|listDiff|ghost|op-since|removedNote|sinceState|sinceRead|sinceWrite|arrivals|fetchListRemovals|get_list_removals|firstNameOf|mineRef|trackMine"
+      },
+      {
+        "why": "list reads / polling",
+        "walks": [
+          "others",
+          "one-add",
+          "cold-shop"
+        ],
+        "lines": "loadListItems|get_list_items_for_household|listRows|poll|setInterval"
+      },
+      {
+        "why": "toasts / notices / errors",
+        "walks": [
+          "toasts"
+        ],
+        "lines": "[Tt]oast|op-toast|[Nn]otice|setError|dismissError|tone-|headsup"
+      },
+      {
+        "why": "List header / results titles",
+        "walks": [
+          "results-titles",
+          "one-add"
+        ],
+        "lines": "results-title|results-status|list-title|listStatusLine|list-controls|ShopLensSegment"
+      },
+      {
+        "why": "sheets / modals / the desktop frame",
+        "walks": "@SHEETS",
+        "lines": "\\.modal|modal-|[Ss]heet|SheetPanel|SheetClose|op-frame-h|phone-frame|DESKTOP_COLUMN_CSS|COLUMN_M"
+      },
+      {
+        "why": "landscape",
+        "walks": "@LANDSCAPE",
+        "lines": "[Ll]andscape|LANDSCAPE_|standalone|--op-inset"
+      },
+      {
+        "why": "connectivity",
+        "walks": "@CONNECT",
+        "lines": "canReach|canActNow|offline|Offline|OFF GRID|reportTransientFailure|navigator\\.onLine|beacon|connectivity"
+      },
+      {
+        "why": "routing / the List door",
+        "walks": [
+          "cold-shop",
+          "one-add"
+        ],
+        "lines": "location\\.hash|#/|setView\\(|view ===|ROUTES|hashchange"
+      },
+      {
+        "why": "quantity",
+        "walks": [
+          "one-add",
+          "return-add",
+          "shop-burst:phone"
+        ],
+        "lines": "adjustQty|adjust_list_item_quantity|qtyQueue|quantities|remove_list_item|removeFromList"
+      },
+      {
+        "why": "the one-add flag gate",
+        "walks": [
+          "one-add"
+        ],
+        "lines": "ONE_ADD_ENABLED|op-one-add"
+      },
+      {
+        "why": "the meal confirmation fix (optimistic meal / placement / provenance, held — lib/pendingHolds)",
+        "walks": [
+          "meal-confirm-timing",
+          "meal-auto-add",
+          "week-card",
+          "new-meal"
+        ],
+        "lines": "pendingHolds|placementHoldsRef|placementsLoadedForRef|mealHoldsRef|provHoldsRef|showAddedProvenance|addMealsToList|onCreated|onAdded|appendPlacement|lockInAll"
+      }
+    ]
+  }
+}
