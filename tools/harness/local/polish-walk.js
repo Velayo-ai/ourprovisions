@@ -104,7 +104,12 @@ const startsWithIcon = (t) => /^[^\p{L}\p{N}\s]/u.test((t || "").trim());
         window.__wrap = rec;
         const tick = () => {
           const now = Math.round(performance.now() - rec.t0);
-          const d = document.querySelector('[role="dialog"]');
+          // a dialog ON SCREEN (the closed feeders keep theirs mounted, hidden)
+          const d = [...document.querySelectorAll('[role="dialog"], .modal-overlay')].find((x) => {
+            if (x.closest(".item-picker:not(.open), .meals-feeder:not(.open), .item-search:not(.open)")) return false;
+            const r = x.getBoundingClientRect(), cs = getComputedStyle(x);
+            return r.height > 0 && r.bottom > 0 && r.top < innerHeight && cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) > 0.05;
+          });
           if (d) rec.dialog.push(`${d.getAttribute("aria-label")}@${now}`);
           const guide = document.querySelector(".list-guide");
           if (guide && rec.guideAt == null) rec.guideAt = now;
