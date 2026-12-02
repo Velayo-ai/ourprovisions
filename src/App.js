@@ -110,6 +110,11 @@ const CATEGORY_ORDER = [
 ];
 // One add: "Other" is built in (the guess fallback, lib/oneAdd guessAisle), whatever its case or spacing.
 export const isBuiltInOther = (raw) => String(raw || "").trim().toLowerCase() === "other";
+// EVERY AISLE HEADER HAS AN ICON (2026-12-01): a built-in aisle its own (CATEGORY_DISPLAY), "Other" 🛒, a household's
+// own aisle 🏷️ ("🏷️ Asian Mexican"). Headers only — the rail's chips are unchanged. No picker or name-based guess yet.
+export const OTHER_AISLE_ICON = "🛒";
+export const CUSTOM_AISLE_ICON = "🏷️";
+export const aisleTitle = (raw) => CATEGORY_DISPLAY[raw] || `${isBuiltInOther(raw) ? OTHER_AISLE_ICON : CUSTOM_AISLE_ICON} ${raw}`;
 
 // Category glyph lookup, keyed on the normalized (trim + lowercase) category value.
 // The 📦 fallback is REQUIRED, not defensive padding: `catalog_items.category` is an
@@ -8428,7 +8433,7 @@ function ProvisionsApp({ scrollRootRef }) {
     CATEGORY_ORDER.forEach(catKey => {
       if (catMap[catKey]) {
         sorted.push({
-          name: CATEGORY_DISPLAY[catKey] || catKey,
+          name: aisleTitle(catKey),
           rawName: catKey,
           items: catMap[catKey].sort((a, b) => a.name.localeCompare(b.name)),
         });
@@ -8438,7 +8443,7 @@ function ProvisionsApp({ scrollRootRef }) {
     Object.keys(catMap).forEach(catKey => {
       if (!CATEGORY_ORDER.includes(catKey)) {
         sorted.push({
-          name: CATEGORY_DISPLAY[catKey] || catKey,
+          name: aisleTitle(catKey),
           rawName: catKey,
           items: catMap[catKey].sort((a, b) => a.name.localeCompare(b.name)),
         });
@@ -10066,7 +10071,8 @@ function ProvisionsApp({ scrollRootRef }) {
     ];
 
     return orderedRaw.map(rawCat => ({
-      category: CATEGORY_DISPLAY[rawCat] || rawCat,
+      category: aisleTitle(rawCat),   // the header: every aisle has an icon
+      rawCategory: rawCat,
       items: groups[rawCat].sort((a, b) => a.name.localeCompare(b.name)),
     }));
   }, [listRows, prices, supabasePrices, localPrices, contributorsMap, user?.id]);
@@ -14083,7 +14089,7 @@ function ProvisionsApp({ scrollRootRef }) {
                           </div>
                         </SwipeToRemove>
                       ))}
-                      {ghostRows.filter((g) => g.category === cat.category).map(ghostRow)}
+                      {ghostRows.filter((g) => g.category === cat.rawCategory).map(ghostRow)}
                     </div>
                   ))
                 ) : (
@@ -14108,7 +14114,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     {ghostRows.map(ghostRow)}
                   </div>
                 )}
-                {shopLens === "aisles" && ghostRows.filter((g) => !shopAisles.some((c) => c.category === g.category)).map(ghostRow)}
+                {shopLens === "aisles" && ghostRows.filter((g) => !shopAisles.some((c) => c.rawCategory === g.category)).map(ghostRow)}
                 <InCartTray
                   items={trayItems}
                   count={trayCount}
