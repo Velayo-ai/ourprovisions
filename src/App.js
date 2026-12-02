@@ -6200,7 +6200,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const {
     quantities,
-    checked: liveChecked,
+    checked,
     prices: supabasePrices,
     categoryAvgPrices,
     contributorsMap,
@@ -6208,7 +6208,7 @@ function ProvisionsApp({ scrollRootRef }) {
     householdMembers,
     catalogMap,
     setCatalogMap,
-    listRows: liveListRows,
+    listRows,
     loading,
     householdReady,
     bootstrapped,
@@ -6299,13 +6299,6 @@ function ProvisionsApp({ scrollRootRef }) {
     sessionId,
     sessionLive,
   });
-  // WRAP UP, FROZEN (2026-12-01, Dan's phone): from the Wrap up tap until its "Trip wrapped" card is dismissed, the
-  // List draws the trip as it was — the shopping view, checked rows and all — and the empty List shows only once the
-  // card goes (Done or ×). The hook clears the list the moment the trip closes, and that used to render the empty
-  // List for a beat before the card arrived. Only the drawing is frozen: the hook's own state moves on underneath.
-  const [wrapFreeze, setWrapFreeze] = useState(null);   // null | { rows, checked }
-  const listRows = wrapFreeze ? wrapFreeze.rows : liveListRows;
-  const checked = wrapFreeze ? wrapFreeze.checked : liveChecked;
   // ONE ADD — this phone's own removals (lib/othersChanges `mine`): every path that can take a row off the list —
   // −1 at 1, a swipe, un-plan, a deleted meal — records the catalog ids it took off, with when, so a removal this
   // phone made is never shown as someone else's (the ghost; "Since you were here").
@@ -9305,7 +9298,6 @@ function ProvisionsApp({ scrollRootRef }) {
   // which captures and wraps up in one tick — cannot race a pending setState.
   const runWrapUp = async (rollNames, snapshot) => {
     setWrappingUp(true);
-    setWrapFreeze({ rows: liveListRows, checked: liveChecked });   // the trip as it was, until its card is dismissed
     const closed = await wrapUpTrip(rollNames);
     setWrappingUp(false);
     closeWrapUp();
@@ -9316,10 +9308,11 @@ function ProvisionsApp({ scrollRootRef }) {
     // surfaced the error and the list is untouched — show nothing and leave
     // the user where they were. carriedCount is the set actually handed to
     // wrapUpTrip, never openWrapUp's pre-selection.
-    const summary = closed && snapshot && snapshot.itemCount > 0 ? { ...snapshot, carriedCount: rollNames.length } : null;
-    setTripSummary(summary);
-    // No card (nothing bought, or it didn't close): nothing to hold the view for.
-    if (!summary) setWrapFreeze(null);
+    // ONE ADD (Dan, 2026-12-01: wrap-up is two motions, not three): All done → "Wrap up trip" → the List resets in
+    // place to its empty state with a light, self-dismissing "Trip wrapped" toast. No card, no Done, no modal — the
+    // card only repeated All done's summary. Flag off keeps the card until one add is promoted.
+    if (ONE_ADD_ENABLED) { if (closed) showToast("Trip wrapped", null, CONFIRM); }
+    else setTripSummary(closed && snapshot && snapshot.itemCount > 0 ? { ...snapshot, carriedCount: rollNames.length } : null);
     // The trip is over: the tray, the "added here" tags and the prompt state
     // were all scoped to it.
     setTrayOpen(false);
@@ -9338,7 +9331,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // not a toast. A cancelled Wrap up leaves nothing behind: the snapshot sits
   // in the ref unread and is overwritten by the next openWrapUp, and only a
   // completed wrap-up ever writes tripSummary.
-  const dismissTripSummary = () => { setTripSummary(null); setWrapFreeze(null); };
+  const dismissTripSummary = () => setTripSummary(null);
 
   // Fetch the verdict once per summary, keyed on the wrapped session; cleared
   // with it so a stale verdict can never attach to the next trip. Null row
@@ -10380,6 +10373,9 @@ function ProvisionsApp({ scrollRootRef }) {
   // make checkedCount exceed totalItems, and the All done card's
   // `checkedCount === totalItems` gate would then never fire at 100%.
   const checkedCount = boughtItems.length;
+  // The All done state (the last item checked, its hold and Undo window over): the panel shows, and the store
+  // question ("Where are you shopping?") doesn't — the trip is over but for Wrap up (Dan, 2026-12-01).
+  const shopAllDone = checkedCount === totalItems && totalItems > 0 && !shopCheckSettling;
   // ── §Landing (SPEC_auth_state_ui_gating.md D4a) — decided ONCE per load ──
   // No hash at load and the session is `ready`:
   //   list has arrived (householdReady) → unbought items ≥ 1 → Shop, else Home;
@@ -13988,7 +13984,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 store is set, or re-opened from the eyebrow. Eyebrow renders only
                 while a session is open AND has a store: the session is a
                 sentence, not a widget. */}
-            {storePromptVisible && (
+            {storePromptVisible && !shopAllDone && (
               <StorePrompt chips={storeChips} onPick={handleStorePick} onSkip={handleStoreSkip} busy={storeSaving} />
             )}
             {/* Rendered for the null store too ("Set store") — Skip must leave a
@@ -14050,7 +14046,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     {removedNote.open && <ul className="op-since-details op-name">{removedNoteText.details.map((d) => <li key={d}>{d}</li>)}</ul>}
                   </div>
                 )}
-                {checkedCount === totalItems && totalItems > 0 && !shopCheckSettling && (() => {
+                {shopAllDone && (() => {
                   /* All done (mockup_shop_all_done.html) — the one earned moment on
                      Shop; typography does the celebrating. States 1 and 2 built:
                      minutes = now − session.started_at (rounded), omitted with no
