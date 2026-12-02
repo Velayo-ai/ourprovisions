@@ -16,6 +16,11 @@ const { sleep, log, connect, firstPage } = lib;
 let checks = 0, fails = 0;
 const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`); };
 
+const glowRec = (p) => p.evaluate(() => {   // every row that glows from now (a late row glows when it lands, 2026-12-01)
+  window.__glow = new Set(); clearInterval(window.__glowT);
+  window.__glowT = setInterval(() => document.querySelectorAll(".list-item.op-arrive").forEach((r) => window.__glow.add(r.querySelector(".li-name")?.firstChild?.textContent.trim())), 40);
+});
+const glowSeen = (p) => p.evaluate(() => { clearInterval(window.__glowT); return [...(window.__glow || [])]; });
 (async () => {
   const b = await connect(); const p = await firstPage(b);
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -58,13 +63,12 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     check("add 3 → \"3 items added\" (teal, the check-circle before it); Done stays plain", names.length === 3 && s.sub === "3 items added" && s.progress && s.icon && s.teal === "rgb(10, 119, 109)" && s.done === "Done", JSON.stringify({ names, s }));
     await takeOff(names[0]);
     s = await subIs("2 items added");
-    // Pacing, as before 2026-12-01: the count now drops at the tap, but the List takes the new rows on its next read,
-    // and a row that arrives after Done's glow window doesn't glow (an open finding, reported: Done right after an add).
-    await sleep(1800);
     check("undo 1 → \"2 items added\"", s.sub === "2 items added" && s.done === "Done", JSON.stringify(s));
-    await p.evaluate(() => document.querySelector(".item-picker .item-search-done").click()); await sleep(250);
-    const glow = await p.evaluate(() => document.querySelectorAll(".list-item.op-arrive").length);
-    await sleep(500);
+    await glowRec(p);
+    await p.evaluate(() => document.querySelector(".item-picker .item-search-done").click());
+    // a row the List hadn't read yet glows when it arrives (2026-12-01): record what glows over the next few seconds
+    const tg = Date.now(); while (Date.now() - tg < 6000 && (await p.evaluate(() => (window.__glow || new Set()).size)) < 2) await sleep(150);
+    const glowNames = await glowSeen(p); const glow = glowNames.length;
     const toast = await p.evaluate(() => document.querySelector(".op-toast")?.textContent.trim() || null);
     check("Done: no toast — the 2 rows glow on the list", glow === 2 && !toast, JSON.stringify({ glow, toast }));
     await sleep(2500);
