@@ -25,6 +25,79 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-12-02] — [Cross] — One add: built on `exp/one-add`, onto dev with 090 + 091, its prod blockers cleared, then LIVE ON PROD (main `5bbb4da`); four fixes and a desktop-sheets hotfix reached prod on the way; the parallel harness and the nightly run
+> **Design handoff pending (2026-11-29 + 2026-12-02 design chat) — merge into this entry when it lands; don't create a duplicate entry.** The design chat's push was denied (no repo write access in that session). This entry records Claude Code's implementation only; the design rationale and rulings arrive with that handoff.
+
+**Goal:** Take one add (one picker for the list and for meals; plan, then add) from a preview experiment to prod, fixing the prod bugs found on the way. Claude Code ran the design chat's prompts (the first from a local `PROMPT.md` download); relays `a238769` → `92cd0ee`.
+**Completed:**
+- **Built one add on `exp/one-add`** (2026-11-27 → 29) behind `REACT_APP_FEATURE_ONE_ADD` (a Preview variable scoped to the branch, `x08tEfcV…`; the Ignored Build Step now also builds `exp/*`, Dan's ruling). It covers the Meals feeder on `ItemSearchView`, word-start search ranking and the search layout, This Week cards, plan then add (`lib/oneAdd` `AUTO_ADD_INGREDIENTS=false`; "Added N · M we already have" + Review), the View & filter sheets, the result shown instead of a message (the `.op-arrive` glow, one check-off toast, three tones), and changes by others (`lib/othersChanges`: glow + "Added by", the "Removed" ghost). Relays `a238769` → `b197ab9`.
+- **Prod fixes, client-only.**
+  - **Four fixes, LIVE ON PROD 2026-11-29** (relays `4f2b6c0`, `c994a7c`): the picker kept inside the desktop frame (`1c9e548`), the Ask wagon stuck after a mouse drag (`bc0c7fd`, pointer capture), the picker refusing adds while OFF GRID was still showing (`5385071`), and Undo all missed in the 200 ms collapse (`27b76d9`). main `42f89b4` (= dev `b442419`'s tree) / `main.62a9028f.js` / `dpl_EsjL79W4…`.
+  - **Desktop-sheets hotfix, LIVE ON PROD 2026-11-30** (relays `bd49e92`, `d91d15f`): Edit Ask's Save showed only 3 of 35 px on a desktop. Fix `01839c5` (`--op-frame-h`, desktop only; phones identical). main `138f93c` (= `42f89b4` + `01839c5`) / `main.b175ca8b.js` / `dpl_64ttPsk3…`.
+- **One add onto dev, with removals by person** (2026-11-29 → 30; relays `4b405b2`, `bd7aa3e`):
+  - dev merged into exp (`b20c7bb`), then dev fast-forwarded to exp (`9e1bde4`).
+  - **090:** `list_items.deleted_by`, stamped by one trigger, plus `get_list_removals` (dev ledger `20261129235118`).
+  - **091:** `deleted_via` ('remove' / 'wrap_up', the latter written by `archive_trip_items`), so a Wrap up isn't a removal (ledger `20261130010625`).
+  - The client shows the "{First} removed this" ghost and an arrival line. `REACT_APP_FEATURE_ONE_ADD=on` for dev Preview only (`SBk4YEdn…`).
+- **Cleared one add's prod blockers** (2026-12-01 → 02; relay `66d0970`):
+  - **The sync rule:**
+    - `lib/removeHolds` keeps a removal until a read sent after it settled;
+    - `lib/checkWrites` now serializes writes instead of aborting them (the shop-burst Undo all miss, 1 → 6);
+    - the burst seeds row ids from the poll;
+    - every feeder tap counts.
+  - `addedBy` now comes from the newest contributor.
+  - Wrap up with one add resets the List with a "Trip wrapped" toast and no card.
+  - Polish B1–B4.
+  - **The meal confirmation fix** (relays `878846f`, `b21d053`): `lib/pendingHolds` + `freshRead`, createMeal `onCreated`, concurrent `addMealsToList`. At +400 ms the ✓ went from 2.27 s to 0.53 s, the toast from 2.12 s to 0.51 s.
+- **Harness (Velayo OS; relays `c9aedbe`, `e5792a5`, `d3d73cb`):**
+  - Every walk starts from a reset, and a silent walk is a FAIL.
+  - Every full set runs both views, the desktop view in its own Chrome (Chrome 158 ignores CDP hover/pointer emulation).
+  - The `walkmap.json` + `tier.js` run policy: close / quick modes, `unloaded` walks run alone.
+  - A 4-worker pool on Harness A–D: the full set went from ~75 to 12–13.5 min.
+  - The house lock (`harness.house_lock`, dev only) and `relay-put.sh`.
+  - Cody Test House retired.
+  - New walks: sheet-frame, picker-frame, sync-order, polish, meal-confirm-timing (ceilings at +400 ms).
+- **Nightly run at 02:30 ET** on the Windows desktop: a clone at `C:\Users\mr_dh\op-nightly`, reporting to `relay/NIGHTLY.md`. Norton blocked an npm install-script `cmd.exe` (2026-12-02 02:35 ET). The task now runs `bash.exe --login nightly.sh` with `npm ci --ignore-scripts` and no npx or shell (`7458cd8` / dev `ad53f45`), and a triggered run stayed quiet.
+- **One add LIVE ON PROD 2026-12-02** (relay `92cd0ee`; Dan's go given at the prod gate):
+  - **Migrations:** 090 then 091 through a CLI folder linked only to prod, using fixture-free copies, read back by object (bodies = dev).
+  - **Env:** Production `REACT_APP_FEATURE_ONE_ADD=on` (`SU0wdhYncsNht1uq`).
+  - **Deploy:** main **`5bbb4da`** (tree = exp `20005be` = dev `2ff51bd` + `dd8fef3`) → `dpl_8HL2z56z3Eb5JbxCoLWs9JaPT7ss` / `main.c55aabf9.js`.
+  - **Close mode on the exact commit:** Jest 1503/1503 in all four flag modes, full set 37/37 with no retries, flag-off pool 25/25.
+  - The signed-out prod smoke check was clean.
+**Unfinished:**
+- **Dan's prod phone walk of one add:** add 2 items, plan a meal, check off, wrap up in two motions. The signed-in prod checks owed from 11-29 (the four fixes) and 11-30 (desktop Edit Ask Save) are still open too.
+- **The design handoff for 2026-11-29 + 2026-12-02 is pending;** merge it into this entry.
+- **The airlock is not clear, on Dan's call.** `handoff/` holds `PROMPT.md` (12-01, taken), `SPEC_parallel_testing.md`, `SPEC_results_feeder_standard.md` and `SPEC_harbour_feeder_pattern.md`, with no manifest. The pending handoff's `## DROPPED_FILES` routes them, including one add's spec to `built/`.
+- **`dd8fef3` is on main and exp but not on dev.** It changes CSS selectors only, so the flag marker counts 1 when on and 0 when off. Bring it to dev before the next tree-identity promotion, or that promotion drops it.
+- **Delete stale Preview variable `FJsil1Zod63pd4N5`** in the Vercel dashboard. It was scoped to the deleted `exp/promote-one-add` branch, and the MCP can't delete variables.
+- **Open harness findings:**
+  - others.js' first live-arrival check fails intermittently;
+  - qty-burst's count went backwards once under 4-worker load;
+  - landscape-tip and feeder-rail mix phone and desktop steps without a guard;
+  - one-list-walk tests the flag-off List.
+- **Known and accepted for now:**
+  - `catalog_items.price_hint` drift: prod `numeric(10,2)`, dev `numeric`. Dan's call.
+  - The removals "since" is per phone, not per person.
+  - Review doesn't link ingredients (`list_item_meals`).
+  - Starred meals and Ask on Meals are not built.
+  - Norton's VPN carries all harness traffic: ~40 ms steady, with rare 1–8 s stalls under burst.
+**Next session:**
+SESSION START
+Goal: Read one add's first signals on prod: Dan's phone walk, findings fixed on dev; merge the pending 11-29 + 12-02 design handoff into this entry and route the airlock; bring `dd8fef3` to dev.
+State: One add is LIVE ON PROD: main `5bbb4da` / `dpl_8HL2z56z3Eb5JbxCoLWs9JaPT7ss` / `main.c55aabf9.js`. 090 + 091 are on prod (next migration 092). Production ONE_ADD and Ask are on. dev `2ff51bd` (+ this docs commit) = main's tree minus `dd8fef3`; exp/one-add `20005be`. Rollback: either turn the flag off and redeploy main's current deployment (the flag-off pool passed 25/25 on this tree), or Instant Rollback to `dpl_64ttPsk3WnUgb81dE1nvbd1aGCmN` (`138f93c`). The migrations stay either way. The nightly runs at 02:30 ET.
+Done when: Dan's prod walk passes (or its findings are fixed on dev), the design handoff is merged here, `handoff/` holds only the two baseline files, and dev's tree contains `dd8fef3`.
+**Files updated:**
+- `src/App.js`, `src/hooks/useProvisions.js`, `src/components/ItemSearchView.js`, `src/components/AskRun.js`;
+- `src/lib/oneAdd.js`, `othersChanges.js`, `removeHolds.js`, `pendingHolds.js` (new, with tests);
+- `src/lib/checkWrites.js`, `shopCheck.js`, `featureFlags.js`, with tests and test pins;
+- `migrations/090_list_items_deleted_by.sql` + `091_list_items_deleted_via.sql` (+ rollbacks);
+- `tools/harness/` (`tier.js`, `walkmap.json`, `houselock.js` + `.sql`, `houses.js` / `houses.json`, `relay-put.sh`, `nightly/`, new walks under `local/`, README);
+- `CLAUDE.md` (run policy);
+- `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`.
+**DB changes:**
+- **090 + 091 on dev** (ledgers `20261129235118`, `20261130010625`) and **on prod** (2026-12-02 18:58 UTC, read back by object, no ledger).
+- **Dev only:** the `harness` schema with `harness.house_lock`; Harness A–D houses seeded through the app; Cody Test House retired.
+
 ### [2026-11-29] — [Velayo OS] — MacBook Pro joins the build fleet (design handoff from the Velayo - OS chat, a local drop, merged)
 **Goal:** Stand up the new company MacBook Pro as a full build-fleet machine. Design chat: Velayo - OS, 2026-11-29; the handoff arrived as a local drop in `handoff/` (not on `origin/handoff`, whose last handoff `159862f` was already consumed).
 **Completed:**
