@@ -160,9 +160,12 @@ describe("seedRowKey", () => {
   test("a row id revealed mid-burst takes the number on screen", () => {
     expect(seedRowKey({ "pre:c1": 3 }, { rowId: "r9", optKey: "pre:c1" })).toEqual({ "pre:c1": 3, r9: 3 });
   });
-  test("never overwrites a row id already shown, and needs an optimistic value to copy", () => {
-    const prev = { "pre:c1": 3, r9: 2 };
-    expect(seedRowKey(prev, { rowId: "r9", optKey: "pre:c1" })).toBe(prev);
+  test("a number already under the id is older than the burst (a removal's 0): overwritten (2026-12-01, 4 → 0 → 1 → 5)", () => {
+    expect(seedRowKey({ "pre:c1": 4, r9: 0 }, { rowId: "r9", optKey: "pre:c1" })).toEqual({ "pre:c1": 4, r9: 4 });
+    const same = { "pre:c1": 3, r9: 3 };
+    expect(seedRowKey(same, { rowId: "r9", optKey: "pre:c1" })).toBe(same);
+  });
+  test("needs an optimistic value to copy", () => {
     const p2 = { a: 1 };
     expect(seedRowKey(p2, { rowId: "r9", optKey: "pre:c1" })).toBe(p2);
     expect(seedRowKey(p2, { rowId: null, optKey: "a" })).toBe(p2);

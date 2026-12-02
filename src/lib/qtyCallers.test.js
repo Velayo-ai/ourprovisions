@@ -34,7 +34,9 @@ describe("§6.1 the hook: deltas only", () => {
   });
   test("the poll merges quantities by stamp, not by an in-flight set alone (§6.3)", () => {
     expect(hook).toMatch(/const qtySeqAtStart = qtySeqRef\.current;/);
-    expect(hook).toMatch(/setQuantities\(\(prev\) => mergePolledById\(prev, newQty, qtyBusyRef\.current, qtyTouchRef\.current, qtySeqAtStart\)\)/);
+    expect(hook).toMatch(/setQuantities\(\(prev\) => \{\s*const m = mergePolledById\(prev, newQty, qtyBusyRef\.current, qtyTouchRef\.current, qtySeqAtStart\);/);
+    // 2026-12-01: a row the read reveals for an item mid-burst joins the burst and shows its number.
+    expect(hook).toMatch(/burstSeeds\.forEach\(\(\[rowId, optKey\]\) => \{ if \(optKey && optKey !== rowId && optKey in prev\) n\[rowId\] = prev\[optKey\]; \}\);/);
     expect(code(hook)).not.toMatch(/pendingQtyRef/);
   });
   test("both hook functions are returned", () => {
