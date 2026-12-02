@@ -1,8 +1,8 @@
 {
   "about": "Which walks a push runs (SPEC_parallel_testing; policy ruled by Dan 2026-11-30). THE POLICY: a push changing src/, migrations/, supabase/, public/, the package files, the Vercel config or tools/harness/ runs Jest + the FULL SET (every walk of the build, both views, 4 workers); a docs- and tests-only push runs Jest only; a file the policy names nowhere runs the full set (fail safe) and gets named here in the same round. Several close pushes: one run of the newest head (tier.js --branch), the report lists the shas it covers. The smoke / rules / lineRules below are the MANUAL tier only (tier.js --tier). Keep it current: a new walk goes in walks and full.",
-  "updated": "2026-11-30",
+  "updated": "2026-12-01",
   "policy": {
-    "about": "Classified per changed file, in this order: tests → Jest only; full → the full set; docs → Jest only; anything else → the full set (fail safe). Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
+    "about": "Run policy (2026-12-01, quick and close modes; SPEC_parallel_testing). CLOSE MODE, the default (the end of every build prompt, any push to dev, any promotion on the exact commit, nightly, \"full test\"): each changed file is classified in order: tests -> Jest only; harness -> Jest only; full -> the full set, both views; docs -> Jest only; anything else -> the full set (fail safe). QUICK (tier.js --quick; design iteration on exp/* only): Jest + the mapped walks, reported as \"Quick — full set pending\"; it escalates to close mode for any file in \"shared\", any file the rules do not map, or a branch that is not exp/*. Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
     "tests": [
       "src/**/*.test.js",
       "src/setupTests.js",
@@ -16,8 +16,7 @@
       "package.json",
       "package-lock.json",
       "vercel.json",
-      ".vercelignore",
-      "tools/harness/**"
+      ".vercelignore"
     ],
     "docs": [
       "docs/**",
@@ -25,7 +24,30 @@
       "qa/**",
       "*.md"
     ],
-    "nightly": "proposed, not set up: see the harness README (Nightly)"
+    "nightly": "Task Scheduler on Dan's desktop, 2:30 am: tools/harness/nightly/ (README, Nightly).",
+    "harness": [
+      "tools/harness/**"
+    ],
+    "shared": [
+      "src/hooks/useProvisions.js",
+      "src/lib/shopCheck.js",
+      "src/lib/othersChanges.js",
+      "src/lib/checkWrites.js",
+      "src/lib/checkQueue.js",
+      "src/lib/qtyWrites.js",
+      "src/lib/qtyRollback.js",
+      "src/lib/removeHolds.js",
+      "src/lib/askQueue.js",
+      "src/contexts/ConnectivityContext.js",
+      "src/lib/offlineMode.js",
+      "src/lib/authHealth.js",
+      "src/lib/classifyFetchError.js",
+      "src/lib/supabaseClient.js",
+      "src/lib/supabaseAnon.js",
+      "src/lib/featureFlags.js",
+      "migrations/**",
+      "supabase/**"
+    ]
   },
   "walks": {
     "one-add": {
@@ -220,6 +242,34 @@
         }
       },
       "mins": 0.9
+    },
+    "sync-order": {
+      "cmd": "local/sync-order.js",
+      "builds": [
+        "one-add"
+      ],
+      "tee": true,
+      "timeout": 700,
+      "mins": 2.5,
+      "note": "A1 (2026-12-01): a pending local change is never overwritten by an older snapshot or request — removals held on the wire on a slow network (car), a check's request arriving again after its Undo (late), a removed row revived by a quick burst (revive)"
+    },
+    "polish": {
+      "cmd": "local/polish-walk.js",
+      "builds": [
+        "one-add"
+      ],
+      "tee": true,
+      "timeout": 700,
+      "mins": 2.5,
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      },
+      "note": "Part B (2026-12-01): the splash never ghosts over Home; Wrap up shows its card over the frozen trip, never the empty List first; every aisle header has an icon; meal cards share one image height and the cloche placeholder"
     },
     "undo-loop": {
       "cmd": "shop-burst.js",
@@ -465,6 +515,7 @@
       "others",
       "wagon:phone",
       "ask-offline:phone",
+      "sync-order",
       "shop-burst:phone",
       "undo-loop:phone",
       "idle-tap",
@@ -476,7 +527,9 @@
       "shop-burst:desktop",
       "undo-loop:desktop",
       "picker-frame:desktop",
-      "sheet-frame:desktop"
+      "sheet-frame:desktop",
+      "polish:phone",
+      "polish:desktop"
     ],
     "flag-off": [
       "one-list-walk",
@@ -521,14 +574,16 @@
       "week-card",
       "new-meal",
       "meal-sections",
-      "home-card"
+      "home-card",
+      "polish"
     ],
     "CHECK": [
       "shop-burst:phone",
       "shop-burst:desktop",
       "undo-loop:phone",
       "undo-loop:desktop",
-      "toasts"
+      "toasts",
+      "sync-order"
     ],
     "ASK": [
       "wagon:phone",
@@ -704,7 +759,8 @@
         "src/hooks/useCheckUndos.js",
         "src/hooks/useHold.js",
         "src/lib/checkQueue.js",
-        "src/lib/checkWrites.js"
+        "src/lib/checkWrites.js",
+        "src/lib/removeHolds.js"
       ]
     },
     {
@@ -715,7 +771,8 @@
         "one-add",
         "return-add",
         "qty-burst",
-        "qty-race"
+        "qty-race",
+        "sync-order"
       ],
       "files": [
         "src/lib/qtyWrites.js",
@@ -777,10 +834,12 @@
     {
       "why": "changes by others / list polling",
       "walks": [
-        "others"
+        "others",
+        "sync-order"
       ],
       "files": [
-        "src/lib/othersChanges.js"
+        "src/lib/othersChanges.js",
+        "src/lib/removeHolds.js"
       ]
     },
     {
@@ -869,7 +928,11 @@
         "tools/harness/local/make-house.js",
         "tools/harness/local/mint-invite.js",
         "tools/harness/local/join-pair.js",
-        "tools/harness/local/dump-seed.js"
+        "tools/harness/local/dump-seed.js",
+        "tools/harness/houselock.js",
+        "tools/harness/houselock.sql",
+        "tools/harness/relay-put.sh",
+        "tools/harness/nightly/**"
       ]
     }
   ],
@@ -880,6 +943,21 @@
       "src/hooks/useProvisions.js"
     ],
     "rules": [
+      {
+        "why": "Part B polish (splash, wrap-up freeze, aisle icons, meal card image)",
+        "walks": [
+          "polish"
+        ],
+        "lines": "wrapFreeze|aisleTitle|OTHER_AISLE_ICON|CUSTOM_AISLE_ICON|NoPhotoMark|op-nophoto|op-ratio|op-surface|OP_SURFACE_MS|op-wm-wrap|Trip wrapped|all-done-sub"
+      },
+      {
+        "why": "removal holds / quick taps (A1)",
+        "walks": [
+          "sync-order",
+          "others"
+        ],
+        "lines": "removeHold|holdRemoval|settleRemoval|releaseRemoval|dropRowsOf|restoreRows|burstSeeds|quantitiesLiveRef|whileBusy"
+      },
       {
         "why": "feeder / picker / item search",
         "walks": "@FEEDER",
