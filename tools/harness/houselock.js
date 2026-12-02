@@ -26,10 +26,14 @@ function query(sql) {
   try {
     const r = spawnSync(`npx --no-install supabase db query --linked -o json -f "${f}"`, { cwd: ROOT, encoding: "utf8", shell: true, timeout: 120000 });
     const out = (r.stdout || "") + (r.stderr || "");
-    const i = out.indexOf("{"), j = out.lastIndexOf("}");
-    if (r.status !== 0 || i < 0) throw new Error(`houselock: the dev query failed: ${out.split("\n").filter((l) => /error|failed/i.test(l)).slice(0, 2).join(" ") || out.slice(0, 200)}`);
-    const data = JSON.parse(out.slice(i, j + 1));
-    return data.rows || data.result || [];
+    // The rows: the CLI's JSON on stdout is a bare array (Task Scheduler, a plain shell) or { boundary, rows } (an agent's
+    // shell) — both are read. (2026-12-02: only the second was, so the nightly saw no rows and its own claim as "nobody".)
+    const so = r.stdout || "";
+    const a = so.search(/[[{]/);
+    if (r.status !== 0 || a < 0) throw new Error(`houselock: the dev query failed: ${out.split("\n").filter((l) => /error|failed/i.test(l)).slice(0, 2).join(" ") || out.slice(0, 200)}`);
+    const end = Math.max(so.lastIndexOf("]"), so.lastIndexOf("}"));
+    const data = JSON.parse(so.slice(a, end + 1));
+    return Array.isArray(data) ? data : (data.rows || data.result || []);
   } finally { try { fs.unlinkSync(f); } catch (e) { /* tmp */ } }
 }
 const guard = `do $g$ begin if (select system_identifier from pg_control_system())::text <> '${DEV_SYSID}' then raise exception 'houselock: not the dev database'; end if; end $g$;`;
