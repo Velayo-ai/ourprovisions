@@ -305,7 +305,20 @@ let lockToken = null;
         queue.shift(); results.push(await runJob(j, w));
         if (!ws.includes(w)) ws.push(w);
       }
-    } else await Promise.all(ws.map(async (w) => { for (let job = take(w); job; job = take(w)) results.push(await runJob(job, w)); }));
+    } else {
+      // UNLOADED walks (walkmap "unloaded": true) assert timings, and 4 workers on one desktop stall a browser for
+      // seconds (2026-12-02: meal-auto-add's ✓ 6 s late while the server answered in < 100 ms). They leave the
+      // pool and run after it, one at a time, with every pool Chrome stopped.
+      const later = [];
+      for (let i = queue.length - 1; i >= 0; i--) if (queue[i].w.unloaded) later.unshift(queue.splice(i, 1)[0]);
+      await Promise.all(ws.map(async (w) => { for (let job = take(w); job; job = take(w)) results.push(await runJob(job, w)); }));
+      if (later.length) {
+        for (const w of ws) for (const [port, prof] of [[w.port, w.profile], [w.deskPort, w.deskProfile], [w.pairPort, w.pairProfile]])
+          spawnSync("node", ["chrome.js", "stop"], { cwd: HERE, env: { ...process.env, OP_PORT: String(port), OP_PROFILE: prof }, encoding: "utf8" });
+        console.log(`\n== unloaded, alone after the pool: ${later.map((j) => j.label).join(", ")}`);
+        for (const j of later) { const w = ws.find((x) => fits(j, x)); if (w) results.push(await runJob(j, w)); else queue.push(j); }
+      }
+    }
     for (const j of queue) results.push({ label: j.label, job: j, worker: "—", chrome: j.desk ? "desktop" : "usual", status: "FAIL", sum: `no worker could take it (${j.w.needsPair ? "needs a pair" : "needs a one-member house"})`, retry: "", slow: "", secs: 0 });
     if (WORKERS > 1 && !flag("--no-final-reset")) {
       // the final read-back on every worker's house: a real reset, the same refuse-to-stray guard

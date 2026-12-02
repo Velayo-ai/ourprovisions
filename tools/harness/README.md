@@ -113,7 +113,10 @@ node tier.js --full --build one-add --run       # the full set: 4 workers by def
 ```
 
 A walk that needs a second member (`needsPair`: others.js) only goes to Harness A; one that checks the one-member words
-(`solo`: offline-walk) never does.
+(`solo`: offline-walk) never does. A walk that asserts TIMINGS (`unloaded`: meal-confirm-timing) leaves the pool: tier.js
+runs it after the pool has drained, alone, with every pool Chrome stopped — 4 workers on one desktop stall a browser
+for seconds (2026-12-02: meal-auto-add's ✓ 6 s late while the server answered every request in < 100 ms). It times
+in the page (performance.now + a MutationObserver from the tap), so the walk's own polling isn't in the number.
 
 Worker w: house + user from `houses.json`; phone Chrome `:934w` `profile-w<w>`, desktop Chrome `:935w` `profile-desk-w<w>`,
 the pair's Chrome `:936w` `profile-pair-w<w>` (others.js, Harness A only). Each profile signs itself in as its user on

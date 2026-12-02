@@ -1,6 +1,6 @@
 {
   "about": "Which walks a push runs (SPEC_parallel_testing; policy ruled by Dan 2026-11-30). THE POLICY: a push changing src/, migrations/, supabase/, public/, the package files, the Vercel config or tools/harness/ runs Jest + the FULL SET (every walk of the build, both views, 4 workers); a docs- and tests-only push runs Jest only; a file the policy names nowhere runs the full set (fail safe) and gets named here in the same round. Several close pushes: one run of the newest head (tier.js --branch), the report lists the shas it covers. The smoke / rules / lineRules below are the MANUAL tier only (tier.js --tier). Keep it current: a new walk goes in walks and full.",
-  "updated": "2026-12-01",
+  "updated": "2026-12-02",
   "policy": {
     "about": "Run policy (2026-12-01, quick and close modes; SPEC_parallel_testing). CLOSE MODE, the default (the end of every build prompt, any push to dev, any promotion on the exact commit, nightly, \"full test\"): each changed file is classified in order: tests -> Jest only; harness -> Jest only; full -> the full set, both views; docs -> Jest only; anything else -> the full set (fail safe). QUICK (tier.js --quick; design iteration on exp/* only): Jest + the mapped walks, reported as \"Quick — full set pending\"; it escalates to close mode for any file in \"shared\", any file the rules do not map, or a branch that is not exp/*. Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
     "tests": [
@@ -455,6 +455,16 @@
         }
       },
       "mins": 0.05
+    },
+    "meal-confirm-timing": {
+      "cmd": "local/meal-confirm-timing.js",
+      "builds": [
+        "one-add"
+      ],
+      "timeout": 900,
+      "mins": 4,
+      "unloaded": true,
+      "about": "the confirmation fix (2026-12-02): ceilings at +400 ms (Save → ✓ ≤ 1.0 s, Add to list → toast ≤ 0.6 s, Add all → toast ≤ 0.6 s), A1 (a stale snapshot after the write settled never takes the ✓ / meal back), a failed plan. UNLOADED: tier.js runs it alone after the pool — it asserts timings."
     }
   },
   "smoke": {
@@ -529,7 +539,8 @@
       "picker-frame:desktop",
       "sheet-frame:desktop",
       "polish:phone",
-      "polish:desktop"
+      "polish:desktop",
+      "meal-confirm-timing"
     ],
     "flag-off": [
       "one-list-walk",
@@ -575,7 +586,8 @@
       "new-meal",
       "meal-sections",
       "home-card",
-      "polish"
+      "polish",
+      "meal-confirm-timing"
     ],
     "CHECK": [
       "shop-burst:phone",
@@ -728,7 +740,8 @@
         "src/lib/ingredientTags.js",
         "src/lib/mealLinks.js",
         "src/lib/onHand.js",
-        "src/lib/parseSteps.js"
+        "src/lib/parseSteps.js",
+        "src/lib/pendingHolds.js"
       ]
     },
     {
@@ -1064,6 +1077,16 @@
           "one-add"
         ],
         "lines": "ONE_ADD_ENABLED|op-one-add"
+      },
+      {
+        "why": "the meal confirmation fix (optimistic meal / placement / provenance, held — lib/pendingHolds)",
+        "walks": [
+          "meal-confirm-timing",
+          "meal-auto-add",
+          "week-card",
+          "new-meal"
+        ],
+        "lines": "pendingHolds|placementHoldsRef|placementsLoadedForRef|mealHoldsRef|provHoldsRef|showAddedProvenance|addMealsToList|onCreated|onAdded|appendPlacement|lockInAll"
       }
     ]
   }
