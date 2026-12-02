@@ -29,10 +29,21 @@ async function runFive(p) {
   const hit = await p.evaluate(() => { const x = [...document.querySelectorAll(".cat-rail .people-pill")].find((e) => e.innerText.trim() === "Ask Five"); if (x) { x.click(); return "pill"; } document.querySelector(".cat-rail .cat-pill-more").click(); return "more"; });
   if (hit === "more") { await sleep(600); await p.evaluate(() => [...document.querySelectorAll(".more-asks-row")].find((e) => e.innerText.trim() === "Ask Five").click()); }
   await p.waitForSelector(".ask-run"); await sleep(400);
-  await p.evaluate(() => [...document.querySelectorAll("button")].find((x) => x.innerText.trim() === "Let's pick").click()); await sleep(800);
-  for (let k = 0; k < 5; k++) { await p.evaluate((k) => document.querySelectorAll(".ask-tile")[k].click(), k); await sleep(700); }
-  await p.evaluate(() => document.querySelector(".ask-thats-it").click()); await sleep(3300);
-  await p.evaluate(() => [...document.querySelectorAll("button")].find((x) => /^Give it back/.test(x.innerText.trim())).click());
+  // The run as it is now (2026-12-01, the walk was stale): "Let's pick" is a word or the ▶ (aria-label); That's it is
+  // sent from the wagon; "Give it back" is a press-and-hold, armed 1.5 s after Great picks (wagon-walk's pressGiveBack).
+  await p.evaluate(() => [...document.querySelectorAll(".ask-run button")].find((x) => x.innerText.trim() === "Let's pick" || x.getAttribute("aria-label") === "Let's pick")?.click()); await sleep(800);
+  for (let k = 0; k < 5; k++) { await p.evaluate((k) => document.querySelectorAll(".ask-tile:not(.picked)")[0]?.click(), k); await sleep(700); }
+  // a full wagon is sent from the wagon itself (no That's it! button since H13): its "Send the wagon" control, or the
+  // Shopper tub's "That's it!" front
+  await p.waitForSelector('.ask-shelf .ask-tub-send, .ask-wagonwrap[aria-label="Send the wagon"]', { timeout: lib.FUNC_MS });
+  await p.evaluate(() => { const el = document.querySelector(".ask-shelf .ask-tub-send") || document.querySelector('.ask-wagonwrap[aria-label="Send the wagon"]'); el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
+  await p.waitForSelector(".ask-give-back", { visible: true, timeout: lib.FUNC_MS }); await sleep(1800);
+  await p.evaluate(async () => {
+    const b = document.querySelector(".ask-give-back");
+    b.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 7 }));
+    await new Promise((r) => setTimeout(r, 1250));
+    document.querySelector(".ask-give-back")?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 7 }));
+  });
   return Date.now();
 }
 const tapSee = (p) => p.evaluate(() => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "See"); if (b) { b.click(); return true; } return false; });
@@ -88,7 +99,7 @@ const tapSee = (p) => p.evaluate(() => { const b = [...document.querySelectorAll
   st = await state(p);
   check("run 2: See shows the tint again", st.tinted.length >= 4, JSON.stringify({ tinted: st.tinted.length }));
   await p.evaluate(() => [...document.querySelectorAll("button, a")].find((x) => x.innerText.trim() === "BROWSE" || x.innerText.trim() === "Browse").click()); await sleep(800);
-  await p.evaluate(() => [...document.querySelectorAll("button, a")].find((x) => /^SHOP/i.test(x.innerText.trim())).click()); await sleep(1000);
+  await p.evaluate(() => [...document.querySelectorAll("button, a")].find((x) => /^(SHOP|LIST)\b/i.test(x.innerText.trim()))?.click()); await sleep(1000);
   st = await state(p);
   check("leaving Shop (to Browse and back, inside the 5.2s) clears the tint", /shop/.test(st.hash) && st.tinted.length === 0, JSON.stringify({ hash: st.hash, tinted: st.tinted }));
 
@@ -101,4 +112,4 @@ const tapSee = (p) => p.evaluate(() => { const b = [...document.querySelectorAll
   log(fails ? `${fails} FAILED` : "ALL PASS");
   await browser.disconnect();
   process.exit(fails ? 1 : 0);
-})().catch((e) => { console.log("SEE-WALK ERROR:", e.message.split("\n")[0]); process.exit(1); });
+})().catch((e) => { console.log("SEE-WALK ERROR:", e.message.split("\n")[0], (String(e.stack).match(/see-walk\.js:\d+/) || [""])[0]); process.exit(1); });

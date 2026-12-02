@@ -110,11 +110,14 @@ const check = (name, ok, detail = "") => { results.push({ name, ok }); log(`${ok
   await go("#/browse"); await sleep(800);
   const pill = await page.evaluate(() => { const b = [...document.querySelectorAll("button.cat-pill")].find((b) => /^Ask\s/.test(b.innerText.replace(/\s+/g, " ").trim()) || /Ask Test/.test(b.innerText)); if (b) { b.click(); return b.innerText.replace(/\s+/g, " ").trim(); } return null; });
   await sleep(1500);
+  // The rail's Ask pill opens the run itself ("Your turn, {Label}!"); the old in-list block's "Hand it to …" button is
+  // only a fallback now (2026-12-01: the walk was stale).
   const hand = await page.$(".ask-handover");
-  if (!pill || !hand) { check("Ask run could be started (an ask with live tiles exists)", false, `pill ${pill}, hand-over ${!!hand}`); }
+  if (hand && !(await page.$(".ask-run"))) await hand.click();
+  const started = await page.waitForSelector(".ask-run", { visible: true, timeout: require("../lib").FUNC_MS }).then(() => true).catch(() => false);
+  if (!pill || !started) { check("Ask run could be started (an ask with live tiles exists)", false, `pill ${pill}, run ${started}`); }
   else {
-    await hand.click();
-    await page.waitForSelector(".ask-run", { visible: true, timeout: 15000 }); await sleep(2500);
+    await sleep(2500);
     await page.setViewport(SIDE); await sleep(800);
     const run = await page.evaluate(() => ({ lsMounted: !!document.querySelector(".ls-root"), cls: document.body.classList.contains("lp-eligible"), askVisible: (() => { const a = document.querySelector(".ask-run"); if (!a) return false; const r = a.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(a).visibility !== "hidden"; })(), frame: getComputedStyle(document.querySelector(".phone-frame")).visibility }));
     await page.screenshot({ path: path.join(OUT, "ls-appwide-askrun.png") });
