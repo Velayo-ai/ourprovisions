@@ -41,6 +41,12 @@ Vercel hosting, Anthropic Claude API.
   filed on dev). It never writes to `dev` or `main`; all code reaches `dev` through
   Claude Code, where the tests run. A download into `handoff/` is the fallback when
   its push fails. (Ruled 2026-11-21 [Velayo OS].)
+  **Current path (since 2026-11-29): a local drop in `handoff/`.** The design chat's
+  pushes to `origin/handoff` are refused at the chat session's permission level (the
+  GitHub App itself checked out fine on 2026-12-02), so handoffs, specs and prompts
+  arrive as files Dan drops into `handoff/`. Treat a local `handoff/design_handoff.md`
+  as the handoff, and read `handoff/PROMPT.md` locally for TAKE PROMPT. Keep checking
+  `origin/handoff` too, and drop this note once the chat's pushes land again.
 - **Reports travel by the relay branch, `origin/relay`.** Every report I'd otherwise
   paste into the design chat also goes there as `relay/REPORT.md`, one ordinary commit
   per report (the branch was created as an orphan on first use). The file starts with
@@ -429,7 +435,8 @@ sections (any may be omitted if nothing applies):
   `handoff/` alongside the handoff, with each file's destination.
 
 Both the handoff and its specs arrive on `origin/handoff`. Specs can also arrive
-mid-session, ahead of the handoff. A download into `handoff/` is the fallback.
+mid-session, ahead of the handoff. A download into `handoff/` is the fallback, and
+for now the only path while the chat's pushes are refused (see Git discipline).
 Step 0 consumes `design_handoff.md` (merge + delete). Step 0.5 pulls specs from the
 branch, then routes the payload files named in `## DROPPED_FILES` to their homes. `handoff/` is an AIRLOCK: its
 only permanent residents are `.gitignore` and `DESIGN_CHAT_handoff_prompt.md`;
