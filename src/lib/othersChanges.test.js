@@ -105,3 +105,28 @@ describe("the app (flag on): in place, never a toast per change", () => {
     expect(html).not.toContain("tray-initial");
   });
 });
+
+// 2026-12-01: others.js's arrival marks missing 3/3 — the revived row still named its FIRST adder (added_by).
+describe("currentAdder — the newest contribution names who put the row on the list now", () => {
+  test("THE MISS: added_by says me (I added Bananas once); A2's add revived it — the ledger says A2", () => {
+    expect(oc.currentAdder([{ user_id: "a2", added_at: "2026-12-01T10:00:00Z" }], "me")).toBe("a2");
+  });
+  test("several contributions: the newest one", () => {
+    expect(oc.currentAdder([
+      { user_id: "a2", added_at: "2026-12-01T10:00:05Z" },
+      { user_id: "me", added_at: "2026-11-30T09:00:00Z" },
+    ], "me")).toBe("a2");
+  });
+  test("no ledger rows (an older row, or the read failed): added_by", () => {
+    expect(oc.currentAdder([], "me")).toBe("me");
+    expect(oc.currentAdder(null, null)).toBe(null);
+  });
+  test("so the diff sees another member's arrival", () => {
+    const addedBy = oc.currentAdder([{ user_id: "a2", added_at: "2026-12-01T10:00:00Z" }], "me");
+    expect(oc.listDiff([], [row("c1", "Bananas", addedBy)], { me: "me" }).added.map((r) => r.name)).toEqual(["Bananas"]);
+  });
+  test("the hook builds addedBy from the ledger, not added_by alone", () => {
+    const hook = fs.readFileSync(path.join(__dirname, "../hooks/useProvisions.js"), "utf8");
+    expect(hook).toMatch(/addedBy: currentAdder\(contributorRows\.filter\(\(c\) => c\.list_item_id === item\.id\), item\.added_by\)/);
+  });
+});

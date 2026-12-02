@@ -18,6 +18,22 @@ export const GHOST_MS = 3000;           // the struck-through ghost of a removed
 export const SINCE_KEY = "op_one_add_list_seen";
 export const SINCE_SETTLE_MS = 3000;    // arriving on the List: the first read after arrival counts toward the line
 
+// WHO PUT THIS ROW ON THE LIST NOW (2026-12-01, others.js's missing arrival marks, 3/3). list_items.added_by is set
+// once, when the row is first created, and never moves: a removal soft-deletes the row and the next add of the same
+// item REVIVES it, still naming whoever added it the first time. So another member's add of an item THIS person once
+// put on the list arrived as "mine" — no glow, no "Added by" (dev: Harness A's Bananas, added_by = Harness A, revived
+// by A2 on every run). The contributor ledger is the truth (a removal clears it; each add writes a row with its time):
+// the newest contribution names the adder; added_by only when the ledger has nothing (an older row, a failed read).
+// contribs: [{ user_id, added_at }] for one row.
+export function currentAdder(contribs, addedBy = null) {
+  let best = null;
+  for (const c of contribs || []) {
+    if (!c || !c.user_id) continue;
+    if (!best || new Date(c.added_at) > new Date(best.added_at)) best = c;
+  }
+  return best ? best.user_id : (addedBy ?? null);
+}
+
 // rows: [{ catalogItemId, name, category, status, addedBy }]
 export function listDiff(prev, next, { me = null, mine = new Set() } = {}) {
   const before = new Map((prev || []).map((r) => [r.catalogItemId, r]));

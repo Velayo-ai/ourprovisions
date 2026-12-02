@@ -12,6 +12,7 @@ import { readAskQueue, writeAskQueue, makeAskLanding, isSynthKey, rekeySynth, sy
 import { activeKeyFor } from "../lib/rememberedHousehold";
 import { createQtyQueue, adoptQtyResult, seedRowKey, isListEntry, guessChange, adoptCheckedResult } from "../lib/qtyWrites";
 import { applyRemovalHolds } from "../lib/removeHolds";
+import { currentAdder } from "../lib/othersChanges";
 import { rollbackQty } from "../lib/qtyRollback";
 import { inviteFailureNotice } from "../lib/inviteFailure";
 import { readHeld, clearHeld, heldStore, INVITE_KEY, REF_KEY, INVITE_MAX_AGE_MS, REF_MAX_AGE_MS } from "../lib/preRum";
@@ -611,7 +612,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         quantity: item.quantity,
         status: item.status,
         pricePerUnit: item.price_per_unit != null ? parseFloat(item.price_per_unit) : null,
-        addedBy: item.added_by ?? null,
+        // Whoever added it NOW: the newest contribution, not added_by (frozen at the row's first creation — a revived
+        // row still named its first adder; lib/othersChanges currentAdder).
+        addedBy: currentAdder(contributorRows.filter((c) => c.list_item_id === item.id), item.added_by),
         // 077: who picked this need through an Ask (free text, never a user). Null before 077
         // is applied — the RPC simply doesn't return the field.
         pickedByLabels: Array.isArray(item.picked_by_labels) ? item.picked_by_labels : null,
