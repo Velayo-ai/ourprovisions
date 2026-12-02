@@ -7042,12 +7042,33 @@ function ProvisionsApp({ scrollRootRef }) {
   // ids (List rows) or meal ids (This Week cards); a new glow replaces the last.
   const [arrive, setArrive] = useState(() => ({ ids: new Set(), n: 0 }));
   const arriveTimerRef = useRef(null);
+  // A row added just before Done may not be on the List yet (the List takes it on its next read): it glows when it
+  // arrives, within LATE_GLOW_MS, instead of missing the glow (2026-12-01: toasts / done-count, the newest of 3 adds).
+  const LATE_GLOW_MS = 8000;
+  const lateGlowRef = useRef(null);   // { ids: Set, until } — glowed ids not on the List when Done was tapped
+  const listRowsForGlowRef = useRef(listRows);
+  listRowsForGlowRef.current = listRows;
   const glowArrivals = useCallback((ids) => {
     if (!ids || !ids.length) return;
     clearTimeout(arriveTimerRef.current);
     setArrive((a) => ({ ids: new Set(ids), n: a.n + 1 }));
     arriveTimerRef.current = setTimeout(() => setArrive((a) => ({ ...a, ids: new Set() })), ARRIVE_MS + 200);
+    const on = new Set((listRowsForGlowRef.current || []).map((r) => r.catalogItemId));
+    const late = ids.filter((id) => !on.has(id));
+    lateGlowRef.current = late.length ? { ids: new Set(late), until: Date.now() + LATE_GLOW_MS } : null;
   }, []);
+  useEffect(() => {
+    const lg = lateGlowRef.current;
+    if (!lg) return;
+    if (Date.now() > lg.until) { lateGlowRef.current = null; return; }
+    const arrived = listRows.filter((r) => lg.ids.has(r.catalogItemId)).map((r) => r.catalogItemId);
+    if (!arrived.length) return;
+    arrived.forEach((id) => lg.ids.delete(id));
+    if (!lg.ids.size) lateGlowRef.current = null;
+    clearTimeout(arriveTimerRef.current);
+    setArrive((a) => ({ ids: new Set([...a.ids, ...arrived]), n: a.n + 1 }));
+    arriveTimerRef.current = setTimeout(() => setArrive((a) => ({ ...a, ids: new Set() })), ARRIVE_MS + 200);
+  }, [listRows]);
   useEffect(() => () => clearTimeout(arriveTimerRef.current), []);
   // ONE ADD — CHANGES BY OTHERS, IN PLACE (lib/othersChanges). While the List is open, each read is compared with
   // the last: another member's new rows glow with "Added by {name}" (ARRIVAL_LABEL_MS); a row another member took
