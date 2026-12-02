@@ -39,6 +39,9 @@ const glowSeen = (p) => p.evaluate(() => { clearInterval(window.__glowT); return
   try {
     // ── glow after Done, no toast ──
     await nav.openFeeder(p, BASE);
+    // the feeder's rows can still be loading when it opens (2026-12-02 under load: none yet → names [] → every check after
+    // it failed): wait for three it can add, up to lib.FUNC_MS
+    await lib.waitSel(p, ".item-picker .pick-group .pick-row:not(.on):nth-of-type(3)", { visible: true }, "feeder rows").catch(() => {});
     names = await p.evaluate(async () => {
       const s = (ms) => new Promise((r) => setTimeout(r, ms)); const out = [];
       for (const r of [...document.querySelectorAll(".item-picker .pick-group .pick-row:not(.on)")].slice(0, 3)) { out.push((r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim()); (r.querySelector(".pick-hit") || r).click(); await s(500); }
