@@ -6,6 +6,7 @@
 //   node houselock.js status                    who holds it
 //   node houselock.js acquire <runner> [waitS]  prints the token (exit 0), or "HELD by …" (exit 3)
 //   node houselock.js release <token>
+//   node houselock.js clear-mine                  a lease THIS machine holds but no run is using (a killed run)
 // In code: const lock = require("./houselock"); const t = lock.acquire("nightly", { waitS: 120 }); … lock.release(t);
 // tier.js holds it for a whole run and hands the token to its walks (OP_HOUSE_LOCK); runwalk.sh run alone takes its own.
 const fs = require("fs");
@@ -73,6 +74,8 @@ if (require.main === module) {
     if (cmd === "status") console.log(describe(status()));
     else if (cmd === "acquire") console.log(acquire(a || "manual", { waitS: Number(b || 90) }));
     else if (cmd === "release") console.log(release(a) ? "released" : "not held by that token");
+    // a run on THIS machine that died without releasing (a killed tier.js): free it, only if this machine holds it
+    else if (cmd === "clear-mine") console.log(query(`${guard} delete from harness.house_lock where id = 1 and machine = '${clean(os.hostname())}' returning runner;`).length ? "cleared (held by this machine)" : "not held by this machine — nothing cleared");
     else { console.error("usage: node houselock.js status | acquire <runner> [waitS] | release <token>"); process.exit(2); }
   } catch (e) { console.error(e.message); process.exit(/^HELD/.test(e.message) ? 3 : 1); }
 }
