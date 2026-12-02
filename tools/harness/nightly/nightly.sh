@@ -39,9 +39,12 @@ git checkout -q -f --detach origin/dev || exit 1
 DEV=$(git rev-parse origin/dev); MAIN=$(git rev-parse origin/main)
 # dependencies follow the lockfiles
 LOCKS=$(cat package-lock.json tools/harness/package-lock.json | git hash-object --stdin)
+NOTRUN=""   # why tonight runs nothing (said in the report), or empty
 if [ "$(node -e "console.log(require('$STATE_N').locks||'')")" != "$LOCKS" ]; then
-  say "lockfiles changed: npm ci"; npm ci --no-audit --no-fund >/dev/null 2>&1 && (cd tools/harness && npm ci --no-audit --no-fund >/dev/null 2>&1) \
-    && node -e "const f='$STATE_N',s=require(f);s.locks='$LOCKS';require('fs').writeFileSync(f,JSON.stringify(s,null,1))"
+  say "lockfiles changed: npm ci"
+  if npm ci --no-audit --no-fund > "$OUT/$STAMP-npm.log" 2>&1 && (cd tools/harness && npm ci --no-audit --no-fund >> "$OUT/$STAMP-npm.log" 2>&1); then
+    node -e "const f='$STATE_N',s=require(f);s.locks='$LOCKS';require('fs').writeFileSync(f,JSON.stringify(s,null,1))"
+  else NOTRUN="npm ci failed — $(grep -m1 -i 'npm error' "$OUT/$STAMP-npm.log" | cut -c1-160) (log: $OUT/$STAMP-npm.log)"; say "$NOTRUN"; fi
 fi
 state_get() { node -e "const s=require('$STATE_N');const t=(s.targets||{})['$1']||{};console.log(t.$2==null?'':t.$2)"; }
 state_set() { node -e "const f='$STATE_N',s=require(f);s.targets=s.targets||{};s.targets['$1']=Object.assign(s.targets['$1']||{},$2);require('fs').writeFileSync(f,JSON.stringify(s,null,1))"; }
@@ -55,7 +58,12 @@ due() {   # due <key> <head>: run unless this head was green and the last run is
 
 # THE HOUSE LOCK, for the whole night (tier.js inherits it through OP_HOUSE_LOCK)
 cd "$H"
-TOKEN=$(node houselock.js acquire nightly 600) || { say "house lock: $(node houselock.js status 2>/dev/null) — not running tonight"; TOKEN=""; }
+TOKEN=""
+if [ -z "$NOTRUN" ]; then
+  if ! TOKEN=$(node houselock.js acquire nightly 600 2> "$OUT/$STAMP-lock.err"); then
+    TOKEN=""; NOTRUN="house lock: $(grep -v -i deprecat "$OUT/$STAMP-lock.err" | grep -v '^\s*$' | tail -1 | cut -c1-200)"; say "$NOTRUN — not running tonight"
+  fi
+fi
 cd "$CLONE"
 SECTIONS=()
 if [ -n "$TOKEN" ]; then
@@ -99,7 +107,7 @@ if [ -n "$TOKEN" ]; then
     else SECTIONS+=("## dev ${DEV:0:7}, one add OFF — the build FAILED (see $OUT/$STAMP-build-off.log)"); fi
   else SECTIONS+=("## dev flag-off — skipped: ${DEV:0:7} was green on $(state_get "$key" greenAt)"); fi
 else
-  SECTIONS+=("## Not run — the harness houses were in use: $(cd "$H" && node houselock.js status 2>/dev/null)")
+  SECTIONS+=("## Not run — $NOTRUN")
 fi
 
 # THE REPORT → relay/NIGHTLY.md
