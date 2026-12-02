@@ -24,6 +24,11 @@ const rowsChecked = (p, names) => p.evaluate((names) => names.map((n) => {
 }), names);
 const clickCheck = (p, n) => p.evaluate((n) => { const row = [...document.querySelectorAll(".list-item")].find((r) => r.querySelector(".li-name")?.firstChild?.textContent.trim() === n); row?.querySelector(".shop-check")?.click(); return !!row; }, n);
 
+const glowRec = (p) => p.evaluate(() => {   // every row that glows from now (a late row glows when it lands, 2026-12-01)
+  window.__glow = new Set(); clearInterval(window.__glowT);
+  window.__glowT = setInterval(() => document.querySelectorAll(".list-item.op-arrive").forEach((r) => window.__glow.add(r.querySelector(".li-name")?.firstChild?.textContent.trim())), 40);
+});
+const glowSeen = (p) => p.evaluate(() => { clearInterval(window.__glowT); return [...(window.__glow || [])]; });
 (async () => {
   const b = await connect(); const p = await firstPage(b);
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -40,14 +45,16 @@ const clickCheck = (p, n) => p.evaluate((n) => { const row = [...document.queryS
       return out;
     });
     await sleep(1200);
+    await glowRec(p);
     await p.evaluate(() => document.querySelector(".item-picker .item-search-done").click());
-    await sleep(250);
-    const glow = await p.evaluate(() => [...document.querySelectorAll(".list-item.op-arrive")].map((r) => r.querySelector(".li-name")?.firstChild?.textContent.trim()));
-    check("Done → the 3 rows added this visit glow on the list", names.length === 3 && glow.length === 3 && names.every((n) => glow.includes(n)), JSON.stringify({ names, glow }));
-    await sleep(1000);
+    await sleep(1250);
     check("… and no toast (no \"N added\")", !(await toast(p)), JSON.stringify(await toast(p)));
-    await sleep(800);
-    check("… the glow is gone after ~1.4 s", (await p.evaluate(() => document.querySelectorAll(".list-item.op-arrive").length)) === 0);
+    // each row glows once it is on the List (a row the List hadn't read yet glows when it arrives), then the glow goes
+    let gone = false; const tg = Date.now();
+    while (Date.now() - tg < 9000) { await sleep(200); const n = await p.evaluate(() => document.querySelectorAll(".list-item.op-arrive").length); const seen = await p.evaluate(() => (window.__glow || new Set()).size); if (n === 0 && seen >= 3) { gone = true; break; } }
+    const glow = await glowSeen(p);
+    check("Done → the 3 rows added this visit glow on the list", names.length === 3 && names.every((n) => glow.includes(n)), JSON.stringify({ names, glow }));
+    check("… the glow is gone after ~1.4 s (each row's own)", gone);
     // a plain Return-add: no toast either
     await nav.openFeeder(p, BASE);
     await p.type(".item-picker .item-search-field input", "Garlic", { delay: 12 }); await sleep(500);

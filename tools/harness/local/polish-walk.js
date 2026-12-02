@@ -3,9 +3,9 @@
 //   splash   B1  a cold start: from the moment the dissolve starts (Home is showing and takes taps), the wordmark is never
 //                drawn over the app (≤ 5 % while the espresso ground is under 60 %), nothing of the splash is the topmost
 //                element over Home's list card, and the splash is gone within 2 s.
-//   wrap     B2  check off a 2-item trip and Wrap up: the empty List ("Let's build our list.") is never visible between the
-//                tap and the "Trip wrapped" card; the card has no "Your trip is closed out." (it repeats the title), keeps
-//                "Trip wrapped." and the items · time line; the empty List shows once the card is dismissed (Done).
+//   wrap     two motions (Dan, 2026-12-01; replaces B2's card): check off a 2-item trip → All done (no "Where are you
+//                shopping?" while All done) → Wrap up trip → no modal of any kind; the List resets in place to its empty
+//                state; a light, self-dismissing "Trip wrapped" toast.
 //   aisles   B3  every aisle header has an icon — the List's aisles and the feeder's — with "Other" → 🛒 and a household's
 //                own aisle (Asian Mexican) → 🏷️.
 //   meals    B4  Plan › Add to this week: every card's image area is the same height across a row (photo or not), and no
@@ -82,7 +82,7 @@ const startsWithIcon = (t) => /^[^\p{L}\p{N}\s]/u.test((t || "").trim());
       }
     }
 
-    // ── wrap (B2) ──
+    // ── wrap (two motions, Dan 2026-12-01) ──
     if (PARTS.includes("wrap")) {
       const ids = []; for (const n of TRIP) ids.push(await cid(n));
       // nothing else on the list: the trip is exactly these two
@@ -90,44 +90,37 @@ const startsWithIcon = (t) => /^[^\p{L}\p{N}\s]/u.test((t || "").trim());
       for (const id of ids) await rpc("adjust_list_item_quantity", { p_household_id: HH, p_catalog_item_id: id, p_delta: 1, p_price_per_unit: null });
       await p.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(3500);
       if (await p.$(".list-welcome-ok")) { await p.evaluate(() => document.querySelector(".list-welcome-ok").click()); await sleep(500); }
-      for (const n of TRIP) {
-        await p.evaluate((n) => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === n); r?.querySelector(".shop-check")?.click(); }, n);
-        await sleep(400);
-      }
+      const tapRow = (n) => p.evaluate((n) => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === n); r?.querySelector(".shop-check")?.click(); }, n);
+      await tapRow(TRIP[0]); await sleep(1500);
+      const midQ = await p.evaluate(() => !!document.querySelector(".store-prompt-q"));
+      log(`mid-trip (1 of 2 checked): the store question ${midQ ? "shows" : "isn't up (this trip's store question was answered or skipped)"}`);
+      await tapRow(TRIP[1]);
       await sleep(9000);   // the 3 s holds and the 5 s Undo window: All done
-      const allDone = await p.evaluate(() => !!document.querySelector(".all-done-btn"));
-      check("wrap: both checked → All done with \"Wrap Up Trip →\"", allDone);
+      const done = await p.evaluate(() => ({ btn: !!document.querySelector(".all-done-btn"), storeQ: !!document.querySelector(".store-prompt-q") }));
+      check("wrap: both checked → All done with \"Wrap Up Trip →\" (unchanged)", done.btn, JSON.stringify(done));
+      check("wrap: no \"Where are you shopping?\" while the list is All done", !done.storeQ, JSON.stringify({ midTrip: midQ, allDone: done.storeQ }));
       await p.evaluate(() => {
-        const rec = { emptyBeforeCard: [], cardAt: null, t0: performance.now() };
+        const rec = { dialog: [], guideAt: null, toast: null, t0: performance.now() };
         window.__wrap = rec;
         const tick = () => {
           const now = Math.round(performance.now() - rec.t0);
-          const card = document.querySelector('[role="dialog"][aria-label="Trip wrapped"]');
-          if (card && rec.cardAt == null) rec.cardAt = now;
+          const d = document.querySelector('[role="dialog"]');
+          if (d) rec.dialog.push(`${d.getAttribute("aria-label")}@${now}`);
           const guide = document.querySelector(".list-guide");
-          if (rec.cardAt == null && guide && guide.getBoundingClientRect().height > 0) rec.emptyBeforeCard.push(now);
-          if (now < 15000 && rec.cardAt == null) requestAnimationFrame(tick);
+          if (guide && rec.guideAt == null) rec.guideAt = now;
+          const t = document.querySelector(".op-toast");
+          if (t && !rec.toast) rec.toast = { at: now, text: t.textContent.replace(/\s+/g, " ").trim(), tone: [...t.classList].find((c) => c.startsWith("tone-")) || null, bg: getComputedStyle(t).backgroundColor };
+          if (now < 8000) requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
         document.querySelector(".all-done-btn")?.click();
       });
-      await sleep(1500);
-      // the store question (if any) can sit between: answer it the quiet way
-      for (let k = 0; k < 6 && !(await p.$('[role="dialog"][aria-label="Trip wrapped"]')); k++) {
-        await p.evaluate(() => { const d = document.querySelector('[role="dialog"][aria-label="Wrap up this trip"]'); const ok = d && [...d.querySelectorAll("button")].find((x) => /wrap up/i.test(x.textContent)); ok?.click(); });
-        await sleep(1000);
-      }
+      await sleep(8500);
       const w = await p.evaluate(() => window.__wrap);
-      const card = await p.evaluate(() => { const d = document.querySelector('[role="dialog"][aria-label="Trip wrapped"]'); return d ? { title: d.querySelector("h2")?.textContent, sub: d.querySelector(".all-done-sub")?.textContent || null, meta: d.querySelector(".all-done-meta")?.textContent.replace(/\s+/g, " ").trim() } : null; });
-      check("wrap: the \"Trip wrapped\" card came", !!card && w.cardAt != null, JSON.stringify({ card, cardAt: w.cardAt }));
-      check("wrap: the empty List was never visible between the tap and the card", w.emptyBeforeCard.length === 0, `seen at ${JSON.stringify(w.emptyBeforeCard.slice(0, 5))} (card at ${w.cardAt} ms)`);
-      check("wrap: no \"Your trip is closed out.\" (it repeats the title); \"Trip wrapped.\" + the items · time line stay",
-        !!card && card.title === "Trip wrapped." && card.sub !== "Your trip is closed out." && /\b2\b items/.test(card.meta || ""), JSON.stringify(card));
-      const behind = await p.evaluate(() => !!document.querySelector(".list-guide"));
-      check("wrap: behind the card, the shopping view as it was (not the empty List)", !behind);
-      await p.evaluate(() => document.querySelector(".trip-summary-done")?.click()); await sleep(1500);
-      const after = await p.evaluate(() => ({ card: !!document.querySelector('[role="dialog"][aria-label="Trip wrapped"]'), empty: !!document.querySelector(".list-guide") }));
-      check("wrap: Done → the card goes and the empty List shows", !after.card && after.empty, JSON.stringify(after));
+      check("wrap: tapping Wrap up shows no modal — no card, no Done", w.dialog.length === 0 && !(await p.$(".trip-summary-done")), JSON.stringify(w.dialog.slice(0, 3)));
+      check("wrap: the List resets in place to its empty state", w.guideAt != null && (await p.evaluate(() => !!document.querySelector(".list-guide"))), `empty List at ${w.guideAt} ms`);
+      check("wrap: a light toast \"Trip wrapped\" (the confirm tone)", !!w.toast && /Trip wrapped/.test(w.toast.text) && w.toast.tone === "tone-confirm", JSON.stringify(w.toast));
+      check("wrap: … and it dismisses itself", !(await p.$(".op-toast")));
     }
 
     // ── aisles (B3) ──
