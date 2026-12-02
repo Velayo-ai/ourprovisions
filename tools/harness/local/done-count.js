@@ -41,15 +41,26 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     r?.querySelector('.pick-step-btn[aria-label="One fewer"]')?.click();
   }, name);
   let names = [], more = [];
+  // The count follows each add's answer: wait for it to work (lib.FUNC_MS), time it (SLOW is a note, never a FAIL) — a
+  // fixed 1.2 s read missed it under the 4-worker load on 2026-12-01 ("1 item added").
+  const subIs = async (want) => {
+    const name = `${lib.site()} sub "${want}"`; const t0 = Date.now(); let st = await state();
+    while (st.sub !== want && Date.now() - t0 < lib.FUNC_MS) { await sleep(150); st = await state(); }
+    if (st.sub === want) lib.speed(name, Date.now() - t0);
+    return st;
+  };
   try {
     await nav.openFeeder(p, BASE);
     let s = await state();
     check("arrival: \"What do we need?\", Done plain", s.sub === "What do we need?" && !s.progress && s.done === "Done", JSON.stringify(s));
-    names = await addRows(3); await sleep(1200);
-    s = await state();
+    names = await addRows(3);
+    s = await subIs("3 items added");
     check("add 3 → \"3 items added\" (teal, the check-circle before it); Done stays plain", names.length === 3 && s.sub === "3 items added" && s.progress && s.icon && s.teal === "rgb(10, 119, 109)" && s.done === "Done", JSON.stringify({ names, s }));
-    await takeOff(names[0]); await sleep(1800);
-    s = await state();
+    await takeOff(names[0]);
+    s = await subIs("2 items added");
+    // Pacing, as before 2026-12-01: the count now drops at the tap, but the List takes the new rows on its next read,
+    // and a row that arrives after Done's glow window doesn't glow (an open finding, reported: Done right after an add).
+    await sleep(1800);
     check("undo 1 → \"2 items added\"", s.sub === "2 items added" && s.done === "Done", JSON.stringify(s));
     await p.evaluate(() => document.querySelector(".item-picker .item-search-done").click()); await sleep(250);
     const glow = await p.evaluate(() => document.querySelectorAll(".list-item.op-arrive").length);
@@ -61,10 +72,10 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     await nav.openFeeder(p, BASE);
     s = await state();
     check("a new visit starts at \"What do we need?\"", s.sub === "What do we need?" && !s.progress, JSON.stringify(s));
-    more = await addRows(1); await sleep(1200);
-    const s1 = await state();
-    await takeOff(more[0]); await sleep(1800);
-    s = await state();
+    more = await addRows(1);
+    const s1 = await subIs("1 item added");
+    await takeOff(more[0]);
+    s = await subIs("What do we need?");
     check("add 1 → \"1 item added\" (singular); take it off → back to \"What do we need?\"", s1.sub === "1 item added" && s.sub === "What do we need?" && !s.progress, JSON.stringify({ s1, s }));
     await nav.closeFeeder(p);
   } catch (e) {
