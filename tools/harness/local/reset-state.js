@@ -28,6 +28,8 @@ const STANDING_ASKS = (process.env.OP_STANDING_ASKS || "Test,Wagon,Kid,Five").sp
 const { sleep, log, connect, firstPage } = lib;
 
 (async () => {
+  // A retired house (houses.json "retired") is kept on dev, untouched: never reset, so no walk runs in it.
+  if (ALLOWED && ALLOWED.retired) { log(`reset: REFUSED  "${HOUSE}" is retired (${ALLOWED.retired}) — kept on dev, untouched; use a pool house (Harness A–D)`); process.exitCode = 4; return; }
   if (!ALLOWED || !ALLOWED.id) { log(`reset: REFUSED  OP_HOUSE "${HOUSE}" is not a harness house (houses.json lists ${Object.keys(houses.load().houses).join(", ")}) — nothing touched`); process.exitCode = 4; return; }
   const b = await connect();
   const p = await firstPage(b);
