@@ -6195,7 +6195,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const {
     quantities,
-    checked,
+    checked: liveChecked,
     prices: supabasePrices,
     categoryAvgPrices,
     contributorsMap,
@@ -6203,7 +6203,7 @@ function ProvisionsApp({ scrollRootRef }) {
     householdMembers,
     catalogMap,
     setCatalogMap,
-    listRows,
+    listRows: liveListRows,
     loading,
     householdReady,
     bootstrapped,
@@ -6294,6 +6294,13 @@ function ProvisionsApp({ scrollRootRef }) {
     sessionId,
     sessionLive,
   });
+  // WRAP UP, FROZEN (2026-12-01, Dan's phone): from the Wrap up tap until its "Trip wrapped" card is dismissed, the
+  // List draws the trip as it was — the shopping view, checked rows and all — and the empty List shows only once the
+  // card goes (Done or ×). The hook clears the list the moment the trip closes, and that used to render the empty
+  // List for a beat before the card arrived. Only the drawing is frozen: the hook's own state moves on underneath.
+  const [wrapFreeze, setWrapFreeze] = useState(null);   // null | { rows, checked }
+  const listRows = wrapFreeze ? wrapFreeze.rows : liveListRows;
+  const checked = wrapFreeze ? wrapFreeze.checked : liveChecked;
   // ONE ADD — this phone's own removals (lib/othersChanges `mine`): every path that can take a row off the list —
   // −1 at 1, a swipe, un-plan, a deleted meal — records the catalog ids it took off, with when, so a removal this
   // phone made is never shown as someone else's (the ghost; "Since you were here").
@@ -9272,6 +9279,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // which captures and wraps up in one tick — cannot race a pending setState.
   const runWrapUp = async (rollNames, snapshot) => {
     setWrappingUp(true);
+    setWrapFreeze({ rows: liveListRows, checked: liveChecked });   // the trip as it was, until its card is dismissed
     const closed = await wrapUpTrip(rollNames);
     setWrappingUp(false);
     closeWrapUp();
@@ -9282,11 +9290,10 @@ function ProvisionsApp({ scrollRootRef }) {
     // surfaced the error and the list is untouched — show nothing and leave
     // the user where they were. carriedCount is the set actually handed to
     // wrapUpTrip, never openWrapUp's pre-selection.
-    setTripSummary(
-      closed && snapshot && snapshot.itemCount > 0
-        ? { ...snapshot, carriedCount: rollNames.length }
-        : null
-    );
+    const summary = closed && snapshot && snapshot.itemCount > 0 ? { ...snapshot, carriedCount: rollNames.length } : null;
+    setTripSummary(summary);
+    // No card (nothing bought, or it didn't close): nothing to hold the view for.
+    if (!summary) setWrapFreeze(null);
     // The trip is over: the tray, the "added here" tags and the prompt state
     // were all scoped to it.
     setTrayOpen(false);
@@ -9305,7 +9312,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // not a toast. A cancelled Wrap up leaves nothing behind: the snapshot sits
   // in the ref unread and is overwritten by the next openWrapUp, and only a
   // completed wrap-up ever writes tripSummary.
-  const dismissTripSummary = () => setTripSummary(null);
+  const dismissTripSummary = () => { setTripSummary(null); setWrapFreeze(null); };
 
   // Fetch the verdict once per summary, keyed on the wrapped session; cleared
   // with it so a stale verdict can never attach to the next trip. Null row
@@ -15250,13 +15257,15 @@ function ProvisionsApp({ scrollRootRef }) {
                     carried case — it is the one place the trip says WHERE it
                     happened. The carried sentence is appended to it, not
                     swapped for it; with no store recognised, it stands alone. */}
-                <p className="all-done-sub">
-                  {tripSummary.storeName
-                    ? <>Your trip to {tripSummary.storeName} is closed out.{carried > 0 && " The rest is on your next list."}</>
-                    : carried > 0
-                      ? "The rest is on your next list."
-                      : "Your trip is closed out."}
-                </p>
+                {/* 2026-12-01: no subtitle when it would only repeat the title ("Your trip is closed out."); the
+                    store line and the carried sentence say something the title doesn't, so they stay. */}
+                {(tripSummary.storeName || carried > 0) && (
+                  <p className="all-done-sub">
+                    {tripSummary.storeName
+                      ? <>Your trip to {tripSummary.storeName} is closed out.{carried > 0 && " The rest is on your next list."}</>
+                      : "The rest is on your next list."}
+                  </p>
+                )}
                 <div className="all-done-meta">
                   {carried > 0 ? (
                     <>
