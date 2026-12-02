@@ -464,7 +464,8 @@
       "timeout": 900,
       "mins": 4,
       "unloaded": true,
-      "about": "the confirmation fix (2026-12-02): ceilings at +400 ms (Save → ✓ ≤ 1.0 s, Add to list → toast ≤ 0.6 s, Add all → toast ≤ 0.6 s), A1 (a stale snapshot after the write settled never takes the ✓ / meal back), a failed plan. UNLOADED: tier.js runs it alone after the pool — it asserts timings."
+      "about": "the confirmation fix (2026-12-02): ceilings at +400 ms (Save → ✓ ≤ 1.0 s, Add to list → toast ≤ 0.6 s, Add all → toast ≤ 0.6 s), A1 (a stale snapshot after the write settled never takes the ✓ / meal back), a failed plan. UNLOADED: tier.js runs it alone after the pool — it asserts timings.",
+      "tee": true
     }
   },
   "smoke": {
