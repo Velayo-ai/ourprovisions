@@ -45,3 +45,11 @@ test("the hook's dropRowsOf clears the item's pre: placeholder with its rows", (
   expect(body).toMatch(/const pk = preKey\(cid\);/);
   expect(body).toMatch(/delete n\[pk\]/);
 });
+
+// 2026-12-02 (sync-order on dev 2fa3089): a removal made while a read awaited its second query was put back by that
+// read — the holds are applied again right before the rows are set.
+test("the hook applies the holds again right before it sets the rows", () => {
+  const src = require("fs").readFileSync(require("path").join(__dirname, "../hooks/useProvisions.js"), "utf8");
+  const at = src.indexOf("listRowsRef.current = newListRows;");
+  expect(src.slice(at - 400, at)).toMatch(/newListRows = applyRemovalHolds\(newListRows, removeHoldRef\.current, householdId, qtySeqAtStart, \(r\) => r\.catalogItemId\);/);
+});

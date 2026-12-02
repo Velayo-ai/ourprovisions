@@ -602,7 +602,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const newPrices = {};
     const newAddedBy = {};
     const newContributors = {};
-    const newListRows = [];
+    let newListRows = [];
 
     items.forEach((item) => {
       const name = catalogNameMap[item.catalog_item_id];
@@ -649,6 +649,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if (item.price_hint != null) mergedPrices[item.name] = parseFloat(item.price_hint);
     });
     Object.assign(mergedPrices, newPrices);
+    // Again, now: a removal made while this read awaited the contributors (after the filter above) is held too — it
+    // otherwise came back for one read (sync-order on dev 2fa3089: gone at 28 ms, back 50 ms later).
+    newListRows = applyRemovalHolds(newListRows, removeHoldRef.current, householdId, qtySeqAtStart, (r) => r.catalogItemId);
     listRowsRef.current = newListRows;
     listReadyForRef.current = householdId;
     // In the same batch as setListRows below, so a landing leaves the overlay on the render its row arrives.
