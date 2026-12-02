@@ -24,7 +24,7 @@ function query(sql) {
   const f = path.join(os.tmpdir(), `houselock-${process.pid}-${Date.now()}.sql`);
   fs.writeFileSync(f, sql);
   try {
-    const r = spawnSync(`npx --no-install supabase db query --linked -f "${f}"`, { cwd: ROOT, encoding: "utf8", shell: true, timeout: 120000 });
+    const r = spawnSync(`npx --no-install supabase db query --linked -o json -f "${f}"`, { cwd: ROOT, encoding: "utf8", shell: true, timeout: 120000 });
     const out = (r.stdout || "") + (r.stderr || "");
     const i = out.indexOf("{"), j = out.lastIndexOf("}");
     if (r.status !== 0 || i < 0) throw new Error(`houselock: the dev query failed: ${out.split("\n").filter((l) => /error|failed/i.test(l)).slice(0, 2).join(" ") || out.slice(0, 200)}`);
@@ -52,7 +52,9 @@ where harness.house_lock.expires_at < now() or harness.house_lock.token = exclud
 returning token;`;
   const until = Date.now() + waitS * 1000;
   for (let first = true; ; first = false) {
-    const rows = query(sql);
+    let rows;
+    try { rows = query(sql); }
+    catch (e) { try { release(t); } catch (e2) { /* the lease expires */ } throw e; }   // the insert may have landed: don't leak it
     if (rows.length && rows[0].token === t) return t;
     const h = status();
     if (Date.now() >= until) { const e = new Error(`HELD by ${describe(h)} — the harness houses are in use; not resetting them`); e.holder = h; throw e; }
