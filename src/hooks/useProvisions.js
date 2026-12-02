@@ -12,6 +12,7 @@ import { readAskQueue, writeAskQueue, makeAskLanding, isSynthKey, rekeySynth, sy
 import { activeKeyFor } from "../lib/rememberedHousehold";
 import { createQtyQueue, adoptQtyResult, seedRowKey, isListEntry, guessChange, adoptCheckedResult } from "../lib/qtyWrites";
 import { applyRemovalHolds } from "../lib/removeHolds";
+import { makeHolds, holdValue, settleHold, releaseHold, readMark, freshRead, applyHoldsToMap } from "../lib/pendingHolds";
 import { currentAdder } from "../lib/othersChanges";
 import { rollbackQty } from "../lib/qtyRollback";
 import { inviteFailureNotice } from "../lib/inviteFailure";
@@ -356,6 +357,11 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // 5→4→5 flicker family, one surface over).
   const [placements, setPlacements] = useState({});
   const placementsRef = useRef({});
+  // A placement shown before its write landed (a plan's ✓ / "This week", an add's "Everything's in") is held
+  // against older reads (lib/pendingHolds — A1's rule). placementsLoadedForRef: the household whose placements
+  // have been read once — only then can the next sort_order come from memory instead of a read.
+  const placementHoldsRef = useRef(makeHolds());
+  const placementsLoadedForRef = useRef(null);
   // Cook log (058, SPEC_replan_cook_history.md): meal_id → { lastCookedAt, count }
   // for the active household, reduced client-side from meal_cooks (SELECT only —
   // rows arrive through the cook_meal RPC, never from here). Loaded with the
@@ -1082,6 +1088,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     boughtFingerprintRef.current = "";
     setPlacements({});
     placementsRef.current = {};
+    placementHoldsRef.current = makeHolds();
+    placementsLoadedForRef.current = null;
     setCooks({});
     setCookIdsByMeal({});
     setCooksLoadedFor(null);
@@ -1202,6 +1210,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       boughtFingerprintRef.current = "";
       setPlacements({});
       placementsRef.current = {};
+      placementHoldsRef.current = makeHolds();
+      placementsLoadedForRef.current = null;
       setCooks({});
       setCookIdsByMeal({});
       setCooksLoadedFor(null);
@@ -4228,12 +4238,16 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // `occasion` (061) is the ordered Good-for list; normalised here so a bad value
   // never reaches the CHECK. Omitted → '{}' (untagged), the column default.
   // `attribution` (062) is the free-text "From" credit; empty saves NULL, never ''.
-  const createMeal = useCallback(async ({ name, baseServings = 1, instructions = null, ingredients = [], occasion = [], attribution = null }) => {
+  // opts.onCreated(id) (2026-12-02, the confirmation fix): called the moment the meals row has landed, before its
+  // ingredients are written — the caller closes the sheet and shows the meal then (held against older reads).
+  // Returns the id once the ingredients have landed too; null on a failure (the error says which part).
+  const createMeal = useCallback(async ({ name, baseServings = 1, instructions = null, ingredients = [], occasion = [], attribution = null }, opts = {}) => {
     const db = supabaseRef.current;
     const hh = householdRef.current;
     if (!db || !hh) return null;
     const trimmed = (name || "").trim();
     if (!trimmed) { if (!ONE_ADD_ENABLED) setError("A meal needs a name."); return null; }   // one add: inline, under the name
+    let created = null;
     try {
       const { data: meal, error: mErr } = await db
         .from("meals")
@@ -4249,6 +4263,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         .select("id")
         .single();
       if (mErr) throw mErr;
+      created = meal.id;
+      try { opts.onCreated?.(meal.id); } catch (e) { console.warn("onCreated:", e); }
 
       const rows = (ingredients || [])
         .filter((i) => i.catalog_item_id && Number(i.quantity_per_serving) > 0)
@@ -4269,7 +4285,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       return meal.id;
     } catch (err) {
       console.error("createMeal error:", err.message);
-      setError(`Could not create meal: ${err.message}`);
+      // The meal row landed but its ingredients didn't: say that (the sheet has closed; the meal is there to edit).
+      setError(created ? `Saved "${trimmed}", but not its ingredients: ${err.message}` : `Could not create meal: ${err.message}`);
       return null;
     }
   }, [reportSuccess]);
@@ -4931,6 +4948,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   }
 
   async function loadPlacements(db, hh) {
+    const mark = readMark(placementHoldsRef.current);   // A1: this read is older than any hold settled after now
     const { data, error: err, status: plStatus } = await db
       .from("meal_placements")
       .select("meal_id, sort_order, ready_at, cooked_at, skipped_at, planned_at")
@@ -4944,8 +4962,13 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       return;
     }
     placementsBackoffRef.current = { delayMs: PLACEMENTS_BACKOFF_BASE_MS, until: 0 };
-    const next = {};
-    (data || []).forEach((r) => { next[r.meal_id] = rowToPlacement(r); });
+    if (householdRef.current?.id !== hh.id) return;   // switched households mid-read
+    if (!freshRead(placementHoldsRef.current, mark)) return;   // a read sent later is already on screen (A1)
+    placementsLoadedForRef.current = hh.id;
+    const read = {};
+    (data || []).forEach((r) => { read[r.meal_id] = rowToPlacement(r); });
+    // A placement shown before its write landed stays until a read sent after the write settled (pendingHolds).
+    const next = applyHoldsToMap(read, placementHoldsRef.current, mark);
     const prev = placementsRef.current;
     const prevKeys = Object.keys(prev);
     const same = prevKeys.length === Object.keys(next).length
@@ -4972,34 +4995,59 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // THE CONFIRMATION FIX (2026-12-02): the ✓ / "This week" shows at the tap, not after two round trips. The next
+  // sort_order comes from the placements already read (every row, closed ones too — the same max the old read
+  // found); only before the first read of this household does it still ask the server. The placement is shown and
+  // HELD (pendingHolds) before the upsert is sent, settled when it lands, and on a failure released with the old
+  // entry put back — the caller's error says why. Nothing in the order changed: the same row is written.
   async function appendPlacement(db, hh, mealId) {
-    const { data: top, error: mErr } = await db
-      .from("meal_placements")
-      .select("sort_order")
-      .eq("household_id", hh.id)
-      .order("sort_order", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (mErr) throw mErr;
-    const sortOrder = (top?.sort_order ?? -1) + 1;
+    let sortOrder;
+    if (placementsLoadedForRef.current === hh.id) {
+      sortOrder = Object.values(placementsRef.current).reduce((m, p) => Math.max(m, p.sortOrder ?? -1), -1) + 1;
+    } else {
+      const { data: top, error: mErr } = await db
+        .from("meal_placements")
+        .select("sort_order")
+        .eq("household_id", hh.id)
+        .order("sort_order", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (mErr) throw mErr;
+      sortOrder = (top?.sort_order ?? -1) + 1;
+    }
     // 063: planned_at is stamped HERE and only here — the one write that opens (or
     // reopens) a placement. Reorder, Ready, cook and skip never touch it.
     const plannedAt = new Date().toISOString();
-    const { error: uErr } = await db
-      .from("meal_placements")
-      .upsert({
-        household_id: hh.id,
-        meal_id: mealId,
-        sort_order: sortOrder,
-        ready_at: null,
-        cooked_at: null,
-        skipped_at: null,
-        planned_at: plannedAt,
-        updated_at: plannedAt,
-        updated_by: internalUserIdRef.current,
-      }, { onConflict: "household_id,meal_id" });
-    if (uErr) throw uErr;
-    setPlacementsBoth({ ...placementsRef.current, [mealId]: { sortOrder, readyAt: null, cookedAt: null, skippedAt: null, plannedAt } });
+    const had = placementsRef.current[mealId];
+    const placement = { sortOrder, readyAt: null, cookedAt: null, skippedAt: null, plannedAt };
+    const holds = placementHoldsRef.current;
+    holdValue(holds, mealId, placement);
+    setPlacementsBoth({ ...placementsRef.current, [mealId]: placement });
+    let uErr = null;
+    try {
+      ({ error: uErr } = await db
+        .from("meal_placements")
+        .upsert({
+          household_id: hh.id,
+          meal_id: mealId,
+          sort_order: sortOrder,
+          ready_at: null,
+          cooked_at: null,
+          skipped_at: null,
+          planned_at: plannedAt,
+          updated_at: plannedAt,
+          updated_by: internalUserIdRef.current,
+        }, { onConflict: "household_id,meal_id" }));
+    } catch (e) { uErr = e; }
+    if (holds !== placementHoldsRef.current) { if (uErr) throw uErr; return; }   // switched households meanwhile
+    if (uErr) {
+      releaseHold(holds, mealId);
+      const back = { ...placementsRef.current };
+      if (had) back[mealId] = had; else delete back[mealId];
+      setPlacementsBoth(back);
+      throw uErr;
+    }
+    settleHold(holds, mealId);
   }
 
   async function clearReady(db, hh, mealId) {
@@ -5221,61 +5269,109 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // that, because the meal has a new need again.
   // opts.onTransient / opts.onError (the picker's pattern): told when the add did NOT happen, so a caller can tell
   // "nothing to add" (0) from "not sent" — both return 0.
-  const addMealToList = useCallback(async (mealId, servings = 1, includeOnHandIds = [], opts = {}) => {
+  // addMealsToList(entries, opts) → counts, one per entry (0 when it didn't land). entries: [{ mealId, servings,
+  // includeOnHandIds }]. THE CONFIRMATION FIX (2026-12-02): the adds are sent at ONCE — add_meal_to_list takes the
+  // household's advisory lock before it resolves the cycle (064), so the server runs them one at a time and a
+  // second never opens a second cycle — and opts.onAdded(counts) is called the moment they have answered: the add
+  // has landed, so the caller confirms it then (the toast), not after the reloads below (the placement, the cycle,
+  // the list, telemetry — 4–6 more round trips, 2+ s on a slow signal). Everything after onAdded is what one add did
+  // before, in the same order; a failure there is no longer reported as "Could not add" — the add had landed.
+  // opts.onTransient / opts.onError (the picker's pattern): told when an add did NOT happen, so a caller can tell
+  // "nothing to add" (0) from "not sent" — both count 0.
+  const addMealsToList = useCallback(async (entries, opts = {}) => {
     const db = supabaseRef.current;
     const hh = householdRef.current;
-    if (!db || !hh || !mealId) return 0;
-    try {
-      // The RPC resolves the open cycle SERVER-SIDE (opening one if none) — do
-      // NOT auto-open here. A client auto-open is redundant and was itself a
-      // double-open-cycle contributor. Pass activeCycleRef only as a hint; the
-      // RPC ignores it unless it names a genuinely-open cycle.
-      // DXA: which catalog ids were LIVE before the RPC — read from server
-      // state so the per-ingredient emission below can tell a fresh row (new or
-      // revived tombstone) from a bump of a row already on the list.
-      const liveBefore = new Set(listRowsRef.current.map((r) => r.catalogItemId));
-      const { data: count, error: err } = await db.rpc("add_meal_to_list", {
-        p_meal_id: mealId,
-        p_servings: servings,
-        p_cycle_id: activeCycleRef.current?.id || null,
-        p_include_on_hand_ids: includeOnHandIds || [],
-      });
-      if (err) throw err;
-      // The placement is written in the SAME action as the add so the card has
-      // a slot the moment it appears (047). Non-fatal: log, never toast.
+    const list = (entries || []).filter((e) => e && e.mealId);
+    if (!db || !hh || !list.length) return (entries || []).map(() => 0);
+    // DXA: which catalog ids were LIVE before the adds — read from server state so the per-ingredient emission
+    // below can tell a fresh row (new or revived tombstone) from a bump of a row already on the list.
+    const liveBefore = new Set(listRowsRef.current.map((r) => r.catalogItemId));
+    // The RPC resolves the open cycle SERVER-SIDE (opening one if none) — do NOT auto-open here. A client
+    // auto-open is redundant and was itself a double-open-cycle contributor. Pass activeCycleRef only as a hint;
+    // the RPC ignores it unless it names a genuinely-open cycle.
+    const results = await Promise.all(list.map(async (e) => {
       try {
-        const cur = placementsRef.current[mealId];
-        const open = !!cur && !cur.cookedAt && !cur.skippedAt;
-        if (!open) await appendPlacement(db, hh, mealId);
-        else if (cur.readyAt) await clearReady(db, hh, mealId);
-        // 064 (SPEC_all_on_hand): a count of 0 is the all-on-hand add — the RPC stamped the
-        // open placement ready. Re-read so the stamp shows on every surface at once.
-        if (!count) await loadPlacements(db, hh);
-      } catch (pErr) { console.warn("placement on add (non-fatal):", pErr.message); }
+        const { data, error: err } = await db.rpc("add_meal_to_list", {
+          p_meal_id: e.mealId,
+          p_servings: e.servings ?? 1,
+          p_cycle_id: activeCycleRef.current?.id || null,
+          p_include_on_hand_ids: e.includeOnHandIds || [],
+        });
+        if (err) throw err;
+        return { ok: true, count: data || 0 };
+      } catch (err) {
+        return { ok: false, err };
+      }
+    }));
+    results.forEach((r) => {
+      if (r.ok) return;
+      console.error("addMealToList error:", r.err.message);
+      if (classifyFetchError(r.err) === 'transient') { reportTransientFailure(); opts.onTransient?.(); } else { setError(`Could not add meal to list: ${r.err.message}`); opts.onError?.(); }
+    });
+    const landed = [];
+    list.forEach((e, i) => { if (results[i].ok) landed.push({ ...e, count: results[i].count, before: placementsRef.current[e.mealId] }); });
+    const counts = list.map((e, i) => (results[i].ok ? results[i].count : 0));
+    if (!landed.length) return counts;
+    reportSuccess();
+    // 064 (SPEC_all_on_hand): a count of 0 is the all-on-hand add — the RPC stamped the OPEN placement ready. Shown
+    // now ("Everything's in"), held like the ✓ (settled: the RPC has answered) until a read sent after it.
+    const stamp = new Date().toISOString();
+    landed.forEach((e) => {
+      const cur = e.before;
+      if (e.count || !cur || cur.cookedAt || cur.skippedAt || cur.readyAt) return;
+      const p = { ...cur, readyAt: stamp };
+      holdValue(placementHoldsRef.current, e.mealId, p);
+      settleHold(placementHoldsRef.current, e.mealId);
+      setPlacementsBoth({ ...placementsRef.current, [e.mealId]: p });
+    });
+    try { opts.onAdded?.(counts); } catch (e) { console.warn("onAdded:", e); }
+    try {
+      // The placement is written in the SAME action as the add so the card has a slot the moment it appears (047).
+      // Non-fatal: log, never toast. The decision reads the placement as it was when the add answered (e.before).
+      let reread = false;
+      for (const e of landed) {
+        try {
+          const cur = e.before;
+          const open = !!cur && !cur.cookedAt && !cur.skippedAt;
+          if (!open) await appendPlacement(db, hh, e.mealId);
+          else if (cur.readyAt) await clearReady(db, hh, e.mealId);
+          // 064: re-read so the ready stamp shows on every surface at once.
+          if (!e.count) reread = true;
+        } catch (pErr) { console.warn("placement on add (non-fatal):", pErr.message); }
+      }
+      if (reread) await loadPlacements(db, hh);
       // Re-sync the active cycle (the RPC may have opened one) + refresh the
       // list so quantities and provenance reflect immediately.
       await loadActiveCycle(db, hh.id);
       await loadListItems(db, hh.id);
       reportSuccess();
-      // DXA event, source: 'meal' — one item_added_to_list per ingredient row
-      // the RPC put ON the list fresh (new or revived), never for one it merely
-      // bumped. The RPC returns only a count, so the ingredient list is read
-      // here, telemetry-only, with the same on_hand predicate the RPC applies
-      // (044): on_hand rows count only when included this time. Own try/catch,
-      // console.warn only — never blocks or throws into the add.
-      try {
-        const includeSet = new Set(includeOnHandIds || []);
-        const { data: ings, error: iErr } = await db
-          .from("meal_ingredients")
-          .select("catalog_item_id, on_hand, catalog_items(category, is_global)")
-          .eq("meal_id", mealId)
-          .is("deleted_at", null);
+    } catch (err) {
+      console.warn("addMealToList (after the add landed):", err.message);
+      if (classifyFetchError(err) === 'transient') reportTransientFailure();
+    }
+    // DXA event, source: 'meal' — one item_added_to_list per ingredient row the adds put ON the list fresh (new
+    // or revived), never for one they merely bumped, attributed to the FIRST meal (in the order given) that needs
+    // it: the same events the adds made one at a time (the second meal saw the first's row as live). The RPC
+    // returns only a count, so the ingredient lists are read here, telemetry-only, with the same on_hand predicate
+    // the RPC applies (044): on_hand rows count only when included this time. Own try/catch, console.warn only —
+    // never blocks or throws into the add.
+    try {
+      const liveNow = new Set(listRowsRef.current.map((r) => r.catalogItemId));
+      const emitted = new Set();
+      const reads = await Promise.all(landed.map((e) => db
+        .from("meal_ingredients")
+        .select("catalog_item_id, on_hand, catalog_items(category, is_global)")
+        .eq("meal_id", e.mealId)
+        .is("deleted_at", null)));
+      landed.forEach((e, i) => {
+        const { data: ings, error: iErr } = reads[i];
         if (iErr) throw iErr;
-        const liveNow = new Set(listRowsRef.current.map((r) => r.catalogItemId));
+        const includeSet = new Set(e.includeOnHandIds || []);
         for (const ing of ings || []) {
           const cid = ing.catalog_item_id;
           if (ing.on_hand && !includeSet.has(cid)) continue;   // skipped by the RPC
-          if (liveBefore.has(cid) || !liveNow.has(cid)) continue; // bump, or not landed
+          if (liveBefore.has(cid) || !liveNow.has(cid) || emitted.has(cid)) continue; // bump, not landed, or the earlier meal's
+          emitted.add(cid);
           tracer.startSpan("item_added_to_list", {
             attributes: {
               catalog_item_id: cid,
@@ -5283,46 +5379,57 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
               is_custom: ing.catalog_items ? !ing.catalog_items.is_global : null,
               household_id: hh.id,
               source: "meal",
-              meal_id: mealId,
+              meal_id: e.mealId,
               "workflow.name": "item_added_to_list",   // rum.workflow.count (SPEC_one_list_dashboard)
             },
           }).end();
           onItemAddedRef.current();
         }
-      } catch (e) {
-        console.warn("[rum] item_added_to_list (meal) event failed:", e);
-      }
-      return count || 0;
-    } catch (err) {
-      console.error("addMealToList error:", err.message);
-      if (classifyFetchError(err) === 'transient') { reportTransientFailure(); opts.onTransient?.(); } else { setError(`Could not add meal to list: ${err.message}`); opts.onError?.(); }
-      return 0;
+      });
+    } catch (e) {
+      console.warn("[rum] item_added_to_list (meal) event failed:", e);
     }
+    return counts;
   // loadListItems is a stable hook-scope function (uses refs); matches the
   // ref-based pattern used by updateQty et al.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reportTransientFailure, reportSuccess]);
+
+  // One meal: addMealsToList with one entry. opts.onAdded(count) — the moment the add has landed (the toast).
+  const addMealToList = useCallback(async (mealId, servings = 1, includeOnHandIds = [], opts = {}) => {
+    if (!mealId) return 0;
+    const [count] = await addMealsToList([{ mealId, servings, includeOnHandIds }], {
+      onTransient: opts.onTransient,
+      onError: opts.onError,
+      onAdded: opts.onAdded ? (cs) => opts.onAdded(cs[0]) : undefined,
+    });
+    return count || 0;
+  }, [addMealsToList]);
 
   // lockIn is the add path; the placement decision inside addMealToList keeps
   // an open card's slot. Exposed by name so the board's button and the
   // library's Add read as the same act.
   const lockIn = useCallback(async (mealId) => addMealToList(mealId, 1), [addMealToList]);
 
-  // Add all. { added, readyOnHand }: added = meals that put rows on the list; readyOnHand =
-  // meals with every ingredient on hand, which 064 stamped ready instead (read from the
-  // placement reload addMealToList does after a 0 count).
-  const lockInAll = useCallback(async (mealIds) => {
-    let added = 0;
-    let readyOnHand = 0;
-    let items = 0;   // the ingredients the adds processed (add_meal_to_list's counts), for "Added N"
-    for (const id of mealIds || []) {
-      const count = await addMealToList(id, 1);
-      items += count || 0;
-      if (count > 0) added += 1;
-      else if (placementsRef.current[id]?.readyAt) readyOnHand += 1;
-    }
-    return { added, readyOnHand, items };
-  }, [addMealToList]);
+  // Add all. { added, readyOnHand, items }: added = meals that put rows on the list; readyOnHand = meals with every
+  // ingredient on hand, which 064 stamped ready instead (the placement shown at once by addMealsToList); items = the
+  // ingredients the adds processed (add_meal_to_list's counts), for "Added N". The adds go together (addMealsToList);
+  // opts.onAdded(tally) is called the moment they have answered — the bulk card's toast.
+  const lockInAll = useCallback(async (mealIds, opts = {}) => {
+    const ids = mealIds || [];
+    const tally = (counts) => {
+      let added = 0, readyOnHand = 0, items = 0;
+      ids.forEach((id, i) => {
+        const count = counts[i] || 0;
+        items += count;
+        if (count > 0) added += 1;
+        else if (placementsRef.current[id]?.readyAt) readyOnHand += 1;
+      });
+      return { added, readyOnHand, items };
+    };
+    const counts = await addMealsToList(ids.map((id) => ({ mealId: id, servings: 1 })), opts.onAdded ? { onAdded: (cs) => opts.onAdded(tally(cs), cs) } : {});
+    return tally(counts);
+  }, [addMealsToList]);
 
   const fetchMealProvenance = useCallback(async () => {
     const db = supabaseRef.current;
