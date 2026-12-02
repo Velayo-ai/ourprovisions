@@ -1,8 +1,14 @@
-// tier.js — what a push runs, and (with --run) runs it (SPEC_parallel_testing; policy 2026-11-30, Dan).
+// tier.js — what a build prompt runs, and (with --run) runs it (SPEC_parallel_testing; run policy revised 2026-12-01).
 //
-// THE POLICY (walkmap.json "policy"): every push that changes src/, migrations/, supabase/, public/, the package files,
-// the Vercel config or tools/harness/ runs Jest + THE FULL SET (every walk of the build, both views, on 4 workers).
-// A push of docs and tests only runs Jest only. A file the policy doesn't name → the full set (fail safe).
+// THE RUN POLICY (walkmap.json "policy"; quick and close modes, 2026-12-01):
+//   CLOSE MODE (the default) — the end of every build prompt, any push to dev, any promotion (on the exact commit),
+//     the nightly run, "full test": Jest + THE FULL SET (every walk of the build, both views, on 4 workers) when code
+//     changed (src/, migrations/, supabase/, public/, the package files, the Vercel config). Docs, tests or harness only ->
+//     Jest only. A file the policy doesn't name -> the full set (fail safe).
+//   QUICK (--quick; design iteration on exp/* only — copy, spacing, colour, layout): Jest + the walks walkmap.json maps to
+//     the diff, and the report says "Quick — full set pending". It ESCALATES to close mode, and says why, when the diff
+//     touches shared code (policy.shared: sync / polling, useProvisions.js, connectivity, auth, the DB layer, migrations,
+//     shopCheck, othersChanges …), a file walkmap.json doesn't map, or a branch that isn't exp/*.
 // When several pushes land close together, ONE run tests the newest head (--branch: from the last head tested), and
 // the report lists every sha it covers.
 //
@@ -10,14 +16,17 @@
 //                                                                                             from the last head tested
 //   node tier.js --base <rev> --head <rev> [--build …] [--target remote|local] [--run] [--out report.md]
 //   node tier.js --full [--build …] --run                    the full set, no diff (a promotion, the nightly run)
-//   node tier.js --tier --base <rev> --head <rev> --run      MANUAL ONLY: the old per-push tier (smoke + mapped)
+//   node tier.js --quick --base <rev> --head <rev> --run     QUICK: Jest + mapped walks (escalates as above)
+//                                                            (--tier, the old name, is the same plus smoke)
 //   node tier.js --baseline --only wagon,… [--repeat 3] --run  speed baselines, each walk alone (timings-baseline.json)
 // Options: --workers N (default: 4 for the full set, 1 otherwise; worker w = houses.json's house + user, phone Chrome
 // :934w profile-w<w>, desktop Chrome :935w profile-desk-w<w>, the pair's :936w profile-pair-w<w>) · --no-final-reset
 // (default: a reset per house at the end of a pooled run, the same refuse-to-stray guard) · --no-jest · --only a,b ·
-// --settle <s> (with --branch: wait until origin/<b> stops moving for s seconds before testing its head).
-// Each walk runs through runwalk.sh from its own house's reset; runwalk does the one labelled infra retry and carries
-// SLOW notes (speed, never a FAIL: lib.js) into the report.
+// --settle <s> (with --branch: wait until origin/<b> stops moving for s seconds before testing its head) ·
+// --runner <name> (who holds the house lock; default "manual", the nightly passes "nightly").
+// Every run that resets houses holds the HOUSE LOCK first (houselock.js: a lease on dev; a second runner waits, then
+// refuses, naming the holder). Each walk runs through runwalk.sh from its own house's reset; runwalk does the one labelled
+// infra retry and carries SLOW notes (speed, never a FAIL: lib.js) into the report.
 const fs = require("fs");
 const path = require("path");
 const { execFileSync, spawnSync, spawn } = require("child_process");
@@ -44,7 +53,8 @@ const baseUrl = opt("--base-url");
 const out = opt("--out");
 const only = opt("--only") ? new Set(opt("--only").split(",")) : null;
 const BASELINE = flag("--baseline");
-const MANUAL_TIER = flag("--tier");
+const QUICK = flag("--quick");
+const MANUAL_TIER = flag("--tier") || QUICK;
 if (!MAP.full[build]) { console.error(`unknown build ${build}`); process.exit(2); }
 const TIMING_SET = `${target} ${build}`;
 
@@ -98,8 +108,11 @@ if (BASELINE) {
   // ── the manual per-push tier (Phase 1): smoke + the walks walkmap.json maps to the diff ──
   let full = flag("--full") ? ["requested (--full)"] : [];
   const walkCmds = new Map(Object.entries(MAP.walks).map(([id, w]) => [`tools/harness/${w.cmd}`, id]));
+  const P0 = MAP.policy;
+  if (QUICK && branch && !/^exp\//.test(branch)) full.push(`--quick is for exp/* only; ${branch} runs close mode`);
   for (const f of files) {
     let covered = false;
+    if (QUICK && matches(f, P0.shared)) full.push(`${f} — shared code (policy.shared): Quick escalates to close mode`);
     if (/\.test\.js$/.test(f)) { fileNotes.push(`${f}: tests only (Jest covers them) — no walk`); continue; }
     if (MAP.lineRules.files.includes(f)) {
       const diff = git("diff", "-U6", `${base}..${head}`, "--", f);
@@ -132,8 +145,10 @@ if (BASELINE) {
     const d = git("diff", "-U0", `${base}..${head}`, "--", f).split("\n").filter((l) => /^[+-][^+-]/.test(l)).join("\n");
     for (const s of MAP.smokeIf) if (s.lines && new RegExp(s.lines).test(d)) add(s.walks, `${f} — ${s.why} (smoke)`);
   }
-  if (full.length) { tier = "FULL SET (manual --tier escalated)"; why = full; plan.clear(); add(MAP.full[build], "the full set"); }
-  else {
+  if (full.length) { tier = QUICK ? "FULL SET (Quick escalated to close mode)" : "FULL SET (manual --tier escalated)"; why = full; plan.clear(); add(MAP.full[build], "the full set"); }
+  else if (QUICK) {
+    tier = "QUICK — Jest + mapped walks (Quick — full set pending)";
+  } else {
     tier = "SMOKE + MAPPED (manual --tier)";
     const mapped = new Map(plan); plan.clear();
     add(MAP.smoke[build], "smoke");
@@ -142,18 +157,18 @@ if (BASELINE) {
 } else {
   // ── THE POLICY ──
   const P = MAP.policy;
-  const kind = (f) => matches(f, P.tests) ? "tests" : matches(f, P.full) ? "full" : matches(f, P.docs) ? "docs" : "unmapped";
-  const byKind = { tests: [], full: [], docs: [], unmapped: [] };
+  const kind = (f) => matches(f, P.tests) ? "tests" : matches(f, P.harness || []) ? "harness" : matches(f, P.full) ? "full" : matches(f, P.docs) ? "docs" : "unmapped";
+  const byKind = { tests: [], harness: [], full: [], docs: [], unmapped: [] };
   for (const f of files) byKind[kind(f)].push(f);
   if (flag("--full") || !base) { tier = "FULL SET"; why = [flag("--full") ? "requested (--full: a promotion, the nightly run or \"full set\")" : "no diff given"]; }
   else if (byKind.full.length || byKind.unmapped.length) {
     tier = "FULL SET";
     if (byKind.full.length) why.push(`code / config / harness changed: ${byKind.full.join(", ")}`);
     if (byKind.unmapped.length) why.push(`not named by the policy (fail safe — name it in walkmap.json's policy): ${byKind.unmapped.join(", ")}`);
-  } else { tier = "JEST ONLY"; why = [`docs and tests only: ${[...byKind.docs, ...byKind.tests].join(", ") || "(no files)"}`]; }
+  } else { tier = "JEST ONLY"; why = [`docs, tests or harness only: ${[...byKind.docs, ...byKind.tests, ...byKind.harness].join(", ") || "(no files)"}`]; }
   if (tier === "FULL SET") add(MAP.full[build], "the full set");
 }
-const runJest = !flag("--no-jest") && !BASELINE && (tier === "FULL SET" || tier === "JEST ONLY");
+const runJest = !flag("--no-jest") && !BASELINE && (/^FULL SET/.test(tier) || tier === "JEST ONLY" || /^QUICK/.test(tier));
 const WORKERS = Number(opt("--workers", BASELINE ? 1 : /^FULL SET/.test(tier) ? 4 : 1));
 const entries = [...plan.entries()].filter(([r]) => !only || BASELINE || only.has(r.split(":")[0]) || only.has(r));
 
@@ -249,6 +264,7 @@ function runJob(job, worker) {
   });
 }
 
+let lockToken = null;
 (async () => {
   const t0 = Date.now();
   const J = runJest ? jest() : null;
@@ -259,6 +275,17 @@ function runJob(job, worker) {
       const port = process.env.OP_LOCAL_PORT || "3000";
       const up = spawnSync("bash", ["-c", `curl -s -o /dev/null -w '%{http_code}' http://localhost:${port}/`], { encoding: "utf8" }).stdout;
       if (up !== "200") { console.error(`--target local: nothing on http://localhost:${port}/ (node local/serve.js <build dir> ${port})`); process.exit(2); }
+    }
+    // THE HOUSE LOCK: claim the harness houses before any reset (a second runner waits, then refuses, naming the holder).
+    if (!process.env.OP_HOUSE_LOCK) {
+      const houselock = require("./houselock.js");
+      try { lockToken = houselock.acquire(opt("--runner", "manual"), { waitS: Number(opt("--lock-wait", 120)) }); }
+      catch (e) { console.error(e.message); process.exit(3); }
+      process.env.OP_HOUSE_LOCK = lockToken;
+      const free = () => { if (lockToken) { try { houselock.release(lockToken); } catch (e) { /* the lease expires */ } lockToken = null; } };
+      process.on("exit", free);
+      for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { free(); process.exit(130); });
+      console.log(`house lock: held (${opt("--runner", "manual")} on ${require("os").hostname()})`);
     }
     const ws = Array.from({ length: WORKERS }, (_, i) => houses.worker(i + 1));
     for (const w of ws) { const h = houses.load().houses[w.house]; if (!h?.id) throw new Error(`houses.json: ${w.house} has no id (local/make-house.js)`); if (h.retired) throw new Error(`houses.json: ${w.house} is retired`); }

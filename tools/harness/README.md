@@ -32,18 +32,23 @@ line is a FAIL too. `OP_RESET_DRY=1 node local/reset-state.js remote` shows what
 OP_RESET=remote bash runwalk.sh "dev · one-list-walk" timeout 900 node one-list-walk.js
 ```
 
-**The policy: the full set on every code push** (Dan, 2026-11-30; `walkmap.json` → `policy`). A push that changes `src/`,
-`migrations/`, `supabase/`, `public/`, the package files, the Vercel config or `tools/harness/` runs **Jest + the full
-set**: every walk of the build, both views, on 4 workers (~12 min). A push of docs and tests only runs **Jest only**.
-A file the policy names nowhere runs the full set (fail safe) and gets named in the same round. `tier.js` reads the
-push's diff, says which tier and why, and `--run` runs it (Jest with the build's flag off and on; every walk from its
-own house's reset; desktop views in the desktop Chrome below):
+**The run policy: quick and close modes** (SPEC_parallel_testing, revised 2026-12-01; `walkmap.json` → `policy`; the
+CLAUDE.md test step says the same). **Close mode, the default** — the end of every build prompt, any push to dev, any
+promotion (on the exact commit), the nightly run, "full test": a change to `src/`, `migrations/`, `supabase/`, `public/`,
+the package files or the Vercel config runs **Jest + the full set**: every walk of the build, both views, on 4 workers
+(~13 min). Docs, tests or harness only → **Jest only**. A file the policy names nowhere runs the full set (fail safe) and
+gets named in the same round. **Quick** (`--quick`; design iteration on `exp/*` only) runs Jest + the walks the diff maps
+to and reports "Quick — full set pending"; it escalates to close mode, saying why, for shared code (`policy.shared`:
+sync / polling, `useProvisions.js`, connectivity, auth, the DB layer, migrations, shopCheck, othersChanges …), an
+unmapped file, or a branch that isn't `exp/*`. `tier.js` reads the diff, says which and why, and `--run` runs it (Jest
+with the build's flag off and on; every walk from its own house's reset; desktop views in the desktop Chrome below):
 
 ```
 node tier.js --branch exp/one-add --base-url <preview> --run --out report.md   # the newest head, from the last one tested
 node tier.js --base <before> --head <after> --build flag-off --run           # dev (the dev URL is the default)
 node tier.js --full --build one-add --base-url <preview> --run               # a promotion, the nightly run, "the full set"
-node tier.js --full --build flag-off --target local --run                    # main / a hotfix: a local build on :3000
+node tier.js --full --build flag-off --target local --run                    # main / a hotfix / dev flag-off: a local build on :3000
+node tier.js --quick --base <before> --head <after> --base-url <preview> --run   # a Quick round (exp/* only; may escalate)
 node tier.js --tier --base <before> --head <after> --run                     # MANUAL ONLY: the old smoke + mapped tier
 ```
 
@@ -70,11 +75,26 @@ never a FAIL. A wait with no baseline is listed as "not judged". Observation win
 appear for n s) and fixed pacing sleeps are not waits and keep their length. Re-measure after editing a walk: a poll
 wait is named by its line.
 
-**Nightly (proposed, not set up).** Until there is CI, a Windows Task Scheduler task on this PC at 02:30 ET runs
-`bash -c "cd tools/harness && node tier.js --full --build one-add --branch exp/one-add --base-url <preview> --run --out
-out/nightly-<date>.md"` and, after it, the flag-off set on dev (`--branch dev --build flag-off`). Then it commits the
-report to `origin/relay` as `relay/NIGHTLY.md`, which pushes nothing else and deploys nothing. It runs only while the PC
-is awake and logged in, and it skips a branch whose head was already tested (tested.json). Dan's call to switch on.
+**The house lock** (2026-12-01). Before any run resets the harness houses it claims them: one lease row on dev
+(`harness.house_lock`, its own schema, made by `houselock.sql`; reached as postgres through the Supabase CLI linked to dev —
+no app login, no grants to the API roles) with the machine, runner, start and a 90-minute expiry. A second runner on any
+machine waits (tier.js 120 s, a lone runwalk.sh 60 s), then refuses, naming the holder; a crashed run's lease expires.
+tier.js holds it for the whole run and hands it to its walks (`OP_HOUSE_LOCK`); `node houselock.js status` says who has it.
+
+**The flag-off local build** (prod's flags, dev's code): `CI=true REACT_APP_FEATURE_ASK=on REACT_APP_GIT_SHA=<sha>
+REACT_APP_DEPLOY_ENV=harness-local REACT_APP_RUM_TOKEN=harness-local-not-a-token BUILD_PATH=<dir> npx react-scripts build`,
+then `node local/serve.js <dir> 3000`. The tag reads "dev · <sha7>" (version-walk), and the dummy token makes the RUM
+agent send its spans so one-list-walk reads them off the wire; the RUM endpoint refuses them (403), nothing is recorded.
+
+**Nightly** (2026-12-01; `nightly/`). Dan's desktop only, from Windows Task Scheduler at 2:30 am, in its own clone
+(`nightly/setup-clone.sh` → `C:\Users\mr_dh\op-nightly`, marked `.op-nightly-clone`; never a working copy), no Claude
+session. Each night `nightly/nightly.sh` fetches, holds the house lock as "nightly", and runs (1) every `exp/*` preview's
+full one-add set (it says when the preview isn't on the branch head) and (2) dev's code built locally flag off on
+localhost. A target whose head was green on its last nightly is skipped, but each runs at least weekly. Dev DB only. It
+reports to `relay/NIGHTLY.md` (heads, the per-walk tables, SLOW notes, a "Last run" line — stale means the desktop was
+off) through `relay-put.sh`. Register: `powershell -ExecutionPolicy Bypass -File tools\harness\nightly\register-task.ps1`;
+a manual trigger: `Start-ScheduledTask -TaskName "OurProvisions nightly harness"`; remove: `Unregister-ScheduledTask
+-TaskName "OurProvisions nightly harness" -Confirm:$false`.
 
 **Four test houses, four workers** (SPEC_parallel_testing Phase 2, 2026-11-30). `houses.json` lists every house the
 harness may touch, by name and id: Cody Test House (the legacy one) and Harness A–D, each owned by its own Clerk dev user

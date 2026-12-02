@@ -62,6 +62,21 @@ attempt() {
   if [ -n "$frac" ]; then a=${frac%/*}; b=${frac#*/}; [ "$a" = "$b" ] || status=FAIL; fi
 }
 
+# THE HOUSE LOCK (2026-12-01): a walk run alone (OP_RESET set, no OP_HOUSE_LOCK from tier.js) claims the harness houses
+# first, and frees them at the end; held by another runner → this walk is a FAIL (reset), naming the holder.
+own_lock=""
+if [ -n "$OP_RESET" ] && [ -z "$OP_HOUSE_LOCK" ]; then
+  if own_lock=$(node houselock.js acquire "runwalk" "${OP_LOCK_WAIT:-60}" 2>/tmp/houselock.$$); then
+    export OP_HOUSE_LOCK="$own_lock"; trap 'node houselock.js release "$own_lock" >/dev/null 2>&1' EXIT
+  else
+    held=$(grep -E "HELD|failed" /tmp/houselock.$$ | tail -1); rm -f /tmp/houselock.$$
+    echo "FAIL (reset) · $label — house lock: ${held:-could not claim the houses}"
+    printf 'RESULT\t%s\t%s\t%s\t%s\t%s\t%s\n' "$label" FAIL "FAIL (reset) — house lock: ${held:-could not claim}" "" "$(( $(date +%s) - t0 ))" ""
+    exit 0
+  fi
+  rm -f /tmp/houselock.$$
+fi
+
 OP_ATTEMPT=1 attempt "$@"
 retry=""
 if [ "$status" = FAIL ] && [ "$checked" = 0 ] && [ -n "$infra" ]; then
