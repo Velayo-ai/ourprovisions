@@ -11,6 +11,7 @@ import { readQueue, writeQueue, putEntry, settleEntry, earliestCheckTap, discard
 import { readAskQueue, writeAskQueue, makeAskLanding, isSynthKey, rekeySynth, synthKeysOf, askSendIsTransient, heldByLanding, planFlushStep, shownListState, ASK_LAND_TIMEOUT_MS } from "../lib/askQueue";
 import { activeKeyFor } from "../lib/rememberedHousehold";
 import { createQtyQueue, adoptQtyResult, seedRowKey, isListEntry, guessChange, adoptCheckedResult } from "../lib/qtyWrites";
+import { applyRemovalHolds } from "../lib/removeHolds";
 import { rollbackQty } from "../lib/qtyRollback";
 import { inviteFailureNotice } from "../lib/inviteFailure";
 import { readHeld, clearHeld, heldStore, INVITE_KEY, REF_KEY, INVITE_MAX_AGE_MS, REF_MAX_AGE_MS } from "../lib/preRum";
@@ -98,6 +99,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // under `pre:<catalog_item_id>` and the reader falls back to it until the
   // poll delivers the real row.
   const [quantities, setQuantities] = useState({});
+  const quantitiesLiveRef = useRef(quantities);   // the rendered numbers, for a tap's guess (a − to 0 takes the row off)
+  quantitiesLiveRef.current = quantities;
   const [checked, setChecked] = useState({});
   // Live mirrors for code memoized once (the queued Wrap up, SPEC_offline_calm C6).
   const checkedLiveRef = useRef(checked);
@@ -212,6 +215,32 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // until a poll requested after that answer arrives ({ status, seq }). The instant guess reads it
   // (SPEC_qty_followup_086 F2): once a fresh need has landed, the next tap is a bump, not another one.
   const qtyStatusRef = useRef(new Map());
+  // REMOVALS VS. THE POLL (2026-12-01, the removed item that came back for ~20 s on a phone in a moving car).
+  // A row taken off the list stays off until a list read SENT AFTER the removal settled says otherwise —
+  // the same rule as checks and quantities: a pending local change is never overwritten by an older
+  // snapshot. A poll in flight when the swipe happened (or sent while a slow delete was still travelling)
+  // carries the row; it used to put it straight back until a later read caught up.
+  // catalog_item_id → { hhId, busy, seq }; seq shares qtySeqRef (the reads capture it as qtySeqAtStart).
+  const removeHoldRef = useRef(new Map());
+  const holdRemoval = (hhId, cid, taken = []) => { const h = { hhId, busy: true, seq: ++qtySeqRef.current, taken }; removeHoldRef.current.set(cid, h); return h; };
+  const settleRemoval = (h) => { h.busy = false; h.seq = ++qtySeqRef.current; };
+  const releaseRemoval = (cid, h) => { if (removeHoldRef.current.get(cid) === h) removeHoldRef.current.delete(cid); };
+  // Take a catalog item's rows off the rendered list at once (ref and state together); returns the rows taken.
+  const dropRowsOf = (cid) => {
+    const taken = listRowsRef.current.filter((r) => r.catalogItemId === cid);
+    if (taken.length) {
+      listRowsRef.current = listRowsRef.current.filter((r) => r.catalogItemId !== cid);
+      setListRows((rows) => rows.filter((r) => r.catalogItemId !== cid));
+    }
+    return taken;
+  };
+  // A removal the server refused (or one made offline, the known gap): its rows come back as they were.
+  const restoreRows = (taken) => {
+    if (!taken.length) return;
+    const back = (rows) => [...rows, ...taken.filter((t) => !rows.some((r) => r.id === t.id))];
+    listRowsRef.current = back(listRowsRef.current);
+    setListRows(back);
+  };
   // Same guard for optimistic check state: while a toggle write is in flight,
   // the 2s poll must not overwrite the optimistic value with the stale server
   // status (Bug 3: toggle bounces / takes ~3 taps to stick). Keyed by name,
@@ -498,7 +527,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     }
     // A Wrap up waiting to replay (C6): the trip it finished stays off screen until it lands, so the list
     // looks wrapped up on this phone. A partner's new row still shows (it is carried, never archived).
-    const items = hideForWrap(polled || [], currentWrap(householdId) || wrapAtStart);
+    let items = hideForWrap(polled || [], currentWrap(householdId) || wrapAtStart);
+    // A removal still pending, or settled after this read was sent, keeps its rows off (removeHoldRef). A read
+    // sent after it settled is the server's word from then on: the hold retires.
+    items = applyRemovalHolds(items, removeHoldRef.current, householdId, qtySeqAtStart);
 
     // The read succeeded (an empty list here is a real empty list, not a dropped
     // connection — the guard above already returned in that case), so retire any
@@ -640,7 +672,24 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     // Preserve optimistic values for items with an in-flight write; commit the
     // rest from the server. Prevents the poll from clobbering a not-yet-
     // committed local edit.
-    setQuantities((prev) => mergePolledById(prev, newQty, qtyBusyRef.current, qtyTouchRef.current, qtySeqAtStart));
+    // A row this read shows for an item with a quantity burst still going (qty-burst's 4 → 0 → 1 → 5 under
+    // load, 2026-12-01): its id joins the burst now, and it shows the burst's number, never the snapshot's
+    // (or a 0 left on that id by an earlier removal). The burst's answer adopts the server's number at the end.
+    const burstSeeds = [];
+    newListRows.forEach((row) => {
+      const ctx = qtyCtxRef.current.get(`${householdId}:${row.catalogItemId}`);
+      if (!ctx || ctx.keys.has(row.id)) return;
+      ctx.keys.add(row.id);
+      qtyBusyRef.current.add(row.id);
+      burstSeeds.push([row.id, ctx.optKey]);
+    });
+    setQuantities((prev) => {
+      const m = mergePolledById(prev, newQty, qtyBusyRef.current, qtyTouchRef.current, qtySeqAtStart);
+      if (!burstSeeds.length) return m;
+      const n = { ...m };
+      burstSeeds.forEach(([rowId, optKey]) => { if (optKey && optKey !== rowId && optKey in prev) n[rowId] = prev[optKey]; });
+      return n;
+    });
     setChecked((prev) => mergePolledById(prev, newChecked, pendingCheckRef.current, checkTouchRef.current, checkSeqAtStart));
     setPrices(mergedPrices);
     setAddedByMap(newAddedBy);
@@ -1447,6 +1496,13 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         if (ok) {
           if (isListEntry(result)) emitItemAdded(ctx);
           if (!drained) return;   // a later answer will report; adopt only the last
+          // Stepped down to nothing: the row is off the list, and no read older than this answer puts it back. Not
+          // removed after all (someone added meanwhile): a − hold ends, and the rows it took off come back.
+          if (here) {
+            const h = removeHoldRef.current.get(ctx.cid);
+            if (result?.outcome === "removed") { if (h && h.busy) settleRemoval(h); else settleRemoval(holdRemoval(ctx.hhId, ctx.cid)); dropRowsOf(ctx.cid); }
+            else if (h && h.busy) { releaseRemoval(ctx.cid, h); restoreRows(h.taken || []); }
+          } else { const h = removeHoldRef.current.get(ctx.cid); if (h && h.busy) settleRemoval(h); }   // switched away: the next read there decides
           if (here) {
             setQuantities((prev) => adoptQtyResult(prev, { result, optKey: ctx.optKey, preKey: preKey(ctx.cid) }));
             // The status, too (F2): a wrong guess is corrected here. A row with a check write of its own
@@ -1460,6 +1516,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           reportSuccess();
         } else {
           console.error("adjustQty error:", err?.message, err);
+          // A − to 0 that didn't take: its rows come back with the number (rollback below).
+          if (here) { const h = removeHoldRef.current.get(ctx.cid); if (h && h.busy) { releaseRemoval(ctx.cid, h); restoreRows(h.taken || []); } }
           // The change didn't take, whatever the cause: back to the server's last value
           // (lib/qtyRollback). Nothing retries a delta (Q9) — the next poll shows it if it
           // actually committed. Transient: the pill, no toast.
@@ -1499,7 +1557,21 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     let optKey = null;
     let renewRowId = null;   // a fresh need guessed for this live row (F2)
     const show = (ci) => {
-      optKey = liveRowIdFor(ci.id) || preKey(ci.id);
+      // Putting it back on is a newer change than taking it off: a removal's hold on it ends here (and rows a − still on
+      // its way took off come back at once).
+      if (delta > 0) {
+        const h = removeHoldRef.current.get(ci.id);
+        if (h) { removeHoldRef.current.delete(ci.id); if (h.busy && h.taken?.length) restoreRows(h.taken); }
+      }
+      // A − that takes a live row to 0 is a removal: off the List at once, held from older reads until it settles (the
+      // List draws the server's rows, so it used to wait for the answer — 6.5 s on a slow signal in sync-order.js).
+      const live = liveRowIdFor(ci.id);
+      if (delta < 0 && live) {
+        const srv0 = listRowsRef.current.find((r) => r.id === live);
+        const shown0 = quantitiesLiveRef.current[live] != null ? quantitiesLiveRef.current[live] : srv0?.quantity;
+        if (srv0 && srv0.status !== "bought" && (Number(shown0) || 0) + delta <= 0) holdRemoval(hh.id, ci.id, dropRowsOf(ci.id));
+      }
+      optKey = live || preKey(ci.id);
       qtyBusyRef.current.add(optKey);
       const ctx0 = qtyCtxRef.current.get(`${hh.id}:${ci.id}`);
       // The guess follows the server's rules (lib/qtyWrites guessChange, SPEC_qty_followup_086 F2): a +
@@ -1602,6 +1674,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     qtyBusyRef.current.add(optKey);
     touchQty(optKey);
     setQuantities((prev) => (optKey in prev ? { ...prev, [optKey]: 0 } : prev));
+    // Off the List too, held from older reads (removeHoldRef), as the List's own swipe-remove.
+    const hold = holdRemoval(hh.id, catalogItem.id);
+    const taken = dropRowsOf(catalogItem.id);
     try {
       // Atomic remove: soft-delete the row AND clear its contributor badges in one transaction
       // (remove_list_item, 009 / 077).
@@ -1613,9 +1688,12 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       // 0, not deleted: the poll merge keeps a key that exists, so a snapshot requested before the
       // removal can't put the old number back; the next poll drops the row (lib/qtyWrites adoptQtyResult).
       setQuantities((prev) => adoptQtyResult(prev, { result: { outcome: "removed", list_item_id: null }, optKey, preKey: preKey(catalogItem.id) }));
+      settleRemoval(hold);
       reportSuccess();
     } catch (err) {
       console.error("removeItem error:", err.message, err);
+      releaseRemoval(catalogItem.id, hold);
+      restoreRows(taken);
       setQuantities((prev) => rollbackQty(prev, optKey, listRowsRef.current));
       if (classifyFetchError(err) === 'transient') quietTransient("remove");
       else setError(`Could not update quantity: ${err.message}`);
@@ -2015,9 +2093,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
 
   // THE ONE CHECK WRITE — a tap (toggleChecked) and the offline flush both come through here, on the same
   // per-row chain, so there is no second write path (SPEC_offline_checkoff "extend, don't add").
-  // One row's writes go one at a time (2026-11-08): a newer intent aborts the
-  // write in flight and cancels one still waiting, so "check, then Undo before
-  // the check reached the server" ends unchecked, in order.
+  // One row's writes go one at a time (2026-11-08): a newer intent cancels one still waiting and is sent
+  // once the write in flight answers — never beside it (2026-12-01: an aborted write could still land after
+  // its Undo), so "check, then Undo before the check reached the server" ends unchecked, in order.
   // SPEC_checked_event_duplicate_emission: the write is conditional on the
   // row NOT already being at newStatus, and returns the row it changed. So
   // the resolved status is a server-confirmed before/after transition — a
@@ -2089,8 +2167,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     touchCheck(listItemId);   // settled: a poll requested before now can't put the row back
 
     if (res.error) {
-      // Superseded mid-flight (Undo): the newer write settles the row.
-      if (res.aborted) return null;
+      // Superseded while it ran (Undo): the newer write, sent after this one answered, settles the row.
+      if (res.aborted || !res.latest) return null;
       const err = res.error;
       console.error("toggleChecked error:", err.message);
       // Put the row back, unless a newer intent is already on its way.
@@ -3111,8 +3189,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const resolvedId = catalogItemId ?? catalogRef.current[itemName]?.id;
     if (!resolvedId) { if (ONE_ADD_ENABLED) { loadListItems(db, hh.id); return; } setError(`"${itemName}" not in catalog`); return; }
 
-    const prevRows = listRows;
-    setListRows((rows) => rows.filter(r => r.catalogItemId !== resolvedId));
+    // Off the list at once, and held off it from every read older than the removal (removeHoldRef).
+    const hold = holdRemoval(hh.id, resolvedId);
+    const taken = dropRowsOf(resolvedId);
+    const takenIds = taken.map((r) => r.id);
 
     try {
       const { error: rmErr } = await db
@@ -3122,15 +3202,34 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         .eq("catalog_item_id", resolvedId)
         .is("deleted_at", null);
       if (rmErr) throw rmErr;
+      settleRemoval(hold);
+      // Its row ids leave the local maps too, so a list emptied this way reads as empty (the suspect-empty guard).
+      if (takenIds.length) {
+        const without = (prev) => { if (!takenIds.some((id) => id in prev)) return prev; const n = { ...prev }; takenIds.forEach((id) => delete n[id]); return n; };
+        setQuantities(without);
+        setChecked(without);
+      }
+      reportSuccess();
     } catch (err) {
       console.error("removeFromList error:", err.message);
-      if (classifyFetchError(err) === 'transient') quietTransient("remove");
-      else setError(`Could not remove item: ${err.message}`);
-      setListRows(prevRows);
+      const transient = classifyFetchError(err) === 'transient';
+      const offlineNow = offlineRef.current || (typeof navigator !== "undefined" && navigator.onLine === false);
+      if (transient && !offlineNow) {
+        // Sent, but no answer (a weak signal): it may well have landed. The row stays off until a read sent
+        // after now says whether it did — the server's word, never this older snapshot or a guess.
+        settleRemoval(hold);
+        quietTransient("remove");
+      } else {
+        // Refused, or offline (the known gap: a removal needs signal for now): the row comes back as it was.
+        releaseRemoval(resolvedId, hold);
+        restoreRows(taken);
+        if (transient) quietTransient("remove");
+        else setError(`Could not remove item: ${err.message}`);
+      }
     }
   // loadListItems is a stable hook-scope function (uses refs), as in addMealToList.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listRows, quietTransient]);
+  }, [quietTransient, reportSuccess]);
 
   // ─────────────────────────────────────────────────────────────
   // hideItem: per-user, view-only. Hides any catalog item (global

@@ -1,14 +1,17 @@
 // Per-row check-off writes (2026-11-08, Undo on tap). One row's writes run one at a time, and the
 // newest intent wins:
 //   * a write still waiting its turn when a newer intent arrives is never sent (cancelled);
-//   * a write already in flight is aborted, so if the server never saw it nothing changed, and if it
-//     did, the next write (a conditional update to the other status) puts the row right.
+//   * a write already in flight is NOT aborted (2026-12-01): the newer write waits for its answer, then goes.
+//     An aborted fetch can still reach the server — after the write sent in its place. Then the older check
+//     lands on top of the newer Undo, and the row ends checked while the phone shows it unchecked (the
+//     shop-burst "Undo all" miss, 1 → 6). Waiting keeps the server's order the order of the taps; the screen
+//     never waits (the intent is drawn at once, and the row is held from the poll while anything is pending).
 // So "check, then Undo before the check reached the server" ends unchecked, in order, on every device.
 //
 // enqueue(id, want, send) resolves to one of:
 //   { skipped: true }                      — superseded before it was sent; nothing was written
 //   { value, latest }                      — send(signal) resolved with value
-//   { error, aborted, latest }             — send rejected; aborted = superseded mid-flight
+//   { error, aborted, latest }             — send rejected (aborted is always false now; kept for callers)
 // latest = no newer intent arrived for this row while it ran.
 export function createRowWriteChain() {
   const rows = {};
@@ -24,7 +27,6 @@ export function createRowWriteChain() {
       const row = rows[id] || (rows[id] = { want, seq: 0, tail: Promise.resolve(), ctrl: null });
       row.want = want;
       const seq = ++row.seq;
-      if (row.ctrl) row.ctrl.abort();
       const run = row.tail
         .then(async () => {
           if (row.seq !== seq) return { skipped: true };

@@ -26,20 +26,44 @@ test("one write: sent at once, resolves latest, the row is no longer pending", a
   expect(c.intent("r1", false)).toBe(false);   // falls back to the rendered state
 });
 
-test("Undo while the check is in flight: the check is aborted, then the uncheck is sent", async () => {
+test("Undo while the check is in flight: the check is NOT aborted; the uncheck is sent once it answers (2026-12-01)", async () => {
   const c = createRowWriteChain(); const log = [];
   const check = deferredSend(log, "check"), undo = deferredSend(log, "undo");
   const p1 = c.enqueue("r1", true, check.send);
   await flush();
   const p2 = c.enqueue("r1", false, undo.send);
-  const r1 = await p1;
-  expect(r1.aborted).toBe(true);
-  expect(r1.latest).toBe(false);
   await flush();
-  expect(log).toEqual(["sent check", "aborted check", "sent undo"]);
-  undo.resolve([]);
-  await expect(p2).resolves.toEqual({ value: [], latest: true });
+  expect(log).toEqual(["sent check"]);          // nothing aborted, nothing sent beside it
+  expect(c.intent("r1", true)).toBe(false);     // the newest intent is what the row shows
+  check.resolve([{ status: "bought" }]);
+  const r1 = await p1;
+  expect(r1).toEqual({ value: [{ status: "bought" }], latest: false });
+  await flush();
+  expect(log).toEqual(["sent check", "sent undo"]);
+  undo.resolve([{ status: "pending" }]);
+  await expect(p2).resolves.toEqual({ value: [{ status: "pending" }], latest: true });
   expect(c.pending("r1")).toBe(false);
+});
+
+test("THE UNDO-ALL MISS: never two writes in flight for one row, so a late check can't land after its Undo", async () => {
+  const c = createRowWriteChain(); const log = [];
+  let inFlight = 0, most = 0;
+  const tracked = (label) => {
+    const d = deferredSend(log, label);
+    return { ...d, send: (signal) => { inFlight++; most = Math.max(most, inFlight); return d.send(signal).finally(() => { inFlight--; }); } };
+  };
+  const check = tracked("check"), undo = tracked("undo"), again = tracked("again"), undo2 = tracked("undo2");
+  const ps = [c.enqueue("r1", true, check.send)];
+  await flush();
+  ps.push(c.enqueue("r1", false, undo.send), c.enqueue("r1", true, again.send), c.enqueue("r1", false, undo2.send));
+  await flush();
+  check.resolve([]);
+  await flush(); await flush();
+  undo2.resolve([]);
+  const rs = await Promise.all(ps);
+  expect(most).toBe(1);
+  expect(log).toEqual(["sent check", "sent undo2"]);   // the two in between were superseded before sending
+  expect(rs.map((r) => (r.skipped ? "skipped" : r.latest))).toEqual([false, "skipped", "skipped", true]);
 });
 
 test("a write still waiting its turn is cancelled, never sent", async () => {
@@ -47,12 +71,13 @@ test("a write still waiting its turn is cancelled, never sent", async () => {
   const w1 = deferredSend(log, "uncheck"), w2 = deferredSend(log, "check"), w3 = deferredSend(log, "undo");
   const p1 = c.enqueue("r1", false, w1.send);
   await flush();
-  const p2 = c.enqueue("r1", true, w2.send);    // aborts w1, queues behind it
+  const p2 = c.enqueue("r1", true, w2.send);    // waits behind w1
   const p3 = c.enqueue("r1", false, w3.send);   // supersedes w2 before it is sent
+  w1.resolve("pending");
   await p1;
   await expect(p2).resolves.toEqual({ skipped: true });
   await flush();
-  expect(log).toEqual(["sent uncheck", "aborted uncheck", "sent undo"]);
+  expect(log).toEqual(["sent uncheck", "sent undo"]);
   w3.resolve("pending");
   await expect(p3).resolves.toEqual({ value: "pending", latest: true });
 });
