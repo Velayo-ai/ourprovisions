@@ -11,6 +11,11 @@
 #   bash tools/harness/nightly/nightly.sh            what the task runs
 #   OP_NIGHTLY_FORCE=1 bash …/nightly.sh             ignore the skip rule (a manual proof run)
 set -u
+# NO cmd.exe, ANYWHERE in the run (2026-12-02: Norton's IDP.Generic "command line detection" blocked a cmd.exe four
+# minutes into the first night — npm ci's install scripts, which npm runs as `cmd.exe /d /s /c …`). So: npm ci
+# --ignore-scripts (the only install scripts are banners and telemetry notices), node + a package's own bin instead of
+# npx, no `shell: true` in node, no PowerShell. If npm ever does run a script, it runs it in bash, not cmd.
+export npm_config_script_shell="C:/Program Files/Git/bin/bash.exe"
 CLONE="${OP_NIGHTLY_CLONE:-$(cd "$(dirname "$0")/../../.." && pwd)}"
 # The checkout below can rewrite this very file while bash is still reading it: run from a copy.
 if [ -z "${OP_NIGHTLY_COPY:-}" ]; then
@@ -29,7 +34,7 @@ exec > >(tee -a "$LOG") 2>&1
 cd "$CLONE" || exit 1
 say() { echo "[$(date -u +%H:%M:%S)Z] $*"; }
 WEEK=$((7 * 24 * 3600)); NOW=$(date +%s)
-ET=$(powershell.exe -NoProfile -Command "[System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow,'Eastern Standard Time').ToString('yyyy-MM-dd HH:mm')" 2>/dev/null | tr -d '\r')
+ET=$(node -e "console.log(new Date().toLocaleString('sv-SE',{timeZone:'America/New_York',hour12:false}).slice(0,16))")
 say "nightly in $CLONE on $(hostname) ($ET ET)"
 
 # The clone must be the dedicated one: refuse a working copy (the guard file is written by setup-clone.sh).
@@ -42,7 +47,7 @@ LOCKS=$(cat package-lock.json tools/harness/package-lock.json | git hash-object 
 NOTRUN=""   # why tonight runs nothing (said in the report), or empty
 if [ "$(node -e "console.log(require('$STATE_N').locks||'')")" != "$LOCKS" ]; then
   say "lockfiles changed: npm ci"
-  if npm ci --no-audit --no-fund > "$OUT/$STAMP-npm.log" 2>&1 && (cd tools/harness && npm ci --no-audit --no-fund >> "$OUT/$STAMP-npm.log" 2>&1); then
+  if npm ci --ignore-scripts --no-audit --no-fund > "$OUT/$STAMP-npm.log" 2>&1 && (cd tools/harness && npm ci --ignore-scripts --no-audit --no-fund >> "$OUT/$STAMP-npm.log" 2>&1); then
     node -e "const f='$STATE_N',s=require(f);s.locks='$LOCKS';require('fs').writeFileSync(f,JSON.stringify(s,null,1))"
   else NOTRUN="npm ci failed — $(grep -m1 -i 'npm error' "$OUT/$STAMP-npm.log" | cut -c1-160) (log: $OUT/$STAMP-npm.log)"; say "$NOTRUN"; fi
 fi
@@ -93,7 +98,7 @@ if [ -n "$TOKEN" ]; then
     say "dev ${DEV:0:7}: building flag off"
     rm -rf "$OUT/build-off"
     if CI=true REACT_APP_FEATURE_ASK=on REACT_APP_GIT_SHA="$DEV" REACT_APP_DEPLOY_ENV=harness-local REACT_APP_RUM_TOKEN=harness-local-not-a-token \
-       BUILD_PATH="$(nw "$OUT/build-off")" npx react-scripts build > "$OUT/$STAMP-build-off.log" 2>&1; then
+       BUILD_PATH="$(nw "$OUT/build-off")" node node_modules/react-scripts/bin/react-scripts.js build > "$OUT/$STAMP-build-off.log" 2>&1; then
       PORT=3000; curl -s -o /dev/null "http://localhost:$PORT/" && PORT=3005   # a local server already on 3000: use 3005
       (cd "$H" && node local/serve.js "$(nw "$OUT/build-off")" "$PORT" > "$OUT/$STAMP-serve.log" 2>&1) & SRV=$!
       sleep 3

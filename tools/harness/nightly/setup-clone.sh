@@ -14,7 +14,8 @@ git checkout -q --detach origin/dev
 echo "the dedicated nightly clone (tools/harness/nightly). Never edit here." > .op-nightly-clone
 cp "$SRC/.env.local" "$SRC/.env.test.local" .
 mkdir -p supabase/.temp && cp -r "$SRC/supabase/.temp/." supabase/.temp/
-npm ci --no-audit --no-fund >/dev/null
+# --ignore-scripts: npm runs install scripts through cmd.exe, which Norton blocks (see nightly.sh); none is needed
+npm ci --ignore-scripts --no-audit --no-fund >/dev/null
 cp "$SRC/tools/harness/package-lock.json" tools/harness/   # the harness's lockfile is gitignored: this machine's
-(cd tools/harness && npm ci --no-audit --no-fund >/dev/null)
+(cd tools/harness && npm ci --ignore-scripts --no-audit --no-fund >/dev/null)
 echo "clone ready at $DST (dev $(git rev-parse --short HEAD)); the first run signs each house in (runwalk.sh does it on SIGNED OUT)"

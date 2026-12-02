@@ -92,8 +92,12 @@ session. Each night `nightly/nightly.sh` fetches, holds the house lock as "night
 full one-add set (it says when the preview isn't on the branch head) and (2) dev's code built locally flag off on
 localhost. A target whose head was green on its last nightly is skipped, but each runs at least weekly. Dev DB only. It
 reports to `relay/NIGHTLY.md` (heads, the per-walk tables, SLOW notes, a "Last run" line — stale means the desktop was
-off) through `relay-put.sh`. Register: `powershell -ExecutionPolicy Bypass -File tools\harness\nightly\register-task.ps1`;
-a manual trigger: `Start-ScheduledTask -TaskName "OurProvisions nightly harness"`; remove: `Unregister-ScheduledTask
+off) through `relay-put.sh`. Register (once): `powershell -NoProfile -File tools\harness\nightly\register-task.ps1`;
+the task starts Git Bash directly with nightly.sh's path. **No cmd.exe anywhere in the run:** Norton's IDP.Generic
+command-line heuristic blocked one, from npm ci's install scripts, on 2026-12-02. So npm ci runs with `--ignore-scripts`,
+packages are started as node + their own bin (never `npx`), and node never spawns with `shell: true`. Keep it that way.
+The one PowerShell left is `chrome.js stop` (a visible `powershell -NoProfile -Command` that finds a harness Chrome by its
+command line, with no bypass); Norton allowed it throughout the 2026-12-02 run. A manual trigger: `Start-ScheduledTask -TaskName "OurProvisions nightly harness"`; remove: `Unregister-ScheduledTask
 -TaskName "OurProvisions nightly harness" -Confirm:$false`.
 
 **Four test houses, four workers** (SPEC_parallel_testing Phase 2, 2026-11-30). `houses.json` lists every house the
