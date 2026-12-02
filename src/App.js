@@ -417,7 +417,7 @@ const OP_REVEAL_MS = 3100;   // §6: resolve (2.5s) + a short settled hold (~0.6
 const OP_FAILSAFE_MS = 5000; // §6 max: a stuck load must never trap the user (comfortably > reveal)
 const OP_REDUCED_HOLD = 400; // reduced-motion: brief settle before the gate
 const OP_FADE_MS = 700;      // reduced-motion dissolve fade duration
-const OP_SURFACE_MS = 1900;  // surfacing dissolve: scene fade, then unmount
+const OP_SURFACE_MS = 1400;  // surfacing dissolve: wordmark (0–0.3 s), then scene (0.3–1.3 s), then unmount (2026-12-01: was 1900, the wordmark ghosted over Home)
 const OP_GROUP_CENTER = 0.46; // §3 the WORDMARK's optical center, as a fraction of the VISIBLE viewport (a hair above true middle)
 function SplashScreen({ onDone, ready }) {
   const reduced = typeof window !== "undefined" && window.matchMedia
@@ -693,14 +693,19 @@ function SplashScreen({ onDone, ready }) {
         /* ── Surfacing dissolve (§6a) ── The espresso scene recedes (fades) to
            reveal the cream app body and the espresso header beneath. A simple
            surfacing — no water wash, no particles (those move to Trip Complete). */
-        .op-surface .op-scene { animation: opSceneFade 1.4s ${OP_EASE} 0.3s forwards; }
+        .op-surface .op-scene { animation: opSceneFade 1.0s ${OP_EASE} 0.3s forwards; }
         @keyframes opSceneFade { to { opacity: 0; } }
         /* The wordmark fades out with the surfacing. It used to travel to the header
            title's measured rect and hold there (the §6b clone hand-off); that is
            DELETED as of SPEC_wordmark_earned_our.md — the header wordmark is now
            earned from member count, so there is no fixed word to land on. A clean
-           dissolve, and the header renders on its own terms underneath. */
-        .op-surface .op-wm-wrap { animation: opFadeOut 0.6s ease 1.5s forwards; }
+           dissolve, and the header renders on its own terms underneath.
+           2026-12-01 (Dan's phone, cold start): it goes FIRST and fast — gone before the espresso
+           ground starts to fade, so it is never drawn over the app. It used to wait 1.5 s, by when the scene had faded and
+           Home was showing, so a fully drawn "OurProvisions" ghosted over the List card and its
+           "+ Add items". Nothing readable is ever left over the app; taps pass through from the
+           first frame of the dissolve (pointer-events, below). */
+        .op-surface .op-wm-wrap { animation: opFadeOut 0.3s ease 0s forwards; }
       `}</style>
 
       {/* Scene — everything that recedes as the app surfaces. The ground carries the
