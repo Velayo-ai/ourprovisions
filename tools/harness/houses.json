@@ -3,7 +3,8 @@
   "houses": {
     "Cody Test House": {
       "user": "TEST",
-      "id": "54787c33-8d1a-4e56-8e12-98932a3224a7"
+      "id": "54787c33-8d1a-4e56-8e12-98932a3224a7",
+      "retired": "2026-12-02 — the flag-off pool ran clean twice on dev 4de3e6d app code (run 2: 25/25; nightly 89f1405: 25/25); kept on dev, untouched; no walk resets it (reset-state refuses a retired house)"
     },
     "Harness A": {
       "user": "A",

@@ -80,7 +80,7 @@ if [ -n "$TOKEN" ]; then
     say "exp $b ${head:0:7} → $url ($js, on head: $onhead)"
     rep="$OUT/$STAMP-$slug.md"
     (cd "$H" && node tier.js --full --build one-add --base-url "$url" --runner nightly --no-jest --run --out "$(nw "$rep")" > "$OUT/$STAMP-$slug.log" 2>&1)
-    pass=$(grep -c "| PASS |" "$rep" 2>/dev/null || echo 0); fail=$(grep -c "| FAIL |" "$rep" 2>/dev/null || echo 0)
+    pass=$(grep -c "| PASS |" "$rep" 2>/dev/null); fail=$(grep -c "| FAIL |" "$rep" 2>/dev/null); pass=${pass:-0}; fail=${fail:-0}
     note=""; [ "$onhead" = yes ] || note=" · **the preview is NOT on ${head:0:7}** (Vercel hasn't deployed it): tested what it serves ($js)"
     SECTIONS+=("## $b preview — ${head:0:7} · $pass PASS, $fail FAIL$note"$'\n\n'"$(cat "$rep" 2>/dev/null || echo "(no report — see $OUT/$STAMP-$slug.log)")")
     state_set "$key" "{lastRun:$NOW}"
@@ -100,7 +100,7 @@ if [ -n "$TOKEN" ]; then
       rep="$OUT/$STAMP-dev-flag-off.md"
       (cd "$H" && OP_LOCAL_PORT=$PORT node tier.js --full --build flag-off --target local --runner nightly --run --out "$(nw "$rep")" > "$OUT/$STAMP-dev-flag-off.log" 2>&1)
       kill $SRV 2>/dev/null
-      pass=$(grep -c "| PASS |" "$rep" 2>/dev/null || echo 0); fail=$(grep -c "| FAIL |" "$rep" 2>/dev/null || echo 0)
+      pass=$(grep -c "| PASS |" "$rep" 2>/dev/null); fail=$(grep -c "| FAIL |" "$rep" 2>/dev/null); pass=${pass:-0}; fail=${fail:-0}
       SECTIONS+=("## dev ${DEV:0:7}, built locally, one add OFF — $pass PASS, $fail FAIL"$'\n\n'"$(cat "$rep" 2>/dev/null || echo "(no report)")")
       state_set "$key" "{lastRun:$NOW}"
       [ "$fail" = 0 ] && [ "$pass" -gt 0 ] && state_set "$key" "{greenHead:'$DEV',greenAt:'$ET'}"
