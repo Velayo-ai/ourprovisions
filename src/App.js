@@ -947,7 +947,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
   const [fresh, setFresh] = useState(() => new Set());   // catalog ids added this visit
   const freshRef = useRef(fresh);
   freshRef.current = fresh;
-  const inFlight = useRef(new Set());   // a second tap on a row whose change is still out does nothing
+  const inFlight = useRef(new Set());   // rows whose circle-+ add is still out (a quick second tap there is one more, never dropped)
   const toastTimer = useRef(null);
   const openedAt = useRef(0);
   const wasOpen = useRef(false);
@@ -981,8 +981,12 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
     onClosed({ added: freshRef.current.size, ids: [...freshRef.current], openMs: Date.now() - openedAt.current });
     setFresh(new Set());
   };
-  const once = async (id, run) => {
-    if (inFlight.current.has(id)) return;
+  // EVERY TAP COUNTS (Dan, 2026-12-01: five quick taps on + land as 5). The stepper is never gated: each tap goes to
+  // adjustQty, which shows it at once and sends the taps' sum (lib/qtyWrites createQtyQueue — one request out per item,
+  // taps meanwhile added up). The circle + used to drop a second tap while its add was still out (`once`); now that tap
+  // is one more +1 on the same queue.
+  const once = async (id, run, whileBusy = null) => {
+    if (inFlight.current.has(id)) { if (whileBusy) await whileBusy(); return; }
     inFlight.current.add(id);
     try { await run(); } finally { inFlight.current.delete(id); }
   };
@@ -996,11 +1000,11 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
     }
     if (status === "on") { onTapListed(item); return; }
     answer(await onAdd(item, status));
-  });
+  }, feeder ? () => step(item, 1) : null);
   if (feeder?.closeRef) feeder.closeRef.current = close;
   // ONE ADD (R5): the stepper, after the ✓, for quantity — Browse's ±1 (− at 1 takes the item off). A row that
   // leaves the list stops counting as added this visit.
-  const step = (item, delta) => once(item.id, async () => answer(await feeder.onStep(item, delta)));
+  const step = async (item, delta) => answer(await feeder.onStep(item, delta));
   useEffect(() => {
     if (!feeder) return;
     const gone = [...fresh].filter((id) => statusOf(id) === "off");
