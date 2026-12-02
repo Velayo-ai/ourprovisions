@@ -69,7 +69,12 @@ const check = (name, ok, detail = "") => { results.push({ name, ok }); log(`${ok
   const palette = await page.evaluate(() => ({ checks: document.querySelectorAll(".ls-root [role=checkbox], .ls-root input, .ls-root .checked").length, classes: [...new Set([...document.querySelectorAll(".ls-tile")].flatMap((t) => [...t.classList]))].sort().join(" ") }));
   check("add palette only: no checkbox / checked state in the view; a tile is only ever on or off", palette.checks === 0 && /^(holding )?ls-tile on$/.test(palette.classes), JSON.stringify(palette));
   await page.setViewport(UP); await sleep(800);
-  const shopAfter = await state();
+  // The List draws the server's rows (its next read, ~2 s): wait for it to work (lib FUNC_MS), time it (SLOW is a note) —
+  // a fixed 0.8 s read missed it under the 4-worker load (2026-12-02).
+  let shopAfter = await state();
+  { const L = require("../lib"); const t0 = Date.now(); const name = `${L.site()} sideways add on the List`;
+    while (!shopAfter.text.includes(pick) && Date.now() - t0 < L.FUNC_MS) { await sleep(250); shopAfter = await state(); }
+    if (shopAfter.text.includes(pick)) L.speed(name, Date.now() - t0); }
   check(`Shop: "${pick}" added sideways is on the Shop list after rotating back`, shopAfter.hash === "#/shop" && shopAfter.text.includes(pick) && !shopBefore.includes(pick), shopAfter.text.slice(0, 90));
   check('Shop: toast "1 staple added"', /1 staple added/.test(await toast()), await toast());
   await page.screenshot({ path: path.join(OUT, "ls-appwide-shop-after.png") });
