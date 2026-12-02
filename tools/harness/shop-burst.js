@@ -68,7 +68,17 @@ const check = (name, ok, detail = "") => { log(`${ok ? "PASS" : "FAIL"} ${name}$
       return names;
     }, 7 - free); }
     log(`added ${addedNames.length} items from Browse to make room: ${JSON.stringify(addedNames)}`);
-    await sleep(2500);
+    // Wait until the server has them before reloading (2026-12-02: under 4-worker load a reload 2.5 s after the taps cut
+    // adds still on the wire — 2 of 7 arrived). Did it work: up to lib.FUNC_MS; how fast: timed.
+    {
+      const { rest } = require("./local/rest.js").restFor(page);
+      const HH = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(process.env.OP_HOUSE || "Cody Test House")}&deleted_at=is.null`))[0]?.id;
+      const live = async () => (await rest("GET", `list_items?select=id&household_id=eq.${HH}&quantity=gt.0&status=neq.bought&deleted_at=is.null`)).length;
+      const name = `${lib.site()} server has the top-up`; const t0 = Date.now(); let n = await live();
+      while (n < 7 && Date.now() - t0 < lib.FUNC_MS) { await sleep(400); n = await live(); }
+      if (n >= 7) lib.speed(name, Date.now() - t0);
+      log(`server: ${n} unchecked rows after the top-up`);
+    }
     await page.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(3000);
     free = await unchecked(page);
     log(`unchecked rows now: ${free}`);
