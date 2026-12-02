@@ -39,7 +39,7 @@ import { countFlaggedRows, bannerCheckLine } from './lib/importBanner';
 import { IMPORT_HINTS, GALLEY_HINTS } from './lib/importErrors';
 import { galleyMode, inventTooLong, TEXT_CAP, MODES, MODE_LABEL, MODE_ECHO, MODE_RUM, INVENT_TOO_LONG_ECHO, STARTER_PROMPTS } from './lib/galleyMode';
 import { displayTitle } from './lib/displayTitle';
-import { OCCASION_ORDER, OCCASION_WORD, OCCASION_PILL, OCCASION_GLYPH, OCCASION_TINT, OccasionIcon, occasionTint, PlusGlyph, LibraryItem } from './components/LibraryCards';
+import { OCCASION_ORDER, OCCASION_WORD, OCCASION_PILL, OCCASION_GLYPH, OCCASION_TINT, OccasionIcon, NoPhotoMark, occasionTint, PlusGlyph, LibraryItem } from './components/LibraryCards';
 import { leftToBuy, recipeBlockFor, REMOVE_LABEL } from './lib/recipePlan';
 import { isNoShop, NO_SHOP_LABELS, noShopLabel, noShopName, boardCardState } from './lib/boardState';
 import { rowCountsFromProvenance } from './lib/mealLinks';
@@ -3051,7 +3051,7 @@ function RecipePhotos({ meal, tint, first, members, photos, canEdit, busy, onAdd
     <>
       {n === 0 && !placeholder && (
         <div className="rv-hero" style={{ background: tint.bg, color: tint.ink }} aria-hidden="true">
-          <OccasionIcon occasion={first} size={44} tint={tint.bg} />
+          {ONE_ADD_ENABLED ? <NoPhotoMark /> : <OccasionIcon occasion={first} size={44} tint={tint.bg} />}
         </div>
       )}
       {placeholder && (
@@ -11076,6 +11076,12 @@ function ProvisionsApp({ scrollRootRef }) {
                          font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; }
         .lib-type-save:disabled { opacity: 0.5; cursor: default; }
         .lib-slot-img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s ease; }
+        /* One add (2026-12-01): every grid card's image area is the same 4:3, photo or not; "no photo yet" is the line
+           cloche, sized to the area (never a tiny icon in a tall tile, never the 🍽️ emoji). */
+        .lib-slot.op-ratio, .lib-slot.op-ratio.photo { height: auto; min-height: 0; aspect-ratio: 4 / 3; }
+        .op-nophoto { display: block; width: 36%; max-width: 96px; height: auto; max-height: 64%; }
+        .lib-thumb .op-nophoto { width: 52%; }
+        .rv-hero .op-nophoto { width: auto; height: 48%; max-width: none; max-height: none; }
         .lib-slot-img.in { opacity: 1; }
         @media (prefers-reduced-motion: reduce) { .lib-slot-img { transition: none; } }
         /* ── The recipe view (SPEC_recipe_view, 2026-10-18). A full-height SheetPanel: the scrim is the

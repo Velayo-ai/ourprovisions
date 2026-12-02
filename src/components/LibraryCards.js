@@ -99,6 +99,17 @@ function OccasionIcon({ occasion, size = 32, tint = "none" }) {
     </svg>
   );
 }
+// NO PHOTO YET (one add, 2026-12-01, Dan's phone): one mark everywhere a meal has no photo — the grid card, the list
+// row, the meal's own page — the line cloche (dinner's dome, knob and tray), whatever the meal's type, never the 🍽️
+// emoji. CSS sizes it to its image area (.op-nophoto), so it is never a tiny icon in a big tile. The meal-type icons
+// on section headers are unchanged.
+function NoPhotoMark() {
+  return (
+    <svg className="op-nophoto" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {OCCASION_PATHS.dinner.map((d, i) => <path key={i} d={d} />)}
+    </svg>
+  );
+}
 function occasionTint(meal) {
   const first = (meal?.occasion || [])[0];
   return OCCASION_TINT[first] || UNTAGGED_TINT;
@@ -235,7 +246,9 @@ function LibraryAction({ meal, stage, busy, canPlan, onPlan, onUnplan }) {
 const slotPhotoIn = (e) => e.currentTarget.classList.add("in");
 const ReadyChip = () => <span className="lib-ready" aria-hidden="true"><CheckGlyph />Ready</span>;
 function LibrarySlot({ meal, thumb = false, chip = false }) {
-  const base = (thumb ? "lib-thumb" : "lib-slot") + (chip ? " has-chip" : "");
+  // One add: every grid card's image area is the same 4:3, photo or not (op-ratio) — a photo-less card beside a photo
+  // card used to be a short band that stretched, with a tiny icon in it.
+  const base = (thumb ? "lib-thumb" : "lib-slot") + (chip ? " has-chip" : "") + (ONE_ADD_ENABLED && !thumb ? " op-ratio" : "");
   const tint = occasionTint(meal);
   if (meal.cardPhotoUrl || meal.hasCardPhoto) {
     return (
@@ -245,12 +258,9 @@ function LibrarySlot({ meal, thumb = false, chip = false }) {
       </span>
     );
   }
-  const glyph = ONE_ADD_ENABLED ? OCCASION_GLYPH[(meal.occasion || [])[0]] : null;   // one add: the type's icon
   return (
     <span className={base} style={{ background: tint.bg, color: tint.ink }} aria-hidden="true">
-      {glyph
-        ? <span className="lib-slot-glyph" style={{ fontSize: thumb ? "28px" : "32px", lineHeight: 1 }}>{glyph}</span>
-        : ONE_ADD_ENABLED ? null : <OccasionIcon occasion={(meal.occasion || [])[0]} size={thumb ? 30 : 32} tint={tint.bg} />}
+      {ONE_ADD_ENABLED ? <NoPhotoMark /> : <OccasionIcon occasion={(meal.occasion || [])[0]} size={thumb ? 30 : 32} tint={tint.bg} />}
       {chip && <ReadyChip />}
     </span>
   );
@@ -313,6 +323,6 @@ function LibraryItem({ kind, ...props }) {
 
 export {
   OCCASION_ORDER, OCCASION_WORD, OCCASION_PILL, OCCASION_GLYPH, OCCASION_TINT, UNTAGGED_TINT, OCCASION_PATHS,
-  OccasionIcon, occasionTint, CheckGlyph, PlusGlyph,
+  OccasionIcon, NoPhotoMark, occasionTint, CheckGlyph, PlusGlyph,
   LibraryMeta, LibraryAction, ReadyChip, LibrarySlot, LibraryRow, LibraryCard, LibraryItem,
 };
