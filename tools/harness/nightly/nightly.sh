@@ -11,7 +11,12 @@
 #   bash tools/harness/nightly/nightly.sh            what the task runs
 #   OP_NIGHTLY_FORCE=1 bash …/nightly.sh             ignore the skip rule (a manual proof run)
 set -u
-CLONE="$(cd "$(dirname "$0")/../../.." && pwd)"
+CLONE="${OP_NIGHTLY_CLONE:-$(cd "$(dirname "$0")/../../.." && pwd)}"
+# The checkout below can rewrite this very file while bash is still reading it: run from a copy.
+if [ -z "${OP_NIGHTLY_COPY:-}" ]; then
+  t="$(mktemp -t op-nightly.XXXXXX)"; cp "$0" "$t"
+  OP_NIGHTLY_COPY=1 OP_NIGHTLY_CLONE="$CLONE" exec bash "$t" "$@"
+fi
 H="$CLONE/tools/harness"
 OUT="$H/out/nightly"; mkdir -p "$OUT"
 STATE="$OUT/state.json"; [ -f "$STATE" ] || echo '{}' > "$STATE"
