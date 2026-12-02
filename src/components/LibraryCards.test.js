@@ -141,14 +141,18 @@ describe("accessible names unchanged (3)", () => {
 // Photos v1 slice 1 (R4 + the no-flash rule): the photo slot keeps the card's shape.
 describe("the card photo slot (Photos v1)", () => {
   const card = (meal) => render(<LibraryCard meal={meal} stage="none" busy={false} canPlan onPlan={() => {}} onUnplan={() => {}} onOpen={() => {}} onSetType={() => {}} />).container;
-  test("no photo → the 56 px tint band with the occasion mark, no <img>", () => {
+  test("no photo → the tint band with the occasion mark (one add: the cloche, 4:3), no <img>", () => {
     const c = card(MEAL);
     const slot = c.querySelector(".lib-slot");
     expect(slot.classList.contains("photo")).toBe(false);
     expect(c.querySelector("img")).toBeNull();
-    // the occasion mark: the line icon, or with one add a typed meal's type icon (the aisle icons' family)
-    if (ONE_ADD_ENABLED && OCCASION_GLYPH[(MEAL.occasion || [])[0]]) expect(slot.querySelector(".lib-slot-glyph").textContent).toBe(OCCASION_GLYPH[MEAL.occasion[0]]);
-    else expect(slot.querySelector("svg")).not.toBeNull();
+    // the occasion mark (flag off); with one add the "no photo yet" line cloche on every photo-less card, never the
+    // type's emoji, and the same 4:3 image area as a photo card (2026-12-01, B4)
+    if (ONE_ADD_ENABLED) {
+      expect(slot.querySelector("svg.op-nophoto")).not.toBeNull();
+      expect(slot.querySelector(".lib-slot-glyph")).toBeNull();
+      expect(slot.classList.contains("op-ratio")).toBe(true);
+    } else expect(slot.querySelector("svg")).not.toBeNull();
   });
   test("a photo that exists but has no URL yet → the photo-shaped slot (tinted), no <img>, no mark", () => {
     const c = card({ ...MEAL, hasCardPhoto: true, cardPhotoUrl: null });
@@ -196,7 +200,8 @@ describe("the drink occasion", () => {
     const slot = c.querySelector(".lib-slot");
     expect(slot.getAttribute("style")).toMatch(/rgb\(216, 228, 242\)|#D8E4F2/i);
     if (ONE_ADD_ENABLED) {
-      expect(slot.querySelector(".lib-slot-glyph").textContent).toBe("🍹");   // one add: Drinks' glass, the aisle icons' family
+      expect(slot.querySelector("svg.op-nophoto")).not.toBeNull();   // one add: the cloche on every photo-less card (B4); the tint stays the type's
+      expect(slot.querySelector(".lib-slot-glyph")).toBeNull();
     } else {
       expect(slot.querySelectorAll("svg path")).toHaveLength(OCCASION_PATHS.drink.filter((s) => typeof s === "string").length);
       expect(slot.querySelectorAll("svg circle")).toHaveLength(2);
