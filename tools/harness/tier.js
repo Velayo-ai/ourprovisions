@@ -202,7 +202,9 @@ function jest() {
     if (!flags.REACT_APP_FEATURE_ASK) delete env.REACT_APP_FEATURE_ASK;
     if (!flags.REACT_APP_FEATURE_ONE_ADD) delete env.REACT_APP_FEATURE_ONE_ADD;
     const t = Date.now();
-    const r = spawnSync("npx", ["react-scripts", "test", "--watchAll=false"], { cwd: ROOT, env, encoding: "utf8", shell: true, maxBuffer: 64 << 20 });
+    // node + react-scripts' own bin, no shell: `npx … shell: true` starts cmd.exe on Windows, and Norton's command-line
+    // heuristic blocks cmd.exe launched from the nightly's scheduled task (2026-12-02).
+    const r = spawnSync(process.execPath, [path.join(ROOT, "node_modules", "react-scripts", "bin", "react-scripts.js"), "test", "--watchAll=false"], { cwd: ROOT, env, encoding: "utf8", maxBuffer: 64 << 20 });
     const txt = (r.stdout || "") + (r.stderr || "");
     const suites = (txt.match(/Test Suites:.*$/m) || ["Test Suites: ?"])[0], tests = (txt.match(/Tests:.*$/m) || ["Tests: ?"])[0];
     res.push({ name, ok: r.status === 0, line: `${suites.trim()} · ${tests.trim()}`, secs: Math.round((Date.now() - t) / 1000) });

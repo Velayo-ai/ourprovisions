@@ -24,7 +24,10 @@ function query(sql) {
   const f = path.join(os.tmpdir(), `houselock-${process.pid}-${Date.now()}.sql`);
   fs.writeFileSync(f, sql);
   try {
-    const r = spawnSync(`npx --no-install supabase db query --linked -o json -f "${f}"`, { cwd: ROOT, encoding: "utf8", shell: true, timeout: 120000 });
+    // node + the CLI's own launcher (it execFile's the platform binary), no shell: `npx … shell: true` starts cmd.exe on
+    // Windows, which Norton's command-line heuristic blocks when the nightly's scheduled task runs it (2026-12-02).
+    const cli = path.join(ROOT, "node_modules", "supabase", "dist", "supabase.js");
+    const r = spawnSync(process.execPath, [cli, "db", "query", "--linked", "-o", "json", "-f", f], { cwd: ROOT, encoding: "utf8", timeout: 120000 });
     const out = (r.stdout || "") + (r.stderr || "");
     // The rows: the CLI's JSON on stdout is a bare array (Task Scheduler, a plain shell) or { boundary, rows } (an agent's
     // shell) — both are read. (2026-12-02: only the second was, so the nightly saw no rows and its own claim as "nobody".)
