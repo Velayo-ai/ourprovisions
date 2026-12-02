@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# THE NIGHTLY RUN (SPEC_parallel_testing, Nightly run; 2026-12-01) — interim until Phase 4 CI.
+# Dan's Windows desktop ONLY, from Windows Task Scheduler at 2:30 am (register-task.ps1), no Claude session, in its OWN
+# clone (setup-clone.sh: C:\Users\mr_dh\op-nightly), never a working copy anyone edits. Each night:
+#   1. every exp/* branch's Vercel preview: the full one-add set, both views (tier.js --full --build one-add);
+#   2. dev's code built locally with the one-add flag OFF (Ask on), served on localhost: the full flag-off set.
+# A target whose head hasn't changed since its last GREEN nightly is skipped — but each runs at least weekly.
+# Dev DB only, never prod (the harness refuses anything else). Credentials: the clone's gitignored .env.test.local.
+# Holds the house lock (runner "nightly") for the whole run. Reports to relay/NIGHTLY.md (relay-put.sh): heads tested,
+# the per-walk tables, SLOW notes, and a "Last run" line — a missing or stale "Last run" means the desktop was off.
+#   bash tools/harness/nightly/nightly.sh            what the task runs
+#   OP_NIGHTLY_FORCE=1 bash …/nightly.sh             ignore the skip rule (a manual proof run)
+set -u
+CLONE="$(cd "$(dirname "$0")/../../.." && pwd)"
+H="$CLONE/tools/harness"
+OUT="$H/out/nightly"; mkdir -p "$OUT"
+STATE="$OUT/state.json"; [ -f "$STATE" ] || echo '{}' > "$STATE"
+STAMP=$(date -u +%Y%m%d-%H%M)
+LOG="$OUT/run-$STAMP.log"
+exec > >(tee -a "$LOG") 2>&1
+cd "$CLONE" || exit 1
+say() { echo "[$(date -u +%H:%M:%S)Z] $*"; }
+WEEK=$((7 * 24 * 3600)); NOW=$(date +%s)
+ET=$(powershell.exe -NoProfile -Command "[System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow,'Eastern Standard Time').ToString('yyyy-MM-dd HH:mm')" 2>/dev/null | tr -d '\r')
+say "nightly in $CLONE on $(hostname) ($ET ET)"
+
+# The clone must be the dedicated one: refuse a working copy (the guard file is written by setup-clone.sh).
+[ -f "$CLONE/.op-nightly-clone" ] || { say "REFUSED: $CLONE is not the dedicated nightly clone (no .op-nightly-clone)"; exit 2; }
+git fetch -q --prune origin || { say "git fetch failed"; exit 1; }
+git checkout -q -f --detach origin/dev || exit 1
+DEV=$(git rev-parse origin/dev); MAIN=$(git rev-parse origin/main)
+# dependencies follow the lockfiles
+LOCKS=$(cat package-lock.json tools/harness/package-lock.json | git hash-object --stdin)
+if [ "$(node -e "console.log(require('$STATE').locks||'')")" != "$LOCKS" ]; then
+  say "lockfiles changed: npm ci"; npm ci --no-audit --no-fund >/dev/null 2>&1 && (cd tools/harness && npm ci --no-audit --no-fund >/dev/null 2>&1) \
+    && node -e "const f='$STATE',s=require(f);s.locks='$LOCKS';require('fs').writeFileSync(f,JSON.stringify(s,null,1))"
+fi
+state_get() { node -e "const s=require('$STATE');const t=(s.targets||{})['$1']||{};console.log(t.$2==null?'':t.$2)"; }
+state_set() { node -e "const f='$STATE',s=require(f);s.targets=s.targets||{};s.targets['$1']=Object.assign(s.targets['$1']||{},$2);require('fs').writeFileSync(f,JSON.stringify(s,null,1))"; }
+due() {   # due <key> <head>: run unless this head was green and the last run is under a week old
+  [ -n "${OP_NIGHTLY_FORCE:-}" ] && return 0
+  local green last; green=$(state_get "$1" greenHead); last=$(state_get "$1" lastRun)
+  [ "$green" != "$2" ] && return 0
+  [ -z "$last" ] || [ $((NOW - last)) -ge $WEEK ] && return 0
+  return 1
+}
+
+# THE HOUSE LOCK, for the whole night (tier.js inherits it through OP_HOUSE_LOCK)
+cd "$H"
+TOKEN=$(node houselock.js acquire nightly 600) || { say "house lock: $(node houselock.js status 2>/dev/null) — not running tonight"; TOKEN=""; }
+cd "$CLONE"
+SECTIONS=()
+if [ -n "$TOKEN" ]; then
+  export OP_HOUSE_LOCK="$TOKEN"
+  trap 'cd "$H" && node houselock.js release "$TOKEN" >/dev/null 2>&1' EXIT
+
+  # 1. exp/* previews
+  for b in $(git for-each-ref --format='%(refname:strip=3)' 'refs/remotes/origin/exp/'); do
+    head=$(git rev-parse "origin/$b"); key="exp:$b"; slug=$(echo "$b" | tr '/' '-')
+    url="https://ourprovisions-git-${slug}-dan-valeyos-projects.vercel.app/"
+    if ! due "$key" "$head"; then SECTIONS+=("## $b preview — skipped: ${head:0:7} was green on $(state_get "$key" greenAt)"); continue; fi
+    js=$(curl -s "$url" | grep -o 'static/js/main\.[a-z0-9]*\.js' | head -1)
+    onhead="no"; [ -n "$js" ] && curl -s "$url$js" | grep -q "${head:0:7}" && onhead="yes"
+    say "exp $b ${head:0:7} → $url ($js, on head: $onhead)"
+    rep="$OUT/$STAMP-$slug.md"
+    (cd "$H" && node tier.js --full --build one-add --base-url "$url" --runner nightly --no-jest --run --out "$rep" > "$OUT/$STAMP-$slug.log" 2>&1)
+    pass=$(grep -c "| PASS |" "$rep" 2>/dev/null || echo 0); fail=$(grep -c "| FAIL |" "$rep" 2>/dev/null || echo 0)
+    note=""; [ "$onhead" = yes ] || note=" · **the preview is NOT on ${head:0:7}** (Vercel hasn't deployed it): tested what it serves ($js)"
+    SECTIONS+=("## $b preview — ${head:0:7} · $pass PASS, $fail FAIL$note"$'\n\n'"$(cat "$rep" 2>/dev/null || echo "(no report — see $OUT/$STAMP-$slug.log)")")
+    state_set "$key" "{lastRun:$NOW}"
+    [ "$fail" = 0 ] && [ "$pass" -gt 0 ] && [ "$onhead" = yes ] && state_set "$key" "{greenHead:'$head',greenAt:'$ET'}"
+  done
+
+  # 2. dev, built locally with the one-add flag off
+  key="dev:flag-off"
+  if due "$key" "$DEV"; then
+    say "dev ${DEV:0:7}: building flag off"
+    rm -rf "$OUT/build-off"
+    if CI=true REACT_APP_FEATURE_ASK=on REACT_APP_GIT_SHA="$DEV" REACT_APP_DEPLOY_ENV=harness-local REACT_APP_RUM_TOKEN=harness-local-not-a-token \
+       BUILD_PATH="$OUT/build-off" npx react-scripts build > "$OUT/$STAMP-build-off.log" 2>&1; then
+      PORT=3000; curl -s -o /dev/null "http://localhost:$PORT/" && PORT=3005   # a local server already on 3000: use 3005
+      (cd "$H" && node local/serve.js "$OUT/build-off" "$PORT" > "$OUT/$STAMP-serve.log" 2>&1) & SRV=$!
+      sleep 3
+      rep="$OUT/$STAMP-dev-flag-off.md"
+      (cd "$H" && OP_LOCAL_PORT=$PORT node tier.js --full --build flag-off --target local --runner nightly --run --out "$rep" > "$OUT/$STAMP-dev-flag-off.log" 2>&1)
+      kill $SRV 2>/dev/null
+      pass=$(grep -c "| PASS |" "$rep" 2>/dev/null || echo 0); fail=$(grep -c "| FAIL |" "$rep" 2>/dev/null || echo 0)
+      SECTIONS+=("## dev ${DEV:0:7}, built locally, one add OFF — $pass PASS, $fail FAIL"$'\n\n'"$(cat "$rep" 2>/dev/null || echo "(no report)")")
+      state_set "$key" "{lastRun:$NOW}"
+      [ "$fail" = 0 ] && [ "$pass" -gt 0 ] && state_set "$key" "{greenHead:'$DEV',greenAt:'$ET'}"
+    else SECTIONS+=("## dev ${DEV:0:7}, one add OFF — the build FAILED (see $OUT/$STAMP-build-off.log)"); fi
+  else SECTIONS+=("## dev flag-off — skipped: ${DEV:0:7} was green on $(state_get "$key" greenAt)"); fi
+else
+  SECTIONS+=("## Not run — the harness houses were in use: $(cd "$H" && node houselock.js status 2>/dev/null)")
+fi
+
+# THE REPORT → relay/NIGHTLY.md
+R="$OUT/NIGHTLY-$STAMP.md"
+{
+  echo "# Nightly harness run"
+  echo
+  echo "**Last run: $ET ET** · $(hostname) · dev ${DEV:0:7} · main ${MAIN:0:7} (main is never tested here: dev DB only)"
+  echo
+  for s in "${SECTIONS[@]}"; do printf "%s\n\n" "$s"; done
+  echo "_Skip rule: a head green on its last nightly is skipped, but every target runs at least weekly. Logs: $OUT on $(hostname)._"
+} > "$R"
+bash "$H/relay-put.sh" "$R" NIGHTLY.md "relay: nightly $ET ET — dev ${DEV:0:7}" && say "reported to relay/NIGHTLY.md" || say "relay push FAILED (report at $R)"
