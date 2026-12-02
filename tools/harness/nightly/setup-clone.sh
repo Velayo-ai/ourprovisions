@@ -15,5 +15,6 @@ echo "the dedicated nightly clone (tools/harness/nightly). Never edit here." > .
 cp "$SRC/.env.local" "$SRC/.env.test.local" .
 mkdir -p supabase/.temp && cp -r "$SRC/supabase/.temp/." supabase/.temp/
 npm ci --no-audit --no-fund >/dev/null
+cp "$SRC/tools/harness/package-lock.json" tools/harness/   # the harness's lockfile is gitignored: this machine's
 (cd tools/harness && npm ci --no-audit --no-fund >/dev/null)
 echo "clone ready at $DST (dev $(git rev-parse --short HEAD)); the first run signs each house in (runwalk.sh does it on SIGNED OUT)"
