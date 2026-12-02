@@ -36,3 +36,12 @@ test("the rendered rows' shape works too (catalogItemId)", () => {
   const holds = new Map([["c1", { hhId: "h", busy: true, seq: 1 }]]);
   expect(applyRemovalHolds(shown, holds, "h", 0, (r) => r.catalogItemId)).toEqual([]);
 });
+
+// 2026-12-02 (qty-burst under load: a − to 0 read 4 3 2 1 5 0): when a removal takes an item's rows off the List, its
+// pre:<catalog id> placeholder goes too — with no row the reader falls back to it, and a number left there is older.
+test("the hook's dropRowsOf clears the item's pre: placeholder with its rows", () => {
+  const src = require("fs").readFileSync(require("path").join(__dirname, "../hooks/useProvisions.js"), "utf8");
+  const body = src.slice(src.indexOf("const dropRowsOf = (cid) => {"), src.indexOf("const restoreRows = (taken) => {"));
+  expect(body).toMatch(/const pk = preKey\(cid\);/);
+  expect(body).toMatch(/delete n\[pk\]/);
+});

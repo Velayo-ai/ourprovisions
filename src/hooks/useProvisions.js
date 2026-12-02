@@ -232,6 +232,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     if (taken.length) {
       listRowsRef.current = listRowsRef.current.filter((r) => r.catalogItemId !== cid);
       setListRows((rows) => rows.filter((r) => r.catalogItemId !== cid));
+      // With no row the reader falls back to pre:<catalog id>, and a number left there by an earlier burst is older than
+      // this removal — it flashed in qty-burst (a − to 0 read 4 3 2 1 5 0, 2026-12-02). It goes with the rows.
+      const pk = preKey(cid);
+      setQuantities((prev) => { if (!(pk in prev)) return prev; const n = { ...prev }; delete n[pk]; return n; });
     }
     return taken;
   };
