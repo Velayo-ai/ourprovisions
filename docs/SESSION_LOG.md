@@ -25,6 +25,32 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-12-03] — [Cross] — First run: text nudges designed and dropped; teach with short wordless clips; the Staples clip storyboarded and locked (design handoff `be5968f` merged)
+**Goal:** Design the first-run experience in Dan's demo order, together with the welcome change (ROADMAP NOW 0, part 2). Design chat 2026-12-02 16:49 → 12-03 01:05 ET (design handoff `be5968f`, on `origin/handoff`).
+**Completed:**
+- **Restored the design chat's push to `origin/handoff`** (Velayo OS). Test commit `995aa72` added `handoff/PUSH_TEST.md`; `dev` `863ec95` and `main` `5bbb4da` read unmoved before and after; the handoff's orphan commit removes the test file. Handoffs and specs return to the branch, with no more local drops. Claude Code removed CLAUDE.md's "local drop" note to match.
+- **Captured Dan's demo talk track as the source for first run:** list help saves money → build in one touch (type, filter, quantity, browse by aisle, + Add) → family in the loop (invite, live list, "Added by") → staples (turn the phone, learned) → Ask (Explorer / Shopper) → "I'm heading to the store" last-minute adds → learned store order → celebrate resisting impulse buys.
+- **Ruled meals an advanced topic:** first run doesn't introduce them (supersedes part of the 11-30 row).
+- **Designed four one-line text nudges, then dropped them** (Invite, Invitee welcome as the modal's replacement, Staples, Ask; at most one on screen, retired by household data). Dan: "a block of text is like a billboard for 'I know, not intuitive'." The boards stay on the canvas, marked set aside.
+- **Chose short, wordless in-app clips over a recorded video,** built from the app's real components (offline-safe, always current, exportable as the marketing video), each arriving at its moment.
+- **Cut the set to three clips with one rule:** a clip only for what the screen can't show (a hidden gesture, or other people): Family in the loop, Staples, and Ask (how it's used → where to find it → how to build one). One touch waits on RUM; Store and All done get none.
+- **Prototyped Family in the loop (9 s) and the Staples clip (30 s) on the canvas;** the Staples talk track and storyboard are locked (DECISIONS 2026-12-03). Canvas: https://claude.ai/artifact/LUqsBrMahd2Y15hAFuif8Q
+**Unfinished:**
+- **`SPEC_logbook.md` not written:** the three clips, unlock rules from household data, where clips play (an in-place tile) and where they collect (Household → a "Logbook" or plain list; name open), reduced-motion stills, the "screen can't show it" rule.
+- **Ask clip not prototyped** (three beats: use → where → build).
+- **The welcome change is open again.** The text line that was to replace the new-member modal is rejected. Does the Family in the loop clip (or an "aboard" variant) replace the modal for invitees, or does the modal simply go? Decide in the spec.
+- **The Staples clip's beat 4 shows learned staples (NEXT, unbuilt).** In the app it ships with that feature; a public post either drops beat 4 or waits for the launch.
+- **Not finish quality for Instagram:** needs native 9:16, real app screens (one visual style), eased motion, a branded open and close with a CTA (ourprovisions.velayo.ai), and music. Lee's review suggested before it goes public.
+- **Chapter 2 (Family in the loop) still uses short CSS class and keyframe names** that can collide with the canvas viewer; apply the Staples clip's `op-` / `opk-` prefix fix before it's reviewed again.
+- **One add's first signals not read** (RUM / Splunk on `5bbb4da`, household feedback): deferred to later in the week, since the feature had been live only hours. **`dd8fef3` onto dev:** still pending (build session).
+**Next session:**
+SESSION START
+Goal: Write `SPEC_logbook.md` (three clips, unlock rules, placement, reduced motion, the welcome-change ruling) and prototype the Ask clip; then read one add's first-week signals.
+State: One add is live on prod (main `5bbb4da`); dev `863ec95` + this docs commit; `dd8fef3` still not on dev. The canvas "OurProvisions — First run in demo order" holds text boards 1–5 (set aside), Chapter 2 Family in the loop (prototype) and the Staples clip (storyboard locked). The design chat's push to `origin/handoff` works. Next migration 092.
+Done when: `SPEC_logbook.md` is committed to `handoff`, the Ask clip is prototyped and approved by Dan, and one add's signals are triaged.
+**Files updated:** `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `CLAUDE.md` (the local-drop note removed). Design canvas: https://claude.ai/artifact/LUqsBrMahd2Y15hAFuif8Q
+**DB changes:** None
+
 ### [2026-12-02] — [Cross] — One add: built on `exp/one-add`, onto dev with 090 + 091, its prod blockers cleared, then LIVE ON PROD (main `5bbb4da`); four fixes and a desktop-sheets hotfix reached prod on the way; the parallel harness and the nightly run; wrap-up in two motions; walked by Dan on prod (design handoffs 2026-11-29 + 2026-12-02 merged)
 > **Design handoffs merged 2026-12-02 (on the MacBook Pro):** the 2026-11-29 and 2026-12-02 design chats, carried in one `handoff/design_handoff.md` that arrived as a local drop (the chat's push to `origin/handoff` is refused). Their design rationale is folded into this entry, which first recorded Claude Code's implementation only (`80159ee`, Windows desktop).
 
