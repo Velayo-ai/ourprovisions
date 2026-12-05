@@ -1,6 +1,6 @@
-# SPEC_events.md — Events: hosted and standalone
+# SPEC_events.md — Events: household and standalone
 
-*Design chat, 2026-12-04 (Dan). Status: **design approved, not built**. Destination: `docs/specs/active/`.*
+*Design chat, 2026-12-04 → 12-05 (Dan). Status: **design approved, not built**. Mockups: https://claude.ai/artifact/2bxQH2E4vU5kuLQwwTXrGn. Destination: `docs/specs/active/`.*
 *Flag: `REACT_APP_FEATURE_EVENTS` (only the exact string `"on"` is on). Next migration: 092.*
 
 ---
@@ -23,10 +23,10 @@ Events are also a **front door**: for many people, an event invite will be their
 | # | Ruling |
 |---|---|
 | E1 | **An Event is a household with a date window.** It has its own list, meal plan and trips, and appears in the household switcher. No separate "events area" to learn. |
-| E2 | **Two kinds, one model.** A *hosted* event has a host household: every host member is automatically aboard (now and later; leave the host, lose the event). A *standalone* event has no host: only invited people are aboard. |
-| E3 | **Guests belong to the event only.** A hosted-event guest never sees the host household's list, Library, Staples or anything else. |
+| E2 | **Two kinds, one model.** A *household* event has a host household: every host member is automatically aboard (now and later; leave the host, lose the event). A *standalone* event has no host: only invited people are aboard. |
+| E3 | **Guests belong to the event only.** A household-event guest never sees the host household's list, Library, Staples or anything else. |
 | E4 | **The event's list holds only event items.** It never shows host-household items. |
-| E5 | **Hosted events give the host a combined view.** On the *host household's* list, the rail gains a pill per live hosted event: **All · Home · Thanksgiving**. All = both lists together, for the trip where you buy the weekly groceries and the turkey. Each item still belongs to its own list; checking it off checks it off there. A view, never a merge — *the shared list is sacred* holds. Host members only. |
+| E5 | **Household events give the host a combined view.** On the *host household's* list, the rail gains a pill per live household event: **All · Home · Thanksgiving**. All = both lists together, for the trip where you buy the weekly groceries and the turkey. Each item still belongs to its own list; checking it off checks it off there. A view, never a merge — *the shared list is sacred* holds. Host members only. |
 | E6 | **Carry-in at creation (copy, never link).** Sources: a past event (Bring back), the host household's Staples, items from a list you belong to, meals from your Library. The event owns its copies; nothing stays linked either way. |
 | E7 | **Guests join with a free account by default; Ask works as-is.** Account = their own phone, live list, add and check off, the Family in the loop clip. Ask (no account, a picture shelf on a member's phone) works inside an event with no extra build, because an event is a household. |
 | E8 | **An invite names the occasion, not the app.** "Cassy invited you to plan the bachelorette weekend · Jun 12–14" / "Dan invited you to Thanksgiving at the Holmes house". |
@@ -34,6 +34,8 @@ Events are also a **front door**: for many people, an event invite will be their
 | E10 | **After the event, the newcomer can start their own household**: independent of the event and its people. One quiet offer: "Keep OurProvisions for your own home". *Assumed (Dan didn't rule, 12-04):* they may optionally copy items or meals they liked; nothing links back. Skipping is fine: the event stays as a keepsake. |
 | E11 | **When an event ends it goes read-only** and stays as a record. **Bring back** starts a new event from it (E6). |
 | E12 | **Host pays; invited is always free (fleet rule).** The only price check is on **Create event**, never on accepting an invite, adding, shopping or Ask. Inviting someone must never feel like asking friends and family to buy something. *v1: creating is free for everyone* (assumed, Dan didn't rule); the check exists and returns "allowed". Price ($1.99 one-off vs. some free events per paid household) stays open. |
+| E14 | **Places sheet: places first, events below.** "Your places" (households), then "Your events" in date order with dates, **+ New event** under them, ended events folded into "Ended (n) ›". Selecting an event shows its members below. For a household event the host place is marked **Hosting** (gold outline, anchor): a second, lighter state than *selected*, because tapping the host opens the host's list. Members come in two groups: *From Madbury · aboard automatically* (no remove; remove them from Madbury) and *Guests* (removable). Invite aboard on an event invites to that event only. A standalone event marks no place. |
+| E15 | **Events are not households in analytics, learning or billing.** Event items never feed the host's demand learning (**Staples are never affected (Dan, 12-05)**, purchase frequency, "what we eat"), household metrics (household count, invite figures), per-household pricing, or demo-trip detection. **Store-location learning is shared (Dan, 12-05):** every check-off on a host trip, event items included, teaches the host household where things are in that store; layout is a fact about the store. Events get their own measures: newcomer conversion (event invitee → own household), Bring back rate, guests per event, share of shopping done by guests. |
 | E13 | **Experienced users:** events sit in the switcher next to their households, with dates. A Home mention while one is coming up ("Thanksgiving in 6 days") is a later slice. |
 
 ---
@@ -45,7 +47,7 @@ Events are also a **front door**: for many people, an event invite will be their
 | column | type | meaning |
 |---|---|---|
 | `kind` | `text not null default 'home'`, check in (`'home'`,`'event'`) | every existing row stays `home` |
-| `host_household_id` | `uuid null` → `households(id)` | set = hosted event; null = standalone. Check: only when `kind = 'event'`; a host must be `kind = 'home'` (no events hosting events) |
+| `host_household_id` | `uuid null` → `households(id)` | set = household event; null = standalone. Check: only when `kind = 'event'`; a host must be `kind = 'home'` (no events hosting events) |
 | `starts_on`, `ends_on` | `date null` | required when `kind = 'event'`; `ends_on >= starts_on` |
 | `brought_back_from` | `uuid null` → `households(id)` | lineage for Bring back (one hop, informational) |
 
@@ -55,11 +57,11 @@ Events are also a **front door**: for many people, an event invite will be their
 
 > true if the caller is a non-deleted member of `p_household_id`, **or** `p_household_id` is a non-deleted event whose `host_household_id` the caller is a non-deleted member of.
 
-Hosted members are **not** copied into `household_members`: inheritance is live, so a member who joins or leaves the host joins or leaves its events with no sync. Guests are ordinary `household_members` rows on the event.
+Host members are **not** copied into `household_members`: inheritance is live, so a member who joins or leaves the host joins or leaves its events with no sync. Guests are ordinary `household_members` rows on the event.
 
 ### Truth table: `is_member_of(E)` for event E
 
-| caller | E standalone | E hosted by H |
+| caller | E standalone | E, household event hosted by H |
 |---|---|---|
 | member of E (guest or invitee) | ✅ | ✅ |
 | member of H, not of E | — | ✅ |
@@ -74,7 +76,7 @@ And the reverse never holds: membership of E grants **nothing** on H.
 
 `create_event(p_name text, p_starts_on date, p_ends_on date, p_host_household_id uuid default null, p_carry jsonb default '{}')`: SECURITY DEFINER, one transaction:
 1. Entitlement check (E12): a single function `can_host_event(p_host_household_id)`, `true` in v1.
-2. If hosted: `is_member_of(p_host_household_id)` or raise. If standalone: the caller becomes the event's first member.
+2. If a household event: `is_member_of(p_host_household_id)` or raise. If standalone: the caller becomes the event's first member.
 3. Insert the `households` row (`kind = 'event'`).
 4. Copy carry-in sources (E6), each authorised by `is_member_of` on its source: `{ "from_event": uuid, "staples_of": uuid, "items": [list_item ids], "meals": [meal ids] }`. Copied list items are fresh rows on the event's open cycle, contributor = the creator. Meals copy like a gift arrival (no lineage link back in v1).
 5. Return the event id.
@@ -93,13 +95,13 @@ v1: the client hides add / edit / check / plan controls on an ended event and sh
 
 **Create event**: from the household switcher: **+ New event**.
 1. Name, dates.
-2. "Hosted by" — your household(s), or **No one — just the people I invite** (standalone).
+2. **Who's it for?** — "The Madbury household + anyone I invite" (household event; one option per household you belong to) or "Just the people I invite" (standalone).
 3. "Bring in" (optional, skippable): a past event · Staples · items from a list · meals. Simple checklists, defaults off.
 4. Lands in the new event; the share sheet offers the invite (E8).
 
-**The combined view (E5)**: on a host household's list while a hosted event is live (`starts_on - 14 days` to ended; Step 0 may tune): rail pill `All · Home · <event name>`; default = Home (today's app). In All, event rows carry a small event tag. A trip started in All is **one shopping trip** covering both lists (Step 0: how `shopping_sessions` and `list_item_events` record items from two households in one trip; propose the smallest shape).
+**The combined view (E5)**: on a host household's list while a household event is live (`starts_on - 14 days` to ended; Step 0 may tune): rail pill `All · Home · <event name>`; default = Home (today's app). In All, event rows carry a small event tag. **One poll, not two:** the list RPC takes an array of households (the open place + its live household events) and returns all rows in one call, each with its `household_id`; only the open place and its live events are polled, never the whole switcher. A trip started in All is **one shopping trip** covering both lists (Step 0: how `shopping_sessions` and `list_item_events` record items from two households in one trip; propose the smallest shape).
 
-**Event header**: name + dates + kind ("at the Holmes house" for hosted). The ⚓ Household sheet becomes the Event sheet: members (host members listed as "from the Holmes house", not removable here), guests, Invite aboard, dates, Bring back (ended only).
+**Event header**: name + dates + kind ("at the Holmes house" for a household event). The ⚓ Household sheet becomes the Event sheet: members (host members listed as "from the Holmes house", not removable here), guests, Invite aboard, dates, Bring back (ended only).
 
 **Newcomer (E9–E10)**: invite → sign-up → the event. The Logbook treats an event as a household: Family in the loop plays for event invitees (SPEC_logbook unlock rules count events). After the event ends: one card, "Keep OurProvisions for your own home" → the existing solo-start path (042), with optional picks of items/meals. Dismissable; never repeated more than once per event.
 
@@ -125,6 +127,8 @@ v1: the client hides add / edit / check / plan controls on an ended event and sh
 5. **Catalog.** Custom catalog items are household-owned. When items are carried into an event, does the event need copies of custom catalog rows, or can it reference the source household's? (Guests must not gain access to the host's catalog.)
 6. **Invites.** Can `household_invites` + the durable invite hold carry an event invite unchanged, with the occasion text (E8)?
 7. **Ended writes.** Recommend client-only vs. a server guard for E11 in v1.
+8. **`kind` audit (E15).** List every read keyed by household that feeds learning (staples, purchase frequency, trip qualification / demo detection), metrics (household counts, invite and activation queries, the Splunk tags), and anything that will price per household. Each needs `kind = 'home'` or an explicit event lane. Store-location learning (aisle order per household × store) deliberately keeps event items on host trips.
+9. **Set-based membership.** Count the policies that would move to `any(my_household_ids())`, and measure the list poll before and after on dev.
 
 Stop and report if 1 or 2 finds more than a contained change.
 
@@ -133,7 +137,7 @@ Stop and report if 1 or 2 finds more than a contained change.
 ## 7. Slices (each walked on dev before the next; flag off = today's app)
 
 1. **Standalone events.** Migration 092 (columns + `create_event` without carry-in + `can_host_event`), switcher **+ New event**, event header and sheet, invite with occasion text, event-first newcomer landing (E9), ended = read-only. Proves the front door.
-2. **Hosted events.** `is_member_of` host branch (+ every bypass from Step 0 #1), host members shown in the Event sheet, guests, the combined view on the host's list (E5) and the one-trip shape.
+2. **Household events.** `is_member_of` host branch (+ every bypass from Step 0 #1), host members shown in the Event sheet, guests, the combined view on the host's list (E5) and the one-trip shape.
 3. **Carry-in and Bring back.** `p_carry` sources (E6), Bring back on an ended event.
 4. **After the event.** "Keep OurProvisions for your own home" with optional picks (E10); Logbook unlock counts events.
 
@@ -142,13 +146,13 @@ Stop and report if 1 or 2 finds more than a contained change.
 ## 8. Verification
 
 - Jest: `is_member_of` truth table (§3) as SQL tests on dev; the rail's All/Home/Event filter; the ended-state gating.
-- Harness (two sessions, dev): a host member sees the hosted event with no invite; a guest sees the event and gets **zero rows** from the host household (list, catalog, meals, staples: read back by query); a member removed from the host loses the event on the next poll; standalone event members of Cassy's household never see it; a combined-view check-off lands on the right `household_id`.
+- Harness (two sessions, dev): a host member sees the household event with no invite; a guest sees the event and gets **zero rows** from the host household (list, catalog, meals, staples: read back by query); a member removed from the host loses the event on the next poll; standalone event members of Cassy's household never see it; a combined-view check-off lands on the right `household_id`.
 - Grants read back exactly for 092.
-- Dan's phone walk: create Thanksgiving (hosted, bring in Staples), invite a guest; create a standalone weekend, invite from a fresh account and land straight in the event; shop All on the host list.
+- Dan's phone walk: create Thanksgiving (household event, bring in Staples), invite a guest; create a standalone weekend, invite from a fresh account and land straight in the event; shop All on the host list.
 
 ---
 
 ## 9. First test cases
 
-- **Thanksgiving 2026 (Holmes house, hosted).** Dan to jot down: meals, headcount, ran out / too much, who brought what. It becomes the first event rebuilt from real history, then the Bring back demo for 2027.
+- **Thanksgiving 2026 (Holmes house, household event).** Dan to jot down: meals, headcount, ran out / too much, who brought what. It becomes the first event rebuilt from real history, then the Bring back demo for 2027.
 - **Cassy's bachelorette weekend (standalone).** The newcomer path: several friends, none on OurProvisions before.
