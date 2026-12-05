@@ -1,9 +1,81 @@
 # Nightly harness run
 
-**Last run: 2026-12-04 02:30 ET** · DESKTOP-G2T4FIC · dev 95facd7 · main 5bbb4da (main is never tested here: dev DB only)
+**Last run: 2026-12-05 02:30 ET** · DESKTOP-G2T4FIC · dev 8848b10 · main 5bbb4da (main is never tested here: dev DB only)
 
 ## exp/one-add preview — skipped: 20005be was green on 2026-12-03 02:30
 
-## dev flag-off — skipped: 95facd7 was green on 2026-12-03 02:30
+## dev 8848b10, built locally, one add OFF — 25 PASS, 0 FAIL
+
+**Tier: FULL SET** · build flag-off · target local · no diff · 4 workers · Jest
+Why: requested (--full: a promotion, the nightly run or "full set")
+
+| # | walk | view | Chrome | why chosen |
+|---|---|---|---|---|
+| 1 | one-list-walk | — | usual | the full set |
+| 2 | picker-frame | phone | usual | the full set |
+| 3 | cold-shop | — | usual | the full set |
+| 4 | idle-tap | — | usual | the full set |
+| 5 | wagon | phone | usual | the full set |
+| 6 | ask-offline | phone | usual | the full set |
+| 7 | shop-burst | phone | usual | the full set |
+| 8 | undo-loop | phone | usual | the full set |
+| 9 | offline-walk | — | usual | the full set |
+| 10 | see-walk | — | usual | the full set |
+| 11 | qty-burst | — | usual | the full set |
+| 12 | qty-race | — | usual | the full set |
+| 13 | version-walk | — | usual | the full set |
+| 14 | app-wide | — | usual | the full set |
+| 15 | empty-state | — | usual | the full set |
+| 16 | rotation | — | usual | the full set |
+| 17 | top-band | — | usual | the full set |
+| 18 | verify-walk | — | usual | the full set |
+| 19 | sheet-frame | phone | usual | the full set |
+| 20 | picker-frame | desktop | desktop | the full set |
+| 21 | wagon | desktop | desktop | the full set |
+| 22 | ask-offline | desktop | desktop | the full set |
+| 23 | shop-burst | desktop | desktop | the full set |
+| 24 | undo-loop | desktop | desktop | the full set |
+| 25 | sheet-frame | desktop | desktop | the full set |
+
+**Jest on 8848b10:** Ask off PASS (Test Suites: 91 passed, 91 total · Tests:       1503 passed, 1503 total) · Ask on PASS (Test Suites: 91 passed, 91 total · Tests:       1503 passed, 1503 total)
+
+**Ran 25 walks in 12.7 min on 4 workers (their summed walk time 40.4 min) — 25 PASS, 0 FAIL.**
+
+| walk | worker · house | Chrome | result | summary | retry | speed | time |
+|---|---|---|---|---|---|---|---|
+| one-list-walk | w4 · Harness D | usual | PASS | 80/80 PASS |  | ok | 2.7 min |
+| picker-frame · phone | w1 · Harness A | usual | PASS | 8/8 ALL PASS |  | ok | 0.3 min |
+| cold-shop | w1 · Harness A | usual | PASS | 4/4 ALL PASS |  |  | 0.7 min |
+| idle-tap | w4 · Harness D | usual | PASS | 5/5 ALL PASS |  | ok | 0.8 min |
+| wagon · phone | w4 · Harness D | usual | PASS | ALL PASS |  | ok | 1.3 min |
+| ask-offline · phone | w1 · Harness A | usual | PASS | 31/31 PASS |  | ok | 3.6 min |
+| shop-burst · phone | w2 · Harness B | usual | PASS | ALL PASS |  | ok | 0.8 min |
+| undo-loop · phone | w1 · Harness A | usual | PASS | ALL PASS |  | ok | 2.4 min |
+| offline-walk | w3 · Harness C | usual | PASS | 60/60 PASS |  | ok | 3.5 min |
+| see-walk | w4 · Harness D | usual | PASS | ALL PASS |  |  | 1.6 min |
+| qty-burst | w4 · Harness D | usual | PASS | ALL PASS: 20 bursts |  |  | 1.4 min |
+| qty-race | w2 · Harness B | usual | PASS | ALL PASS: 0 losses in 80 rounds |  |  | 0.7 min |
+| version-walk | w3 · Harness C | usual | PASS | 20/20 PASS |  | ok | 0.8 min |
+| app-wide | w3 · Harness C | usual | PASS | DONE 27/27 passed |  | ok | 1.3 min |
+| empty-state | w1 · Harness A | usual | PASS | DONE 7/7 passed |  |  | 0.4 min |
+| rotation | w1 · Harness A | usual | PASS | DONE 105/105 passed |  |  | 1.4 min |
+| top-band | w2 · Harness B | usual | PASS | DONE 19/19 passed |  |  | 1.1 min |
+| verify-walk | w1 · Harness A | usual | PASS | DONE 48/48 passed |  |  | 1.2 min |
+| sheet-frame · phone | w4 · Harness D | usual | PASS | 21/21 ALL PASS |  | ok | 2.2 min |
+| picker-frame · desktop | w3 · Harness C | desktop | PASS | 4/4 ALL PASS |  | ok | 0.3 min |
+| wagon · desktop | w2 · Harness B | desktop | PASS | ALL PASS |  | ok | 1.3 min |
+| ask-offline · desktop | w2 · Harness B | desktop | PASS | 31/31 PASS |  | ok | 3.7 min |
+| shop-burst · desktop | w3 · Harness C | desktop | PASS | ALL PASS |  | ok | 0.8 min |
+| undo-loop · desktop | w2 · Harness B | desktop | PASS | ALL PASS |  | ok | 2.4 min |
+| sheet-frame · desktop | w3 · Harness C | desktop | PASS | 42/42 ALL PASS |  | ok | 3.7 min |
+
+Waits with no baseline for local flag-off (not judged for speed; `--baseline`): shop-burst:phone L77 server has the top-up, undo-loop:phone L77 server has the top-up, version-walk:phone .ask-run, version-walk:phone L91 notice shows, version-walk:phone L93 notice hides, version-walk:phone L95 notice shows, version-walk:phone L100 notice hides, version-walk:phone L120 notice shows, app-wide:phone L75 sideways add on the List, shop-burst:desktop L77 server has the top-up, undo-loop:desktop L77 server has the top-up
+
+**Final read-back (a reset per house):**
+
+- w1 · 07:42:40 reset: PASS  Harness A bed555d7… at localhost:3005 — the app shows "HARNESS A" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_lis
+- w2 · 07:42:48 reset: PASS  Harness B c5efe7a7… at localhost:3005 — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_lis
+- w3 · 07:42:57 reset: PASS  Harness C 8a80f811… at localhost:3005 — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_lis
+- w4 · 07:43:06 reset: PASS  Harness D 83258dab… at localhost:3005 — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_lan
 
 _Skip rule: a head green on its last nightly is skipped, but every target runs at least weekly. Logs: /c/users/mr_dh/op-nightly/tools/harness/out/nightly on DESKTOP-G2T4FIC._
