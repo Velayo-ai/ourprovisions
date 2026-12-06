@@ -129,11 +129,30 @@ describe("Edit event (the Edit place sheet on an event; flag off and homes uncha
     expect(APP).toContain("Deletes {household?.name || (openEvent ? \"this event\" : \"this place\")} for everyone aboard. This can't be undone.");
   });
   test("Starts / Ends only on an event; seeded from it; Save checks them and calls update_event_dates only when they changed", () => {
-    expect(APP).toContain('{openEvent && (\n                <div className="op-edit-event-dates"');
+    expect(APP).toContain('{openEvent && (\n                <div className="op-edit-event-dates op-date-pair"');
     expect(APP).toContain('setEdStartsOn(openEvent?.startsOn || ""); setEdEndsOn(openEvent?.endsOn || ""); setEdDatesErr("");');
     expect(APP).toContain("const datesProblem = openEvent ? createEventProblem(edName, edStartsOn, edEndsOn) : null;");
     expect(APP).toContain("if (openEvent && (edStartsOn !== openEvent.startsOn || edEndsOn !== openEvent.endsOn)) {");
     expect(APP).toContain('supabase.rpc("update_event_dates", { p_household_id: household.id, p_starts_on: edStartsOn, p_ends_on: edEndsOn })');
+  });
+});
+
+describe("Starts / Ends side by side (E21; Dan's iPhone walk 2026-12-06)", () => {
+  test("two equal grid columns with a gap; cells and inputs may shrink; iOS's intrinsic date width neutralised; left-aligned", () => {
+    const css = APP.slice(APP.indexOf("export const EVENT_DATES_CSS = `"), APP.indexOf("`;", APP.indexOf("export const EVENT_DATES_CSS = `")));
+    expect(css).toContain("display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px;");
+    expect(css).toContain(".op-date-pair > label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }");
+    expect(css).toMatch(/input\[type="date"\] \{ display: block; width: 100%; max-width: 100%; min-width: 0; -webkit-appearance: none; appearance: none; text-align: left;/);
+    expect(css).toContain('::-webkit-date-and-time-value { text-align: left; margin: 0; }');
+  });
+  test("both sheets use it, inside the sheet only (a flag-off DOM never carries it)", () => {
+    expect(APP).toContain('<style>{EVENT_DATES_CSS}</style>\n        <div className="op-date-pair">');
+    expect(APP).toContain('<div className="op-edit-event-dates op-date-pair" style={{ marginTop: "14px" }}>\n                  <style>{EVENT_DATES_CSS}</style>');
+    expect(APP.split("{EVENT_DATES_CSS}").length - 1).toBe(2);
+  });
+  test("Create: setting Starts sets Ends when Ends is empty or earlier; Ends' min is Starts", () => {
+    expect(APP).toContain("onChange={(e) => { setStartsOn(e.target.value); if (!endsOn || e.target.value > endsOn) setEndsOn(e.target.value); }}");
+    expect(APP).toContain("min={startsOn || undefined}");
   });
 });
 

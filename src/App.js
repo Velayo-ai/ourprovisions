@@ -6125,6 +6125,18 @@ export function EventPlaces({ events, ended, activeHouseholdId, onEdit, onSwitch
   );
 }
 
+// Starts / Ends side by side (SPEC_events E21; Dan's iPhone walk 2026-12-06: Ends ran past the sheet's right edge and
+// the two fields touched). Two equal grid columns with a gap; cells and inputs may shrink (min-width: 0); iOS's
+// intrinsic date-input width is neutralised (appearance: none, display: block), and the value is left-aligned like the
+// name field. Rendered inside the Create event and Edit event sheets only, so a flag-off DOM never carries it.
+export const EVENT_DATES_CSS = `
+  .op-date-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; }
+  .op-date-pair > label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .op-date-pair input[type="date"] { display: block; width: 100%; max-width: 100%; min-width: 0; -webkit-appearance: none; appearance: none; text-align: left; line-height: 1.25; min-height: calc(1.25em + 26px); }
+  .op-date-pair input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+  .op-date-pair input[type="date"]::-webkit-datetime-edit { padding: 0; }
+`;
+
 // The Create event sheet (SPEC_events §4; mockups row 2). Name, starts / ends, "Who's it for?". Slice 1:
 // "Just the people I invite" is the one choice; each household option shows, disabled, "Coming soon".
 // No "Bring in" yet (slice 3). "Create and invite" lands in the event with Places open on its Invite aboard.
@@ -6165,12 +6177,13 @@ export function CreateEventSheet({ homes, busy, error, onCancel, onCreate }) {
           <span style={label}>Name</span>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Cassy's Bachelorette" style={field} />
         </label>
-        <div style={{ display: "flex", gap: "10px" }}>
-          <label style={{ flex: 1, display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 }}>
+        <style>{EVENT_DATES_CSS}</style>
+        <div className="op-date-pair">
+          <label>
             <span style={label}>Starts</span>
             <input type="date" value={startsOn} onChange={(e) => { setStartsOn(e.target.value); if (!endsOn || e.target.value > endsOn) setEndsOn(e.target.value); }} style={field} />
           </label>
-          <label style={{ flex: 1, display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 }}>
+          <label>
             <span style={label}>Ends</span>
             <input type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} style={field} />
           </label>
@@ -13696,10 +13709,11 @@ function ProvisionsApp({ scrollRootRef }) {
               {edNameErr && <div className="field-error" role="alert">Place needs a name.</div>}
               {/* Edit event: Starts / Ends, the same pickers as Create event (setting Starts pulls Ends along) */}
               {openEvent && (
-                <div className="op-edit-event-dates" style={{ display: "flex", gap: "10px", marginTop: "14px" }}>
+                <div className="op-edit-event-dates op-date-pair" style={{ marginTop: "14px" }}>
+                  <style>{EVENT_DATES_CSS}</style>
                   {[["Starts", edStartsOn, (v) => { setEdStartsOn(v); if (!edEndsOn || v > edEndsOn) setEdEndsOn(v); }, undefined],
                     ["Ends", edEndsOn, (v) => setEdEndsOn(v), edStartsOn || undefined]].map(([label, value, set, min]) => (
-                    <label key={label} style={{ flex: 1, display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 }}>
+                    <label key={label}>
                       <span style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A" }}>{label}</span>
                       <input
                         type="date" value={value} min={min}
