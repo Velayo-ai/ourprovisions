@@ -1,205 +1,194 @@
-Reported: 2026-12-05 01:45 ET · dev 8848b10 · main 5bbb4da · re: Events Step 0 — read-only checks for SPEC_events.md rev 4 (0ca89e2) · prompt 5c8ac2d
+Reported: 2026-12-05 22:10 ET · dev 50a0ce8 (local; origin/dev 8848b10) · main 5bbb4da · re: Security fix 092 + Events slice 1 093 · prompt 95a8f79
 
-# Events Step 0: read-only checks for SPEC_events.md rev 4
+# Security fix 092 + Events slice 1 093: report
 
-Dev database only (`zxwtxjjmssykhqrghouf`, confirmed by project URL). The only writes: none. Code read from `origin/dev` 8848b10. No code edits, no commits to dev or main, nothing created on either database. The measurements ran as SELECTs inside rolled-back transactions.
+**Where it stands.** Four local commits on `dev`, **none pushed**. 092 is **applied on the dev database** and proven by SQL. 093 and the client are **committed locally, not applied, not pushed**: Dan's ruling mid-run, "not before the full set runs from the desktop".
 
-## Verdict per check
-
-| # | Check | Slice 1 (standalone) | Slice 2 (household) |
-|---|---|---|---|
-| 1 | Bypasses of `is_member_of` | **Contained** | **Needs design** (member list, switcher, presence) |
-| 2 | "Every user has a home household" | **Contained** (already works) | Contained |
-| 3 | Policy cost | **Contained** | Contained |
-| 4 | Combined trip | n/a | **Contained**: no schema change |
-| 5 | Catalog | **Contained**: copy, never reference | Contained |
-| 6 | Invites | **Contained**: no schema change | Needs design (host member taps an event invite) |
-| 7 | Ended writes | **Contained**: client-only in v1 | same |
-| 8 | `kind` audit | **Contained**, but the spec overstates it (see Contradictions) | same |
-| 9 | Set-based membership | Not needed for slice 1 | Optional, later |
-| — | **households table writes** | **Blocker until 092 closes it** (small) | same |
-
----
-
-## 1. Bypasses of `is_member_of` — Contained (slice 1) / Needs design (slice 2)
-
-Live dev counts: **52 public policies + 8 storage policies + 39 functions** call `is_member_of`, so **99 call sites**, not "77". All of them inherit the host branch for free.
-
-These check membership some other way:
-
-| object | how it checks | what the host rule needs | size |
-|---|---|---|---|
-| policy `list_items.list_items_select` | inline `household_id IN (select hm.household_id from household_members …)` | → `is_member_of(household_id)` | 1 line |
-| policy `catalog_items."household members can delete their custom items"` (UPDATE) | same inline subquery, USING + CHECK | → `is_member_of(household_id)` | 1 line |
-| policy `list_item_contributors.contributors_insert_own` | inline join `list_items` ⋈ `household_members` | → `exists(list_items li where … is_member_of(li.household_id))` | 1 line |
-| policy `list_item_contributors.contributors_visible_to_household` (SELECT) | **`true`**: anyone signed in reads every contributor row (an existing leak) | → `exists(list_items li where … is_member_of(li.household_id))`; needed for E3 | 1 line |
-| fn `get_my_households()` | direct `household_members` rows only | slice 1: also return `kind, starts_on, ends_on, host_household_id` for the switcher (a return-type change: drop and recreate). Slice 2: union the live events of the households I belong to | small / medium |
-| fn `get_household_member_profiles(id)` | direct rows only, **returns email** | slice 2: union host members marked `via_host`. **Design question:** guests would then receive host members' emails. Return names only to guests, or drop email for events | medium (design) |
-| fn `get_household_user_ids(id)` | direct rows only | slice 2: same union | small |
-| fn `get_current_household_id()` | latest direct membership | no callers in `src/` (grep of every `.rpc(` call); leave it | 0 |
-| fn `bootstrap_new_user` step 2 / `join_household` 082 no-op branch | "already a member?" = direct row | slice 2: also treat host members as members, so a host member's tap doesn't add a guest row and burn the code | 2 lines each |
-| fn `leave_household`, `remove_member` | direct row after the `is_member_of` guard | fine: inherited members have no row, so leave returns `{left:false}` (leave the host to lose the event, per E2) and host members can't be removed here (E14) | 0 |
-| fn `delete_household` | `created_by = caller` | fine: only the event's creator deletes it | 0 |
-| client `ActiveHouseholdContext.js:330` `checkPresence` (every 30 s) | trusts `get_my_households` | **slice 2:** a host member viewing an inherited event isn't in that list → the "No longer a member of…" removal path. Fixed by the `get_my_households` union | follows from the above |
-| views `trip_reality`, `aisle_order_sessions` | no membership check (not exposed to clients) | none | 0 |
-
-**Slice 1 needs only:** the `get_my_households` columns, plus the `list_item_contributors` SELECT fix (so a guest can't read other households' contributor rows; small, but E3 is a ruling).
-
-## 2. "Every user has a home household" — Contained (already works)
-
-- **Server:** `bootstrap_new_user` step 2 (the invite) runs **before** step 3 (existing membership) and step 4 (create "My Household"). An event-first newcomer with a valid code joins the event and returns `created_household: false`. **No solo household is made; E9 holds today.** Step 4 runs only for someone with no membership at all.
-- **Welcome sheet** (`App.js:8955–9000`) needs three things together: `just_signed_up` (set only when `created_household === true`, `useProvisions.js:986`), no `just_joined_household_id`, and the name "My Household". It stays shut for an invited newcomer.
-- **Loss path** (`ActiveHouseholdContext.js:284–310`): if the user loses their place and an event remains, they switch to the event. If nothing remains, the client calls `create_household('My Household')`. Acceptable: once an event-only user's last event is deleted, they get a solo place, as anyone would today.
-- **What breaks for an event-only user:** nothing found. One edge: a **failed** event invite (expired or used) falls through to step 4 and makes "My Household", which is today's behaviour. The 7-day invite expiry (`useProvisions.js:3085`) and the 7-day hold (`preRum.js:39`) can bite event invites sent early; consider a longer expiry for event invites.
-- **Catalog seeding:** none per household. Seeds are global (`is_global = true`), readable by everyone signed in. **The referral bridge** (`?ref=`) only stamps `users.referred_by` and never creates a place.
-
-## 3. Policy cost — Contained
-
-- **The 2 s list poll as it runs today** (`useProvisions.js:1404`, `listTick`): three reads.
-  1. `rpc get_list_items_for_household`: SECURITY DEFINER, **one** `is_member_of` call (a constant argument).
-  2. `list_item_contributors … in (ids)`: the policy is `true`, so **zero** calls.
-  3. `provision_cycles … closed_at is null limit 1`: EXPLAIN ANALYZE as a real member: index scan `idx_cycles_household_open`, `Filter: is_member_of(household_id)` on the 1 matching row. **2.5 ms** cold, mostly the first call's plan setup.
-
-  So each tick makes about 2 membership checks, whatever the list size.
-- **The host branch, measured** (owner context, as the SECURITY DEFINER body runs, forced per row over 1,000 rows):
-  - Today's single branch: **0.46 ms / 1000**.
-  - Two branches, worst case (branch 1 misses, the host branch hits): **7.9 ms / 1000 ≈ 8 µs per check**.
-  - The host column doesn't exist yet, so the stand-in is a primary-key lookup on `households` plus the same `household_members` index. **On the poll: about 16 µs a tick.** Negligible.
-- **The per-row hotspot is not the list poll.** It's the catalog read (load + 20 s): `catalog_items` seq scan, `Filter: is_global OR is_member_of(household_id)`, **12.0 ms for 240 rows** (83 filtered out) as a real member. The host branch adds cost only on custom rows. Fine at dev size; worth watching on prod.
-- **Index:** `households(host_household_id) where kind = 'event'` is **not** used by `is_member_of` (the event is found by primary key). It's needed by the slice-2 readers that go host → events: the `get_my_households` union, the combined-view RPC, and `my_household_ids()`. Add it in slice 2.
-
-## 4. Combined trip — Contained (slice 2), no schema change
-
-- `shopping_sessions` has `household_id` and `cycle_id`. `list_item_events` has its own `household_id`, `cycle_id` and `session_id`. **`session_id` is a plain foreign key with no check that the household matches**, and the insert policy is `is_member_of(household_id) and user_id = caller`. `list_items.session_id` is the same.
-- **Smallest shape:** the session lives in the host (the open place). Event check-offs write `list_items` / `list_item_events` with `household_id = event` and `cycle_id = the event's cycle`, and `session_id` = the host session.
-- `aisle_order_sessions` and `trip_reality` join events to sessions by `session_id` only. **So event check-offs on a host trip already teach the host's store order (E15: shared), with no change.**
-- **Wrap up / `close_cycle`:** `archive_trip_items(p_household_id, …)` and `close_cycle(p_cycle_id, …)` are per household. A Wrap up started from All calls each one once per list in the trip: the host and each live event. Do it in a client loop or a thin wrapper RPC.
-- Side effect: the event cycle's `sessions_count` counts sessions by `cycle_id`, so it reads 0. That's cosmetic. Guests can't read the host session (`sessions_select` is `is_member_of(session.household_id)`), which is correct.
-
-## 5. Catalog — Contained: copy, never reference
-
-Referencing the source's custom rows fails three ways:
-- **Deletion:** `list_items.catalog_item_id` is `NO ACTION`, so the host could no longer delete their own custom item while an event row points at it.
-- **Visibility:** a guest's browse, search and edit run through `catalog_items_select` (`is_global OR is_member_of(household_id)`), so they can't see the host's row.
-- **Edits:** they would mutate the host's catalog.
-
-**Copy:** insert an event-owned custom row (`is_global = false`, `household_id = event`). `uq_custom_catalog_norm` is per household, so names never collide. Global items need no copy.
-
-**"A guest can never read the host's catalog":** holds by construction. The host branch grants H members access to E, never E members access to H. Two existing gaps should close with it:
-- **(a)** `insert_list_item` (051) doesn't check that `p_catalog_item_id` is global or owned by `p_household_id`. With a uuid, any member can put another household's custom item on their list, and `get_list_items_for_household` (SECURITY DEFINER join, no ownership filter) returns its name. Add `ci.is_global or ci.household_id = p_household_id` to both.
-- **(b)** the `contributors_visible_to_household` = `true` policy from #1.
-
-Harness read-back (spec §8): a guest gets zero rows from `catalog_items where household_id = H`.
-
-## 6. Invites — Contained (slice 1)
-
-- `household_invites` is `(household_id, code, expires_at, accepted_*)`, with no household-type assumptions. `bootstrap_new_user`, `join_household` and the durable hold (`preRum.js`, `pending_invite_code`) all carry an event id unchanged.
-- **Where the occasion text goes:** client-side only, in `inviteShareText(name, url)` (`src/lib/inviteLink.js:26`) and the share title (`App.js:9145`). There is no signed-out invite preview page, so the share text *is* the invitation. Add `(inviter, eventName, dates)` there, and the join banner (`just_joined_household`) shows the event name. **No column needed.**
-- Slice 2 caveat from #1: a host member tapping an event invite must be a no-op.
-
-## 7. Ended writes — Contained: client-only in v1
-
-A server guard isn't "one guard". The client makes **~40 direct table writes across 15 tables** (`list_items` ×5 including the check-off, `shopping_sessions` ×5, `meals` ×6, `catalog_items` ×5, `meal_placements` ×4, `household_staples` ×2, `list_item_events`, `provision_cycles`, …). These go through RLS, not RPCs.
-
-A real guard means a `household_writable(id)` check in **~20 write RPCs**:
-- `insert_list_item`, `adjust_list_item_quantity`, `remove_list_item`
-- `add_meal_to_list`, `decrement_meal_from_list`, `close_cycle`, `archive_trip_items`
-- `insert_custom_catalog_item`, `delete_custom_catalog_item`
-- `cook_meal`, `rate_cook`
-- `create_ask`, `edit_ask`, `update_ask`, `land_ask_picks`
-- `set_household_item_photo`, `add_meal_photo`, `give_meal`, `resolve_store`, `answer_trip_reality`
-
-plus the INSERT/UPDATE policies on those 15 tables (~25 policies).
-
-**Recommend client-only in v1, as the spec says.** If anything, add one cheap guard in `insert_list_item` (the Ask landing and old tabs). Keep "ended" derived from `ends_on`; no RLS needs it in v1.
-
-## 8. `kind` audit (E15) — Contained, and smaller than the spec assumes
-
-Every read found that's keyed by household and feeds learning, metrics or pricing:
-- **Demo-trip detection:** view `trip_reality`, per session, joined to `households` for `excluded_from_learning`. Needs an event lane: event sessions are real trips. Leave them in, or exclude by `kind`; decide once.
-- **Store-location learning:** view `aisle_order_sessions`, by session. **Keeps event items on host trips with no change** (#4). A standalone event's trips teach whichever store they're in; the session's household is the event, and store order is keyed per store.
-- **Staples:** `household_staples` is **row presence toggled by ★** (`useProvisions.js:3596–3610`, migration 016). **No learner exists.** "Each list keeps its own Staples" holds today because rows are keyed by `household_id`. The event has its own, and Madbury's are untouched.
-- **Purchase frequency / "what we eat":** **no such reader exists** (grep `frequency|purchase_count|times_bought`: none).
-- **Metrics:**
-  - Splunk RUM stamps `household.id` on every span (`src/rum.js:380`). `item_added_to_list`, `item_checked_off` and `household_invite_created` also carry `household_id`, and `invite_consumed` is emitted at `useProvisions.js:967`. **Add `household.kind`** so dashboards can split events out.
-  - The R2 invite pivot is a `household_members` fact (ROADMAP: "database, never RUM"). Any count must filter `kind = 'home'`.
-  - No household-count query is checked into the repo (nothing under `tools/`, `scripts/` or `supabase/functions/`).
-- **Pricing per household:** none exists. `category_avg_prices` is global-only.
-- **Lever already there:** `households.excluded_from_learning` (053) and its RUM tag (`ActiveHouseholdContext.js:128`).
-
-## 9. Set-based membership — not needed for slice 1
-
-Policies that would move to `col = any(my_household_ids())`:
-- **41** direct `is_member_of(col)` policies
-- **11** `EXISTS(… is_member_of(parent.household_id))` (`ask_shelf_items` 4, `list_item_meals` 3, `meal_ingredients` 4)
-- **8** storage policies
-- **3** inline bypasses
-
-That's **63 policies**. The 39 RPC guards take one id and keep `is_member_of`.
-
-**Before/after on the list poll: no measurable gain.** The poll makes ~2 checks a tick (#3). The gain would be on per-row reads like the catalog (12 ms / 240 rows). A true before/after needs a function, so here is the SQL, **not run**:
-
-```sql
-create function public.my_household_ids() returns uuid[] language sql stable security definer set search_path = public as $$
-  select coalesce(array_agg(id), '{}') from (
-    select hm.household_id id from household_members hm join users u on u.id = hm.user_id join households h on h.id = hm.household_id
-     where u.clerk_id = auth.jwt()->>'sub' and hm.deleted_at is null and u.deleted_at is null and h.deleted_at is null
-    union
-    select e.id from households e join household_members hm on hm.household_id = e.host_household_id join users u on u.id = hm.user_id
-     where e.kind = 'event' and e.deleted_at is null and u.clerk_id = auth.jwt()->>'sub' and hm.deleted_at is null and u.deleted_at is null) s $$;
--- then compare:  … where deleted_at is null and (is_global or household_id = any((select my_household_ids())))
+```
+50a0ce8  Events slice 1 client (behind REACT_APP_FEATURE_EVENTS)          local only
+6f30b8f  093 (not applied): Events slice 1 schema                          local only
+8a33f4a  092 on dev: list ownership                                        applied on dev DB; local commit
+4a42809  dd8fef3 cherry-picked (-x)                                         local commit
 ```
 
-Recommend a separate later slice, measured on prod-sized data.
+**Two blockers this session (this Mac)**
+- **Supabase CLI.**
+  - npm's 2.106.0 binary ships with an invalid code signature. It is byte-identical to the registry copy. macOS 27.2 kills it at launch (SIGKILL).
+  - I ran an ad-hoc-signed copy from the scratchpad, from a clean workdir (the repo's `.env.local` fails the CLI's parser), and `supabase/.temp/project-ref` was missing.
+  - It then needed Dan's `supabase login`. After that it worked: dev, `which_db 7642734024280108049`.
+  - `node_modules` and `.env.local` are untouched.
+- **The harness can't run here.**
+  - There is no `.env.test.local`.
+  - `chrome.js` stops Chrome through PowerShell, which is Windows-only.
+  - The house lock goes through the CLI.
+  - Dan ruled: prove the rules by SQL now; the browser walks and the full set wait for the desktop.
+  - **So the close mode required on any push to dev has not run.** Nothing was pushed.
 
 ---
 
-## Also
+## Part 0: dd8fef3 to dev. PASS (local)
 
-**Next migration: 092.** Repo tops out at `091_list_items_deleted_via.sql`, and 091's column is live on dev.
+- `4a42809` = `git cherry-pick -x dd8fef3` (CSS selectors + its test pin).
+- `git diff dev origin/main -- src/` is **empty**: dev's `src/` matches main's exactly.
+- Jest: 91 suites / 1503 tests, all pass.
 
-**Blocker until 092 closes it (small): `households` table writes.**
-- `households_insert` is `WITH CHECK (true)` for role `public`. The client never inserts directly; `create_household` and `bootstrap_new_user` are SECURITY DEFINER.
-- `households_update` is `is_member_of(id)` on **every column**.
+## Part A: 092 security fix (today's app). Applied on dev, PASS
 
-Once `kind`, `host_household_id`, `starts_on` and `ends_on` exist:
-- any guest could PATCH an event's dates (un-end it) or flip `kind`;
-- anyone could insert `kind = 'event', host_household_id = <a victim's household>`, which shows up in that household's switcher in slice 2.
+**Applied through the CLI on dev.**
+- Parse check: rolled back; the closing SELECT read the old state.
+- Canary: wanting 8 fixture checks, it failed with "092 fixture: 7 checks passed, want 8".
+- Real run, at 2026-12-06 03:04 UTC.
 
-**092 must** drop `households_insert`, and lock those columns from direct UPDATE (column-level grants or a BEFORE UPDATE trigger) so only `create_event` sets them.
+**Read-backs**
+- **Ledger:** `20261206030422 092_list_ownership` (top of the ledger; 091 below it).
+- **`pg_policies`, `list_item_contributors`:**
+  - `contributors_visible_to_household` SELECT: `EXISTS (SELECT 1 FROM list_items li WHERE li.id = list_item_contributors.list_item_id AND is_member_of(li.household_id))`
+  - `contributors_insert_own` INSERT: `user_id IN (… clerk_id = jwt sub) AND EXISTS (… li.id = list_item_id AND li.deleted_at IS NULL AND is_member_of(li.household_id))`
+  - delete_own and update_own are unchanged; there are still 4 policies.
+- **`md5(replace(prosrc, E'\r', ''))` against the file:** `insert_list_item` 43cb8b6830750bcf0be3389896fc958b and `get_list_items_for_household` 2cea2b9640491b41cd41ccc8d10f58b8. Both are this file's bodies, with ACL `authenticated=EXECUTE` (unchanged).
+- **Unchanged:** `adjust_list_item_quantity` 51141803… and `land_ask_picks` 9d80b8ab….
 
-**Spec vs. code:**
-1. §3 "gates RLS in 77 places" → **99** (52 + 8 storage + 39 functions), plus 4 policies that bypass it (#1).
-2. E16 "Staples learned from what the event buys" and "Bring back carries staples forward": Staples are **manual ★ toggles**; there is no learner. Either reword to "★ Staples belong to the list they're set on", or treat learning as new work. Carry-forward on Bring back is a copy of `household_staples` rows, which is easy.
-3. E15 lists purchase-frequency and "what we eat" learning, and per-household pricing: **none exist yet**. The audit is 2 views + RUM tags + future count queries.
-4. §3 check "a host must be `kind = 'home'`" is a cross-row rule. A CHECK constraint can't express it; enforce it in `create_event` with the columns locked (above).
-5. E14 member list: `get_household_member_profiles` returns **email**. Unioning host members exposes host emails to guests. A design call for slice 2.
-6. §4 "the list RPC takes an array": today's `get_list_items_for_household` is single-id. The array is a new RPC (`get_list_items_for_households(uuid[])`, each id checked with `is_member_of`), so the RPC used today doesn't change. Not a contradiction, just new work.
+**Proofs by SQL** (`migrations/092_proofs.sql`)
+- They run as real dev users' JWT sessions: Harness A owner, A2 and Harness B.
+- Everything sits in one DO block that ends by raising its results, so every write rolled back. A read-back afterwards found 0 leftover rows.
 
-## Recommendation
+| # | Proof | Result |
+|---|---|---|
+| a | B's contributor rows for A's items | **0**. B sees 0 of the **107** contributor rows on dev (before 092: all 107) |
+| b | B `insert_list_item` with A's custom item | **refused** 42501 "catalog item … is not global or owned by household …" |
+| b | B direct REST INSERT / PATCH of `catalog_item_id` onto it | **refused** 42501 (RLS) |
+| b | B today's add (`adjust_list_item_quantity`) | refused 22023 (already checked before 092) |
+| b | B's list read names A's item | 0 rows |
+| c | A: add (custom + global), quantity +2 → 3, check-off PATCH → bought | PASS |
+| c | "Added by": A2 reads A's row; A2 adds → 2 contributors | PASS |
+| c | Meal add (custom + global ingredient) | PASS, 2 rows |
+| c | Ask landing (a standing ask's shelf item) | PASS, 1 landed, row live |
 
-**Slice 1 (standalone events) is a contained build. The spec doesn't need to change first**, but 092 must include:
-- **(a)** the columns + checks;
-- **(b)** `drop policy households_insert` and lock `kind / host_household_id / starts_on / ends_on / brought_back_from` against direct UPDATE;
-- **(c)** `create_event` + `can_host_event` (grants read back exactly);
-- **(d)** `get_my_households` returning `kind, starts_on, ends_on, host_household_id`;
-- **(e)** `list_item_contributors` SELECT → membership (E3).
+**The 092 diff** (live dev bodies → 092; every other line is byte-identical: the reconstructed originals hash to the live `bedbc0a3…` / `a504014b…`)
 
-Optionally **(f)** the `insert_list_item` catalog-ownership check.
+```diff
+--- insert_list_item (dev live, bedbc0a3…)
++++ insert_list_item (092, 43cb8b68…)
+@@ -7,6 +7,12 @@
+   IF NOT is_member_of(p_household_id) THEN
+     RAISE EXCEPTION 'insert_list_item: not a member of household %', p_household_id USING ERRCODE = '42501';
+   END IF;
++  -- 092: the item must be global or this household's own custom item.
++  IF NOT EXISTS (SELECT 1 FROM catalog_items ci
++                  WHERE ci.id = p_catalog_item_id
++                    AND (ci.is_global OR ci.household_id = p_household_id)) THEN
++    RAISE EXCEPTION 'insert_list_item: catalog item % is not global or owned by household %', p_catalog_item_id, p_household_id USING ERRCODE = '42501';
++  END IF;
+   -- 051: added_by is the caller. p_added_by stays in the signature (037) and
+--- get_list_items_for_household (dev live, a504014b…)
++++ get_list_items_for_household (092, 2cea2b96…)
+@@ -21,5 +21,6 @@
+   where li.household_id = p_household_id
+     and li.deleted_at is null
+     and li.status in ('pending','bought')
+-    and ci.deleted_at is null;
++    and ci.deleted_at is null
++    and (ci.is_global or ci.household_id = p_household_id);   -- 092: never another household's custom item
+```
 
-Client: the switcher and Places rows, the event header, `inviteShareText` with the occasion, client-only ended gating, and a `household.kind` RUM tag. No `is_member_of` change is needed for slice 1: standalone guests are ordinary members.
+Plus, in 092 but not in the prompt (see Departures): `list_items_write` and `list_items_update` WITH CHECK changed from `is_member_of(household_id)` to `is_member_of(household_id) AND EXISTS (catalog_items ci WHERE ci.id = list_items.catalog_item_id AND (ci.is_global OR ci.household_id = list_items.household_id))`.
 
-**Before slice 2, the spec should settle:**
-- (i) what guests see of host members (emails);
-- (ii) the wording of E16 / E15 (above).
+**Prod order for 092** (written, **not run**; it waits for Dan's go)
+1. Read-only, on prod: count cross-household custom rows. 092's preflight refuses to apply if `list_items` has any; `meal_ingredients` and `household_staples` should be 0 too. (Dev was 0 in all three; my prod read was refused this session, as it should be under this prompt.)
+   `select count(*) from list_items li join catalog_items ci on ci.id = li.catalog_item_id where not ci.is_global and ci.household_id is distinct from li.household_id;`
+2. Confirm prod's bodies match what 092 was written against: `insert_list_item` bedbc0a3… and `get_list_items_for_household` a504014b…. The preflight checks this and refuses otherwise.
+3. Apply `migrations/092_list_ownership.sql` through the CLI linked to prod. Its preflight accepts prod's system id 7606130613603586966.
+4. Read back by object: the closing SELECT (both md5s as on dev, ACLs, the four policy expressions, fixture_rows 0), then `pg_policies` for `list_item_contributors` and `list_items`.
+5. Ledger row on prod, matching however prod's ledger is kept.
+6. There is no client change, so `main` doesn't move. `main` is ahead of dev only by dd8fef3, which 4a42809 now carries.
 
-The rest of slice 2 is contained:
-- the host branch;
-- the `get_my_households` union, which fixes `checkPresence`;
-- the 3 inline policies;
-- the member-list union;
-- the bootstrap/join no-op for host members;
-- the index;
-- the one-trip shape with no schema change.
+---
 
-Stopped. Nothing built, nothing filed; the spec stays on `origin/handoff` for SESSION END.
+## Part B: Events slice 1, 093. Committed locally, NOT applied, NOT pushed
+
+**Server (093):** checked on dev, rolled back.
+- The parse copy's closing SELECT reads today's state: `households_insert` present, `get_my_households` e5262f77… with three columns, no event columns.
+- A canary wanting 10 fixture checks failed with "093 fixture: 9 checks passed, want 10".
+- **093 is not on the dev database.**
+
+| Fixture check (real JWT sessions, rolled back) | Result |
+|---|---|
+| 1 A creates a standalone event; `get_my_households` returns it with kind / dates / owner, the home with kind home | PASS |
+| 2 A household event or carry-in refused (0A000 "not yet available"); empty name / end before start refused (22023) | PASS |
+| 3 Direct INSERT into `households`, even a fake event "hosted" by A's home | refused 42501 (no policy, no grant) |
+| 4 A member's PATCH of `ends_on`, or of `kind`; name still editable | refused 42501; name PASS |
+| 5 E18: an event invite's `expires_at` set to (ends_on + 3) 00:00 UTC; a home invite keeps 7 days | PASS |
+| 6 `update_event_dates`: member PASS, the open invite follows; non-member refused 42501; a home refused 22023 | PASS |
+| 7 E9: a brand-new user bootstraps with the event's code → one membership (the event), no household of their own | PASS |
+| 8 The checks: a home with dates, an event without dates, a home with a host | refused (check_violation) |
+| 9 The guest's rows from any other household (list, custom catalog, meals, staples, contributors, households) | **0** |
+
+**Column-lock choice: a BEFORE UPDATE trigger, not column grants.**
+- `authenticated` holds a table-wide UPDATE that the client uses today for name, `photo_*`, `banner_wordmark`, `excluded_from_learning` and `deleted_at`.
+- Column grants would have to enumerate all of those, and would silently lock out any column added later. The trigger touches only the five new columns and leaves every existing write exactly as it is.
+- It is SECURITY INVOKER, so `current_user` is the writer's role: authenticated for a PATCH, the owner inside `create_event` / `update_event_dates`. This is 091's test.
+- `households_insert` is dropped and INSERT is revoked from anon / authenticated.
+
+**Client (`50a0ce8`):** flag off = today's app.
+- `householdFromRow` returns exactly `{id, name, role}`.
+- `endedGuard` returns the same handler.
+- No new attributes are rendered.
+- The hold stays `{code, heldAt}`, 7 days.
+
+| Check | Result |
+|---|---|
+| Jest, flag off | 92 suites / 1525, PASS |
+| Jest, flag on (`EVENTS=on`, `ASK=on`) | 92 suites / 1525, PASS |
+| `CI=true` build, flag off / on | both PASS; `op-events:on` count **0** / **1** |
+| Places: Your places (or "None yet."), Your events by date with dates, + New event, Ended (n) › | built; not walked |
+| Create event: name, starts / ends, "Just the people I invite" only, household option disabled "Coming soon", Create and invite | built; not walked |
+| Event header: name, then dates (or "Ended Jun 13") · n aboard | built; not walked |
+| Invite: "Cassy invited you to plan Cassy's Bachelorette · Jun 11–13." + code line; link carries `until` | Jest PASS |
+| Ended = read-only: controls hidden (CSS on `data-op-event-ended`) + write handlers guarded | Jest PASS (guard); not walked |
+| `household.kind` on every span (events build only) | built; not read off the wire |
+
+**Prompt proofs**
+
+| # | Proof | Status |
+|---|---|---|
+| 1 | Flag off, the full set passes | **NOT RUN** (desktop). Jest flag off PASS |
+| 2 | Dan's account creates an event; it appears under Your events | **NOT RUN** (needs 093 + the client on dev) |
+| 3 | A fresh account lands in the event, no "My Household" | **PASS by SQL** (fixture 7); browser NOT RUN |
+| 4 | The guest gets zero rows from any other household | **PASS by SQL** (fixture 9) |
+| 5 | Direct INSERT refused; PATCH `ends_on` refused; `update_event_dates` works | **PASS by SQL** (fixtures 3, 4, 6) |
+| 6 | Ended shows read-only | Jest (ended rule + guard) PASS; screen NOT RUN |
+| 7 | RUM spans carry `household.kind` | **NOT RUN** (one-list-walk reads spans off the wire; desktop) |
+
+**Not done, waiting on Dan:** the Vercel entry `REACT_APP_FEATURE_EVENTS=on` (Development + Preview, its own entry). There's no point setting it before the client is on dev.
+
+---
+
+## Departures from the spec / prompt
+
+1. **Migration numbers:** security 092, Events 093 (as the prompt says). SESSION END fixes the spec text.
+2. **092 adds the ownership rule to `list_items` INSERT / UPDATE WITH CHECK.**
+   - The client no longer calls `insert_list_item`: `qtyCallers.test.js` forbids it, and adds go through `adjust_list_item_quantity`, which already checked.
+   - But the client does write `list_items` directly (an upsert in `useProvisions.js`), and REST allows INSERT and PATCH.
+   - Without the policy change, proof (b) would pass while the gap stayed open.
+3. **092 stores `get_list_items_for_household` with LF.** Its live body had CRLF (an old SQL-editor paste); the md5 with CR stripped is the comparison throughout.
+4. **093 revokes `service_role` on the three new functions.** Supabase's default privileges grant it on every new function; `create_household` today has `authenticated` only. `get_my_households` keeps `authenticated` + `service_role` as before.
+5. **093 also revokes INSERT on `households`** besides dropping the policy (belt and braces; the client never inserts).
+6. **"Create and invite" opens the event with Places up on Invite aboard,** rather than opening the share sheet itself. iOS needs a fresh tap for `navigator.share` after the network round trips. It is one tap away.
+7. **Selecting an event in Places keeps the sheet open** so its members show (E14). Selecting a place still closes it, as today.
+8. **`othersChanges.test.js` source pin updated** to the renamed chain (`*Unguarded` → `endedGuard` → the mine-recording wrapper). The behaviour it guards is unchanged.
+9. **Ended read-only covers the main controls by class.** These are `.hdr-action`, `.helm-plus`, `.shop-check`, `.add-btn`, `.qty-controls`, `.rv-plan`, `.plan-welcome-add`, `.deck-actions`, `.board-actions` and `.plan-addall`, plus nine guarded handlers. Any control missed shows but does nothing. That's for the walk to find.
+
+## Phone walk for Dan (once 093 + the client are on dev, the flag set, and the full set green)
+
+1. Places: Your places, then Your events with dates; + New event is a dashed row; Ended (n) › folds and unfolds; the layout at your text size.
+2. New event: the date pickers on iOS (setting Starts fills Ends; Ends can't go before Starts); the keyboard over the name field; the disabled household option reads "Coming soon"; Create and invite lands in the event with Places up.
+3. Invite aboard from the event: the share sheet's title and text read "Dan invited you to plan … · Jun 11–13." with the code line; open the link on a second phone signed out, sign up fresh, and land straight in the event with no "My Household".
+4. The header on the event: the name, the dates line under it, "· n aboard", nothing clipped next to the avatar and the dots.
+5. An ended event (ends_on more than 2 days ago; I'll make one on dev for the walk): "Ended Jun 13" in the header, no add, check, quantity or plan controls anywhere you'd normally see them, and the list still readable.
+6. Switching between Madbury and an event: the list, Plan and Staples follow the switch.
+
+## Next (needs Dan)
+- On the desktop: close mode on the four commits. Then decide the pushes. 092 and Part 0 can go alone with `git push origin 8a33f4a:dev` (a plain `git push` would also ship 093 + the client). Then 093 on dev, the Vercel flag, the walks.
+- Dan's go for 092 on prod (order above).
+
+Stopped. No prod, no main, no SESSION END.
