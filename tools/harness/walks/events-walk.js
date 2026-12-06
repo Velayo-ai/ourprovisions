@@ -95,6 +95,42 @@ const visibleControls = (p) => p.evaluate((sels) => {
   for (const s of sels) { const n = [...document.querySelectorAll(s)].filter((e) => e.offsetParent || e.getClientRects().length).length; if (n) out[s] = n; }
   return out;
 }, HIDDEN_WHEN_ENDED);
+// Starts / Ends layout (SPEC_events E21; Dan's iPhone walk 2026-12-06): inside the sheet's content box, side by side,
+// a gap between them, equal widths, left-aligned, and nothing scrolls sideways. Read at the current text size.
+const datesLayout = (p, pairSel) => p.evaluate((pairSel) => {
+  const pair = document.querySelector(pairSel);
+  if (!pair) return null;
+  // the sheet's content box: the nearest ancestor with horizontal padding
+  let pad = pair.parentElement;
+  while (pad && !(parseFloat(getComputedStyle(pad).paddingLeft) > 0 && parseFloat(getComputedStyle(pad).paddingRight) > 0)) pad = pad.parentElement;
+  const cs = getComputedStyle(pad), r = pad.getBoundingClientRect();
+  const box = { left: r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), right: r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth) };
+  // nothing on the way up scrolls sideways
+  const wide = [];
+  for (let e = pair; e && e !== document.documentElement; e = e.parentElement) if (e.scrollWidth > e.clientWidth + 0.5 && getComputedStyle(e).overflowX !== "visible") wide.push(`${e.tagName}.${e.className}`.slice(0, 60));
+  const ins = [...pair.querySelectorAll('input[type="date"]')];
+  const rs = ins.map((i) => i.getBoundingClientRect());
+  const r1 = (x) => Math.round(x * 10) / 10;
+  return {
+    n: ins.length, vw: innerWidth, docScrollW: document.documentElement.scrollWidth, wide,
+    box: { left: r1(box.left), right: r1(box.right) }, inputs: rs.map((x) => ({ left: r1(x.left), right: r1(x.right), top: r1(x.top), w: r1(x.width) })),
+    gap: rs.length === 2 ? r1(rs[1].left - rs[0].right) : null, align: ins.map((i) => getComputedStyle(i).textAlign),
+  };
+}, pairSel);
+const datesFit = (L) => !!L && L.n === 2 && L.wide.length === 0 && L.docScrollW <= L.vw
+  && L.inputs.every((x) => x.left >= L.box.left - 0.5 && x.right <= L.box.right + 0.5)
+  && Math.abs(L.inputs[0].top - L.inputs[1].top) < 1 && L.gap >= 8 && Math.abs(L.inputs[0].w - L.inputs[1].w) <= 1
+  && L.align.every((a) => a === "left" || a === "start");
+// The layout at today's text size and at the largest step (XXL, 1.75); the scale is put back after.
+const datesFitBoth = async (p, pairSel) => {
+  const base = await datesLayout(p, pairSel);
+  const prev = await p.evaluate(() => { const st = document.documentElement.style, v = st.getPropertyValue("--op-text-scale"); st.setProperty("--op-text-scale", "1.75"); return v; });
+  await sleep(150);
+  const xxl = await datesLayout(p, pairSel);
+  await p.evaluate((v) => { document.documentElement.style.setProperty("--op-text-scale", v || "1"); }, prev);
+  return { ok: datesFit(base) && datesFit(xxl), base, xxl };
+};
+const dateVals = (p, sel) => p.evaluate((sel) => [...document.querySelectorAll(sel)].map((i) => ({ v: i.value, min: i.min })), sel);
 const setInput = (p, sel, v) => p.evaluate((sel, v) => {
   const el = document.querySelector(sel);
   if (!el) return false;
@@ -199,8 +235,20 @@ async function testingToken() {
     let e1 = plus(32);   // Edit event moves it to plus(33)
     await A.type('[role="dialog"][aria-label="New event"] input:not([type])', name1, { delay: 10 });
     const dates = await A.$$('[role="dialog"][aria-label="New event"] input[type="date"]');
-    await setInput(A, '[role="dialog"][aria-label="New event"] input[type="date"]', s1);
-    await dates[1].evaluate((el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }, e1);
+    const NEW = '[role="dialog"][aria-label="New event"]', NEWD = `${NEW} input[type="date"]`;
+    const fitNew = await datesFitBoth(A, `${NEW} .op-date-pair`);
+    check("Create: Starts / Ends side by side inside the sheet, a gap, left-aligned, no sideways overflow (today's text size and XXL)", fitNew.ok, JSON.stringify(fitNew.ok ? { vw: fitNew.base.vw, gap: fitNew.base.gap, w: fitNew.base.inputs.map((x) => x.w) } : fitNew));
+    const setEnds = (v) => dates[1].evaluate((el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }, v);
+    await setInput(A, NEWD, s1); await sleep(100);
+    const f1 = await dateVals(A, NEWD);                                   // Ends empty: follows Starts
+    await setEnds(e1); await sleep(100);
+    await setInput(A, NEWD, plus(40)); await sleep(100);
+    const f2 = await dateVals(A, NEWD);                                   // Ends earlier: follows Starts
+    await setInput(A, NEWD, s1); await sleep(100);
+    const f3 = await dateVals(A, NEWD);                                   // Ends later: stays
+    check("Create: Ends follows Starts when empty or earlier, stays when later; Ends' min is Starts (E21)",
+      f1[1].v === s1 && f1[1].min === s1 && f2[1].v === plus(40) && f3[1].v === plus(40) && f3[1].min === s1, JSON.stringify({ f1, f2, f3 }));
+    await setEnds(e1);
     await clickButton(A, /^Create and invite$/, '[role="dialog"][aria-label="New event"]');
     await waitFor(async () => createdId, 15000);
     if (createdId) events.push(createdId);
@@ -238,6 +286,8 @@ async function testingToken() {
     check("Edit event: the title, \"Event name\", the photo control, the aboard footnote", !!es && es.editEvent && !es.editPlace && es.eventName && !es.placeName && es.photo && es.footEvent && !es.footPlace, JSON.stringify(es));
     check(`Edit event: "Delete event" — "Deletes ${name1} for everyone aboard. This can't be undone."`, !!es && es.deleteEvent && !es.deletePlace && es.deletes === `Deletes ${name1} for everyone aboard. This can't be undone.`, JSON.stringify(es && { del: es.deleteEvent, deletes: es.deletes }));
     check("Edit event: Starts / Ends under the name, holding the event's dates", !!es && es.dates.length === 2 && es.dates[0] === s1 && es.dates[1] === e1, JSON.stringify(es && es.dates));
+    const fitEd = await datesFitBoth(A, ".op-edit-event-dates");
+    check("Edit event: Starts / Ends side by side inside the sheet, a gap, left-aligned, no sideways overflow (today's text size and XXL)", fitEd.ok, JSON.stringify(fitEd.ok ? { gap: fitEd.base.gap, w: fitEd.base.inputs.map((x) => x.w) } : fitEd));
     const ends = await A.$$(".op-edit-event-dates input[type=date]");
     if (ends[1]) await ends[1].evaluate((el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }, plus(33));
     await clickButton(A, /^Save$/);
