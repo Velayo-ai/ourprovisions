@@ -20,6 +20,38 @@ The scripts read the file themselves and type the values into Clerk's fields onl
 prints, logs, screenshots or commits them. Dev Device Trust is on: the first sign-in from a new
 browser profile shows "Check your email"; on dev, `+clerk_test` accepts code `424242`.
 
+The walks sign in as the pool users, not the TEST account (its house, Cody Test House, is retired and `reset-state.js`
+refuses it): the file also needs `OP_USER_<A|B|C|D|A2>_EMAIL` / `_PASSWORD`, ten lines. The whole file lives in
+Bitwarden; copy it in from there. Check by name only: `grep -c '^OP_USER_' .env.test.local` is 10.
+
+## macOS (2026-12-05, the MacBook Pro)
+
+The harness was Windows-first; on a Mac:
+
+1. **`.env.test.local`** from Bitwarden into the repo root (above); `git check-ignore -v .env.test.local` first.
+2. **`cd tools/harness && npm install --ignore-scripts`**: puppeteer-core only (no bundled Chrome). The lockfile and
+   `node_modules` are git-ignored.
+3. **Chrome:** `/Applications/Google Chrome.app` by default; `CHROME_PATH` (or `OP_CHROME`) for another. Linux falls
+   back to `google-chrome` on PATH. `node chrome.js stop` kills only processes carrying this harness's exact
+   `--user-data-dir` and only when one has its debugging port, so the everyday Chrome is never touched.
+4. **The Supabase CLI:** the house lock (`houselock.js`) runs `supabase` from PATH on macOS and Linux
+   (`OP_SUPABASE_CLI` overrides). Use Homebrew's (`brew install supabase/tap/supabase`, then `supabase login` and
+   `supabase link --project-ref zxwtxjjmssykhqrghouf`, dev). Not the npm package's: on this Mac its 2.x Go binary
+   was SIGKILLed for an invalid code signature. Windows keeps the repo's npm CLI. The 3.x CLI needs `--yes` to run SQL
+   in a non-interactive shell (and `--read-only` refuses the lock's DO block), so the lock passes `--yes`. It also
+   labels every linked project "production", the dev one included; the lock's guard checks the database's system id.
+5. **The keychain prompt:** `supabase login` keeps its token in the macOS keychain. The first CLI call from a new
+   program (node, the terminal) can raise "supabase wants to use your confidential information…". Click
+   **Always Allow**. Unanswered, a headless run waits on it and looks hung. Run `node houselock.js status` once by hand
+   after logging in.
+6. **`.env.local` comments start with `#`:** the CLI reads the repo root's `.env.local` (the lock runs it from there)
+   and stops on any other line: `failed to parse environment file: .env.local (unexpected character '/' in variable
+   name)` for a `//` comment. CRA ignores such a line, so the app runs fine and only the CLI fails.
+7. Shell tools: `runwalk.sh` and `tier.js` need bash, `timeout`, `curl` and `paste`, all present on macOS
+   (`/usr/bin/timeout`).
+
+Still Windows-only: `nightly/` (Task Scheduler, `C:\` paths, Git Bash). The nightly runs on the desktop.
+
 ## Run
 
 **Every walk starts from a clean reset** (2026-11-29): run walks through `runwalk.sh` with `OP_RESET=remote` (or

@@ -16,6 +16,23 @@ function alive() {
   });
 }
 
+// macOS / Linux stop (2026-12-05). The browser process is the one whose command line carries BOTH this profile's exact
+// --user-data-dir and this --remote-debugging-port; its helpers (renderer, GPU) carry the same --user-data-dir. Only
+// those are killed, so the person's everyday Chrome (its own profile, no debugging port) is never touched. Counts the
+// browser processes, as the Windows branch does.
+async function stopPosix() {
+  const lines = execFileSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8", maxBuffer: 16 << 20 }).split("\n");
+  const dir = `--user-data-dir=${PROFILE}`;
+  const ours = lines.map((l) => l.trim().match(/^(\d+)\s+(.*)$/)).filter(Boolean)
+    .filter(([, , c]) => c.includes(dir + " ") || c.endsWith(dir));
+  const browsers = ours.filter(([, , c]) => c.includes(`--remote-debugging-port=${PORT}`));
+  const pids = browsers.length ? ours.map(([, pid]) => Number(pid)) : [];
+  for (const pid of pids) { try { process.kill(pid, "SIGKILL"); } catch (e) { /* already gone */ } }
+  for (let i = 0; i < 20 && (await alive()); i++) await new Promise((r) => setTimeout(r, 250));
+  // On macOS the helpers inherit the debugging-port flag too; the browser itself is the one without --type=.
+  console.log(`stopped ${browsers.filter(([, , c]) => !c.includes("--type=")).length} harness Chrome process(es)`);
+}
+
 (async () => {
   if (cmd === "start") {
     if (await alive()) { console.log(`Chrome already on :${PORT}`); return; }
@@ -35,6 +52,7 @@ function alive() {
   } else if (cmd === "stop") {
     // Match on the profile folder's last two path parts and the debugging port: slash direction
     // differs between what we pass and what Chrome reports, and -like treats \ literally.
+    if (process.platform !== "win32") { await stopPosix(); return; }
     const parts = PROFILE.split(/[\\/]/).slice(-2).join("*");
     const ps = `$p = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'chrome.exe' -and $_.CommandLine -like '*${parts.replace(/'/g, "''")}*' -and $_.CommandLine -like '*remote-debugging-port=${PORT}*' }; ($p | Measure-Object).Count; $p | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }`;
     const n = execFileSync("powershell", ["-NoProfile", "-Command", ps], { encoding: "utf8" }).trim().split(/\r?\n/)[0];
