@@ -1,0 +1,310 @@
+// events-walk.js — Events slice 1 (SPEC_events rev 5 §7.1, prompt c6fa2ac): the parts a harness can drive, on a build
+// with REACT_APP_FEATURE_EVENTS=on (flag-on only: the walk refuses a page without data-op-events="op-events:on").
+//   The creator is the worker's pool user (OP_HOUSE / OP_USER, the worker's harness Chrome). The guest is a FRESH
+//   account, made for this run in an isolated browser context of the same Chrome (no cookies, no storage): it opens
+//   the event invite link first (the durable hold keeps the code), signs up through Clerk (dev: +clerk_test, code
+//   424242), and the app's own bootstrap joins the event. Its address and password are generated and never printed.
+//   Checks: Places (Your places, then Your events in date order with dates, + New event, Ended (n) folds and unfolds);
+//   Create event (the household option disabled, "Coming soon"; Create and invite lands in the event with Invite
+//   aboard ready); the header's name and dates; the invite's share text (occasion + dates) and its link's `until`;
+//   the guest lands in the event with ONE membership and no place of its own; the guest reads zero rows of the
+//   creator's home (list, catalog, meals, staples, contributors, the household row), with the creator's own counts
+//   non-zero so the zeros mean something; an ended event (update_event_dates into the past) shows "Ended …" and none
+//   of the add / check / quantity / plan controls; RUM spans carry household.kind (event in the event, home at home).
+//   Clean-up, always (also after a failure): the guest's membership removed (remove_member), both events deleted
+//   (delete_household), the fresh Clerk user deleted where Clerk allows it; read back: the creator's places are its
+//   home alone, the guest has no membership. The seeded home rows go with the next reset (runwalk / tier.js).
+//   OP_RESET=remote OP_HOUSE="Harness B" OP_WALK_HOUSE="Harness B" OP_USER=B OP_PORT=9342 OP_PROFILE=profile-w2 \
+//     OP_BASE_URL=<a flag-on preview> bash runwalk.sh events-walk node walks/events-walk.js
+//   (tier.js --build events runs it on the events build: a local build on :3000 with node -r ./local/use-local.js.)
+const crypto = require("crypto");
+const lib = require("../lib");
+const houses = require("../houses");
+const { restFor } = require("../local/rest");
+const { log, sleep, connect, firstPage, applyView, shot } = lib;
+
+const BASE = lib.DEV_URL;   // read after use-local.js (a local build) has set it
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// the app's own formatting (src/lib/events.js), restated so the walk checks the words, not the function
+const day = (s) => { const [y, m, d] = s.split("-").map(Number); return { y, m, d }; };
+const fmtDates = (a, b) => {
+  const x = day(a), y = day(b);
+  if (x.y !== y.y) return `${MONTHS[x.m - 1]} ${x.d}, ${x.y} – ${MONTHS[y.m - 1]} ${y.d}, ${y.y}`;
+  if (x.m !== y.m) return `${MONTHS[x.m - 1]} ${x.d} – ${MONTHS[y.m - 1]} ${y.d}`;
+  if (x.d === y.d) return `${MONTHS[x.m - 1]} ${x.d}`;
+  return `${MONTHS[x.m - 1]} ${x.d}–${y.d}`;
+};
+const fmtDay = (s) => { const x = day(s); return `${MONTHS[x.m - 1]} ${x.d}`; };
+const iso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+const plus = (n) => { const t = new Date(); t.setHours(12, 0, 0, 0); t.setDate(t.getDate() + n); return iso(t); };
+
+let pass = 0, total = 0;
+const check = (name, ok, detail = "") => {
+  total++; if (ok) pass++;
+  log(`${ok ? "PASS" : "FAIL"} ${name}${!ok && detail ? "  " + String(detail).slice(0, 300) : ""}`);
+  return ok;
+};
+const waitFor = async (fn, ms = 15000, step = 300) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await fn().catch(() => null); if (v) return v; await sleep(step); } return v; };
+
+// visible text of a page / of the open sheet; a button by its leading text
+const text = (p) => p.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
+const clickButton = (p, re, within = "body") => p.evaluate((src, within) => {
+  const re = new RegExp(src);
+  const root = document.querySelector(within) || document.body;
+  const b = [...root.querySelectorAll("button")].find((x) => x.offsetParent && re.test(x.innerText.replace(/\s+/g, " ").trim()));
+  if (b) b.click();
+  return !!b;
+}, re.source, within);
+const openPlaces = async (p) => {
+  await p.waitForSelector('button[aria-label="Manage place"]', { visible: true, timeout: 30000 });
+  await p.evaluate(() => document.querySelector('button[aria-label="Manage place"]').click());
+  return waitFor(() => p.evaluate(() => /YOUR PLACES/i.test(document.body.innerText)), 8000);
+};
+const home = async (p, hash = "#/home") => {
+  await p.goto(`${BASE}?ev=${Date.now()}${hash}`, { waitUntil: "networkidle2" });
+  await p.waitForFunction(() => window.Clerk && window.Clerk.user, { timeout: 30000 });
+  await p.waitForSelector('button[aria-label="Manage place"]', { visible: true, timeout: 30000 });
+  await sleep(1500);
+};
+const headerLabel = (p) => p.evaluate(() => (document.querySelector('button[aria-label="Manage place"]')?.innerText || "").replace(/\s+/g, " ").trim());
+const headerDates = (p) => p.evaluate(() => (document.querySelector(".op-event-header-dates")?.innerText || "").replace(/\s+/g, " ").trim());
+// the controls an ended event hides (App.js: .app-root[data-op-event-ended] …), counted where visible
+const HIDDEN_WHEN_ENDED = [".hdr-action", ".helm-plus", ".shop-check", ".add-btn", ".qty-controls", ".rv-plan", ".plan-welcome-add", ".deck-actions", ".board-actions", ".plan-addall"];
+const visibleControls = (p) => p.evaluate((sels) => {
+  const out = {};
+  for (const s of sels) { const n = [...document.querySelectorAll(s)].filter((e) => e.offsetParent || e.getClientRects().length).length; if (n) out[s] = n; }
+  return out;
+}, HIDDEN_WHEN_ENDED);
+const setInput = (p, sel, v) => p.evaluate((sel, v) => {
+  const el = document.querySelector(sel);
+  if (!el) return false;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}, sel, v);
+
+(async () => {
+  const h = houses.current();
+  if (!h || !h.id || !process.env.OP_USER) throw new Error(`OP_HOUSE / OP_USER must name a pool house and its user (got ${process.env.OP_HOUSE} / ${process.env.OP_USER})`);
+  const tag = `EV ${Date.now().toString(36)}`;
+  const browser = await connect();
+  const A = await firstPage(browser);
+  await applyView(A);
+
+  // spans off the wire (one-list-walk's way: the RUM agent POSTs OTLP JSON to /v1/rumotlp; its URL is never logged)
+  const spans = [];
+  const attrVal = (v) => (v ? (v.stringValue ?? v.intValue ?? v.boolValue ?? v.doubleValue ?? null) : null);
+  A.on("request", (req) => {
+    if (!/\/v1\/rumotlp/.test(req.url()) || req.method() !== "POST") return;
+    try {
+      const body = JSON.parse(req.postData() || "{}");
+      for (const rs of body.resourceSpans || []) for (const ss of rs.scopeSpans || []) for (const sp of ss.spans || []) {
+        spans.push({ name: sp.name, at: Date.now(), attrs: Object.fromEntries((sp.attributes || []).map((a) => [a.key, attrVal(a.value)])) });
+      }
+    } catch (e) { /* not JSON */ }
+  });
+  // the share sheet, captured: navigator.share records its payload (the walk reads the text and the link)
+  await A.evaluateOnNewDocument(() => {
+    window.__opShared = [];
+    Object.defineProperty(navigator, "share", { configurable: true, value: (d) => { window.__opShared.push(d); return Promise.resolve(); } });
+  });
+  // create_event's answer (the new event's id)
+  let createdId = null;
+  A.on("response", async (r) => {
+    if (r.request().method() === "POST" && /\/rest\/v1\/rpc\/create_event/.test(r.url()) && r.ok()) { try { createdId = JSON.parse(await r.text()); } catch (e) { /* ignore */ } }
+  });
+
+  await home(A);
+  const marker = await A.evaluate(() => document.querySelector(".app-root")?.getAttribute("data-op-events"));
+  if (marker !== "op-events:on") throw new Error(`not an events build (data-op-events = ${marker}) — events-walk is flag-on only`);
+  const { rest, rpc } = restFor(A);
+  const clerkA = await A.evaluate(() => window.Clerk.user.id);
+  const meA = (await rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerkA)}`))[0].id;
+  if ((await headerLabel(A)).toLowerCase() !== h.name.toLowerCase()) throw new Error(`the app is on "${await headerLabel(A)}", not ${h.name}`);
+
+  const events = [];   // ids to delete, whatever happens
+  let guest = null;    // { ctx, page, rest, me }
+  try {
+    // ── seed the home so the guest's zeros mean something: a global and a custom item on the list, a meal ──
+    const g = (await rest("GET", "catalog_items?select=id&is_global=eq.true&deleted_at=is.null&order=name&limit=2"));
+    const custom = (await rest("POST", "catalog_items", { name: `${tag} custom`, category: "Other", is_global: false, household_id: h.id, created_by: meA }))[0];
+    await rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: g[0].id, p_delta: 1 });
+    await rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: custom.id, p_delta: 1 });
+    await rest("POST", "meals", { household_id: h.id, name: `${tag} meal`, created_by: meA });
+
+    // ── Places: Your places, then Your events (+ New event) ──
+    check("Places opens", await openPlaces(A));
+    let t = await text(A);
+    const iPlaces = t.search(/YOUR PLACES/i), iEvents = t.search(/YOUR EVENTS/i), iNew = t.indexOf("+ New event");
+    check("Places: \"Your places\" first, then \"Your events\" with + New event", iPlaces >= 0 && iEvents > iPlaces && iNew > iEvents, JSON.stringify({ iPlaces, iEvents, iNew }));
+    check(`Places: ${h.name} is under Your places`, t.slice(iPlaces, iEvents).toLowerCase().includes(h.name.toLowerCase()));
+
+    // ── Create event: the sheet, the disabled household option, Create and invite ──
+    check("+ New event opens the New event sheet", await clickButton(A, /^\+ New event$/) && !!(await waitFor(() => A.$('[role="dialog"][aria-label="New event"]'), 5000)));
+    const opt = await A.evaluate(() => {
+      const d = document.querySelector('[role="dialog"][aria-label="New event"]');
+      return [...d.querySelectorAll('[role="radio"]')].map((b) => ({ text: b.innerText.replace(/\s+/g, " ").trim(), disabled: b.disabled, checked: b.getAttribute("aria-checked") }));
+    });
+    const hhOpt = opt.find((o) => /household \+ anyone I invite/.test(o.text));
+    check("Create: the household option is disabled and reads \"Coming soon\"", !!hhOpt && hhOpt.disabled && /Coming soon/.test(hhOpt.text) && hhOpt.text.toLowerCase().includes(h.name.toLowerCase()), JSON.stringify(opt));
+    check("Create: \"Just the people I invite\" is the chosen option", opt.some((o) => /^Just the people I invite/.test(o.text) && o.checked === "true" && !o.disabled), JSON.stringify(opt));
+    const name1 = `${tag} Weekend`, s1 = plus(30), e1 = plus(32);
+    await A.type('[role="dialog"][aria-label="New event"] input:not([type])', name1, { delay: 10 });
+    const dates = await A.$$('[role="dialog"][aria-label="New event"] input[type="date"]');
+    await setInput(A, '[role="dialog"][aria-label="New event"] input[type="date"]', s1);
+    await dates[1].evaluate((el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }, e1);
+    await clickButton(A, /^Create and invite$/, '[role="dialog"][aria-label="New event"]');
+    await waitFor(async () => createdId, 15000);
+    if (createdId) events.push(createdId);
+    check("Create and invite: create_event answered with the new event's id", typeof createdId === "string" && createdId.length === 36, JSON.stringify(createdId));
+    const landed = await waitFor(async () => ((await headerLabel(A)).includes(name1) && /Invite aboard/.test(await text(A))) || null, 15000);
+    check("Create and invite lands in the event, Places open with Invite aboard ready", !!landed, `${await headerLabel(A)} · ${(await text(A)).slice(0, 160)}`);
+    await shot(A, "ev-created");
+
+    // ── the header: name and dates ──
+    check(`header: the event's name and dates ("${fmtDates(s1, e1)}")`, (await headerLabel(A)).includes(name1) && (await headerDates(A)).startsWith(fmtDates(s1, e1)), `${await headerLabel(A)} | ${await headerDates(A)}`);
+
+    // ── the invite: share text names the occasion and dates; the link carries until = ends_on + 2 ──
+    await clickButton(A, /^Invite aboard$/);
+    const shared = await waitFor(() => A.evaluate(() => (window.__opShared || [])[0] || null), 10000);
+    let code = null, until = null;
+    try { const u = new URL(shared.url); code = u.searchParams.get("invite"); until = u.searchParams.get("until"); } catch (e) { /* none */ }
+    check("invite: the share text names the occasion and its dates", !!shared && shared.text.includes(`${name1} · ${fmtDates(s1, e1)}`) && /^.+ invited you to plan |^You're invited to plan /.test(shared.text), shared && shared.text);
+    check("invite: the share title is the occasion · dates", !!shared && shared.title === `${name1} · ${fmtDates(s1, e1)}`, shared && shared.title);
+    check(`invite: the link carries until = ends_on + 2 (${plus(34)})`, until === plus(34) && !!code, JSON.stringify({ until, code: code ? "present" : null }));
+    if (code) {
+      const inv = (await rest("GET", `household_invites?select=expires_at&household_id=eq.${createdId}&code=eq.${encodeURIComponent(code)}`))[0];
+      check("invite: the server's expiry is (ends_on + 3) 00:00 UTC (E18)", !!inv && new Date(inv.expires_at).toISOString() === `${plus(35)}T00:00:00.000Z`, inv && inv.expires_at);
+    }
+
+    // ── a second, sooner event (create_event, as the app calls it): Your events in date order, with dates ──
+    const name2 = `${tag} Dinner`, s2 = plus(10), e2 = plus(10);
+    const id2 = await rpc("create_event", { p_name: name2, p_starts_on: s2, p_ends_on: e2 });
+    events.push(id2);
+    await home(A);
+    await openPlaces(A);
+    const rows = await A.evaluate(() => [...document.querySelectorAll(".op-events-places button")].map((b) => b.innerText.replace(/\s+/g, " ").trim()));
+    const i1 = rows.findIndex((r) => r.startsWith(name1)), i2 = rows.findIndex((r) => r.startsWith(name2));
+    check("Your events: date order (the sooner first), each with its dates", i2 >= 0 && i1 > i2 && rows[i2].includes(fmtDates(s2, e2)) && rows[i1].includes(fmtDates(s1, e1)), JSON.stringify(rows));
+
+    // ── the guest: a fresh account signs up through the event invite and lands in the event ──
+    const ctx = await browser.createBrowserContext();
+    const G = await ctx.newPage();
+    await applyView(G);
+    await G.goto(`${BASE}?invite=${encodeURIComponent(code || "")}&until=${until || ""}`, { waitUntil: "networkidle2" });
+    await G.waitForFunction(() => window.Clerk && window.Clerk.loaded, { timeout: 30000 });
+    const held = await G.evaluate(() => Object.keys(localStorage).some((k) => /invite/i.test(k)) && !/invite=/.test(location.href));
+    check("guest: the invite link is held and cleared from the address bar", held);
+    const domain = lib.env(`OP_USER_${process.env.OP_USER.toUpperCase()}_EMAIL`).split("@")[1];
+    const email = `opev-${Date.now().toString(36)}+clerk_test@${domain}`;
+    const password = `${crypto.randomBytes(12).toString("base64url")}Aa1!`;
+    const signed = await G.evaluate(async (email, password) => {
+      try {
+        let su = await window.Clerk.client.signUp.create({ emailAddress: email, password });
+        if (su.status === "missing_requirements" && (su.missingFields || []).includes("first_name")) su = await su.update({ firstName: "Evie" });
+        await su.prepareEmailAddressVerification({ strategy: "email_code" });
+        su = await su.attemptEmailAddressVerification({ code: "424242" });
+        if (su.status !== "complete") return { ok: false, status: su.status, missing: su.missingFields };
+        await window.Clerk.setActive({ session: su.createdSessionId });
+        return { ok: true };
+      } catch (e) { return { ok: false, err: (e.errors && e.errors[0] && (e.errors[0].code + ": " + e.errors[0].message)) || e.message }; }
+    }, email, password);
+    check("guest: a fresh account signs up (Clerk, dev test code)", signed.ok, JSON.stringify(signed));
+    const gIn = await waitFor(async () => (await headerLabel(G)).includes(name1) || null, 30000, 500);
+    check("guest: lands straight in the event (the header names it)", !!gIn, `${await headerLabel(G)} · ${(await text(G)).slice(0, 160)}`);
+    await shot(G, "ev-guest-landed");
+    const gr = restFor(G);
+    const clerkG = await G.evaluate(() => window.Clerk.user && window.Clerk.user.id);
+    const meG = clerkG ? (await gr.rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerkG)}`))[0]?.id : null;
+    guest = { ctx, page: G, rest: gr.rest, me: meG };
+    const mine = meG ? await gr.rest("GET", `household_members?select=household_id,households(name,kind)&user_id=eq.${meG}&deleted_at=is.null`) : [];
+    const gh = await gr.rpc("get_my_households", {});
+    check("guest: ONE membership, the event; no place of its own (no \"My Household\")", mine.length === 1 && mine[0].household_id === createdId && gh.length === 1 && gh[0].kind === "event" && !gh.some((x) => /my household/i.test(x.name)),
+      JSON.stringify({ mine: mine.map((m) => m.households && m.households.kind), gh: gh.map((x) => x.kind) }));
+
+    // ── the guest reads zero rows of the creator's home; the creator's own counts are the control ──
+    const homeItems = await rest("GET", `list_items?select=id&household_id=eq.${h.id}&deleted_at=is.null`);
+    const ids = homeItems.map((r) => r.id).join(",");
+    const reads = {
+      list: `list_items?select=id&household_id=eq.${h.id}`,
+      catalog: `catalog_items?select=id&household_id=eq.${h.id}`,
+      meals: `meals?select=id&household_id=eq.${h.id}`,
+      staples: `household_staples?select=id&household_id=eq.${h.id}`,
+      contributors: `list_item_contributors?select=list_item_id&list_item_id=in.(${ids || "00000000-0000-0000-0000-000000000000"})`,
+      household: `households?select=id&id=eq.${h.id}`,
+    };
+    const asA = {}, asG = {};
+    for (const [k, q] of Object.entries(reads)) { asA[k] = (await rest("GET", q)).length; asG[k] = (await gr.rest("GET", q)).length; }
+    const gList = await gr.rpc("get_list_items_for_household", { p_household_id: h.id }).then((r) => r.length).catch((e) => `refused (${e.message.split(" ").slice(2, 4).join(" ")})`);
+    check("guest: zero rows of the creator's home (list, catalog, meals, staples, contributors, the household)", Object.values(asG).every((n) => n === 0) && Object.values(asA).every((n) => n > 0) && gList !== undefined && (gList === 0 || /refused/.test(String(gList))),
+      JSON.stringify({ creator: asA, guest: asG, rpc: gList }));
+
+    // ── an ended event: read-only (E11) ──
+    await rpc("adjust_list_item_quantity", { p_household_id: createdId, p_catalog_item_id: g[1].id, p_delta: 1 });
+    await openPlaces(A);
+    await clickButton(A, new RegExp(`^${name1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), ".op-events-places");
+    await home(A, "#/shop");
+    await waitFor(async () => (await headerLabel(A)).includes(name1) || null, 10000);
+    const before = await waitFor(async () => { const v = await visibleControls(A); return Object.keys(v).length ? v : null; }, 10000);
+    check("live event: the add / check / quantity controls show (the control for the ended check)", !!before && Object.keys(before).length > 0, JSON.stringify(before));
+    await sleep(9000);   // one RUM export interval inside the event
+    const sEvent = spans.filter((x) => x.attrs["household.kind"] === "event").length;
+    await rpc("update_event_dates", { p_household_id: createdId, p_starts_on: plus(-10), p_ends_on: plus(-6) });
+    await home(A, "#/shop");
+    const endedAttr = await A.evaluate(() => document.querySelector(".app-root")?.getAttribute("data-op-event-ended"));
+    const after = await visibleControls(A);
+    check(`ended: the header reads "Ended ${fmtDay(plus(-6))}"`, (await headerDates(A)).startsWith(`Ended ${fmtDay(plus(-6))}`), await headerDates(A));
+    check("ended: none of the add / check / quantity / plan controls (List)", endedAttr === "1" && Object.keys(after).length === 0, JSON.stringify({ endedAttr, after }));
+    await home(A, "#/plan");
+    const afterPlan = await visibleControls(A);
+    check("ended: none of the controls on Plan either", Object.keys(afterPlan).length === 0, JSON.stringify(afterPlan));
+    await shot(A, "ev-ended");
+
+    // ── Ended (n) folds and unfolds; back at home ──
+    await openPlaces(A);
+    await clickButton(A, new RegExp(`^${h.name}`, "i"));
+    await home(A);
+    await openPlaces(A);
+    const rowsNow = () => A.evaluate(() => [...document.querySelectorAll(".op-events-places button")].map((b) => b.innerText.replace(/\s+/g, " ").trim()));
+    let r0 = await rowsNow();
+    const folded = r0.some((r) => /^Ended \(1\) ›$/.test(r)) && !r0.some((r) => r.startsWith(name1));
+    await clickButton(A, /^Ended \(1\)/, ".op-events-places");
+    const r1 = await rowsNow();
+    const open = r1.some((r) => r.startsWith(name1) && r.includes(`Ended ${fmtDay(plus(-6))}`));
+    await clickButton(A, /^Ended \(1\)/, ".op-events-places");
+    const r2 = await rowsNow();
+    check("Ended (1) › folds the ended event away, and unfolds it (\"Ended <day>\")", folded && open && !r2.some((x) => x.startsWith(name1)), JSON.stringify({ r0, r1, r2 }));
+    check("Your events still lists the live one", r0.some((r) => r.startsWith(name2)), JSON.stringify(r0));
+    check(`header back at ${h.name}: no event dates`, (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() && (await headerDates(A)) === "", await headerLabel(A));
+
+    // ── spans: household.kind ──
+    await sleep(9000);   // one RUM export interval at home
+    const sHome = spans.filter((x) => x.attrs["household.kind"] === "home" && x.at > 0).length;
+    check("spans: household.kind = event inside the event, home at home", sEvent > 0 && sHome > 0, JSON.stringify({ event: sEvent, home: sHome, spans: spans.length }));
+  } catch (e) {
+    check(`the walk ran to its end`, false, e.message.split("\n")[0]);
+  } finally {
+    // ── clean-up: the guest's membership, both events, the fresh Clerk user; read back ──
+    try {
+      if (guest && guest.me && events[0]) await rpc("remove_member", { p_household_id: events[0], p_user_id: guest.me });
+      for (const id of events) await rpc("delete_household", { p_household_id: id }).catch((e) => log(`NOTE  delete_household: ${e.message.split("\n")[0]}`));
+      let clerkGone = "no guest";
+      if (guest) {
+        clerkGone = await guest.page.evaluate(async () => { try { await window.Clerk.user.delete(); return "deleted"; } catch (e) { return "kept (" + ((e.errors && e.errors[0] && e.errors[0].code) || e.message).slice(0, 60) + ")"; } });
+      }
+      const placesA = await rpc("get_my_households", {});
+      const gMembers = guest && guest.me ? (await rest("GET", `household_members?select=household_id&user_id=eq.${guest.me}&deleted_at=is.null`)).length : 0;
+      check("clean-up: the events deleted, the guest's membership removed; the creator's places are its home alone",
+        placesA.length === 1 && placesA[0].household_id === h.id && gMembers === 0, JSON.stringify({ places: placesA.map((x) => x.name), guestMemberships: gMembers }));
+      log(`clean-up: ${events.length} event(s) deleted · the fresh Clerk user ${clerkGone}`);
+      if (guest) await guest.ctx.close().catch(() => {});
+    } catch (e) {
+      check("clean-up", false, e.message.split("\n")[0]);
+    }
+    await A.goto("about:blank").catch(() => {});
+    browser.disconnect();
+    log(`${pass}/${total} ${pass === total ? "PASS" : "FAIL"}`);
+    process.exitCode = pass === total ? 0 : 1;
+  }
+})().catch((e) => { log(`FAIL events-walk: ${e.message.split("\n")[0]}`); log(`${pass}/${total + 1} FAIL`); process.exit(1); });

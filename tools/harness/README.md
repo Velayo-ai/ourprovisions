@@ -118,6 +118,14 @@ REACT_APP_DEPLOY_ENV=harness-local REACT_APP_RUM_TOKEN=harness-local-not-a-token
 then `node local/serve.js <dir> 3000`. The tag reads "dev · <sha7>" (version-walk), and the dummy token makes the RUM
 agent send its spans so one-list-walk reads them off the wire; the RUM endpoint refuses them (403), nothing is recorded.
 
+**The events build** (2026-12-06; Preview's flags + Events): the same command with `REACT_APP_FEATURE_ASK=on
+REACT_APP_FEATURE_ONE_ADD=on REACT_APP_FEATURE_EVENTS=on`, served on :3000, then `node tier.js --full --build events
+--target local --run`. It runs `walks/events-walk.js` (phone + desktop) and Jest with Events off | on. The walk is
+flag-on only (it refuses a page without `data-op-events="op-events:on"`) and needs 093 on the database. Its guest is
+a fresh `+clerk_test` account made per run, in an isolated browser context of the same Chrome. The walk removes the
+guest's membership, deletes both events and, where Clerk allows it, the account; the seeded home rows go with the next
+reset.
+
 **Nightly** (2026-12-01; `nightly/`). Dan's desktop only, from Windows Task Scheduler at 2:30 am, in its own clone
 (`nightly/setup-clone.sh` → `C:\Users\mr_dh\op-nightly`, marked `.op-nightly-clone`; never a working copy), no Claude
 session. Each night `nightly/nightly.sh` fetches, holds the house lock as "nightly", and runs (1) every `exp/*` preview's

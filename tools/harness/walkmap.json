@@ -1,6 +1,6 @@
 {
   "about": "Which walks a push runs (SPEC_parallel_testing; policy ruled by Dan 2026-11-30). THE POLICY: a push changing src/, migrations/, supabase/, public/, the package files, the Vercel config or tools/harness/ runs Jest + the FULL SET (every walk of the build, both views, 4 workers); a docs- and tests-only push runs Jest only; a file the policy names nowhere runs the full set (fail safe) and gets named here in the same round. Several close pushes: one run of the newest head (tier.js --branch), the report lists the shas it covers. The smoke / rules / lineRules below are the MANUAL tier only (tier.js --tier). Keep it current: a new walk goes in walks and full.",
-  "updated": "2026-12-02",
+  "updated": "2026-12-06",
   "policy": {
     "about": "Run policy (2026-12-01, quick and close modes; SPEC_parallel_testing). CLOSE MODE, the default (the end of every build prompt, any push to dev, any promotion on the exact commit, nightly, \"full test\"): each changed file is classified in order: tests -> Jest only; harness -> Jest only; full -> the full set, both views; docs -> Jest only; anything else -> the full set (fail safe). QUICK (tier.js --quick; design iteration on exp/* only): Jest + the mapped walks, reported as \"Quick — full set pending\"; it escalates to close mode for any file in \"shared\", any file the rules do not map, or a branch that is not exp/*. Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
     "tests": [
@@ -466,6 +466,22 @@
       "unloaded": true,
       "about": "the confirmation fix (2026-12-02): ceilings at +400 ms (Save → ✓ ≤ 1.0 s, Add to list → toast ≤ 0.6 s, Add all → toast ≤ 0.6 s), A1 (a stale snapshot after the write settled never takes the ✓ / meal back), a failed plan. UNLOADED: tier.js runs it alone after the pool — it asserts timings.",
       "tee": true
+    },
+    "events-walk": {
+      "cmd": "walks/events-walk.js",
+      "builds": [
+        "events"
+      ],
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      },
+      "mins": 3,
+      "note": "flag-on only (REACT_APP_FEATURE_EVENTS=on; it refuses any other build): Places, Create event, the header, the invite text + until, a fresh guest through the invite (one membership, zero rows of the creator's home), ended = read-only, household.kind spans; it deletes its events and the guest's membership. Needs 093 on the database."
     }
   },
   "smoke": {
@@ -483,7 +499,10 @@
       "shop-burst:phone",
       "cold-shop"
     ],
-    "flag-off-note": "the spec names the one-add smoke only; this flag-off smoke (for a hotfix on main) is Claude Code's proposal"
+    "flag-off-note": "the spec names the one-add smoke only; this flag-off smoke (for a hotfix on main) is Claude Code's proposal",
+    "events": [
+      "events-walk:phone"
+    ]
   },
   "smokeIf": [
     {
@@ -569,6 +588,10 @@
       "shop-burst:desktop",
       "undo-loop:desktop",
       "sheet-frame:desktop"
+    ],
+    "events": [
+      "events-walk:phone",
+      "events-walk:desktop"
     ]
   },
   "groups": {
@@ -631,6 +654,9 @@
       "qty-burst",
       "qty-race",
       "shop-burst:phone"
+    ],
+    "EVENTS": [
+      "events-walk"
     ]
   },
   "rules": [
@@ -668,6 +694,15 @@
         "package-lock.json",
         "public/**",
         "vercel.json"
+      ]
+    },
+    {
+      "why": "Events (slice 1)",
+      "walks": [
+        "events-walk"
+      ],
+      "files": [
+        "src/lib/events.js"
       ]
     },
     {

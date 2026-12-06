@@ -12,7 +12,7 @@
 // When several pushes land close together, ONE run tests the newest head (--branch: from the last head tested), and
 // the report lists every sha it covers.
 //
-//   node tier.js --branch <b> [--build one-add|flag-off] [--base-url <preview>] --run        newest head of origin/<b>,
+//   node tier.js --branch <b> [--build one-add|flag-off|events] [--base-url <preview>] --run        newest head of origin/<b>,
 //                                                                                             from the last head tested
 //   node tier.js --base <rev> --head <rev> [--build …] [--target remote|local] [--run] [--out report.md]
 //   node tier.js --full [--build …] --run                    the full set, no diff (a promotion, the nightly run)
@@ -193,14 +193,18 @@ if (!flag("--run")) process.exit(0);
 function jest() {
   const at = git("rev-parse", "HEAD");
   const want = head ? git("rev-parse", head) : at;
+  // events (2026-12-06): Preview's flags (Ask + one add) with Events off | on
   const modes = build === "one-add"
     ? [["one add off", { REACT_APP_FEATURE_ASK: "on" }], ["one add on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }]]
-    : [["Ask off", {}], ["Ask on", { REACT_APP_FEATURE_ASK: "on" }]];
+    : build === "events"
+      ? [["events off", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }], ["events on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on" }]]
+      : [["Ask off", {}], ["Ask on", { REACT_APP_FEATURE_ASK: "on" }]];
   const res = [];
   for (const [name, flags] of modes) {
     const env = { ...process.env, CI: "true", ...flags };
     if (!flags.REACT_APP_FEATURE_ASK) delete env.REACT_APP_FEATURE_ASK;
     if (!flags.REACT_APP_FEATURE_ONE_ADD) delete env.REACT_APP_FEATURE_ONE_ADD;
+    if (!flags.REACT_APP_FEATURE_EVENTS) delete env.REACT_APP_FEATURE_EVENTS;
     const t = Date.now();
     // node + react-scripts' own bin, no shell: `npx … shell: true` starts cmd.exe on Windows, and Norton's command-line
     // heuristic blocks cmd.exe launched from the nightly's scheduled task (2026-12-02).
