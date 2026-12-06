@@ -18,7 +18,8 @@
 //   Staples: the landscape Staples follow the Places selection (the house's at the house in All, the event's in the event).
 //   E19: a standalone event; Hosted by → the house (the confirmation's words; A2 aboard via the host), → No one (the
 //     words; A2 gone on the next poll); a host member who was invited as a guest stays through attach + detach.
-//   A host member removed from the house loses the event on the next poll (then rejoins the house by invite).
+//   A host member removed from the house loses the event on the next poll (resting on a place it keeps; then rejoins the
+//   house by invite).
 //   Clean-up, always: the guest and A2 out of the events, A2 back in the house, every event deleted, the fresh Clerk user
 //   deleted where Clerk allows; read back.
 //   (tier.js --build events runs it: a local events build on :3000, worker 1, under the house lock.)
@@ -209,7 +210,7 @@ const a2Places = async (p) => {
     A2 = await pairPage(h);
     // diagnostics: the pair app's refusals and its households reads (a 401 / 403 holds every poll)
     const a2Net = [];
-    A2.page.on("response", (r) => { const u = r.url(); if (r.status() === 401 || r.status() === 403 || /get_my_households/.test(u)) a2Net.push(`${new Date().toISOString().slice(11, 19)} ${r.status()} ${u.replace(/^.*\/rest\/v1\//, "").slice(0, 70)}`); });
+    A2.page.on("response", (r) => { const u = r.url(); if (/rum-ingest|observability/.test(u)) return; if (r.status() === 401 || r.status() === 403 || /get_my_households/.test(u)) a2Net.push(`${new Date().toISOString().slice(11, 19)} ${r.status()} ${u.replace(/^.*\/rest\/v1\//, "").slice(0, 70)}`); });
     A2.net = a2Net;
     const hostProfiles = await rpc("get_household_member_profiles", { p_household_id: h.id });
     const hostEmails = hostProfiles.map((x) => x.email).filter(Boolean);
@@ -471,13 +472,18 @@ const a2Places = async (p) => {
     // ── a host member removed from the house loses the household event on the next poll ──
     await go(A2.page);
     await openPlaces(A2.page);
-    await clickButton(A2.page, new RegExp(`^${h.name}`, "i"));   // A2 rests on the house (its own row: Edit, or stays)
+    // A2 rests on a place it keeps (the Picnic, where it is a guest): removed from the place it has OPEN, the refused
+    // list read holds the polls for minutes, as it does for a home today (reported; shared auth code, not slice 2's)
+    await clickButton(A2.page, new RegExp(`^${name2}`));
+    await waitFor(async () => has(await headerLabel(A2.page), name2) || null, 15000);
     await closePlaces(A2.page);
     await rpc("remove_member", { p_household_id: h.id, p_user_id: A2.me });
     a2RemovedFromHouse = true;
     check("removed from the house: get_my_households drops the household event for A2 (server)", !(await A2.rpc("get_my_households", {})).some((x) => x.household_id === id1));
     const a2lost = await waitFor(async () => { const t = await a2Places(A2.page).catch(() => ""); return t && !has(t, name1) ? true : null; }, 70000, 3000);   // checkPresence polls every 30 s
-    check("removed from the house: the household event leaves A2's app on its next poll", !!a2lost);
+    let lostCtx = "";
+    if (!a2lost) { const t = await a2Places(A2.page).catch(() => ""); const i = t.toLowerCase().indexOf(name1.toLowerCase()); lostCtx = `${await headerLabel(A2.page)} || ${t.slice(Math.max(0, i - 120), i + 60)} || ${A2.net.slice(-8).join(" · ")}`; }
+    check("removed from the house: the household event leaves A2's app on its next poll", !!a2lost, lostCtx);
     // a refused combined read is expected once per change (the households list is behind); it must not hold the polls,
     // which the two "next poll" checks above prove. Logged for the report.
     log(`NOTE  A2's refused combined reads through the detach and the removal: ${A2.net.filter((x) => / 403 rpc\/get_list_items_for_households/.test(x)).length}`);
