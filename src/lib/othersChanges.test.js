@@ -90,8 +90,14 @@ describe("the app (flag on): in place, never a toast per change", () => {
     expect(APP).toContain("if (!householdReady || !hh || prev.hh !== hh || !prev.rows || view !== \"list\") return;");
   });
   test("this phone's own removals are recorded (−1, a swipe, un-plan, a deleted meal) so they never read as someone else's", () => {
-    expect(APP).toContain("adjustQty: adjustQtyRaw,");
-    expect(APP).toContain("removeFromList: removeFromListRaw,");
+    // Events slice 1: the hook's handlers arrive as *Unguarded and pass through endedGuard (flag off: the same
+    // function) before the mine-recording wrappers, so −1 and a swipe are still recorded.
+    expect(APP).toContain("adjustQty: adjustQtyUnguarded,");
+    expect(APP).toContain("removeFromList: removeFromListUnguarded,");
+    expect(APP).toContain("const adjustQtyRaw = useMemo(() => endedGuard(adjustQtyUnguarded, eventEndedRef, null), [adjustQtyUnguarded]);");
+    expect(APP).toContain("const removeFromListRaw = useMemo(() => endedGuard(removeFromListUnguarded, eventEndedRef), [removeFromListUnguarded]);");
+    expect(APP).toContain("return adjustQtyRaw(name, delta, ...rest);");
+    expect(APP).toContain("return removeFromListRaw(name, catalogItemId);");
     expect(APP).toContain("const skipMeal = useMemo(() => trackMine(skipMealRaw, _listRows, mineRef), [skipMealRaw, _listRows]);");
     expect(APP).toContain("const deleteMeal = useMemo(() => trackMine(deleteMealRaw, _listRows, mineRef), [deleteMealRaw, _listRows]);");
   });

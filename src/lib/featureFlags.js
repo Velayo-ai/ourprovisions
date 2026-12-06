@@ -24,3 +24,12 @@ export const ONE_ADD_ENABLED = askFlagOn(process.env.REACT_APP_FEATURE_ONE_ADD);
 // Same marker rule as Ask: "op-one-add:on" can appear only in a bundle built with the variable set,
 // so a dev or prod bundle must NOT contain it; an exp/one-add preview bundle must.
 export const ONE_ADD_FLAG_MARKER = "op-one-add:" + (process.env.REACT_APP_FEATURE_ONE_ADD || "off");
+
+// EVENTS_ENABLED (2026-12-05, SPEC_events slice 1: standalone events). ON only when REACT_APP_FEATURE_EVENTS is
+// exactly "on": Vercel sets it as its own entry for Development + Preview; Production leaves it unset. Off, the app
+// is today's app (no Your events, no New event, no event header, no household.kind tag).
+export const EVENTS_ENABLED = askFlagOn(process.env.REACT_APP_FEATURE_EVENTS);
+
+// Same marker rule as Ask: "op-events:on" can appear only in a bundle built with the variable set, so a prod
+// bundle must NOT contain it; a dev / preview bundle must.
+export const EVENTS_FLAG_MARKER = "op-events:" + (process.env.REACT_APP_FEATURE_EVENTS || "off");

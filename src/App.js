@@ -73,7 +73,8 @@ import { CategoryHeader, CATEGORY_HEADER_ACTION } from './components/CategoryHea
 import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
-import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER } from './lib/featureFlags';
+import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER } from './lib/featureFlags';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem } from './lib/events';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -6042,6 +6043,175 @@ export function PlaceRow({ hh, isActive, onEdit, onSwitch }) {
   );
 }
 
+// EVENTS (SPEC_events slice 1, E14) — behind EVENTS_ENABLED; nothing below renders with the flag off.
+// One event in the Places sheet: PlaceRow's two states (espresso + clay ring when open, sand otherwise) with the
+// dates under the name. Tapping the open event edits it, as PlaceRow does; tapping another opens it and leaves the
+// sheet up, so its members show below (E14: "Selecting an event shows its members").
+export function EventRow({ ev, isActive, ended, onEdit, onSwitch }) {
+  const dates = ended ? endedLabel(ev) : formatEventDates(ev.startsOn, ev.endsOn);
+  return (
+    <button
+      onClick={isActive ? onEdit : onSwitch}
+      aria-labelledby={isActive ? `hh-verb-edit hh-name-${ev.id}` : undefined}
+      style={{
+        width: "100%", background: isActive ? "#2C1A0E" : "#E8D5B7",
+        border: isActive ? "2px solid #c8973a" : "2px solid transparent",
+        borderRadius: "8px", padding: "9px 14px", display: "flex", alignItems: "center",
+        cursor: "pointer", marginBottom: "6px", boxSizing: "border-box", textAlign: "left",
+        opacity: ended && !isActive ? 0.8 : 1,
+      }}
+    >
+      <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" }}>
+        <span id={`hh-name-${ev.id}`} style={{
+          fontFamily: "'Lato', sans-serif", fontSize: ts(15), fontWeight: isActive ? 700 : 400,
+          color: isActive ? "#FAF4EC" : "#2C1A0E", overflowWrap: "anywhere",
+        }}>{ev.name}</span>
+        <span className="op-event-dates" style={{
+          fontFamily: "'Lato', sans-serif", fontSize: ts(13), color: isActive ? "#E2CBA4" : "#6f5a45",
+        }}>{dates}</span>
+      </span>
+      {isActive && (
+        <span style={{
+          flexShrink: 0, marginLeft: "10px", fontFamily: "'Lato', sans-serif", fontSize: ts(14, 0.8),
+          fontWeight: 700, color: "#FAF4EC", opacity: 0.82,
+        }}>Edit</span>
+      )}
+    </button>
+  );
+}
+
+// "Your events" (E14): live and coming events in date order, + New event, and ended events folded into
+// "Ended (n) ›".
+export function EventPlaces({ events, ended, activeHouseholdId, onEdit, onSwitch, onNewEvent }) {
+  const [showEnded, setShowEnded] = useState(() => ended.some((e) => e.id === activeHouseholdId));
+  const eyebrow = {
+    fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "2.5px",
+    textTransform: "uppercase", color: "#8A5F3A", margin: "18px 0 10px",
+  };
+  return (
+    <div className="op-events-places">
+      <div style={eyebrow}>Your events</div>
+      {events.map((ev) => (
+        <EventRow key={ev.id} ev={ev} isActive={ev.id === activeHouseholdId} ended={false} onEdit={onEdit} onSwitch={() => onSwitch(ev.id)} />
+      ))}
+      <button
+        type="button"
+        onClick={onNewEvent}
+        style={{
+          width: "100%", background: "none", border: "1.5px dashed #A0724A",
+          borderRadius: "8px", padding: "11px 14px", marginTop: "2px",
+          fontFamily: "'Lato', sans-serif", fontSize: ts(14, 0.8), color: "#8A5F3A",
+          cursor: "pointer", textAlign: "center", boxSizing: "border-box",
+        }}
+      >+ New event</button>
+      {ended.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={showEnded}
+            onClick={() => setShowEnded((v) => !v)}
+            style={{
+              background: "none", border: "none", padding: "12px 0 6px", cursor: "pointer",
+              fontFamily: "'Lato', sans-serif", fontSize: ts(14, 0.8), fontWeight: 700, color: "#8A5F3A",
+            }}
+          >Ended ({ended.length}) {showEnded ? "⌄" : "›"}</button>
+          {showEnded && ended.map((ev) => (
+            <EventRow key={ev.id} ev={ev} isActive={ev.id === activeHouseholdId} ended onEdit={onEdit} onSwitch={() => onSwitch(ev.id)} />
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+// The Create event sheet (SPEC_events §4; mockups row 2). Name, starts / ends, "Who's it for?". Slice 1:
+// "Just the people I invite" is the one choice; each household option shows, disabled, "Coming soon".
+// No "Bring in" yet (slice 3). "Create and invite" lands in the event with Places open on its Invite aboard.
+export function CreateEventSheet({ homes, busy, error, onCancel, onCreate }) {
+  const [name, setName] = useState("");
+  const [startsOn, setStartsOn] = useState("");
+  const [endsOn, setEndsOn] = useState("");
+  const [tried, setTried] = useState(false);
+  const problem = createEventProblem(name, startsOn, endsOn);
+  const label = { fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "2.5px", textTransform: "uppercase", color: "#8A5F3A" };
+  const field = {
+    width: "100%", padding: "11px 12px", borderRadius: "8px", border: "1.5px solid #A0724A", boxSizing: "border-box",
+    fontFamily: "'Lato', sans-serif", fontSize: "16px", background: "#FFFDF9", color: "#2C1A0E", minWidth: 0,
+  };
+  const option = (on, disabled) => ({
+    display: "flex", gap: "12px", alignItems: "flex-start", borderRadius: "12px", padding: "11px 14px", textAlign: "left",
+    border: on ? "2px solid #c8973a" : "1.5px solid #DCCBAE", background: on ? "#2C1A0E" : "#FFFDF9",
+    opacity: disabled ? 0.6 : 1, cursor: disabled ? "default" : "pointer", width: "100%", boxSizing: "border-box",
+  });
+  const dot = (on) => (
+    <span aria-hidden="true" style={{
+      width: "20px", height: "20px", borderRadius: "50%", border: `2px solid ${on ? "#c8973a" : "#B89A72"}`, flexShrink: 0,
+      display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box",
+    }}>{on && <span style={{ width: "10px", height: "10px", borderRadius: "50%", background: "#c8973a" }} />}</span>
+  );
+  const submit = () => {
+    setTried(true);
+    if (problem || busy) return;
+    onCreate({ name: name.trim(), startsOn, endsOn });
+  };
+  return (
+    <div className="modal-overlay" onClick={busy ? undefined : onCancel}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="New event" onClick={(e) => e.stopPropagation()}
+        style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+        <SheetClose onClose={onCancel} disabled={busy} />
+        <h2 style={{ margin: 0, fontFamily: "'Playfair Display', serif", fontSize: ts(24), color: "#2C1A0E" }}>New event</h2>
+        <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <span style={label}>Name</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Cassy's Bachelorette" style={field} />
+        </label>
+        <div style={{ display: "flex", gap: "10px" }}>
+          <label style={{ flex: 1, display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 }}>
+            <span style={label}>Starts</span>
+            <input type="date" value={startsOn} onChange={(e) => { setStartsOn(e.target.value); if (!endsOn || e.target.value > endsOn) setEndsOn(e.target.value); }} style={field} />
+          </label>
+          <label style={{ flex: 1, display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 }}>
+            <span style={label}>Ends</span>
+            <input type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} style={field} />
+          </label>
+        </div>
+        <div role="radiogroup" aria-label="Who's it for?" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          <span style={label}>Who's it for?</span>
+          {homes.map((h) => (
+            <button key={h.id} type="button" role="radio" aria-checked="false" aria-disabled="true" disabled style={option(false, true)}>
+              {dot(false)}
+              <span style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                <span style={{ fontFamily: "'Lato', sans-serif", fontWeight: 700, fontSize: ts(15), color: "#2C1A0E" }}>The {h.name} household + anyone I invite</span>
+                <span style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(13), color: "#6f5a45" }}>Coming soon</span>
+              </span>
+            </button>
+          ))}
+          <button type="button" role="radio" aria-checked="true" style={option(true, false)}>
+            {dot(true)}
+            <span style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+              <span style={{ fontFamily: "'Lato', sans-serif", fontWeight: 700, fontSize: ts(15), color: "#F4E6CC" }}>Just the people I invite</span>
+              <span style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(13), color: "#E2CBA4" }}>{homes.length ? "Your places aren't included" : "Only the people you invite"}</span>
+            </span>
+          </button>
+        </div>
+        {(tried && problem) || error ? (
+          <div role="alert" style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#9A3412" }}>{error || problem}</div>
+        ) : null}
+        <button
+          type="button"
+          onClick={submit}
+          disabled={busy}
+          style={{
+            border: "none", borderRadius: "12px", background: busy ? "#6f5a45" : "#2C1A0E", color: "#F4E6CC",
+            fontFamily: "'Lato', sans-serif", fontWeight: 900, fontSize: ts(16), padding: "15px", minHeight: "52px",
+            cursor: busy ? "default" : "pointer",
+          }}
+        >{busy ? "Creating…" : "Create and invite"}</button>
+        <span style={{ textAlign: "center", fontFamily: "'Lato', sans-serif", fontSize: ts(13), color: "#6f5a45" }}>Friends join free.</span>
+      </div>
+    </div>
+  );
+}
+
 // ON-HAND PROMPT (SPEC_all_on_hand D4, 2026-10-19) — Add to Shop on a meal with ingredients
 // marked on hand asks ONE question per item, do you need to buy it?, with two answers:
 // "Buy it ({qty})" (include this time) / "I have it" (the default). The old third path,
@@ -6218,10 +6388,10 @@ function ProvisionsApp({ scrollRootRef }) {
     catalogLoaded,
     error,
     dismissError,
-    adjustQty: adjustQtyRaw,
+    adjustQty: adjustQtyUnguarded,
     removeItem,
     updatePrice,
-    toggleChecked,
+    toggleChecked: toggleCheckedUnguarded,
     queuedChecks,
     queuedWrap,
     needsSignal,
@@ -6229,17 +6399,17 @@ function ProvisionsApp({ scrollRootRef }) {
     updateBudgetGoal,
     hideItem,
     deleteItem,
-    removeFromList: removeFromListRaw,
+    removeFromList: removeFromListUnguarded,
     hiddenCatalogItems,
     restoreHiddenByCategory,
     unhideItem,
     createInvite,
-    toggleStaple,
+    toggleStaple: toggleStapleUnguarded,
     renameItem,
     setItemCategory,
     refreshCatalog,
     fetchMeals,
-    createMeal,
+    createMeal: createMealUnguarded,
     updateMeal,
     setMealOccasion,
     requestMealSuggestion,
@@ -6250,15 +6420,15 @@ function ProvisionsApp({ scrollRootRef }) {
     createCatalogItem,
     materializePendingIngredients,
     createCatalogItemNow,
-    addMealToList,
+    addMealToList: addMealToListUnguarded,
     fetchMealProvenance,
     placements,
     refreshPlacements,
     reorderBoard,
-    markCooked,
+    markCooked: markCookedUnguarded,
     skipMeal: skipMealRaw,
-    planMeal,
-    lockInAll,
+    planMeal: planMealUnguarded,
+    lockInAll: lockInAllUnguarded,
     planNoShop,
     madeBefore,
     cooks,
@@ -6300,6 +6470,28 @@ function ProvisionsApp({ scrollRootRef }) {
     sessionId,
     sessionLive,
   });
+  // EVENTS E11 (client-only in v1): an ended event is read-only. The open event (null unless EVENTS_ENABLED and the
+  // lens is on an event) and whether it has ended; the write handlers below do nothing while it has, and the
+  // controls hide (data-op-event-ended). Flag off, endedGuard hands back each handler itself.
+  const openEvent = activeEvent(myHouseholds, activeHouseholdId);
+  const eventEnded = isEventEnded(openEvent);
+  // E14: the Places sheet's split (places, events, ended) — null with the flag off, so the sheet is today's.
+  const placesSplit = EVENTS_ENABLED ? splitPlaces(myHouseholds) : null;
+  // The Create event sheet.
+  const [createEventOpen, setCreateEventOpen] = useState(false);
+  const [createEventBusy, setCreateEventBusy] = useState(false);
+  const [createEventError, setCreateEventError] = useState("");
+  const eventEndedRef = useRef(false);
+  eventEndedRef.current = eventEnded;
+  const adjustQtyRaw = useMemo(() => endedGuard(adjustQtyUnguarded, eventEndedRef, null), [adjustQtyUnguarded]);
+  const toggleChecked = useMemo(() => endedGuard(toggleCheckedUnguarded, eventEndedRef, false), [toggleCheckedUnguarded]);
+  const removeFromListRaw = useMemo(() => endedGuard(removeFromListUnguarded, eventEndedRef), [removeFromListUnguarded]);
+  const toggleStaple = useMemo(() => endedGuard(toggleStapleUnguarded, eventEndedRef), [toggleStapleUnguarded]);
+  const createMeal = useMemo(() => endedGuard(createMealUnguarded, eventEndedRef, null), [createMealUnguarded]);
+  const addMealToList = useMemo(() => endedGuard(addMealToListUnguarded, eventEndedRef, 0), [addMealToListUnguarded]);
+  const markCooked = useMemo(() => endedGuard(markCookedUnguarded, eventEndedRef, false), [markCookedUnguarded]);
+  const planMeal = useMemo(() => endedGuard(planMealUnguarded, eventEndedRef, false), [planMealUnguarded]);
+  const lockInAll = useMemo(() => endedGuard(lockInAllUnguarded, eventEndedRef, { added: 0, readyOnHand: 0 }), [lockInAllUnguarded]);
   // ONE ADD — this phone's own removals (lib/othersChanges `mine`): every path that can take a row off the list —
   // −1 at 1, a swipe, un-plan, a deleted meal — records the catalog ids it took off, with when, so a removal this
   // phone made is never shown as someone else's (the ghost; "Since you were here").
@@ -9127,11 +9319,39 @@ function ProvisionsApp({ scrollRootRef }) {
   // after sending (the old banner bug is deleted by construction). On a platform
   // with no share sheet (desktop) we copy the message so the invite still lands.
   const [shareCopied, flashShareCopied] = useCopiedFlash();
+  // Events slice 1: Create event → create_event (standalone), then the new event opens with Places up on its
+  // members and Invite aboard (a share sheet needs a fresh tap on iOS, so the invite is one tap away, not automatic).
+  const handleCreateEvent = async ({ name, startsOn, endsOn }) => {
+    if (createEventBusy) return;
+    setCreateEventBusy(true);
+    setCreateEventError("");
+    try {
+      const db = _supabase.current;
+      const { data: newId, error: createErr } = db
+        ? await db.rpc("create_event", { p_name: name, p_starts_on: startsOn, p_ends_on: endsOn })
+        : { data: null, error: new Error("no client") };
+      if (createErr || !newId) {
+        if (createErr) console.error("create_event failed:", createErr.message);
+        setCreateEventError("Couldn't create the event. Try again.");
+        return;
+      }
+      await refreshHouseholds();
+      switchHousehold(newId);
+      setCreateEventOpen(false);
+      setShowHouseholdModal(true);
+    } finally {
+      setCreateEventBusy(false);
+    }
+  };
+
   const handleInviteShare = async () => {
     if (invitePreparing) return;
     setInvitePreparing(true);
     try {
-      const url = await createInvite();
+      const rawUrl = await createInvite();
+      // Events E18: an event's link carries its last valid day, so the hold keeps it that long (openEvent is null
+      // with the flag off, and the link is today's).
+      const url = openEvent && rawUrl ? withInviteUntil(rawUrl, openEvent) : rawUrl;
       if (!url) { showToast("Couldn't prepare an invite link. Try again.", null, PROBLEM); return; }
       const name = household?.name || "my place";
       // The link rides the `url` field, not the prose, so platforms that render a
@@ -9139,10 +9359,11 @@ function ProvisionsApp({ scrollRootRef }) {
       // It is therefore ABSENT from `text` — including both would print it twice.
       // The text names the CODE instead (SPEC_durable_invite_hold A5): if the link
       // doesn't open the app, the invitee can still type it into the welcome sheet.
-      const text = inviteShareText(name, url);
+      // Events E8: an event invite names the occasion — "Cassy invited you to plan Cassy's Bachelorette · Jun 11–13."
+      const text = openEvent ? eventInviteShareText(user?.firstName, openEvent, url) : inviteShareText(name, url);
       if (typeof navigator !== "undefined" && navigator.share) {
         try {
-          await navigator.share({ title: "Come aboard my OurProvisions list", text, url });
+          await navigator.share({ title: openEvent ? eventInviteShareTitle(openEvent) : "Come aboard my OurProvisions list", text, url });
         } catch (e) {
           if (e && e.name !== "AbortError") console.error("share failed:", e);
         }
@@ -10622,7 +10843,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const WORDMARK_SHADOW = bannerHasPhoto ? "0 2px 14px rgba(0,0,0,0.85), 0 1px 3px rgba(0,0,0,0.7)" : "none";
 
   return (
-      <div className="app-root" data-op-ask={ASK_FLAG_MARKER} data-op-one-add={ONE_ADD_FLAG_MARKER} style={{ fontFamily: "'Georgia', serif", background: "#FAF4EC", color: "#2C1A0E" }}>
+      <div className="app-root" data-op-ask={ASK_FLAG_MARKER} data-op-one-add={ONE_ADD_FLAG_MARKER} data-op-events={EVENTS_ENABLED ? EVENTS_FLAG_MARKER : undefined} data-op-event-ended={eventEnded ? "1" : undefined} style={{ fontFamily: "'Georgia', serif", background: "#FAF4EC", color: "#2C1A0E" }}>
       {/* ready (§5): Clerk auth resolved, and — if signed in — household/provisions
           loaded. Signed-out has nothing to load, so it's ready once auth resolves. */}
       {/* Gated on householdReady for the same reason as the landing effect — the list must have actually arrived, not merely stopped loading — so the landing tab is settled before the splash dissolves and there is no flash of Browse before Shop; the 5s failsafe still bounds it. */}
@@ -11627,6 +11848,13 @@ function ProvisionsApp({ scrollRootRef }) {
            Playfair regular. */
         .app-root[data-op-one-add$=":on"] .home-greeting { font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4)); }
         .app-root[data-op-one-add$=":on"] .deck-title { font-weight: 400; }
+        /* Events E11: an ended event is read-only — no add, check, quantity or plan control (the attribute is set
+           only in an events build, on an event past its grace; the handlers are guarded too). */
+        .app-root[data-op-event-ended] .hdr-action, .app-root[data-op-event-ended] .helm-plus,
+        .app-root[data-op-event-ended] .shop-check, .app-root[data-op-event-ended] .add-btn,
+        .app-root[data-op-event-ended] .qty-controls, .app-root[data-op-event-ended] .rv-plan,
+        .app-root[data-op-event-ended] .plan-welcome-add, .app-root[data-op-event-ended] .deck-actions,
+        .app-root[data-op-event-ended] .board-actions, .app-root[data-op-event-ended] .plan-addall { display: none !important; }
         .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 16px; }
         /* Primary: espresso outline (Add to list); teal fill ONLY for Cooked it — the household finished something; deep sand (--op-add) for
            Add a meal, the same as both of Plan's add buttons. */
@@ -12530,7 +12758,18 @@ function ProvisionsApp({ scrollRootRef }) {
                 <path d="M6 11h12" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
                 <path d="M3 13c0 5 4 7 9 7s9-2 9-7" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
               </svg>
+              {openEvent ? (
+                // Events: the event's name, and under it its dates (or "Ended Jun 13") and who's aboard.
+                <span style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: 0, lineHeight: 1.2 }}>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{household.name}</span>
+                  <span className="op-event-header-dates" style={{ fontSize: "11px", textTransform: "none", letterSpacing: 0, fontWeight: 400, opacity: 0.9 }}>
+                    {eventEnded ? endedLabel(openEvent) : formatEventDates(openEvent.startsOn, openEvent.endsOn)}
+                    {membersLoaded && householdMembers.length > 0 ? ` · ${householdMembers.length} aboard` : ""}
+                  </span>
+                </span>
+              ) : (
               <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{household.name}</span>
+              )}
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0, opacity: bannerHasPhoto ? 0.8 : 0.5, marginInline: "3px", transform: "scaleX(-1)" }}>
                 <circle cx="12" cy="5" r="2.4" stroke="#C9A97A" strokeWidth="1.6"/>
                 <path d="M12 7.4V21" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
@@ -12771,7 +13010,10 @@ function ProvisionsApp({ scrollRootRef }) {
                   outside every button (2026-10-19, the library's 10-16 recipe); the household's
                   half is the row's masked name (id hh-name-{uuid}). */}
               <span id="hh-verb-edit" className="sr-only">Edit</span>
-              {(myHouseholds || []).map((hh) => (
+              {placesSplit && placesSplit.places.length === 0 && (
+                <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#6f5a45", marginBottom: "8px" }}>None yet.</div>
+              )}
+              {(placesSplit ? placesSplit.places : (myHouseholds || [])).map((hh) => (
                 <PlaceRow
                   key={hh.id}
                   hh={hh}
@@ -12844,6 +13086,16 @@ function ProvisionsApp({ scrollRootRef }) {
                     >{creatingInFlight ? "Creating…" : "Create"}</button>
                   </div>
                 </div>
+              )}
+              {placesSplit && (
+                <EventPlaces
+                  events={placesSplit.events}
+                  ended={placesSplit.ended}
+                  activeHouseholdId={activeHouseholdId}
+                  onEdit={openEditHousehold}
+                  onSwitch={(id) => switchHousehold(id)}
+                  onNewEvent={() => { setShowHouseholdModal(false); setCreating(false); setNewHouseholdName(""); setCreateEventError(""); setCreateEventOpen(true); }}
+                />
               )}
               </>
               )}
@@ -15070,6 +15322,15 @@ function ProvisionsApp({ scrollRootRef }) {
         feeder={feeder} />
       {/* ── THE NEW MEMBER WELCOME (R12) — over the dimmed list, once per person per household. ── */}
       {listWelcomeOpen && <ListWelcome householdName={household?.name || ""} onDone={dismissWelcome} />}
+      {EVENTS_ENABLED && createEventOpen && (
+        <CreateEventSheet
+          homes={placesSplit ? placesSplit.places : []}
+          busy={createEventBusy}
+          error={createEventError}
+          onCancel={() => { if (!createEventBusy) setCreateEventOpen(false); }}
+          onCreate={handleCreateEvent}
+        />
+      )}
 
       {/* Profile Sheet — three ways out, all running the same close: backdrop
           tap (the scrim's onClick), the Close button (SheetClose: VoiceOver's

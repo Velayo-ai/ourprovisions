@@ -11,6 +11,9 @@ import { scheduleHoldRetry } from "../lib/holdRetry";
 // src/lib/rememberedHousehold.js.
 import { pickActiveHousehold, rememberHousehold } from "../lib/rememberedHousehold";
 import { clearCheckStorage } from "../lib/checkQueue";
+// Events slice 1: one row shape for all three get_my_households reads (flag off: today's { id, name, role }).
+import { householdFromRow } from "../lib/events";
+import { EVENTS_ENABLED } from "../lib/featureFlags";
 
 const ActiveHouseholdContext = createContext(null);
 
@@ -116,8 +119,19 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
   // — telemetry-only, in their own try/catch, never on the user's path. A
   // read that returns no row leaves its attribute retired rather than
   // asserting false. `get_my_households` is deliberately untouched.
+  // Events E15 (flag on only): household.kind ('home' | 'event') rides every span with household.id, so Splunk
+  // dashboards split events out. myHouseholdsRef holds the list the lens was picked from.
+  const activeKind = EVENTS_ENABLED
+    ? (myHouseholds.find((h) => h.id === activeHouseholdId)?.kind || undefined)
+    : undefined;
+  const activeKindRef = useRef(activeKind);
+  activeKindRef.current = activeKind;
   useEffect(() => {
-    setHousehold(activeHouseholdId);
+    if (EVENTS_ENABLED) setHousehold(activeHouseholdId, undefined, activeKind);
+  }, [activeHouseholdId, activeKind]);
+
+  useEffect(() => {
+    setHousehold(activeHouseholdId, undefined, activeKindRef.current);
     if (!activeHouseholdId || !clerkId || !getTokenRef.current) return;
 
     let cancelled = false;
@@ -134,7 +148,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
         setHousehold(activeHouseholdId, {
           household: h ? h.excluded_from_learning === true : undefined,
           user: u ? u.excluded_from_learning === true : undefined,
-        });
+        }, activeKindRef.current);
       } catch (e) {
         // Telemetry never reaches the user.
       }
@@ -205,11 +219,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
         }
         householdsHoldRef.current.failures = 0;
 
-        const households = (data || []).map((row) => ({
-          id: row.household_id,
-          name: row.name,
-          role: row.role,
-        }));
+        const households = (data || []).map((row) => householdFromRow(row));
 
         if (cancelled) return;
 
@@ -263,11 +273,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
         console.error("[ActiveHousehold] refreshHouseholds failed:", error);
         return;
       }
-      const households = (data || []).map((row) => ({
-        id: row.household_id,
-        name: row.name,
-        role: row.role,
-      }));
+      const households = (data || []).map((row) => householdFromRow(row));
       myHouseholdsRef.current = households;
       setMyHouseholds(households);
     } catch (err) {
@@ -338,11 +344,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
         const lostName = myHouseholdsRef.current.find(
           (h) => h.id === activeHouseholdIdRef.current
         )?.name;
-        const households = data.map((row) => ({
-          id: row.household_id,
-          name: row.name,
-          role: row.role,
-        }));
+        const households = data.map((row) => householdFromRow(row));
         myHouseholdsRef.current = households;
         setMyHouseholds(households);
         // A null lens is NOT a removal (prod, 2026-09-24). A brand-new user's first

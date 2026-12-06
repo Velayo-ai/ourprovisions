@@ -373,11 +373,15 @@ if (rumToken) {
 // list, and Dan's demos happen inside his REAL households, so the user flag
 // is carried too. Omitted / undefined → the attribute is retired, never
 // asserted false: unknown is not "not excluded".
-export function setHousehold(id, exclusion) {
+//
+// Events E15: `kind` ('home' | 'event') stamps household.kind beside the id. Only an events build passes it;
+// undefined retires the key, so a flag-off build never carries one.
+export function setHousehold(id, exclusion, kind) {
   if (!rumReady) return;
   try {
     SplunkOtelWeb.setGlobalAttributes({
       'household.id': id || undefined,
+      'household.kind': (id && kind) || undefined,
       'household.excluded_from_learning': exclusion ? exclusion.household : undefined,
       'user.excluded_from_learning': exclusion ? exclusion.user : undefined,
     });

@@ -32,6 +32,8 @@
 // meal's preview card, a different species again from invite and ref. The
 // signed-out card reads it at mount; the signed-in arrival consumes it after
 // bootstrap. The span-side /g/[code] mask lives in rum.js.
+import { EVENTS_ENABLED } from "./featureFlags";
+
 export const INVITE_KEY = "pending_invite_code";
 export const REF_KEY = "pending_ref_code";
 export const GIFT_KEY = "pending_gift_code";
@@ -46,7 +48,7 @@ const GIFT_PATH = /^\/g\/([^/]+)\/?$/;
 // getItem / setItem (localStorage in the app, a stub in tests). A storage
 // that throws (private mode, blocked) never stops the URL from being cleaned —
 // replay protection must not depend on storage.
-export function cleanEntryUrl(href, storage, now = Date.now()) {
+export function cleanEntryUrl(href, storage, now = Date.now(), eventsOn = EVENTS_ENABLED) {
   let url;
   try {
     url = new URL(href);
@@ -58,11 +60,14 @@ export function cleanEntryUrl(href, storage, now = Date.now()) {
   const gift = url.pathname.match(GIFT_PATH);
   if (!hadInvite && !hadRef && !gift) return href;
 
-  const hold = (key, value) => {
+  const hold = (key, value, extra) => {
     if (!value) return;
-    try { storage.setItem(key, JSON.stringify({ code: value, heldAt: now })); } catch (e) { /* storage unavailable — the URL is still cleaned */ }
+    try { storage.setItem(key, JSON.stringify({ code: value, heldAt: now, ...extra })); } catch (e) { /* storage unavailable — the URL is still cleaned */ }
   };
-  hold(INVITE_KEY, url.searchParams.get("invite"));
+  // Events E18 (flag on only): an event invite's link carries `until` (its last valid day), and the hold keeps
+  // the code that long, so an invite tapped a month ahead still enrolls. Flag off: today's {code, heldAt}.
+  const until = eventsOn ? heldUntil(url.searchParams.get("until")) : null;
+  hold(INVITE_KEY, url.searchParams.get("invite"), until ? { until } : undefined);
   hold(REF_KEY, url.searchParams.get("ref"));
   if (gift) {
     let code = gift[1];
@@ -72,6 +77,7 @@ export function cleanEntryUrl(href, storage, now = Date.now()) {
 
   url.searchParams.delete("invite");
   url.searchParams.delete("ref");
+  if (eventsOn && hadInvite) url.searchParams.delete("until");
   if (gift) url.pathname = "/";
   return url.toString();
 }
@@ -86,9 +92,25 @@ export function readHeld(key, maxAgeMs, storage, now = Date.now()) {
   let held = null;
   try { held = JSON.parse(raw); } catch (e) { held = null; }
   const ok = held && typeof held.code === "string" && held.code
-    && typeof held.heldAt === "number" && now - held.heldAt <= maxAgeMs;
+    && typeof held.heldAt === "number" && (now - held.heldAt <= maxAgeMs || withinUntil(held, now));
   if (!ok) { clearHeld(key, storage); return null; }
   return held.code;
+}
+
+// E18: a hold written with `until` ('YYYY-MM-DD', the event's last valid day) lasts through the end of that day
+// (UTC, the server's expiry), and never more than UNTIL_MAX_MS past when it was held. Only an events build ever
+// writes `until`, so a flag-off hold never has one.
+export const UNTIL_MAX_MS = 400 * DAY_MS;
+function withinUntil(held, now) {
+  const end = untilEndMs(held.until);
+  return end != null && now < end && end - held.heldAt <= UNTIL_MAX_MS;
+}
+function untilEndMs(until) {
+  const m = typeof until === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(until) : null;
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3] + 1) : null;
+}
+function heldUntil(raw) {
+  return untilEndMs(raw) != null ? raw : null;
 }
 
 export function clearHeld(key, storage) {

@@ -1,0 +1,138 @@
+// Run: CI=true npx react-scripts test --watchAll=false src/lib/events
+// Events slice 1 (SPEC_events rev 5 §7.1): the pure rules, flag off = today's app, and the source gates.
+const fs = require("fs");
+const path = require("path");
+const ev = require("./events");
+const { cleanEntryUrl, readHeld, INVITE_KEY, INVITE_MAX_AGE_MS } = require("./preRum");
+
+const SRC = path.join(__dirname, "..");
+const APP = fs.readFileSync(path.join(SRC, "App.js"), "utf8");
+const CTX = fs.readFileSync(path.join(SRC, "contexts", "ActiveHouseholdContext.js"), "utf8");
+
+const cassy = { id: "e1", name: "Cassy's Bachelorette", kind: "event", startsOn: "2027-06-11", endsOn: "2027-06-13" };
+
+describe("dates", () => {
+  test("formatEventDates: one month, two months, two years, one day, unknown", () => {
+    expect(ev.formatEventDates("2027-06-11", "2027-06-13")).toBe("Jun 11–13");
+    expect(ev.formatEventDates("2027-06-30", "2027-07-02")).toBe("Jun 30 – Jul 2");
+    expect(ev.formatEventDates("2026-12-30", "2027-01-02")).toBe("Dec 30, 2026 – Jan 2, 2027");
+    expect(ev.formatEventDates("2027-11-26", "2027-11-26")).toBe("Nov 26");
+    expect(ev.formatEventDates(null, "2027-06-13")).toBe("");
+  });
+  test("a date column is a calendar day: no time zone moves it", () => {
+    expect(ev.formatDay("2027-06-13")).toBe("Jun 13");
+    expect(ev.addDays("2027-06-30", 2)).toBe("2027-07-02");
+    expect(ev.addDays("2027-12-31", 1)).toBe("2028-01-01");
+  });
+});
+
+describe("ended (E11): ends_on + 2 days of grace", () => {
+  test.each([
+    ["2027-06-13", false], ["2027-06-15", false], ["2027-06-16", true], ["2027-09-01", true], ["2027-06-01", false],
+  ])("today %s → ended %s", (today, want) => {
+    expect(ev.isEventEnded(cassy, today)).toBe(want);
+  });
+  test("a household never ends; the label names the last day", () => {
+    expect(ev.isEventEnded({ id: "h", kind: "home" }, "2099-01-01")).toBe(false);
+    expect(ev.endedLabel(cassy)).toBe("Ended Jun 13");
+  });
+});
+
+describe("the Places split (E14)", () => {
+  const list = [
+    { id: "h1", name: "Madbury", kind: "home" },
+    { id: "e3", name: "Golf Weekend", kind: "event", startsOn: "2026-10-02", endsOn: "2026-10-04" },
+    { id: "e2", name: "Thanksgiving", kind: "event", startsOn: "2027-11-25", endsOn: "2027-11-26" },
+    cassy,
+    { id: "h2", name: "Camp", kind: "home" },
+  ];
+  test("places first in their order; events by date; ended folded apart", () => {
+    const s = ev.splitPlaces(list, "2027-06-01");
+    expect(s.places.map((h) => h.id)).toEqual(["h1", "h2"]);
+    expect(s.events.map((h) => h.id)).toEqual(["e1", "e2"]);
+    expect(s.ended.map((h) => h.id)).toEqual(["e3"]);
+  });
+  test("an event-only newcomer has no places (mockup row 2, 3)", () => {
+    expect(ev.splitPlaces([cassy], "2027-06-01").places).toEqual([]);
+  });
+});
+
+describe("flag off = today's app", () => {
+  const row = { household_id: "h1", name: "Madbury", role: "owner", kind: "event", starts_on: "2027-06-11", ends_on: "2027-06-13", host_household_id: null };
+  test("householdFromRow off: exactly { id, name, role }", () => {
+    expect(ev.householdFromRow(row, false)).toEqual({ id: "h1", name: "Madbury", role: "owner" });
+  });
+  test("householdFromRow on: + kind and dates; a pre-093 row is a home", () => {
+    expect(ev.householdFromRow(row, true)).toEqual({ id: "h1", name: "Madbury", role: "owner", kind: "event", startsOn: "2027-06-11", endsOn: "2027-06-13", hostHouseholdId: null });
+    expect(ev.householdFromRow({ household_id: "h", name: "x", role: "member" }, true).kind).toBe("home");
+  });
+  test("activeEvent is null with the flag off, even on an event", () => {
+    expect(ev.activeEvent([cassy], "e1", false)).toBeNull();
+    expect(ev.activeEvent([cassy], "e1", true)).toBe(cassy);
+  });
+  test("endedGuard off hands back the handler itself", () => {
+    const fn = () => 1;
+    expect(ev.endedGuard(fn, { current: true }, undefined, false)).toBe(fn);
+  });
+  test("endedGuard on: refuses with the fallback while ended, passes through otherwise", async () => {
+    const ref = { current: true };
+    const g = ev.endedGuard(async (x) => x * 2, ref, 0, true);
+    await expect(g(4)).resolves.toBe(0);
+    ref.current = false;
+    await expect(g(4)).resolves.toBe(8);
+  });
+  test("the context maps all three get_my_households reads through householdFromRow", () => {
+    expect(CTX.match(/householdFromRow\(row\)/g)).toHaveLength(3);
+    expect(CTX).not.toMatch(/id: row\.household_id/);
+  });
+  test("App: every events surface sits behind EVENTS_ENABLED or a value that is null with it off", () => {
+    expect(APP).toContain("const placesSplit = EVENTS_ENABLED ? splitPlaces(myHouseholds) : null;");
+    expect(APP).toContain("const openEvent = activeEvent(myHouseholds, activeHouseholdId);");
+    expect(APP).toContain("{EVENTS_ENABLED && createEventOpen && (");
+    expect(APP).toContain("data-op-events={EVENTS_ENABLED ? EVENTS_FLAG_MARKER : undefined}");
+    expect(APP).toContain('data-op-event-ended={eventEnded ? "1" : undefined}');
+    // The marker literal never appears in the source, so a flag-off bundle can't carry it.
+    expect(APP).not.toContain("op-events:on");
+  });
+});
+
+describe("invites (E8, E18)", () => {
+  const url = "https://dev.ourprovisions.velayo.ai?invite=ABC123";
+  test("the share text names the occasion and keeps the code line", () => {
+    expect(ev.eventInviteShareText("Cassy", cassy, url))
+      .toBe("Cassy invited you to plan Cassy's Bachelorette · Jun 11–13. Code ABC123 if the link doesn't open the app.");
+    expect(ev.eventInviteShareText("", cassy, url)).toMatch(/^You're invited to plan Cassy's Bachelorette · Jun 11–13\./);
+    expect(ev.eventInviteShareTitle(cassy)).toBe("Cassy's Bachelorette · Jun 11–13");
+  });
+  test("the link carries until = ends_on + 2", () => {
+    expect(new URL(ev.withInviteUntil(url, cassy)).searchParams.get("until")).toBe("2027-06-15");
+    expect(ev.withInviteUntil(url, null)).toBe(url);
+  });
+  test("the hold keeps an event code through until (flag on), and clears the param", () => {
+    const store = new Map();
+    const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    const heldAt = Date.UTC(2027, 4, 1);   // May 1, six weeks ahead
+    const cleaned = cleanEntryUrl(`${url}&until=2027-06-15`, storage, heldAt, true);
+    expect(cleaned).not.toMatch(/invite=|until=/);
+    expect(readHeld(INVITE_KEY, INVITE_MAX_AGE_MS, storage, Date.UTC(2027, 5, 15, 23))).toBe("ABC123");   // Jun 15, late
+    expect(readHeld(INVITE_KEY, INVITE_MAX_AGE_MS, storage, Date.UTC(2027, 5, 16, 0, 1))).toBeNull();     // Jun 16: gone
+  });
+  test("flag off: the hold is today's {code, heldAt}, 7 days, and until is left alone", () => {
+    const store = new Map();
+    const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    const heldAt = Date.UTC(2027, 4, 1);
+    const cleaned = cleanEntryUrl(`${url}&until=2027-06-15`, storage, heldAt, false);
+    expect(cleaned).toMatch(/until=2027-06-15/);
+    expect(Object.keys(JSON.parse(store.get(INVITE_KEY)))).toEqual(["code", "heldAt"]);
+    expect(readHeld(INVITE_KEY, INVITE_MAX_AGE_MS, storage, heldAt + INVITE_MAX_AGE_MS + 1)).toBeNull();
+  });
+});
+
+describe("Create event checks", () => {
+  test("a name, both days, and an end on or after the start", () => {
+    expect(ev.createEventProblem("", "2027-06-11", "2027-06-13")).toBe("Give it a name.");
+    expect(ev.createEventProblem("x", "", "2027-06-13")).toBe("Pick when it starts and ends.");
+    expect(ev.createEventProblem("x", "2027-06-13", "2027-06-11")).toBe("It ends on or after the day it starts.");
+    expect(ev.createEventProblem("x", "2027-06-11", "2027-06-11")).toBeNull();
+  });
+});
