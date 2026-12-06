@@ -152,8 +152,11 @@ async function testingToken() {
   let guest = null;    // { ctx, page, rest, me }
   try {
     // ── Home's List card on the empty home (after the reset): today's line ──
-    const homeLine = await waitFor(async () => (await deckStatus(A)) || null, 8000);
-    check("Home's List card on a home: \"Everyone in the house can add to it.\"", homeLine === "Everyone in the house can add to it.", homeLine);
+    // (a house with 8+ staples may show the landscape tip in the line's place, as the card intends: either is today's card)
+    const homeCard = await waitFor(() => A.evaluate(() => (document.querySelector(".home-list-card")?.innerText || "").replace(/\s+/g, " ").trim() || null), 8000);
+    const homeLine = await deckStatus(A);
+    check("Home's List card on a home: \"Everyone in the house can add to it.\" (or the landscape tip), never \"aboard\"",
+      !!homeCard && !/aboard/i.test(homeCard) && (homeLine === "Everyone in the house can add to it." || (homeLine === "" && /sideways/i.test(homeCard))), homeCard);
 
     // ── seed the home so the guest's zeros mean something: a global and a custom item on the list, a meal ──
     const g = (await rest("GET", "catalog_items?select=id&is_global=eq.true&deleted_at=is.null&order=name&limit=2"));
