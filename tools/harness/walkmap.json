@@ -469,6 +469,7 @@
     },
     "events-walk": {
       "cmd": "walks/events-walk.js",
+      "tee": true,
       "builds": [
         "events"
       ],

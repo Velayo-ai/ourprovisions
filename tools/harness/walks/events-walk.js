@@ -14,6 +14,12 @@
 //   Clean-up, always (also after a failure): the guest's membership removed (remove_member), both events deleted
 //   (delete_household), the fresh Clerk user deleted where Clerk allows it; read back: the creator's places are its
 //   home alone, the guest has no membership. The seeded home rows go with the next reset (runwalk / tier.js).
+//   Joining (Dan's walk 2026-12-06: an existing member saw an explanation card, then the event): both guests, the fresh
+//   account and an EXISTING user with a home (the worker's pair, harness-a2, where the worker has one; otherwise an
+//   account made for the run that first names its own place), are sampled every 250 ms from opening the invite until
+//   they land: a screenshot (out/ev-join-<path>-NNN.jpg) and what shows (header, cards, banner, Joining…, first-run
+//   surfaces), printed as a timeline. Checked on both: no other place's content and no first-run surface at any signed-in
+//   sample, "You're aboard <event>." (no emoji), and they end in the event with their own places untouched.
 //   OP_RESET=remote OP_HOUSE="Harness B" OP_WALK_HOUSE="Harness B" OP_USER=B OP_PORT=9342 OP_PROFILE=profile-w2 \
 //     OP_BASE_URL=<a flag-on preview> bash runwalk.sh events-walk node walks/events-walk.js
 //   (tier.js --build events runs it on the events build: a local build on :3000 with node -r ./local/use-local.js.)
@@ -24,6 +30,8 @@ const lib = require("../lib");
 const houses = require("../houses");
 const { restFor } = require("../local/rest");
 const { log, sleep, connect, firstPage, applyView, shot } = lib;
+const { spawnSync } = require("child_process");
+const puppeteer = require("puppeteer-core");
 
 const BASE = lib.DEV_URL;   // read after use-local.js (a local build) has set it
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -140,6 +148,73 @@ const setInput = (p, sel, v) => p.evaluate((sel, v) => {
   return true;
 }, sel, v);
 
+// ── Joining, sampled (Dan's walk 2026-12-06) ──
+// What shows, read once: the header's place, the event dates, the join banner, the calm "Joining …" state, Home's
+// cards (section.deck, by their labels), the greeting, the first-run surfaces (the welcome sheet, the landscape tip),
+// the signed-out door, and whether Clerk has a user. Only what is rendered and visible counts.
+const joinSample = (p) => p.evaluate(() => {
+  const vis = (el) => !!el && (el.offsetParent !== null || getComputedStyle(el).position === "fixed") && el.getClientRects().length > 0;
+  const txt = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
+  const hdr = document.querySelector('button[aria-label="Manage place"]');
+  const banner = [...document.querySelectorAll(".op-join-banner, div")].find((d) => vis(d) && /^(🎉 )?You joined |^You're aboard /.test(txt(d)) && d.children.length <= 3);
+  const joining = document.querySelector(".op-joining");
+  const body = txt(document.body);
+  return {
+    signedIn: !!(window.Clerk && window.Clerk.user),
+    door: vis(document.querySelector(".home-welcome-actions")),
+    header: vis(hdr) ? txt(hdr) : "",
+    dates: txt(document.querySelector(".op-event-header-dates")),
+    banner: banner ? txt(banner).replace(/\s*×$/, "") : "",
+    joining: vis(joining) ? txt(joining) : "",
+    decks: [...document.querySelectorAll("section.deck")].filter(vis).map((d) => d.getAttribute("aria-label") || d.className),
+    greeting: vis(document.querySelector(".home-greeting")) ? txt(document.querySelector(".home-greeting")) : "",
+    welcomeSheet: /What should we call your first place\?/.test(body),
+    tip: vis(document.querySelector(".home-list-tip")),
+    head: body.slice(0, 90),
+  };
+});
+// Samples every 250 ms (each with a screenshot) until the page has sat in the event for 1.5 s, or maxMs.
+async function sampleJoin(p, label, eventName, maxMs = 45000) {
+  const out = [], t0 = Date.now();
+  let settled = 0;
+  for (let n = 0; Date.now() - t0 < maxMs; n++) {
+    const tick = Date.now();
+    const s = await joinSample(p).catch((e) => ({ err: e.message.split("\n")[0] }));
+    s.t = Math.round((tick - t0) / 100) / 10;
+    await p.screenshot({ path: path.join(lib.OUT, `ev-join-${label}-${String(n).padStart(3, "0")}.jpg`), type: "jpeg", quality: 40 }).catch(() => {});
+    s.landed = !!s.header && has(s.header, eventName) && !s.joining;
+    out.push(s);
+    settled = s.landed ? settled + 1 : 0;
+    if (settled >= 6) break;
+    const wait = 250 - (Date.now() - tick);
+    if (wait > 0) await sleep(wait);
+  }
+  return out;
+}
+// One line per stretch of identical samples: "0.0–1.2 s  header … · cards … · banner …".
+function joinTimeline(samples) {
+  const key = (s) => s.err ? `error ${s.err}` : [
+    !s.signedIn ? "signed out" : null, s.door ? "the sign-in door" : null,
+    s.joining ? `"${s.joining}"` : null, s.header ? `header "${s.header}"${s.dates ? ` (${s.dates})` : ""}` : null,
+    s.greeting ? `greeting` : null, s.decks.length ? `cards [${s.decks.join(", ")}]` : null,
+    s.banner ? `banner "${s.banner}"` : null, s.welcomeSheet ? "WELCOME SHEET" : null, s.tip ? "landscape tip" : null,
+  ].filter(Boolean).join(" · ") || `blank / splash ("${s.head.slice(0, 40)}")`;
+  const lines = [];
+  for (const s of samples) {
+    const k = key(s), last = lines[lines.length - 1];
+    if (last && last.k === k) { last.to = s.t; last.n++; } else lines.push({ k, from: s.t, to: s.t, n: 1 });
+  }
+  return lines.map((l) => `${l.from.toFixed(1)}–${l.to.toFixed(1)} s (${l.n})  ${l.k}`);
+}
+// The rule, per sample: once signed in (and past the sign-in door), nothing but the calm state, a blank / splash, or
+// the event itself. Another place's header, Home's cards or greeting before landing, a first-run surface: a breach.
+function joinBreaches(samples, eventName) {
+  return samples.filter((s) => !s.err && s.signedIn && !s.door).filter((s) =>
+    s.welcomeSheet || (!s.landed && (s.decks.length || s.greeting || s.tip || (s.header && !has(s.header, eventName)))) || (s.header && !has(s.header, eventName)))
+    .map((s) => `${s.t}s ${s.header || "-"} [${s.decks.join(",")}]${s.welcomeSheet ? " WELCOME" : ""}${s.tip ? " TIP" : ""}${s.greeting ? " greeting" : ""}`);
+}
+const ABOARD_BANNER = (name) => `You're aboard ${name}.`;
+
 // Clerk testing token (the @clerk/testing method): the dev instance's bot protection (a CAPTCHA) never resolves headless,
 // so the guest's Frontend API calls carry __clerk_testing_token, minted per run from the DEV secret key
 // (CLERK_DEV_SECRET_KEY in .env.test.local; never printed; anything but sk_test_ is refused).
@@ -157,6 +232,79 @@ async function testingToken() {
   const j = await r.json();
   if (!j.token) throw new Error("Clerk testing token: no token in the answer");
   return j.token;
+}
+
+// The existing user: the worker's pair (harness-a2, in its own harness Chrome) when the worker has one — a pool user
+// already in a place — else an account made for the run that first gets and names its own place ("Evie's Place").
+async function existingUser(browser, h) {
+  if (process.env.OP_PAIR_PORT && process.env.OP_PAIR_USER) {
+    const dir = path.join(__dirname, "..");
+    const env = { ...process.env, OP_PORT: process.env.OP_PAIR_PORT, OP_PROFILE: process.env.OP_PAIR_PROFILE };
+    spawnSync("node", ["chrome.js", "start"], { cwd: dir, env, timeout: 60000 });
+    let pb = await puppeteer.connect({ browserURL: `http://127.0.0.1:${process.env.OP_PAIR_PORT}`, defaultViewport: lib.VIEWPORT });
+    let pg = await firstPage(pb);
+    await applyView(pg);
+    await pg.goto(`${BASE}#/home`, { waitUntil: "networkidle2" });
+    const signedIn = await waitFor(() => pg.evaluate(() => !!(window.Clerk && window.Clerk.loaded && window.Clerk.user)), 15000);
+    if (!signedIn) {
+      pb.disconnect();
+      spawnSync("node", ["signin.js"], { cwd: dir, env: { ...env, OP_USER: process.env.OP_PAIR_USER, OP_HOUSE: h.name, OP_BASE_URL: BASE }, timeout: 180000 });
+      pb = await puppeteer.connect({ browserURL: `http://127.0.0.1:${process.env.OP_PAIR_PORT}`, defaultViewport: lib.VIEWPORT });
+      pg = await firstPage(pb);
+      await applyView(pg);
+      await pg.goto(`${BASE}#/home`, { waitUntil: "networkidle2" });
+    }
+    await waitFor(async () => (await headerLabel(pg)) || null, 30000);
+    const r = restFor(pg);
+    const clerk = await pg.evaluate(() => window.Clerk.user.id);
+    const me = (await r.rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerk)}`))[0].id;
+    return { kind: "pair", label: `the pair ${process.env.OP_PAIR_USER}`, page: pg, rest: r.rest, rpc: r.rpc, me,
+      close: async () => { await pg.goto("about:blank").catch(() => {}); pb.disconnect(); spawnSync("node", ["chrome.js", "stop"], { cwd: dir, env, timeout: 60000 }); } };
+  }
+  // no pair: an account for the run, with its own named place first
+  const ctx = await browser.createBrowserContext();
+  const pg = await ctx.newPage();
+  await applyView(pg);
+  const fapi = fapiHost(), ttok = await testingToken();
+  await pg.setRequestInterception(true);
+  pg.on("request", (req) => {
+    if (req.isInterceptResolutionHandled()) return;
+    let u; try { u = new URL(req.url()); } catch (e) { req.continue(); return; }
+    if (u.host === fapi) { u.searchParams.set("__clerk_testing_token", ttok); req.continue({ url: u.toString() }); } else req.continue();
+  });
+  await pg.goto(`${BASE}#/home`, { waitUntil: "networkidle2" });
+  await pg.waitForFunction(() => window.Clerk && window.Clerk.loaded, { timeout: 30000 });
+  const domain = lib.env(`OP_USER_${process.env.OP_USER.toUpperCase()}_EMAIL`).split("@")[1];
+  const email = `opev-${Date.now().toString(36)}x+clerk_test@${domain}`;
+  const password = `${crypto.randomBytes(12).toString("base64url")}Aa1!`;
+  const ok = await pg.evaluate(async (email, password) => {
+    try {
+      if (!document.getElementById("clerk-captcha")) { const d = document.createElement("div"); d.id = "clerk-captcha"; document.body.appendChild(d); }
+      window.Clerk.client.captchaBypass = true;
+      let su = await window.Clerk.client.signUp.create({ emailAddress: email, password });
+      if (su.status === "missing_requirements" && (su.missingFields || []).includes("first_name")) su = await su.update({ firstName: "Evie" });
+      await su.prepareEmailAddressVerification({ strategy: "email_code" });
+      su = await su.attemptEmailAddressVerification({ code: "424242" });
+      if (su.status !== "complete") return false;
+      await window.Clerk.setActive({ session: su.createdSessionId });
+      return true;
+    } catch (e) { return false; }
+  }, email, password);
+  if (!ok) throw new Error("the existing user's sign-up failed");
+  const r = restFor(pg);
+  const clerk = await waitFor(() => pg.evaluate(() => window.Clerk.user && window.Clerk.user.id), 20000);
+  const me = await waitFor(async () => (await r.rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerk)}`))[0]?.id, 20000, 500);
+  const own = await waitFor(async () => (await r.rest("GET", `household_members?select=household_id&user_id=eq.${me}&deleted_at=is.null`))[0]?.household_id, 20000, 500);
+  await r.rest("PATCH", `households?id=eq.${own}`, { name: "Evie's Place" });
+  await pg.evaluate(() => sessionStorage.clear());
+  await pg.goto(`${BASE}?r=${Date.now()}#/home`, { waitUntil: "networkidle2" });
+  await waitFor(async () => has(await headerLabel(pg), "Evie's Place") || null, 30000, 500);
+  return { kind: "made", label: "an account made for the run, with its own place (Evie's Place)", page: pg, rest: r.rest, rpc: r.rpc, me, own, ctx,
+    close: async () => {
+      await r.rpc("delete_household", { p_household_id: own }).catch(() => {});
+      await pg.evaluate(async () => { try { await window.Clerk.user.delete(); } catch (e) { /* kept */ } }).catch(() => {});
+      await ctx.close().catch(() => {});
+    } };
 }
 
 (async () => {
@@ -200,6 +348,7 @@ async function testingToken() {
 
   const events = [];   // ids to delete, whatever happens
   let guest = null;    // { ctx, page, rest, me }
+  let existing = null; // the existing user (existingUser)
   try {
     // ── Home's List card on the empty home (after the reset): today's line ──
     // (a house with 8+ staples may show the landscape tip in the line's place, as the card intends: either is today's card)
@@ -332,6 +481,7 @@ async function testingToken() {
     const email = `opev-${Date.now().toString(36)}+clerk_test@${domain}`;
     const password = `${crypto.randomBytes(12).toString("base64url")}Aa1!`;
     // bounded: a CAPTCHA that never resolves (headless) is a FAIL in 60 s, not a protocol timeout
+    const freshSampling = sampleJoin(G, "fresh", name1, 75000);
     const signed = await Promise.race([new Promise((r) => setTimeout(() => r({ ok: false, err: "sign-up did not finish in 60 s (Clerk's bot check?)" }), 60000)), G.evaluate(async (email, password) => {
       try {
         // Clerk's bot protection mounts its CAPTCHA in #clerk-captcha (a custom sign-up flow must provide it)
@@ -349,6 +499,14 @@ async function testingToken() {
       } catch (e) { return { ok: false, err: (e.errors && e.errors[0] && (e.errors[0].code + ": " + e.errors[0].message)) || e.message }; }
     }, email, password)]);
     check("guest: a fresh account signs up (Clerk, dev test code)", signed.ok, JSON.stringify({ ...signed, fapiCallsWithToken: tokened }));
+    const freshSamples = await freshSampling;
+    const freshLines = joinTimeline(freshSamples);
+    log(`joining, fresh account (${freshSamples.length} samples, every 250 ms):`);
+    for (const l of freshLines) log(`  ${l}`);
+    const freshBad = joinBreaches(freshSamples, name1);
+    check("joining (fresh): no other place's content and no first-run surface at any signed-in sample", freshBad.length === 0, freshBad.slice(0, 6).join(" | "));
+    const freshBanner = freshSamples.map((x) => x.banner).filter(Boolean);
+    check(`joining (fresh): the banner reads "${ABOARD_BANNER(name1)}" (no emoji)`, freshBanner.length > 0 && freshBanner.every((b) => b === ABOARD_BANNER(name1)), JSON.stringify([...new Set(freshBanner)]));
     const gIn = await waitFor(async () => has(await headerLabel(G), name1) || null, 30000, 500);
     check("guest: lands straight in the event (the header names it)", !!gIn, `${await headerLabel(G)} · ${(await text(G)).slice(0, 160)}`);
     await shot(G, "ev-guest-landed");
@@ -377,6 +535,38 @@ async function testingToken() {
     const gList = await gr.rpc("get_list_items_for_household", { p_household_id: h.id }).then((r) => r.length).catch((e) => `refused (${e.message.split(" ").slice(2, 4).join(" ")})`);
     check("guest: zero rows of the creator's home (list, catalog, meals, staples, contributors, the household)", Object.values(asG).every((n) => n === 0) && Object.values(asA).every((n) => n > 0) && gList !== undefined && (gList === 0 || /refused/.test(String(gList))),
       JSON.stringify({ creator: asA, guest: asG, rpc: gList }));
+
+    // ── an EXISTING user with a home redeems an event invite (a fresh code: an invite is single-use) ──
+    await home(A);
+    await openPlaces(A);
+    const nShared = await A.evaluate(() => (window.__opShared || []).length);
+    await clickButton(A, /^Invite aboard/);
+    const shared2 = await waitFor(() => A.evaluate((n) => (window.__opShared || [])[n] || null, nShared), 10000);
+    let code2 = null, until2 = null;
+    try { const u = new URL(shared2.url); code2 = u.searchParams.get("invite"); until2 = u.searchParams.get("until"); } catch (e) { /* none */ }
+    if (!code2) throw new Error("no second invite code");
+    const ex = await existingUser(browser, h);
+    existing = ex;
+    const exBefore = (await ex.rest("GET", `household_members?select=household_id,households(name,kind)&user_id=eq.${ex.me}&deleted_at=is.null`))
+      .map((m) => ({ id: m.household_id, name: m.households && m.households.name })).sort((a, b) => a.id.localeCompare(b.id));
+    log(`existing user: ${ex.label} — in ${exBefore.length} place(s) before (${exBefore.map((x) => x.name).join(", ")})`);
+    const exGo = ex.page.goto(`${BASE}?invite=${encodeURIComponent(code2)}&until=${until2 || ""}`, { waitUntil: "domcontentloaded" }).catch((e) => e);
+    const exSamples = await sampleJoin(ex.page, "existing", name1, 45000);
+    await exGo;
+    const exLines = joinTimeline(exSamples);
+    log(`joining, existing user (${exSamples.length} samples, every 250 ms):`);
+    for (const l of exLines) log(`  ${l}`);
+    const exBad = joinBreaches(exSamples, name1);
+    check("joining (existing user): no other place's content and no first-run surface at any sample", exBad.length === 0, exBad.slice(0, 6).join(" | "));
+    const exBanner = exSamples.map((x) => x.banner).filter(Boolean);
+    check(`joining (existing user): the banner reads "${ABOARD_BANNER(name1)}" (no emoji)`, exBanner.length > 0 && exBanner.every((b) => b === ABOARD_BANNER(name1)), JSON.stringify([...new Set(exBanner)]));
+    const exAfter = (await ex.rest("GET", `household_members?select=household_id,households(name,kind)&user_id=eq.${ex.me}&deleted_at=is.null`))
+      .map((m) => ({ id: m.household_id, name: m.households && m.households.name })).sort((a, b) => a.id.localeCompare(b.id));
+    const kept = exBefore.every((b) => exAfter.some((a) => a.id === b.id && a.name === b.name));
+    const added = exAfter.filter((a) => !exBefore.some((b) => b.id === a.id));
+    const exLast = exSamples[exSamples.length - 1] || {};
+    check("joining (existing user): ends in the event; their own places untouched, the event the one place added",
+      !!exLast.landed && kept && added.length === 1 && added[0].id === createdId, JSON.stringify({ last: exLast.header, before: exBefore.map((x) => x.name), after: exAfter.map((x) => x.name) }));
 
     // ── an ended event: read-only (E11) ──
     await rpc("adjust_list_item_quantity", { p_household_id: createdId, p_catalog_item_id: g[1].id, p_delta: 1 });
@@ -432,6 +622,11 @@ async function testingToken() {
     // ── clean-up: the guest's membership, both events, the fresh Clerk user; read back ──
     try {
       if (guest && guest.me && events[0]) await rpc("remove_member", { p_household_id: events[0], p_user_id: guest.me });
+      let exLeft = null;
+      if (existing && events[0]) {
+        await rpc("remove_member", { p_household_id: events[0], p_user_id: existing.me }).catch((e) => log(`NOTE  remove_member (existing): ${e.message.split("\n")[0]}`));
+        exLeft = (await rest("GET", `household_members?select=household_id&user_id=eq.${existing.me}&household_id=eq.${events[0]}&deleted_at=is.null`)).length;
+      }
       for (const id of events) await rpc("delete_household", { p_household_id: id }).catch((e) => log(`NOTE  delete_household: ${e.message.split("\n")[0]}`));
       let clerkGone = "no guest";
       if (guest) {
@@ -441,7 +636,9 @@ async function testingToken() {
       const gMembers = guest && guest.me ? (await rest("GET", `household_members?select=household_id&user_id=eq.${guest.me}&deleted_at=is.null`)).length : 0;
       check("clean-up: the events deleted, the guest's membership removed; the creator's places are its home alone",
         placesA.length === 1 && placesA[0].household_id === h.id && gMembers === 0, JSON.stringify({ places: placesA.map((x) => x.name), guestMemberships: gMembers }));
+      if (existing) check("clean-up: the existing user is out of the event", exLeft === 0, JSON.stringify({ exLeft }));
       log(`clean-up: ${events.length} event(s) deleted · the fresh Clerk user ${clerkGone}`);
+      if (existing) await existing.close().catch(() => {});
       if (guest) await guest.ctx.close().catch(() => {});
     } catch (e) {
       check("clean-up", false, e.message.split("\n")[0]);
