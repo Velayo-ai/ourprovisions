@@ -43,12 +43,22 @@
 -- PROD: NOT APPLIED; not before Dan's go on Events (slice 1 walked on dev).
 -- ROLLBACK: 093_rollback.sql.
 --
--- NOT APPLIED (Dan, 2026-12-05: not before the full set runs from the desktop). CHECKED ON DEV 2026-12-06 through the
+-- (Before the apply) NOT APPLIED (Dan, 2026-12-05: not before the full set runs from the desktop). CHECKED ON DEV 2026-12-06 through the
 --   CLI (which_db 7642734024280108049), rolled back: the parse copy's closing SELECT reads today's state (households_insert
 --   present, get_my_households e5262f77… with three columns, no event columns, fixture_rows 0), and a canary wanting
 --   10 fixture checks failed "093 fixture: 9 checks passed, want 10". Two catches on the way: plpgsql's IF reads its
 --   condition to the first THEN (a CASE inside it broke VERIFY), and Supabase's default privileges grant service_role
 --   EXECUTE on new functions (now revoked; VERIFY demands the exact set).
+--
+-- APPLIED ON DEV 2026-12-06 14:06 UTC (Claude Code, Dan's go; the Homebrew CLI linked to zxwtxjjmssykhqrghouf,
+--   which_db 7642734024280108049). Before it: a parse check again (rolled back; the closing SELECT read the old state).
+--   Closing SELECT: get_my_households b522dd39b9246d092c8172245d485d0d (7 columns) · can_host_event f9f5f433… ·
+--   create_event b4eb4dcd… · update_event_dates 1a364688… (each authenticated=EXECUTE; get_my_households + service_role,
+--   as before) · households_lock_event_columns e1e4b656… (invoker) and household_invites_event_expiry 755e48c4…
+--   (definer) to nobody · both triggers · the three checks · households: authenticated DELETE,SELECT,UPDATE (no INSERT),
+--   policies households_select + households_update (households_insert gone) · non_home_rows 0 · fixture_rows 0.
+--   Ledger 20261206140634 093_events_slice1. After it: the flag-off full set on a local build of 192b6b9, 25/25, and
+--   tools/harness/walks/events-walk.js on the events build. NOT ON PROD.
 
 begin;
 
