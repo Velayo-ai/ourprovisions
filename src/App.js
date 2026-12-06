@@ -8246,6 +8246,10 @@ function ProvisionsApp({ scrollRootRef }) {
   const [edWordmark, setEdWordmark] = useState("large");
   const [edSaving, setEdSaving] = useState(false);
   const [edDeleteConfirm, setEdDeleteConfirm] = useState(false);
+  // Events slice 1: Edit event drafts the dates too (saved through update_event_dates; open invites follow the end).
+  const [edStartsOn, setEdStartsOn] = useState("");
+  const [edEndsOn, setEdEndsOn] = useState("");
+  const [edDatesErr, setEdDatesErr] = useState("");
   const edFileInputRef = useRef(null);
   const edDragRef = useRef(null); // { startX, startY, baseX, baseY }
   const [creating, setCreating] = useState(false);
@@ -10254,6 +10258,8 @@ function ProvisionsApp({ scrollRootRef }) {
     setEdZoom(household?.photo_zoom ?? 100);
     setEdWordmark(household?.banner_wordmark || "large");
     setEdDeleteConfirm(false);
+    // Events (openEvent is null with the flag off and on a home): seed the dates
+    setEdStartsOn(openEvent?.startsOn || ""); setEdEndsOn(openEvent?.endsOn || ""); setEdDatesErr("");
     setShowEditHousehold(true);
   };
 
@@ -10318,8 +10324,21 @@ function ProvisionsApp({ scrollRootRef }) {
   const saveEditHousehold = async () => {
     if (edSaving) return;
     if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast("Place needs a name"); return; }
+    // Edit event: both days, the end on or after the start (update_event_dates repeats the check)
+    const datesProblem = openEvent ? createEventProblem(edName, edStartsOn, edEndsOn) : null;
+    if (datesProblem) { setEdDatesErr(datesProblem); return; }
     setEdSaving(true);
     try {
+      // Edit event: the dates first, through update_event_dates (the column lock refuses a direct PATCH); the server
+      // moves any open invite's expiry to the new end.
+      if (openEvent && (edStartsOn !== openEvent.startsOn || edEndsOn !== openEvent.endsOn)) {
+        const { error: datesErr } = await supabase.rpc("update_event_dates", { p_household_id: household.id, p_starts_on: edStartsOn, p_ends_on: edEndsOn });
+        if (datesErr) {
+          console.error("update_event_dates failed:", datesErr.message);
+          showToast("Couldn't save the dates. Try again.", null, PROBLEM);
+          setEdSaving(false); return;
+        }
+      }
       const patch = { name: edName, banner_wordmark: edWordmark };
       let removedPath = null;
       if (edFile) {
@@ -13555,7 +13574,7 @@ function ProvisionsApp({ scrollRootRef }) {
             {/* Header: Cancel · title · Save */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 18px 10px" }}>
               <button onClick={closeEditHousehold} style={{ background: "none", border: "none", color: "#8A5F3A", fontFamily: "'Lato', sans-serif", fontSize: "0.9rem", fontWeight: 700, cursor: "pointer" }}>Cancel</button>
-              <div style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.05rem", color: "#2C1A0E" }}>Edit place</div>
+              <div style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.05rem", color: "#2C1A0E" }}>{openEvent ? "Edit event" : "Edit place"}</div>
               <button
                 onClick={saveEditHousehold}
                 disabled={edSaving}
@@ -13666,7 +13685,7 @@ function ProvisionsApp({ scrollRootRef }) {
               )}
 
               {/* Household name */}
-              <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A", margin: "18px 0 8px" }}>Place name</div>
+              <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A", margin: "18px 0 8px" }}>{openEvent ? "Event name" : "Place name"}</div>
               <input
                 value={edName}
                 onChange={(e) => { setEdName(e.target.value); setEdNameErr(false); }}
@@ -13675,8 +13694,25 @@ function ProvisionsApp({ scrollRootRef }) {
               />
 
               {edNameErr && <div className="field-error" role="alert">Place needs a name.</div>}
+              {/* Edit event: Starts / Ends, the same pickers as Create event (setting Starts pulls Ends along) */}
+              {openEvent && (
+                <div className="op-edit-event-dates" style={{ display: "flex", gap: "10px", marginTop: "14px" }}>
+                  {[["Starts", edStartsOn, (v) => { setEdStartsOn(v); if (!edEndsOn || v > edEndsOn) setEdEndsOn(v); }, undefined],
+                    ["Ends", edEndsOn, (v) => setEdEndsOn(v), edStartsOn || undefined]].map(([label, value, set, min]) => (
+                    <label key={label} style={{ flex: 1, display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 }}>
+                      <span style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A" }}>{label}</span>
+                      <input
+                        type="date" value={value} min={min}
+                        onChange={(e) => { set(e.target.value); setEdDatesErr(""); }}
+                        style={{ width: "100%", background: "#FBF7F0", border: "1px solid rgba(44,26,14,0.10)", borderRadius: "12px", padding: "12px", fontFamily: "'Lato', sans-serif", fontSize: "16px", color: "#2C1A0E", boxSizing: "border-box", minWidth: 0 }}
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+              {openEvent && edDatesErr && <div className="field-error" role="alert">{edDatesErr}</div>}
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.72rem", color: "#9a8a78", lineHeight: 1.5, margin: "12px 2px 0" }}>
-                Anyone in the place can change the photo, the name, and the wordmark.
+                {openEvent ? "Anyone aboard can change the photo, the name, the dates and the wordmark." : "Anyone in the place can change the photo, the name, and the wordmark."}
               </div>
 
               {/* Creator-only Delete danger zone (spec D3/D4) */}
@@ -13692,7 +13728,7 @@ function ProvisionsApp({ scrollRootRef }) {
                       }}
                     >
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c0392b" strokeWidth="1.8" strokeLinecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
-                      Delete place
+                      {openEvent ? "Delete event" : "Delete place"}
                     </button>
                   ) : (
                     <div style={{ display: "flex", gap: "8px" }}>
@@ -13703,11 +13739,11 @@ function ProvisionsApp({ scrollRootRef }) {
                       <button
                         onClick={handleDeleteHousehold}
                         style={{ flex: 2, background: "#c0392b", border: "none", borderRadius: "12px", padding: "13px", fontFamily: "'Lato', sans-serif", fontSize: "0.82rem", fontWeight: 700, color: "#fff", cursor: "pointer" }}
-                      >Yes, delete place</button>
+                      >{openEvent ? "Yes, delete event" : "Yes, delete place"}</button>
                     </div>
                   )}
                   <div style={{ fontSize: "0.7rem", color: "#9a8a78", textAlign: "center", marginTop: "8px", lineHeight: 1.4 }}>
-                    Deletes {household?.name || "this place"} for everyone aboard. This can't be undone.
+                    Deletes {household?.name || (openEvent ? "this event" : "this place")} for everyone aboard. This can't be undone.
                   </div>
                 </div>
               )}

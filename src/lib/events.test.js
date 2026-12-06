@@ -120,6 +120,23 @@ describe("Home's List card (empty) names who can add", () => {
   });
 });
 
+describe("Edit event (the Edit place sheet on an event; flag off and homes unchanged)", () => {
+  test("title, field label, footnote and delete read for an event, and keep today's words otherwise", () => {
+    expect(APP).toContain('{openEvent ? "Edit event" : "Edit place"}');
+    expect(APP).toContain('{openEvent ? "Event name" : "Place name"}');
+    expect(APP).toContain('{openEvent ? "Anyone aboard can change the photo, the name, the dates and the wordmark." : "Anyone in the place can change the photo, the name, and the wordmark."}');
+    expect(APP).toContain('{openEvent ? "Delete event" : "Delete place"}');
+    expect(APP).toContain("Deletes {household?.name || (openEvent ? \"this event\" : \"this place\")} for everyone aboard. This can't be undone.");
+  });
+  test("Starts / Ends only on an event; seeded from it; Save checks them and calls update_event_dates only when they changed", () => {
+    expect(APP).toContain('{openEvent && (\n                <div className="op-edit-event-dates"');
+    expect(APP).toContain('setEdStartsOn(openEvent?.startsOn || ""); setEdEndsOn(openEvent?.endsOn || ""); setEdDatesErr("");');
+    expect(APP).toContain("const datesProblem = openEvent ? createEventProblem(edName, edStartsOn, edEndsOn) : null;");
+    expect(APP).toContain("if (openEvent && (edStartsOn !== openEvent.startsOn || edEndsOn !== openEvent.endsOn)) {");
+    expect(APP).toContain('supabase.rpc("update_event_dates", { p_household_id: household.id, p_starts_on: edStartsOn, p_ends_on: edEndsOn })');
+  });
+});
+
 describe("invites (E8, E18)", () => {
   const url = "https://dev.ourprovisions.velayo.ai?invite=ABC123";
   test("the share text names the occasion and keeps the code line", () => {
