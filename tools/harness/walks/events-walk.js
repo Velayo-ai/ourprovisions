@@ -568,6 +568,44 @@ async function existingUser(browser, h) {
     check("joining (existing user): ends in the event; their own places untouched, the event the one place added",
       !!exLast.landed && kept && added.length === 1 && added[0].id === createdId, JSON.stringify({ last: exLast.header, before: exBefore.map((x) => x.name), after: exAfter.map((x) => x.name) }));
 
+    // ── switching home ↔ event: the header's name, dates and "aboard" are ONE place's at every sample ──
+    // (Dan 2026-12-06: a switch showed "EVIE'S PLACE Jan 5–8 · 1 aboard" — the old name with the event's dates.)
+    {
+      const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const evCount = (await rest("GET", `household_members?select=user_id&household_id=eq.${createdId}&deleted_at=is.null`)).length;
+      const hdr = [];
+      const sampleHeader = async (ms) => {
+        const t0 = Date.now();
+        while (Date.now() - t0 < ms) {
+          const v = await A.evaluate(() => {
+            const b = document.querySelector('button[aria-label="Manage place"]');
+            const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
+            return { label: t(b), dates: t(document.querySelector(".op-event-header-dates")) };
+          });
+          hdr.push(v);
+          await sleep(80);
+        }
+      };
+      const evDates = fmtDates(s1, e1);
+      const kindOf = (v) => {
+        const name = v.dates ? v.label.slice(0, v.label.length - v.dates.length).trim() : v.label;
+        if (!v.label) return "none";
+        if (has(name, h.name) && !has(name, name1) && !v.dates) return "home";
+        if (has(name, name1) && !has(name, h.name) && v.dates.startsWith(evDates) && (!/aboard/.test(v.dates) || v.dates.endsWith(`· ${evCount} aboard`))) return "event";
+        return "MIXED";
+      };
+      for (let i = 0; i < 2; i++) {
+        await openPlaces(A); await clickButton(A, new RegExp(`^${esc(h.name)}`, "i")); await sampleHeader(2500);
+        await openPlaces(A); await clickButton(A, new RegExp(`^${esc(name1)}`), ".op-events-places"); await sampleHeader(2500);
+      }
+      const kinds = hdr.map(kindOf);
+      const mixed = hdr.filter((v, i) => kinds[i] === "MIXED").map((v) => `${v.label}${v.dates ? ` [${v.dates}]` : ""}`);
+      const seq = kinds.filter((k, i) => k !== kinds[i - 1]);
+      log(`header while switching (${hdr.length} samples, ~80 ms): ${seq.join(" → ")}`);
+      check(`switching home ↔ event (2 round trips): the header's name, dates and "aboard" are one place's at every sample (event: ${evCount} aboard)`,
+        mixed.length === 0 && seq.filter((k) => k === "home").length >= 2 && seq.filter((k) => k === "event").length >= 2, mixed.length ? [...new Set(mixed)].slice(0, 4).join(" | ") : seq.join(" → "));
+    }
+
     // ── an ended event: read-only (E11) ──
     await rpc("adjust_list_item_quantity", { p_household_id: createdId, p_catalog_item_id: g[1].id, p_delta: 1 });
     await openPlaces(A);
