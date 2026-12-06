@@ -1,43 +1,47 @@
-Reported: 2026-12-06 12:54 ET · dev 3c7d5e6 · main 5bbb4da · re: Edit event + Home's List card "aboard" copy (Dan, direct)
+Reported: 2026-12-06 13:46 ET · dev 4124a48 · main 5bbb4da · re: Events slice 1 fixes from Dan's iPhone walk · prompt 7e4e0a1
 
-# Edit event and the "aboard" List card are on dev (3c7d5e6)
+# Slice 1 fixes: Starts / Ends side by side on dev (4124a48)
 
-## What changed (flag on, events only. Homes and flag off are unchanged)
-- **Home's List card** (a60d397): inside an event, the empty-list line reads "Everyone aboard can add to it." On a home it still reads "Everyone in the house can add to it.", or shows the landscape tip once a home has 8+ staples.
-- **Edit event** (c546730): tapping Edit on an event opens a different sheet.
-  - Title "Edit event". The photo and wordmark controls are unchanged.
-  - The name field is labelled "Event name".
-  - Starts / Ends date fields sit under the name and use the same pickers as Create event. Moving Starts pulls Ends along, and Ends can't be set before Starts.
-  - Save runs Create event's validation, then calls `update_event_dates`, but only when the dates changed. The server moves an open invite's expiry along with the new end. If the call fails, the toast says "Couldn't save the dates. Try again."
-  - Footnote: "Anyone aboard can change the photo, the name, the dates and the wordmark."
-  - The delete button reads "Delete event", then "Yes, delete event". Its text: "Deletes <name> for everyone aboard. This can't be undone."
-  - Left as it was: the name-error line still reads "Place needs a name". Changing it would also change a pinned test, and it was outside this request.
+Dan's scope: items 3 and 4 were already on dev (c546730 Edit event, a60d397 the "aboard" List card; relay 0ff6785), so this round did item 1, checked item 2 on Create, and added the walk checks (item 5).
 
-## events-walk: now 37 checks (777b047, fe85759, 3c7d5e6)
-- The List card line on the home, and "aboard" inside the event.
-- The Edit event sheet:
-  - Its words: title, label, photo control, footnote, and the delete text with the event's name.
-  - The seeded dates.
-  - Setting Ends to +33 days and saving. The households row reads back the new ends_on, and the header shows the new dates.
-  - The invite's expires_at moves to +36 days at 00:00Z.
-- A home's Edit sheet is unchanged: "Edit place", "Place name", no dates, the place footnote.
+## 1. Date fields side by side (212c01d, on Create event and Edit event)
+- A shared `EVENT_DATES_CSS`, rendered as a `<style>` inside each sheet only (a flag-off DOM never carries it):
+  - `.op-date-pair`: a grid of `minmax(0, 1fr) minmax(0, 1fr)`, column-gap 12px. The cells are labels with `min-width: 0`.
+  - Each date input: `display: block; width: 100%; max-width: 100%; min-width: 0; appearance: none` (plus `-webkit-`), `text-align: left`, and a min-height, so an empty iOS date input keeps its height.
+  - `::-webkit-date-and-time-value { text-align: left; margin: 0 }`, which iOS needs to left-align the value.
+- Edit event's pair is the same class. The two sheets keep their own field looks.
+
+**Before / after, Create sheet, measured in Chrome (local builds 3c7d5e6 and 4124a48).** All values in px. Content box = the sheet's inside edges. S = Starts, E = Ends.
+
+| viewport · text size | content box | before (flex) | after (grid) |
+|---|---|---|---|
+| 390 · default / XXL | 44–346 | S 44–190, E 200–346, gap 10 | S 44–189, E 201–346, gap 12 |
+| 320 · default / XXL | 44–276 | S 44–155, E 165–276, gap 10 | S 44–154, E 166–276, gap 12 |
+
+- Computed style, before: `display: flex` row, `appearance: auto`, `text-align: start`. After: grid, `appearance: none`, `text-align: left`.
+- **Chrome can't show the bug.** It honours `min-width: 0` on date inputs, so even the old build fits there. iOS Safari's date input keeps an intrinsic min-width until `appearance: none`, which is what pushed Ends past the edge on Dan's iPhone. The fix targets that. **Only Dan's iPhone can confirm it.**
+
+## 2. Date behaviour on Create (E21): already correct, no change
+- Setting Starts sets Ends when Ends is empty or earlier. Ends has `min={startsOn}`. The same rule holds on Edit event.
+- Now pinned in Jest and checked in the walk.
+
+## 5. events-walk: 40 checks (4124a48)
+- New:
+  - Create: no sideways overflow. Both inputs sit inside the content box, side by side, with a gap of 8px or more, equal widths, left-aligned. Checked at today's text size and at XXL (1.75).
+  - Edit event: the same check.
+  - Create: Ends follows Starts when empty or earlier, stays put when later, and its min is Starts.
+- Already there (0ff6785): Edit event shows the dates, saves new ones (read back), and the header updates. The Home card reads "aboard" in an event.
 
 ## Tests
-- Jest: 1530/1530 in all four flag modes (Ask off/on, Events off/on).
-- Close mode at 3c7d5e6, local builds:
-  - events set: events-walk phone 37/37, desktop 37/37.
-  - flag-off full set, first run: 23/25. wagon·phone failed with "a tap on Give it back only says 'Hold to give back'", and sheet-frame·desktop with "meal card not found on Plan", both at 17:13. A rerun of just those two passed (wagon ALL PASS, sheet-frame 42/42).
-  - flag-off full set, second run: **25/25**, all houses read back clean.
-  - The two failures look like load flakes. Neither walk touches the changed code.
-- Push (Dan approved): fast-forward 6e1f636..3c7d5e6, five commits. The preview serves 3c7d5e6 (main.7a183554.js, op-events:on, the new strings present).
-- events-walk on the deployed preview: phone 37/37, desktop 37/37, all 8 closing resets PASS.
-  - The first preview run passed too, but w4's closing reset found Harness D signed out on that origin. I signed it back in (signin.js) and reran clean.
+- Jest: 1533/1533 in all four modes (3 new pins).
+- Close mode at 4124a48, local builds:
+  - flag-off full set: 25/25, first run, all resets PASS.
+  - events-walk: phone 40/40, desktop 40/40.
+- Push (Dan approved): fast-forward 3c7d5e6..4124a48, two commits. The preview serves 4124a48 (main.6d3ec02a.js, op-events:on, op-date-pair present).
+- events-walk on the deployed preview: phone 40/40, desktop 40/40, 8/8 resets PASS.
 
-## Left as is
-- Dev has 2 live events I didn't create: "Golf Weekend Spring 2027" and "Thanksgiving 2027", made 16:49–16:50 UTC, one member each. They look like a hand walk, so I left them. The walk's own events are all cleaned up (34 soft-deleted in total).
-- No prod, no main, no SESSION END. House lock free.
+## For Dan's iPhone
+- Create event and Edit event: Starts and Ends fit side by side, with a gap, at default size and at XXL.
+- Dates are left-aligned. An empty date field keeps its height.
 
-## Phone walk (eyes only)
-- Edit event sheet layout with the keyboard up. The two date pickers on iOS.
-- Ends can't go before Starts in the native picker.
-- The header updates after Save without a reload.
+No prod, no main, no SESSION END. House lock free.
