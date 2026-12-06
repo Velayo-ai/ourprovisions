@@ -74,6 +74,8 @@ const has = (a, b) => String(a).toLowerCase().includes(String(b).toLowerCase());
 const headerDates = (p) => p.evaluate(() => (document.querySelector(".op-event-header-dates")?.innerText || "").replace(/\s+/g, " ").trim());
 // the controls an ended event hides (App.js: .app-root[data-op-event-ended] …), counted where visible
 const HIDDEN_WHEN_ENDED = [".hdr-action", ".helm-plus", ".shop-check", ".add-btn", ".qty-controls", ".rv-plan", ".plan-welcome-add", ".deck-actions", ".board-actions", ".plan-addall"];
+// Home's List card, empty: who can add (one add's card; an event says "aboard")
+const deckStatus = (p) => p.evaluate(() => (document.querySelector(".home-list-card .deck-status")?.innerText || "").replace(/\s+/g, " ").trim());
 const visibleControls = (p) => p.evaluate((sels) => {
   const out = {};
   for (const s of sels) { const n = [...document.querySelectorAll(s)].filter((e) => e.offsetParent || e.getClientRects().length).length; if (n) out[s] = n; }
@@ -149,6 +151,10 @@ async function testingToken() {
   const events = [];   // ids to delete, whatever happens
   let guest = null;    // { ctx, page, rest, me }
   try {
+    // ── Home's List card on the empty home (after the reset): today's line ──
+    const homeLine = await waitFor(async () => (await deckStatus(A)) || null, 8000);
+    check("Home's List card on a home: \"Everyone in the house can add to it.\"", homeLine === "Everyone in the house can add to it.", homeLine);
+
     // ── seed the home so the guest's zeros mean something: a global and a custom item on the list, a meal ──
     const g = (await rest("GET", "catalog_items?select=id&is_global=eq.true&deleted_at=is.null&order=name&limit=2"));
     const custom = (await rest("POST", "catalog_items", { name: `${tag} custom`, category: "Other", is_global: false, household_id: h.id, created_by: meA }))[0];
@@ -185,10 +191,16 @@ async function testingToken() {
     check("Create and invite lands in the event, Places open with Invite aboard ready", !!landed, `${await headerLabel(A)} · ${(await text(A)).slice(0, 160)}`);
     await shot(A, "ev-created");
 
+    // ── Home's List card in the new (empty) event: "Everyone aboard can add to it." ──
+    await home(A);
+    const evLine = await waitFor(async () => (await deckStatus(A)) || null, 8000);
+    check("Home's List card in an event: \"Everyone aboard can add to it.\"", evLine === "Everyone aboard can add to it.", evLine);
+
     // ── the header: name and dates ──
     check(`header: the event's name and dates ("${fmtDates(s1, e1)}")`, has(await headerLabel(A), name1) && (await headerDates(A)).startsWith(fmtDates(s1, e1)), `${await headerLabel(A)} | ${await headerDates(A)}`);
 
     // ── the invite: share text names the occasion and dates; the link carries until = ends_on + 2 ──
+    await openPlaces(A);   // the Home check reloaded the page: Places (the event selected) holds Invite aboard
     await clickButton(A, /^Invite aboard/);   // the card's title; its sub-line follows in the same button
     const shared = await waitFor(() => A.evaluate(() => (window.__opShared || [])[0] || null), 10000);
     let code = null, until = null;
