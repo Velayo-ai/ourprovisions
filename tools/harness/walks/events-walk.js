@@ -18,6 +18,8 @@
 //     OP_BASE_URL=<a flag-on preview> bash runwalk.sh events-walk node walks/events-walk.js
 //   (tier.js --build events runs it on the events build: a local build on :3000 with node -r ./local/use-local.js.)
 const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
 const lib = require("../lib");
 const houses = require("../houses");
 const { restFor } = require("../local/rest");
@@ -66,7 +68,9 @@ const home = async (p, hash = "#/home") => {
   await p.waitForSelector('button[aria-label="Manage place"]', { visible: true, timeout: 30000 });
   await sleep(1500);
 };
+// the header is upper-cased by CSS: compare its text case-blind (has / is)
 const headerLabel = (p) => p.evaluate(() => (document.querySelector('button[aria-label="Manage place"]')?.innerText || "").replace(/\s+/g, " ").trim());
+const has = (a, b) => String(a).toLowerCase().includes(String(b).toLowerCase());
 const headerDates = (p) => p.evaluate(() => (document.querySelector(".op-event-header-dates")?.innerText || "").replace(/\s+/g, " ").trim());
 // the controls an ended event hides (App.js: .app-root[data-op-event-ended] …), counted where visible
 const HIDDEN_WHEN_ENDED = [".hdr-action", ".helm-plus", ".shop-check", ".add-btn", ".qty-controls", ".rv-plan", ".plan-welcome-add", ".deck-actions", ".board-actions", ".plan-addall"];
@@ -83,6 +87,25 @@ const setInput = (p, sel, v) => p.evaluate((sel, v) => {
   el.dispatchEvent(new Event("change", { bubbles: true }));
   return true;
 }, sel, v);
+
+// Clerk testing token (the @clerk/testing method): the dev instance's bot protection (a CAPTCHA) never resolves headless,
+// so the guest's Frontend API calls carry __clerk_testing_token, minted per run from the DEV secret key
+// (CLERK_DEV_SECRET_KEY in .env.test.local; never printed; anything but sk_test_ is refused).
+function fapiHost() {
+  const raw = fs.readFileSync(path.join(lib.ROOT, ".env.local"), "utf8");
+  const pk = (raw.match(/^REACT_APP_CLERK_PUBLISHABLE_KEY=(.*)$/m) || [])[1]?.trim() || "";
+  if (!/^pk_test_/.test(pk)) throw new Error("the Clerk publishable key in .env.local is not a dev (pk_test_) key");
+  return Buffer.from(pk.slice("pk_test_".length), "base64").toString("utf8").replace(/\$$/, "");
+}
+async function testingToken() {
+  const sk = lib.env("CLERK_DEV_SECRET_KEY");
+  if (!/^sk_test_/.test(sk)) throw new Error("CLERK_DEV_SECRET_KEY is not a dev (sk_test_) key — refusing");
+  const r = await fetch("https://api.clerk.com/v1/testing_tokens", { method: "POST", headers: { Authorization: `Bearer ${sk}` } });
+  if (!r.ok) throw new Error(`Clerk testing token: HTTP ${r.status}`);
+  const j = await r.json();
+  if (!j.token) throw new Error("Clerk testing token: no token in the answer");
+  return j.token;
+}
 
 (async () => {
   const h = houses.current();
@@ -158,15 +181,15 @@ const setInput = (p, sel, v) => p.evaluate((sel, v) => {
     await waitFor(async () => createdId, 15000);
     if (createdId) events.push(createdId);
     check("Create and invite: create_event answered with the new event's id", typeof createdId === "string" && createdId.length === 36, JSON.stringify(createdId));
-    const landed = await waitFor(async () => ((await headerLabel(A)).includes(name1) && /Invite aboard/.test(await text(A))) || null, 15000);
+    const landed = await waitFor(async () => (has(await headerLabel(A), name1) && /Invite aboard/i.test(await text(A))) || null, 15000);
     check("Create and invite lands in the event, Places open with Invite aboard ready", !!landed, `${await headerLabel(A)} · ${(await text(A)).slice(0, 160)}`);
     await shot(A, "ev-created");
 
     // ── the header: name and dates ──
-    check(`header: the event's name and dates ("${fmtDates(s1, e1)}")`, (await headerLabel(A)).includes(name1) && (await headerDates(A)).startsWith(fmtDates(s1, e1)), `${await headerLabel(A)} | ${await headerDates(A)}`);
+    check(`header: the event's name and dates ("${fmtDates(s1, e1)}")`, has(await headerLabel(A), name1) && (await headerDates(A)).startsWith(fmtDates(s1, e1)), `${await headerLabel(A)} | ${await headerDates(A)}`);
 
     // ── the invite: share text names the occasion and dates; the link carries until = ends_on + 2 ──
-    await clickButton(A, /^Invite aboard$/);
+    await clickButton(A, /^Invite aboard/);   // the card's title; its sub-line follows in the same button
     const shared = await waitFor(() => A.evaluate(() => (window.__opShared || [])[0] || null), 10000);
     let code = null, until = null;
     try { const u = new URL(shared.url); code = u.searchParams.get("invite"); until = u.searchParams.get("until"); } catch (e) { /* none */ }
@@ -192,6 +215,14 @@ const setInput = (p, sel, v) => p.evaluate((sel, v) => {
     const ctx = await browser.createBrowserContext();
     const G = await ctx.newPage();
     await applyView(G);
+    const fapi = fapiHost(), ttok = await testingToken();
+    let tokened = 0;
+    await G.setRequestInterception(true);
+    G.on("request", (req) => {
+      if (req.isInterceptResolutionHandled()) return;
+      let u; try { u = new URL(req.url()); } catch (e) { req.continue(); return; }
+      if (u.host === fapi) { tokened++; u.searchParams.set("__clerk_testing_token", ttok); req.continue({ url: u.toString() }); } else req.continue();
+    });
     await G.goto(`${BASE}?invite=${encodeURIComponent(code || "")}&until=${until || ""}`, { waitUntil: "networkidle2" });
     await G.waitForFunction(() => window.Clerk && window.Clerk.loaded, { timeout: 30000 });
     const held = await G.evaluate(() => Object.keys(localStorage).some((k) => /invite/i.test(k)) && !/invite=/.test(location.href));
@@ -199,8 +230,14 @@ const setInput = (p, sel, v) => p.evaluate((sel, v) => {
     const domain = lib.env(`OP_USER_${process.env.OP_USER.toUpperCase()}_EMAIL`).split("@")[1];
     const email = `opev-${Date.now().toString(36)}+clerk_test@${domain}`;
     const password = `${crypto.randomBytes(12).toString("base64url")}Aa1!`;
-    const signed = await G.evaluate(async (email, password) => {
+    // bounded: a CAPTCHA that never resolves (headless) is a FAIL in 60 s, not a protocol timeout
+    const signed = await Promise.race([new Promise((r) => setTimeout(() => r({ ok: false, err: "sign-up did not finish in 60 s (Clerk's bot check?)" }), 60000)), G.evaluate(async (email, password) => {
       try {
+        // Clerk's bot protection mounts its CAPTCHA in #clerk-captcha (a custom sign-up flow must provide it)
+        if (!document.getElementById("clerk-captcha")) { const d = document.createElement("div"); d.id = "clerk-captcha"; document.body.appendChild(d); }
+        // what @clerk/testing does to the client it reads back: captcha_bypass on, so clerk-js skips the CAPTCHA and the
+        // testing token (on every Frontend API call) lets the sign-up through
+        window.Clerk.client.captchaBypass = true;
         let su = await window.Clerk.client.signUp.create({ emailAddress: email, password });
         if (su.status === "missing_requirements" && (su.missingFields || []).includes("first_name")) su = await su.update({ firstName: "Evie" });
         await su.prepareEmailAddressVerification({ strategy: "email_code" });
@@ -209,9 +246,9 @@ const setInput = (p, sel, v) => p.evaluate((sel, v) => {
         await window.Clerk.setActive({ session: su.createdSessionId });
         return { ok: true };
       } catch (e) { return { ok: false, err: (e.errors && e.errors[0] && (e.errors[0].code + ": " + e.errors[0].message)) || e.message }; }
-    }, email, password);
-    check("guest: a fresh account signs up (Clerk, dev test code)", signed.ok, JSON.stringify(signed));
-    const gIn = await waitFor(async () => (await headerLabel(G)).includes(name1) || null, 30000, 500);
+    }, email, password)]);
+    check("guest: a fresh account signs up (Clerk, dev test code)", signed.ok, JSON.stringify({ ...signed, fapiCallsWithToken: tokened }));
+    const gIn = await waitFor(async () => has(await headerLabel(G), name1) || null, 30000, 500);
     check("guest: lands straight in the event (the header names it)", !!gIn, `${await headerLabel(G)} · ${(await text(G)).slice(0, 160)}`);
     await shot(G, "ev-guest-landed");
     const gr = restFor(G);
@@ -245,7 +282,7 @@ const setInput = (p, sel, v) => p.evaluate((sel, v) => {
     await openPlaces(A);
     await clickButton(A, new RegExp(`^${name1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), ".op-events-places");
     await home(A, "#/shop");
-    await waitFor(async () => (await headerLabel(A)).includes(name1) || null, 10000);
+    await waitFor(async () => has(await headerLabel(A), name1) || null, 10000);
     const before = await waitFor(async () => { const v = await visibleControls(A); return Object.keys(v).length ? v : null; }, 10000);
     check("live event: the add / check / quantity controls show (the control for the ended check)", !!before && Object.keys(before).length > 0, JSON.stringify(before));
     await sleep(9000);   // one RUM export interval inside the event

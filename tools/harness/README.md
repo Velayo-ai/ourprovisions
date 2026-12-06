@@ -122,7 +122,10 @@ agent send its spans so one-list-walk reads them off the wire; the RUM endpoint 
 REACT_APP_FEATURE_ONE_ADD=on REACT_APP_FEATURE_EVENTS=on`, served on :3000, then `node tier.js --full --build events
 --target local --run`. It runs `walks/events-walk.js` (phone + desktop) and Jest with Events off | on. The walk is
 flag-on only (it refuses a page without `data-op-events="op-events:on"`) and needs 093 on the database. Its guest is
-a fresh `+clerk_test` account made per run, in an isolated browser context of the same Chrome. The walk removes the
+a fresh `+clerk_test` account made per run, in an isolated browser context of the same Chrome. Dev Clerk's bot protection (a CAPTCHA) never
+resolves headless, so the guest carries a Clerk **testing token**, minted per run from `CLERK_DEV_SECRET_KEY` in
+`.env.test.local` (the dev instance's `sk_test_` key, from Bitwarden; never printed; any other key is refused). Its
+client is marked `captchaBypass`, the `@clerk/testing` way. The walk removes the
 guest's membership, deletes both events and, where Clerk allows it, the account; the seeded home rows go with the next
 reset.
 
