@@ -1,47 +1,72 @@
-Reported: 2026-12-06 13:46 ET · dev 4124a48 · main 5bbb4da · re: Events slice 1 fixes from Dan's iPhone walk · prompt 7e4e0a1
+Reported: 2026-12-06 16:34 ET · dev a6b9af0 · main 5bbb4da · re: joining an event: one calm state, You're aboard (Dan, direct)
 
-# Slice 1 fixes: Starts / Ends side by side on dev (4124a48)
+# Joining an event: one calm "Joining <event>…", then "You're aboard <event>." (dev a6b9af0)
 
-Dan's scope: items 3 and 4 were already on dev (c546730 Edit event, a60d397 the "aboard" List card; relay 0ff6785), so this round did item 1, checked item 2 on Create, and added the walk checks (item 5).
+## What showed before (preview 4124a48, sampled every 250 ms from opening the invite)
+Existing user, the pair A2 (already in Harness A):
+- 0.3 s: signed-out door (Clerk loading)
+- 0.5–0.8 s: Home's greeting
+- 1.0–1.8 s: header **HARNESS A** (their old place) with the greeting
+- 2.0 s: HARNESS A plus "🎉 You joined … Your list is now shared."
+- 2.3 s onward: the event, with the same banner
 
-## 1. Date fields side by side (212c01d, on Create event and Edit event)
-- A shared `EVENT_DATES_CSS`, rendered as a `<style>` inside each sheet only (a flag-off DOM never carries it):
-  - `.op-date-pair`: a grid of `minmax(0, 1fr) minmax(0, 1fr)`, column-gap 12px. The cells are labels with `min-width: 0`.
-  - Each date input: `display: block; width: 100%; max-width: 100%; min-width: 0; appearance: none` (plus `-webkit-`), `text-align: left`, and a min-height, so an empty iOS date input keeps its height.
-  - `::-webkit-date-and-time-value { text-align: left; margin: 0 }`, which iOS needs to left-align the value.
-- Edit event's pair is the same class. The two sheets keep their own field looks.
+Existing user, an account made for the run (desktop):
+- the same, plus Home's **Our list / On deck** cards under "EVIE'S PLACE" at 1.8 s
+- at 2.0 s, a mixed header "EVIE'S PLACE Jan 5–8 · 1 aboard": the old name with the event's dates
 
-**Before / after, Create sheet, measured in Chrome (local builds 3c7d5e6 and 4124a48).** All values in px. Content box = the sheet's inside edges. S = Starts, E = Ends.
+This is Dan's "card with an explanation, then the event".
 
-| viewport · text size | content box | before (flex) | after (grid) |
-|---|---|---|---|
-| 390 · default / XXL | 44–346 | S 44–190, E 200–346, gap 10 | S 44–189, E 201–346, gap 12 |
-| 320 · default / XXL | 44–276 | S 44–155, E 165–276, gap 10 | S 44–154, E 166–276, gap 12 |
+Fresh account:
+- the sign-in door, then Home's greeting (1.3–1.8 s), then the event
+- **no join banner at all**
 
-- Computed style, before: `display: flex` row, `appearance: auto`, `text-align: start`. After: grid, `appearance: none`, `text-align: left`.
-- **Chrome can't show the bug.** It honours `min-width: 0` on date inputs, so even the old build fits there. iOS Safari's date input keeps an intrinsic min-width until `appearance: none`, which is what pushed Ends past the edge on Dan's iPhone. The fix targets that. **Only Dan's iPhone can confirm it.**
+## Fix (8ef41f0, flag on; homes and flag off unchanged)
+- An event invite held at load (its hold carries `until`, which only event invites have) starts a join state.
+- While it lasts, the whole screen is one calm line, `JoiningEvent`:
+  - "Joining the event…" until bootstrap answers with the name, then "Joining <event name>…".
+  - The app shell stays mounted but hidden (`display: none`), so the join, switch and load effects keep running.
+- Clerk still loading counts as joining; signed out does not, so a fresh invitee still sees the sign-in door.
+- It ends when both the lens and the loaded household are the event. The banner is then set explicitly, which is why the fresh path now gets one.
+- It also ends at once if bootstrap answers without a join (today's failure notice shows), and after a 20 s bound.
+- Banner in an event: "You're aboard <name>." with no emoji. A home keeps "🎉 You joined …".
+- **Name gap:** the event name isn't known until bootstrap answers (about 0.3–0.8 s; the link doesn't carry it), so the line reads "Joining the event…" for that stretch.
 
-## 2. Date behaviour on Create (E21): already correct, no change
-- Setting Starts sets Ends when Ends is empty or earlier. Ends has `min={startsOn}`. The same rule holds on Edit event.
-- Now pinned in Jest and checked in the walk.
+## After (deployed preview a6b9af0)
+Existing user (the pair A2):
+- 0.3–0.8 s: "Joining the event…"
+- 1.0–4.0 s: "Joining <event>…"
+- 4.3 s: the event, with "You're aboard <event>."
 
-## 5. events-walk: 40 checks (4124a48)
-- New:
-  - Create: no sideways overflow. Both inputs sit inside the content box, side by side, with a gap of 8px or more, equal widths, left-aligned. Checked at today's text size and at XXL (1.75).
-  - Edit event: the same check.
-  - Create: Ends follows Starts when empty or earlier, stays put when later, and its min is Starts.
-- Already there (0ff6785): Edit event shows the dates, saves new ones (read back), and the header updates. The Home card reads "aboard" in an event.
+Existing user (made account): the same; the event at 3.8 s.
+
+Fresh account:
+- sign-in door 0–1.0 s
+- "Joining the event…" 1.3–1.5 s
+- "Joining <event>…" to 3.0–3.3 s
+- then the event, with "You're aboard".
+
+No other place's header, Home card, greeting, welcome sheet or landscape tip at any signed-in sample before landing.
+
+## events-walk: 46 checks (a6b9af0)
+- New steps:
+  - The fresh path is sampled from the sign-up.
+  - An existing user with a home redeems a fresh invite (invites are single-use). That's the worker's pair (A2) where there is one, otherwise an account made for the run that first names "Evie's Place".
+  - A screenshot every sample (out/ev-join-<path>-NNN.jpg) and a timeline in the log.
+- Checks on both paths:
+  - No other place's content and no first-run surface at any signed-in sample.
+  - The banner is exactly "You're aboard <event>.".
+  - The existing user ends in the event; their places before are kept, and the event is the one place added.
+  - Clean-up: the existing user is removed from the event; the made account's place and Clerk user are deleted.
+- walkmap: events-walk logs now tee to out/tier.
 
 ## Tests
-- Jest: 1533/1533 in all four modes (3 new pins).
-- Close mode at 4124a48, local builds:
-  - flag-off full set: 25/25, first run, all resets PASS.
-  - events-walk: phone 40/40, desktop 40/40.
-- Push (Dan approved): fast-forward 3c7d5e6..4124a48, two commits. The preview serves 4124a48 (main.6d3ec02a.js, op-events:on, op-date-pair present).
-- events-walk on the deployed preview: phone 40/40, desktop 40/40, 8/8 resets PASS.
+- Jest: 1539/1539 in all four modes. New: `heldInviteIsEvent` (event, home, none, stale, flag off), the words, the render, and source pins.
+- Close mode at a6b9af0, local builds: flag-off full set 25/25; events-walk phone 46/46, desktop 46/46.
+- Push (Dan approved): fast-forward 4124a48..a6b9af0. The preview serves a6b9af0 (main.dc4d025c.js).
+- events-walk on the preview: phone 46/46, desktop 46/46, 8/8 resets PASS. House lock free.
 
-## For Dan's iPhone
-- Create event and Edit event: Starts and Ends fit side by side, with a gap, at default size and at XXL.
-- Dates are left-aligned. An empty date field keeps its height.
+## Noted, not changed
+- Dev has a live event "Christmas Eve 2026" (20:49 UTC, 2 members), not the walk's; left alone.
+- The mixed header (an old place's name with the event's dates) is hidden now during a join. It could still flash on an ordinary switch from a home to an event, because the header name and the dates come from two sources. Not in scope.
 
-No prod, no main, no SESSION END. House lock free.
+No prod, no main, no SESSION END.
