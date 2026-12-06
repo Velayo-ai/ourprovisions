@@ -254,3 +254,65 @@ describe("Create event checks", () => {
     expect(ev.createEventProblem("x", "2027-06-11", "2027-06-11")).toBeNull();
   });
 });
+
+describe("slice 2: household events (E5, E14, E17, E19, E20)", () => {
+  const home = { id: "h1", name: "Madbury", kind: "home" };
+  const home2 = { id: "h2", name: "Sacandaga", kind: "home" };
+  const tg = { id: "e1", name: "Thanksgiving", kind: "event", startsOn: "2027-11-25", endsOn: "2027-11-26", hostHouseholdId: "h1" };
+  const solo = { id: "e2", name: "Golf", kind: "event", startsOn: "2027-11-20", endsOn: "2027-11-21", hostHouseholdId: null };
+
+  test("a household event has a host; a standalone one has none", () => {
+    expect(ev.isHouseholdEvent(tg)).toBe(true);
+    expect(ev.isHouseholdEvent(solo)).toBe(false);
+    expect(ev.isHouseholdEvent(home)).toBe(false);
+  });
+
+  test("E20: the picker defaults to the open place when it is a home, else the first home", () => {
+    expect(ev.defaultHostId([home, home2], "h2")).toBe("h2");
+    expect(ev.defaultHostId([home, home2], "e1")).toBe("h1");
+    expect(ev.defaultHostId([], "h1")).toBeNull();
+  });
+
+  test("E19: the confirmation names who comes aboard and who leaves", () => {
+    expect(ev.hostChangeLine("Christmas Eve 2026", null, "Madbury_Dev")).toBe("Everyone in Madbury_Dev will be aboard Christmas Eve 2026.");
+    expect(ev.hostChangeLine("Christmas Eve 2026", "Madbury_Dev", null)).toBe("Madbury_Dev's members will leave Christmas Eve 2026 unless they were invited as guests.");
+    expect(ev.hostChangeLine("X", "A", "B")).toBe("Everyone in B will be aboard X. A's members will leave X unless they were invited as guests.");
+    expect(ev.hostChangeLine("X", "A", "A")).toBeNull();
+  });
+
+  test("E5: the combined window opens 14 days before the start and closes when the event has ended", () => {
+    expect(ev.inCombinedWindow(tg, "2027-11-10")).toBe(false);
+    expect(ev.inCombinedWindow(tg, "2027-11-11")).toBe(true);
+    expect(ev.inCombinedWindow(tg, "2027-11-28")).toBe(true);
+    expect(ev.inCombinedWindow(tg, "2027-11-29")).toBe(false);
+    expect(ev.inCombinedWindow(solo, "2027-11-20")).toBe(false);
+    expect(ev.hostedLiveEvents([home, tg, solo], "h1", "2027-11-20", true).map((e) => e.id)).toEqual(["e1"]);
+    expect(ev.hostedLiveEvents([home, tg], "h1", "2027-11-20", false)).toEqual([]);
+    expect(ev.hostedLiveEvents([home, tg], "h2", "2027-11-20", true)).toEqual([]);
+  });
+
+  test("E14 / E17: host members join as via_host rows of their own; two groups", () => {
+    const members = [{ id: "m1", user_id: "u1", role: "member" }];
+    const profiles = [
+      { user_id: "u1", clerk_id: null, full_name: "Sue", email: null, via_host: false, place_name: null },
+      { user_id: "u2", clerk_id: null, full_name: "Elly", email: null, via_host: true, place_name: "Madbury" },
+    ];
+    const merged = ev.mergeHostMembers(members, profiles);
+    expect(merged.map((m) => [m.user_id, !!m.viaHost])).toEqual([["u1", false], ["u2", true]]);
+    expect(merged[1].role).toBe("via_host");
+    const g = ev.memberGroups(merged);
+    expect(g.fromHost.map((m) => m.user_id)).toEqual(["u2"]);
+    expect(g.guests.map((m) => m.user_id)).toEqual(["u1"]);
+    expect(ev.hostNameFor(tg, [], merged)).toBe("Madbury");
+    expect(ev.hostNameFor(tg, [home], [])).toBe("Madbury");
+    expect(ev.hostNameFor(solo, [home], merged)).toBeNull();
+  });
+
+  test("source gates: flag off keeps today's member merge and the single-id list RPC", () => {
+    const HOOK = fs.readFileSync(path.join(SRC, "hooks", "useProvisions.js"), "utf8");
+    expect(HOOK).toContain("EVENTS_ENABLED ? mergeHostMembers(members, profiles) : (members || []).map(m => ({");
+    expect(HOOK).toContain('const hostedIds = EVENTS_ENABLED ? hostedLiveEvents(');
+    expect(HOOK).toContain('await db.rpc("get_list_items_for_household", { p_household_id: householdId });');
+    expect(APP).toContain("{!isMe && m.role !== 'owner' && !m.viaHost && (");
+  });
+});

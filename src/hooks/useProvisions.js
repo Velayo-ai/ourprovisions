@@ -31,7 +31,8 @@ import { arrivalFailure, giftSourcePaths, acceptCopyPaths } from "../lib/giftArr
 import { landAskPicksArgs, askCompletedAttributes } from "../lib/askPicks";
 import { createAskArgs, editAskArgs, shapeAsks } from "../lib/askCreate";
 import { asksAfterCatalogDelete } from "../lib/askRun";
-import { ASK_ENABLED, ONE_ADD_ENABLED } from "../lib/featureFlags";
+import { ASK_ENABLED, ONE_ADD_ENABLED, EVENTS_ENABLED } from "../lib/featureFlags";
+import { mergeHostMembers, hostedLiveEvents } from "../lib/events";
 import { ensureTripSession } from "../lib/tripSession";
 
 // RUM custom events ride the provider SplunkOtelWeb.init() registers in src/rum.js
@@ -129,6 +130,12 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const [referralCode, setReferralCode] = useState(null);
   const [catalogMap, setCatalogMap] = useState({});
   const [listRows, setListRows] = useState([]); // raw surviving RPC rows — source of truth for the SHOP list
+  // Events slice 2, E5 (flag on): the rows of the live household events the open home hosts, read on the same poll
+  // (get_list_items_for_households). Each keeps its own household_id; they never enter listRows, quantities or
+  // checked, so Home is exactly today's list. [] with the flag off, on an event, or when the home hosts nothing live.
+  const [eventRows, setEventRows] = useState([]);
+  const eventRowsRef = useRef([]);
+  const eventCheckPendingRef = useRef(new Map());   // list item id → the status a check-off is writing
   const [hiddenCatalogItems, setHiddenCatalogItems] = useState([]);
   const [loading, setLoading] = useState(true);
   // householdReady — true once THIS household's list has been read successfully
@@ -515,8 +522,21 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     // As it stood when this read was sent: an answer that left before a queued Wrap up landed still hides
     // the trip it finished (the server's archive may not be in it).
     const wrapAtStart = currentWrap(householdId);
-    const { data: polled, error: listErr, status: listStatus } = await db
-      .rpc("get_list_items_for_household", { p_household_id: householdId });
+    // E5: one poll, not two. When the home hosts live household events, the plural RPC reads the home and those
+    // events together; the home's rows go on exactly as today's single-id answer, the events' rows to eventRows.
+    const hostedIds = EVENTS_ENABLED ? hostedLiveEvents(myHouseholdsRef.current, householdId).map((e) => e.id).slice(0, 9) : [];
+    let polled, listErr, listStatus, polledEvents = null;
+    if (hostedIds.length > 0) {
+      const res = await db.rpc("get_list_items_for_households", { p_household_ids: [householdId, ...hostedIds] });
+      listErr = res.error; listStatus = res.status;
+      if (res.data) {
+        polled = res.data.filter((r) => r.household_id === householdId).map(({ household_id, ...rest }) => rest);
+        polledEvents = res.data.filter((r) => r.household_id !== householdId);
+      } else polled = res.data;
+    } else {
+      const res = await db.rpc("get_list_items_for_household", { p_household_id: householdId });
+      polled = res.data; listErr = res.error; listStatus = res.status;
+    }
 
     if (listErr) {
       if (stopOnAuthFailure(listErr, listStatus)) return;
@@ -660,6 +680,15 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     newListRows = applyRemovalHolds(newListRows, removeHoldRef.current, householdId, qtySeqAtStart, (r) => r.catalogItemId);
     listRowsRef.current = newListRows;
     listReadyForRef.current = householdId;
+    if (EVENTS_ENABLED && householdRef.current?.id === householdId) {
+      const pending = eventCheckPendingRef.current;
+      const evRows = (polledEvents || []).filter((r) => (r.quantity || 0) > 0).map((r) => ({
+        id: r.id, householdId: r.household_id, catalogItemId: r.catalog_item_id, name: r.name, category: r.category,
+        isStaple: r.is_staple, quantity: r.quantity, pricePerUnit: r.price_per_unit != null ? parseFloat(r.price_per_unit) : null,
+        status: pending.has(r.id) ? pending.get(r.id) : r.status, addedBy: r.added_by,
+      }));
+      if (evRows.length || eventRowsRef.current.length) { eventRowsRef.current = evRows; setEventRows(evRows); }
+    }
     // In the same batch as setListRows below, so a landing leaves the overlay on the render its row arrives.
     if (readNo > appliedReadRef.current) { appliedReadRef.current = readNo; setAppliedReadNo(readNo); }
     // A poll requested after an adjust answer carries at least what it said: the answer's status retires.
@@ -1052,6 +1081,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     householdRef.current = null;
     setHousehold(null);
     setHouseholdMembers([]);
+    if (EVENTS_ENABLED) { eventRowsRef.current = []; setEventRows([]); }
     householdMembersRef.current = [];
     setMembersLoadedFor(null);
     setCatalogLoadedFor(null);
@@ -1291,7 +1321,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           .rpc("get_household_member_profiles", { p_household_id: hh.id });
         if (cancelled) return;
 
-        const membersWithProfiles = (members || []).map(m => ({
+        // Events slice 2 (flag on): + a household event's host members (via_host rows of their own, E14 / E17).
+        const membersWithProfiles = EVENTS_ENABLED ? mergeHostMembers(members, profiles) : (members || []).map(m => ({
           ...m,
           users: profiles?.find(p => p.user_id === m.user_id) || null
         }));
@@ -2725,6 +2756,80 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     }
   }, [ensureSession]);
 
+  // E5: an event row checked in the host's combined view lands on its OWN list (household_id = the event, the
+  // event's open cycle) and joins the host's trip (the host's session_id: Part A #10, one trip, plain FKs). Online
+  // only: offline it refuses and the row stays as it was. Resolves to the committed status, null on no change, false on
+  // failure.
+  const toggleEventChecked = useCallback(async (listItemId, toWanted) => {
+    const db = supabaseRef.current;
+    const row = eventRowsRef.current.find((r) => r.id === listItemId);
+    if (!db || !row || !internalUserIdRef.current) return false;
+    const to = toWanted || (row.status === "bought" ? "pending" : "bought");
+    if (row.status === to) return null;
+    const flip = (status) => {
+      eventRowsRef.current = eventRowsRef.current.map((r) => (r.id === listItemId ? { ...r, status } : r));
+      setEventRows(eventRowsRef.current);
+    };
+    eventCheckPendingRef.current.set(listItemId, to);
+    flip(to);
+    try {
+      const { data: rows, error: upErr } = await db
+        .from("list_items")
+        .update({ status: to, status_changed_at: new Date().toISOString() })
+        .eq("id", listItemId)
+        .eq("household_id", row.householdId)
+        .select("status");
+      if (upErr) throw upErr;
+      if (!rows || rows.length === 0) return null;
+      const session = await ensureSession({ silent: true });
+      const { data: cyc } = await db
+        .from("provision_cycles").select("id").eq("household_id", row.householdId).is("closed_at", null)
+        .order("started_at", { ascending: false }).limit(1);
+      eventSeqRef.current += 1;
+      const { error: evErr } = await db.from("list_item_events").insert({
+        household_id: row.householdId, list_item_id: listItemId, catalog_item_id: row.catalogItemId,
+        user_id: internalUserIdRef.current, session_id: session?.id || null, cycle_id: cyc?.[0]?.id || null,
+        event_type: to === "bought" ? "checked" : "unchecked", sequence: eventSeqRef.current,
+      });
+      if (evErr) console.warn("list_item_events (event row):", evErr.message);
+      return rows[0].status;
+    } catch (err) {
+      console.warn("toggleEventChecked failed:", err?.message || err);
+      flip(row.status);
+      return false;
+    } finally {
+      eventCheckPendingRef.current.delete(listItemId);
+    }
+  }, [ensureSession]);
+
+  // E5: Wrap up from All closes each list's own cycle. After the host's Wrap up, every event in the view archives its
+  // bought rows and carries its pending ones (archive_trip_items / close_cycle on the event, as the host's do).
+  const wrapUpEvents = useCallback(async (eventIds) => {
+    const db = supabaseRef.current;
+    if (!db || !eventIds || eventIds.length === 0) return true;
+    let ok = true;
+    for (const evId of eventIds) {
+      try {
+        const keep = eventRowsRef.current.filter((r) => r.householdId === evId && r.status !== "bought").map((r) => r.id);
+        const { error: archErr } = await db.rpc("archive_trip_items", { p_household_id: evId, p_keep_item_ids: keep });
+        if (archErr) throw archErr;
+        const { data: cyc } = await db
+          .from("provision_cycles").select("id").eq("household_id", evId).is("closed_at", null)
+          .order("started_at", { ascending: false }).limit(1);
+        if (cyc?.[0]?.id) {
+          const { error: closeErr } = await db.rpc("close_cycle", { p_cycle_id: cyc[0].id, p_roll_item_ids: keep });
+          if (closeErr) throw closeErr;
+        }
+      } catch (err) {
+        ok = false;
+        console.error("wrapUpEvents error:", err?.message || err);
+      }
+    }
+    eventRowsRef.current = eventRowsRef.current.filter((r) => !eventIds.includes(r.householdId) || r.status !== "bought");
+    setEventRows(eventRowsRef.current);
+    return ok;
+  }, []);
+
   // Queue a Wrap up (C6). The roll-forward set is named by the rows on screen (ids, not names: the replay
   // can't ask the server which rows were pending at the tap). Resolves true: the trip is over here.
   function queueWrapUp(rollItemNames) {
@@ -3527,7 +3632,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         .is("deleted_at", null);
       const { data: profiles } = await db
         .rpc("get_household_member_profiles", { p_household_id: hh.id });
-      const membersWithProfiles = (members || []).map(m => ({
+      const membersWithProfiles = EVENTS_ENABLED ? mergeHostMembers(members, profiles) : (members || []).map(m => ({
         ...m,
         users: profiles?.find(p => p.user_id === m.user_id) || null
       }));
@@ -5494,6 +5599,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     giveMeal, copyGiftPhoto, revokeMealGifts, fetchMealGifts, previewMealGift, recordMealGiftReceipt, acceptGiftPhoto,
     activeCycle, activeSession, openCycle, startSession, wrapUpTrip,
     partnerSession, storeSuggestions, checkedByMap, refreshSessions, ensureSession, setSessionStore, recordListEvent,
+    eventRows, toggleEventChecked, wrapUpEvents,
     fetchTripReality, answerTripReality,
     supabase: supabaseRef.current,
     _supabase: supabaseRef,

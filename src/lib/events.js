@@ -152,3 +152,72 @@ export function createEventProblem(name, startsOn, endsOn) {
   if (endsOn < startsOn) return "It ends on or after the day it starts.";
   return null;
 }
+
+// ── Slice 2: household events (SPEC_events rev 6: E5, E14, E16, E17, E19, E20) ──
+
+// A household event hangs off a home: hostHouseholdId names it. A standalone event has none.
+export function isHouseholdEvent(h) {
+  return isEvent(h) && !!h.hostHouseholdId;
+}
+
+// E20: the place picker inside "[Place ▾] household + anyone I invite" defaults to the place open now when that is a
+// home, else the first home. null when there is no home to host.
+export function defaultHostId(homes, activeHouseholdId) {
+  const list = homes || [];
+  if (list.some((h) => h.id === activeHouseholdId)) return activeHouseholdId;
+  return list.length ? list[0].id : null;
+}
+
+// E19: the confirmation before Hosted by changes. Attaching names who comes aboard; detaching names who leaves.
+// Moving from one home to another says both. null when nothing changes.
+export function hostChangeLine(eventName, fromName, toName) {
+  const ev = eventName || "the event";
+  if ((fromName || null) === (toName || null)) return null;
+  const join = toName ? `Everyone in ${toName} will be aboard ${ev}.` : null;
+  const leave = fromName ? `${fromName}'s members will leave ${ev} unless they were invited as guests.` : null;
+  return [join, leave].filter(Boolean).join(" ");
+}
+
+// E5: a household event shows in its host's combined view from 14 days before it starts until it has ended.
+export const COMBINED_LEAD_DAYS = 14;
+export function inCombinedWindow(ev, today = localToday()) {
+  if (!isHouseholdEvent(ev) || isEventEnded(ev, today)) return false;
+  const start = parseDay(ev.startsOn), t = parseDay(today);
+  if (!start || !t) return false;
+  return serial(t) >= serial(start) - COMBINED_LEAD_DAYS;
+}
+
+// The live household events a home hosts (E5), soonest first. Empty for an event, or with the flag off.
+export function hostedLiveEvents(households, hostId, today = localToday(), eventsOn = EVENTS_ENABLED) {
+  if (!eventsOn || !hostId) return [];
+  return (households || [])
+    .filter((h) => h.hostHouseholdId === hostId && inCombinedWindow(h, today))
+    .sort((x, y) => (x.startsOn || "").localeCompare(y.startsOn || "") || (x.name || "").localeCompare(y.name || ""));
+}
+
+// E14: the members of a household event in two groups: "From <host> · aboard automatically" (via_host, never removable
+// here) and "Guests" (the event's own member rows). A home, or a standalone event, is one group, as today.
+export function memberGroups(members) {
+  const list = members || [];
+  return { fromHost: list.filter((m) => m.viaHost), guests: list.filter((m) => !m.viaHost) };
+}
+
+// E17 + the members list: the event's own member rows, then the host members get_household_member_profiles marks
+// via_host (094), as rows of their own (no household_members row exists for them on the event).
+export function mergeHostMembers(members, profiles) {
+  const own = (members || []).map((m) => ({ ...m, users: (profiles || []).find((p) => p.user_id === m.user_id && !p.via_host) || null }));
+  const host = (profiles || [])
+    .filter((p) => p.via_host && !own.some((m) => m.user_id === p.user_id))
+    .map((p) => ({ id: `host-${p.user_id}`, user_id: p.user_id, role: "via_host", viaHost: true, placeName: p.place_name || null, users: p }));
+  return own.concat(host);
+}
+
+// "at <host>" (§4 Event header, E14 row): the host's name from my own places when I'm a host member, else from the
+// via_host profiles (a guest reaches the host's name only through them, E17). null for a standalone event.
+export function hostNameFor(ev, households, members) {
+  if (!isHouseholdEvent(ev)) return null;
+  const mine = (households || []).find((h) => h.id === ev.hostHouseholdId);
+  if (mine) return mine.name;
+  const via = (members || []).find((m) => m.viaHost && m.placeName);
+  return via ? via.placeName : null;
+}

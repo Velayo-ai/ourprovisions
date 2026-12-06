@@ -74,7 +74,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine } from './lib/events';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents } from './lib/events';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -1754,9 +1754,9 @@ export function InCartTray({ items, count, motionClass = () => "", open, onToggl
           {items.map((item) => {
             const initial = initialFor(item.listItemId);
             return (
-              <div key={item.name} className={`list-item shop-row-in${motionClass(item.listItemId)}`}>
+              <div key={item.rowKey || item.name} className={`list-item shop-row-in${motionClass(item.listItemId)}`}>
                 <ShopCheckbox checked filled unsynced={isUnsynced(item.listItemId)} name={item.name} onToggle={() => onUncheck(item)} />
-                <div className="li-name">{item.name}</div>
+                <div className="li-name">{item.name}{item.eventTag && <EventTag name={item.eventTag} />}</div>
                 {item.qty > 1 && <span className="li-qty">×{item.qty}</span>}
                 {nameFor ? (nameFor(item.listItemId) && <span className="tray-by op-name">✓ {nameFor(item.listItemId)}</span>)
                   : initial && <span className="tray-initial" title="Checked by another member">{initial}</span>}
@@ -5992,7 +5992,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
 // the fixed verb span "hh-verb-edit" (rendered once by the list, outside every button)
 // plus this row's masked name (id hh-name-{uuid}). The household name is text only,
 // never an attribute the session recorder copies.
-export function PlaceRow({ hh, isActive, onEdit, onSwitch }) {
+export function PlaceRow({ hh, isActive, onEdit, onSwitch, hosting }) {
   if (isActive) {
     // Active row: espresso fill + clay ring carry selection; a bare pencil
     // at the right edge opens Edit. Tapping the row also opens Edit.
@@ -6026,20 +6026,36 @@ export function PlaceRow({ hh, isActive, onEdit, onSwitch }) {
       </button>
     );
   }
+  // Events slice 2 (E14): the place hosting the selected household event — a gold ring on a lighter sand, the anchor
+  // and "Hosting": a second state, lighter than selected, because tapping it opens the host's list. Only ever set with
+  // the flag on.
   return (
     <button
       onClick={onSwitch}
+      className={hosting ? "op-place-hosting" : undefined}
       style={{
-        width: "100%", background: "#E8D5B7", border: "2px solid transparent",
+        width: "100%", background: hosting ? "#F3E4C4" : "#E8D5B7", border: hosting ? "2px solid #c8973a" : "2px solid transparent",
         borderRadius: "8px", padding: "11px 14px",
-        display: "flex", alignItems: "center",
+        display: "flex", alignItems: "center", justifyContent: hosting ? "space-between" : undefined,
         cursor: "pointer", marginBottom: "6px", boxSizing: "border-box", textAlign: "left",
       }}
     >
       <span style={{
         fontFamily: "'Lato', sans-serif", fontSize: ts(15),
-        color: "#2C1A0E", fontWeight: 400, minWidth: 0, overflowWrap: "anywhere",
+        color: "#2C1A0E", fontWeight: hosting ? 700 : 400, minWidth: 0, overflowWrap: "anywhere",
       }}>{hh.name}</span>
+      {hosting && (
+        <span style={{
+          display: "flex", alignItems: "center", gap: "6px", flexShrink: 0, marginLeft: "10px",
+          fontFamily: "'Lato', sans-serif", fontSize: ts(12, 0.8), fontWeight: 700, letterSpacing: "1px",
+          textTransform: "uppercase", color: "#6f4f30",
+        }}>
+          <svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="#a4741f" strokeWidth="1.4" aria-hidden="true">
+            <circle cx="6" cy="2.5" r="1.6" /><path d="M6 4v9M2 9a4 4 0 0 0 8 0M3.5 6.5h5" />
+          </svg>
+          Hosting
+        </span>
+      )}
     </button>
   );
 }
@@ -6048,8 +6064,8 @@ export function PlaceRow({ hh, isActive, onEdit, onSwitch }) {
 // One event in the Places sheet: PlaceRow's two states (espresso + clay ring when open, sand otherwise) with the
 // dates under the name. Tapping the open event edits it, as PlaceRow does; tapping another opens it and leaves the
 // sheet up, so its members show below (E14: "Selecting an event shows its members").
-export function EventRow({ ev, isActive, ended, onEdit, onSwitch }) {
-  const dates = ended ? endedLabel(ev) : formatEventDates(ev.startsOn, ev.endsOn);
+export function EventRow({ ev, isActive, ended, onEdit, onSwitch, hostName }) {
+  const dates = (ended ? endedLabel(ev) : formatEventDates(ev.startsOn, ev.endsOn)) + (hostName ? ` · at ${hostName}` : "");
   return (
     <button
       onClick={isActive ? onEdit : onSwitch}
@@ -6083,7 +6099,7 @@ export function EventRow({ ev, isActive, ended, onEdit, onSwitch }) {
 
 // "Your events" (E14): live and coming events in date order, + New event, and ended events folded into
 // "Ended (n) ›".
-export function EventPlaces({ events, ended, activeHouseholdId, onEdit, onSwitch, onNewEvent }) {
+export function EventPlaces({ events, ended, activeHouseholdId, onEdit, onSwitch, onNewEvent, hostNameOf = () => null }) {
   const [showEnded, setShowEnded] = useState(() => ended.some((e) => e.id === activeHouseholdId));
   const eyebrow = {
     fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "2.5px",
@@ -6093,7 +6109,7 @@ export function EventPlaces({ events, ended, activeHouseholdId, onEdit, onSwitch
     <div className="op-events-places">
       <div style={eyebrow}>Your events</div>
       {events.map((ev) => (
-        <EventRow key={ev.id} ev={ev} isActive={ev.id === activeHouseholdId} ended={false} onEdit={onEdit} onSwitch={() => onSwitch(ev.id)} />
+        <EventRow key={ev.id} ev={ev} isActive={ev.id === activeHouseholdId} ended={false} onEdit={onEdit} onSwitch={() => onSwitch(ev.id)} hostName={hostNameOf(ev)} />
       ))}
       <button
         type="button"
@@ -6117,7 +6133,7 @@ export function EventPlaces({ events, ended, activeHouseholdId, onEdit, onSwitch
             }}
           >Ended ({ended.length}) {showEnded ? "⌄" : "›"}</button>
           {showEnded && ended.map((ev) => (
-            <EventRow key={ev.id} ev={ev} isActive={ev.id === activeHouseholdId} ended onEdit={onEdit} onSwitch={() => onSwitch(ev.id)} />
+            <EventRow key={ev.id} ev={ev} isActive={ev.id === activeHouseholdId} ended onEdit={onEdit} onSwitch={() => onSwitch(ev.id)} hostName={hostNameOf(ev)} />
           ))}
         </>
       )}
@@ -6137,6 +6153,34 @@ export const EVENT_DATES_CSS = `
   .op-date-pair input[type="date"]::-webkit-datetime-edit { padding: 0; }
 `;
 
+// E5: the host's combined view. A small event tag on an event's row in All, and the pills All · Home · <event>
+// (the mockup's order; Home is the default).
+export function EventTag({ name }) {
+  return (
+    <span className="op-event-tag op-name" style={{
+      marginLeft: "8px", display: "inline-block", verticalAlign: "1px", fontFamily: "'Lato', sans-serif", fontSize: "11px",
+      fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", borderRadius: "6px", padding: "2px 7px",
+      background: "#DCEDEA", color: "#14514C",
+    }}>{name}</span>
+  );
+}
+export function ListFilterPills({ events, value, onChange }) {
+  const pill = (on, ev) => ({
+    border: "none", borderRadius: "999px", padding: "8px 14px", minHeight: "36px", cursor: "pointer", whiteSpace: "nowrap",
+    fontFamily: "'Lato', sans-serif", fontWeight: 700, fontSize: ts(14, 0.8),
+    background: on ? "#2C1A0E" : ev ? "#DCEDEA" : "#EFE3CC", color: on ? "#F4E6CC" : ev ? "#14514C" : "#2C1A0E",
+  });
+  const opts = [{ id: "all", name: "All" }, { id: "home", name: "Home" }, ...events.map((e) => ({ id: e.id, name: e.name, ev: true }))];
+  return (
+    <div role="group" aria-label="Which list" className="op-list-filter" style={{ display: "flex", gap: "8px", overflowX: "auto", padding: "2px 0 10px" }}>
+      {opts.map((o) => (
+        <button key={o.id} type="button" aria-pressed={value === o.id} data-filter={o.ev ? "event" : o.id}
+          className={o.ev ? "op-name" : undefined} onClick={() => onChange(o.id)} style={pill(value === o.id, o.ev)}>{o.name}</button>
+      ))}
+    </div>
+  );
+}
+
 // Joining an event (flag on; Dan's walk 2026-12-06: an existing member saw their old place and its cards, then the
 // event). While an event invite is redeemed, this is the whole screen: one calm line, nothing of any place.
 export function JoiningEvent({ name }) {
@@ -6150,10 +6194,14 @@ export function JoiningEvent({ name }) {
   );
 }
 
-// The Create event sheet (SPEC_events §4; mockups row 2). Name, starts / ends, "Who's it for?". Slice 1:
-// "Just the people I invite" is the one choice; each household option shows, disabled, "Coming soon".
-// No "Bring in" yet (slice 3). "Create and invite" lands in the event with Places open on its Invite aboard.
-export function CreateEventSheet({ homes, busy, error, onCancel, onCreate }) {
+// The Create event sheet (SPEC_events §4; mockups row 2). Name, starts / ends, "Who's it for?" (E20, slice 2): two
+// options, "[Place ▾] household + anyone I invite" (a picker inside it, defaulting to the place open now) and "Just the
+// people I invite". With no home, only the second. No "Bring in" yet (slice 3). "Create and invite" lands in the event
+// with Places open on its Invite aboard.
+export function CreateEventSheet({ homes, activeHouseholdId, busy, error, onCancel, onCreate }) {
+  const [hostId, setHostId] = useState(() => defaultHostId(homes, activeHouseholdId));
+  const [hosted, setHosted] = useState(() => !!defaultHostId(homes, activeHouseholdId));
+  const hostName = (homes.find((h) => h.id === hostId) || {}).name || "";
   const [name, setName] = useState("");
   const [startsOn, setStartsOn] = useState("");
   const [endsOn, setEndsOn] = useState("");
@@ -6178,7 +6226,7 @@ export function CreateEventSheet({ homes, busy, error, onCancel, onCreate }) {
   const submit = () => {
     setTried(true);
     if (problem || busy) return;
-    onCreate({ name: name.trim(), startsOn, endsOn });
+    onCreate({ name: name.trim(), startsOn, endsOn, hostId: hosted ? hostId : null });
   };
   return (
     <div className="modal-overlay" onClick={busy ? undefined : onCancel}>
@@ -6203,20 +6251,41 @@ export function CreateEventSheet({ homes, busy, error, onCancel, onCreate }) {
         </div>
         <div role="radiogroup" aria-label="Who's it for?" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
           <span style={label}>Who's it for?</span>
-          {homes.map((h) => (
-            <button key={h.id} type="button" role="radio" aria-checked="false" aria-disabled="true" disabled style={option(false, true)}>
-              {dot(false)}
-              <span style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-                <span style={{ fontFamily: "'Lato', sans-serif", fontWeight: 700, fontSize: ts(15), color: "#2C1A0E" }}>The {h.name} household + anyone I invite</span>
-                <span style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(13), color: "#6f5a45" }}>Coming soon</span>
+          {homes.length > 0 && (
+            <div
+              role="radio" aria-checked={hosted} tabIndex={0} className="op-who-hosted"
+              onClick={() => setHosted(true)}
+              onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); setHosted(true); } }}
+              style={option(hosted, false)}
+            >
+              {dot(hosted)}
+              <span style={{ display: "flex", flexDirection: "column", gap: "3px", minWidth: 0 }}>
+                <span style={{ fontFamily: "'Lato', sans-serif", fontWeight: 700, fontSize: ts(15), color: hosted ? "#F4E6CC" : "#2C1A0E", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px" }}>
+                  {homes.length > 1 ? (
+                    <select
+                      aria-label="Which place hosts it" value={hostId || ""}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => { setHostId(e.target.value); setHosted(true); }}
+                      style={{
+                        fontFamily: "'Lato', sans-serif", fontWeight: 700, fontSize: "16px", maxWidth: "100%",
+                        borderRadius: "8px", border: "1.5px solid #c8973a", padding: "4px 8px",
+                        background: hosted ? "#3B2616" : "#FFFDF9", color: hosted ? "#F4E6CC" : "#2C1A0E",
+                      }}
+                    >
+                      {homes.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+                    </select>
+                  ) : <span>The {hostName}</span>}
+                  <span>household + anyone I invite</span>
+                </span>
+                <span style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(13), color: hosted ? "#E2CBA4" : "#6f5a45" }}>Everyone in {hostName} is aboard automatically</span>
               </span>
-            </button>
-          ))}
-          <button type="button" role="radio" aria-checked="true" style={option(true, false)}>
-            {dot(true)}
+            </div>
+          )}
+          <button type="button" role="radio" aria-checked={!hosted} className="op-who-invite" onClick={() => setHosted(false)} style={option(!hosted, false)}>
+            {dot(!hosted)}
             <span style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-              <span style={{ fontFamily: "'Lato', sans-serif", fontWeight: 700, fontSize: ts(15), color: "#F4E6CC" }}>Just the people I invite</span>
-              <span style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(13), color: "#E2CBA4" }}>{homes.length ? "Your places aren't included" : "Only the people you invite"}</span>
+              <span style={{ fontFamily: "'Lato', sans-serif", fontWeight: 700, fontSize: ts(15), color: !hosted ? "#F4E6CC" : "#2C1A0E" }}>Just the people I invite</span>
+              <span style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(13), color: !hosted ? "#E2CBA4" : "#6f5a45" }}>{homes.length ? `${hostName} isn't included` : "Only the people you invite"}</span>
             </span>
           </button>
         </div>
@@ -6398,7 +6467,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const {
     quantities,
-    checked,
+    checked: checkedHome,
     prices: supabasePrices,
     categoryAvgPrices,
     contributorsMap,
@@ -6468,6 +6537,7 @@ function ProvisionsApp({ scrollRootRef }) {
     refreshSessions,
     setSessionStore,
     recordListEvent,
+    eventRows, toggleEventChecked, wrapUpEvents,
     wrapUpTrip,
     fetchTripReality, answerTripReality,
     createHousehold,
@@ -6507,6 +6577,27 @@ function ProvisionsApp({ scrollRootRef }) {
   // LOADED household's id, never the lens's activeHouseholdId, which moves first.
   const headerEvent = household?.id ? activeEvent(myHouseholds, household.id) : null;
   const headerEnded = isEventEnded(headerEvent);
+  // Slice 2: a household event's header adds "at <host>" (from my places, or the via_host profiles for a guest).
+  const headerHostName = hostNameFor(headerEvent, myHouseholds, householdMembers);
+  // E5: the host's combined view. On a home that hosts live household events (starts_on − 14 days to ended), the
+  // list gains All · Home · <event>; Home (the default) is today's list exactly. Event rows come on the same poll
+  // (useProvisions eventRows) and keep their own household; a check-off lands on the item's own list.
+  const hostedEvents = useMemo(() => (household?.id && !headerEvent ? hostedLiveEvents(myHouseholds, household.id) : []),
+    [myHouseholds, household?.id, headerEvent]);
+  const [combinedPick, setCombinedPick] = useState({ for: null, filter: "home" });
+  const listFilter = hostedEvents.length && combinedPick.for === household?.id
+    && (combinedPick.filter === "all" || hostedEvents.some((e) => e.id === combinedPick.filter)) ? combinedPick.filter : "home";
+  const setListFilter = (f) => setCombinedPick({ for: household?.id || null, filter: f });
+  const shownEventRows = useMemo(() => {
+    if (listFilter === "home" || !eventRows || eventRows.length === 0) return [];
+    const names = Object.fromEntries(hostedEvents.map((e) => [e.id, e.name]));
+    return eventRows
+      .filter((r) => names[r.householdId] && (listFilter === "all" || r.householdId === listFilter))
+      .map((r) => ({ ...r, eventName: names[r.householdId] }));
+  }, [listFilter, eventRows, hostedEvents]);
+  const checked = useMemo(() => (shownEventRows.length
+    ? { ...checkedHome, ...Object.fromEntries(shownEventRows.map((r) => [r.id, r.status === "bought"])) }
+    : checkedHome), [checkedHome, shownEventRows]);
   // E14: the Places sheet's split (places, events, ended) — null with the flag off, so the sheet is today's.
   const placesSplit = EVENTS_ENABLED ? splitPlaces(myHouseholds) : null;
   // The Create event sheet.
@@ -7001,6 +7092,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // Shared item (anyone else contributed) → confirm first. A row picked through
   // an Ask always confirms (R3, 2026-11-03) — the rule lives in lib/askPicks.
   const handleSwipeRemove = (item) => {
+    if (item.eventHouseholdId) { showToast(`Remove it from ${item.eventTag || "the event"}'s list`); return; }   // E5: a view, never a merge
     const confirm = swipeRemoveConfirm(item, user?.id);
     if (confirm) {
       setRemoveConfirmItem({
@@ -8287,6 +8379,10 @@ function ProvisionsApp({ scrollRootRef }) {
   const [edStartsOn, setEdStartsOn] = useState("");
   const [edEndsOn, setEdEndsOn] = useState("");
   const [edDatesErr, setEdDatesErr] = useState("");
+  // Slice 2, E19: Hosted by. A change waits on a confirmation naming its effect (edHostPending: the new host id, "" for
+  // No one, null when nothing is pending), then goes through set_event_host on its own, not with Save.
+  const [edHostPending, setEdHostPending] = useState(null);
+  const [edHostBusy, setEdHostBusy] = useState(false);
   const edFileInputRef = useRef(null);
   const edDragRef = useRef(null); // { startX, startY, baseX, baseY }
   const [creating, setCreating] = useState(false);
@@ -9389,14 +9485,16 @@ function ProvisionsApp({ scrollRootRef }) {
   const [shareCopied, flashShareCopied] = useCopiedFlash();
   // Events slice 1: Create event → create_event (standalone), then the new event opens with Places up on its
   // members and Invite aboard (a share sheet needs a fresh tap on iOS, so the invite is one tap away, not automatic).
-  const handleCreateEvent = async ({ name, startsOn, endsOn }) => {
+  const handleCreateEvent = async ({ name, startsOn, endsOn, hostId }) => {
     if (createEventBusy) return;
     setCreateEventBusy(true);
     setCreateEventError("");
     try {
       const db = _supabase.current;
       const { data: newId, error: createErr } = db
-        ? await db.rpc("create_event", { p_name: name, p_starts_on: startsOn, p_ends_on: endsOn })
+        ? await db.rpc("create_event", hostId
+          ? { p_name: name, p_starts_on: startsOn, p_ends_on: endsOn, p_host_household_id: hostId }
+          : { p_name: name, p_starts_on: startsOn, p_ends_on: endsOn })
         : { data: null, error: new Error("no client") };
       if (createErr || !newId) {
         if (createErr) console.error("create_event failed:", createErr.message);
@@ -9670,6 +9768,10 @@ function ProvisionsApp({ scrollRootRef }) {
   const runWrapUp = async (rollNames, snapshot) => {
     setWrappingUp(true);
     const closed = await wrapUpTrip(rollNames);
+    // E5: from All (or an event's pill), Wrap up closes each shown event's own cycle too.
+    if (closed && listFilter !== "home") {
+      await wrapUpEvents(listFilter === "all" ? hostedEvents.map((e) => e.id) : [listFilter]);
+    }
     setWrappingUp(false);
     closeWrapUp();
     setWrapUpRollItems(new Set());
@@ -9791,7 +9893,9 @@ function ProvisionsApp({ scrollRootRef }) {
     // nothing (a re-tap on an already-committed row —
     // SPEC_checked_event_duplicate_emission) or was cancelled by a newer tap;
     // false when it failed and the row was put back. Only a real transition is an event.
-    const status = await toggleChecked(name, item.listItemId, to ? { to } : undefined);
+    const status = item.eventHouseholdId
+      ? await toggleEventChecked(item.listItemId, to)
+      : await toggleChecked(name, item.listItemId, to ? { to } : undefined);
     // "queued": it couldn't reach the server and waits on this phone. Nothing changes on screen (C1): the
     // hold runs on, the row moves to In cart, the Undo toast stays; only a small dot says it hasn't shared
     // yet. The hook logs the event when the change lands.
@@ -9803,7 +9907,7 @@ function ProvisionsApp({ scrollRootRef }) {
       clearTimeout(rowMotionTimers.current[id]);
       clearMotion();
     }
-    if (!status) return;
+    if (!status || item.eventHouseholdId) return;   // an event row logged its own event (with the host's trip)
     recordListEvent(status === "bought" ? "checked" : "unchecked", { listItemId: item.listItemId, catalogItemId: item.catalogItemId });
   };
   // ONE ADD — the check-off toast never covers the In cart tray: when it shows (or grows), if the tray's head sits
@@ -10295,7 +10399,10 @@ function ProvisionsApp({ scrollRootRef }) {
   // A5 (Amendment 2026-09-27): never derived from an EMPTY list — until this
   // place's members have been read, nobody is the creator and nobody may Leave
   // (with members unloaded the owner used to see "Leave place").
-  const isHouseholdCreator = membersLoaded && householdMembers.some(m => m.users?.clerk_id === user?.id && m.role === 'owner');
+  // Slice 2: a household event's creator has no member row of its own (aboard through the host), so the creator is
+  // households.created_by there.
+  const isHouseholdCreator = membersLoaded && (householdMembers.some(m => m.users?.clerk_id === user?.id && m.role === 'owner')
+    || (isHouseholdEvent(headerEvent) && !!household?.created_by && household.created_by === _internalUserId?.current));
 
   // ── Earned "Our" (SPEC_wordmark_earned_our.md) ──
   // The single source of truth for the header wordmark. `householdMembers` is already
@@ -10323,6 +10430,7 @@ function ProvisionsApp({ scrollRootRef }) {
     setEdDeleteConfirm(false);
     // Events (openEvent is null with the flag off and on a home): seed the dates
     setEdStartsOn(openEvent?.startsOn || ""); setEdEndsOn(openEvent?.endsOn || ""); setEdDatesErr("");
+    setEdHostPending(null);
     setShowEditHousehold(true);
   };
 
@@ -10384,6 +10492,31 @@ function ProvisionsApp({ scrollRootRef }) {
     }
   };
 
+  // E19: attach / detach a host. Someone aboard only through the host who detaches it leaves with the host's members,
+  // so they land back on the host (a deliberate loss, not "No longer a member of…").
+  const confirmEventHost = async () => {
+    if (edHostBusy || edHostPending === null || !openEvent) return;
+    const eventId = openEvent.id, oldHost = openEvent.hostHouseholdId || null, newHost = edHostPending || null;
+    const losesIt = !newHost && !!oldHost && !householdMembers.some((m) => !m.viaHost && m.users?.clerk_id === user?.id);
+    setEdHostBusy(true);
+    if (losesIt) beginDeliberateLoss();
+    try {
+      const { error: hostErr } = await supabase.rpc("set_event_host", { p_event: eventId, p_host: newHost });
+      if (hostErr) {
+        console.error("set_event_host failed:", hostErr.message);
+        showToast("Couldn't change the host. Try again.", null, PROBLEM);
+        return;
+      }
+      setEdHostPending(null);
+      await refreshHouseholds();
+      if (losesIt) { closeEditHousehold(); switchHousehold(oldHost); }
+      else refreshMembers();
+    } finally {
+      if (losesIt) endDeliberateLoss();
+      setEdHostBusy(false);
+    }
+  };
+
   const saveEditHousehold = async () => {
     if (edSaving) return;
     if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast("Place needs a name"); return; }
@@ -10441,7 +10574,7 @@ function ProvisionsApp({ scrollRootRef }) {
     // identical on every client. catalogMap is no longer in the display path,
     // so a stale/incomplete local catalog can never drop a synced item.
     const groups = {}; // rawCategory -> items[]
-    for (const row of listRows) {
+    for (const row of (EVENTS_ENABLED && listFilter !== "home" && listFilter !== "all" ? [] : listRows)) {
       if ((row.quantity || 0) <= 0) continue;
       const rawCat = row.category || "Household";
       const realPrice = prices[row.name] && supabasePrices[row.name]
@@ -10464,6 +10597,18 @@ function ProvisionsApp({ scrollRootRef }) {
         pickedByLabels: row.pickedByLabels || null,
       });
     }
+    // E5: the events' rows in All / <event>, each tagged with its event and keyed apart from a same-named home row.
+    for (const row of shownEventRows) {
+      const rawCat = row.category || "Household";
+      const price = row.pricePerUnit != null ? row.pricePerUnit : (localPrices[row.name] || 0);
+      if (!groups[rawCat]) groups[rawCat] = [];
+      groups[rawCat].push({
+        name: row.name, catalogItemId: row.catalogItemId, listItemId: row.id, qty: row.quantity,
+        price, subtotal: (row.quantity || 0) * price, category: CATEGORY_DISPLAY[rawCat] || rawCat,
+        isOwnItem: true, contributors: [], pickedByLabels: null,
+        eventHouseholdId: row.householdId, eventTag: row.eventName, rowKey: `${row.name}@${row.householdId}`,
+      });
+    }
 
     const orderedRaw = [
       ...CATEGORY_ORDER.filter(c => groups[c]),
@@ -10475,7 +10620,7 @@ function ProvisionsApp({ scrollRootRef }) {
       rawCategory: rawCat,
       items: groups[rawCat].sort((a, b) => a.name.localeCompare(b.name)),
     }));
-  }, [listRows, prices, supabasePrices, localPrices, contributorsMap, user?.id]);
+  }, [listRows, prices, supabasePrices, localPrices, contributorsMap, user?.id, listFilter, shownEventRows]);
   // "See" after an Ask (2026-11-15, revised): the landed rows get the soft teal tint; once the scroll to
   // the first one settles it holds, then fades over the last ~1.2s of ~5.2s. Leaving Shop clears it; a
   // check drops its own row. The rules are in hooks/useLandedHighlight.
@@ -10580,7 +10725,7 @@ function ProvisionsApp({ scrollRootRef }) {
     </div>
   );
   const pendingItems = shoppingList.flatMap(cat =>
-    cat.items.filter(item => !checked[item.listItemId])
+    cat.items.filter(item => !checked[item.listItemId] && !item.eventHouseholdId)
   );
   const boughtItems = shoppingList.flatMap(cat =>
     cat.items.filter(item => checked[item.listItemId])
@@ -12853,6 +12998,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{household.name}</span>
                   <span className="op-event-header-dates" style={{ fontSize: "11px", textTransform: "none", letterSpacing: 0, fontWeight: 400, opacity: 0.9 }}>
                     {headerEnded ? endedLabel(headerEvent) : formatEventDates(headerEvent.startsOn, headerEvent.endsOn)}
+                    {headerHostName ? ` · at ${headerHostName}` : ""}
                     {membersLoaded && householdMembers.length > 0 ? ` · ${householdMembers.length} aboard` : ""}
                   </span>
                 </span>
@@ -13107,6 +13253,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   key={hh.id}
                   hh={hh}
                   isActive={hh.id === activeHouseholdId}
+                  hosting={!!openEvent && openEvent.hostHouseholdId === hh.id}
                   onEdit={openEditHousehold}
                   onSwitch={() => { switchHousehold(hh.id); setShowHouseholdModal(false); }}
                 />
@@ -13184,6 +13331,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   onEdit={openEditHousehold}
                   onSwitch={(id) => switchHousehold(id)}
                   onNewEvent={() => { setShowHouseholdModal(false); setCreating(false); setNewHouseholdName(""); setCreateEventError(""); setCreateEventOpen(true); }}
+                  hostNameOf={(ev) => hostNameFor(ev, myHouseholds, ev.id === household?.id ? householdMembers : null)}
                 />
               )}
               </>
@@ -13209,7 +13357,10 @@ function ProvisionsApp({ scrollRootRef }) {
                   <div style={{ textAlign: "center", padding: "14px 20px", fontFamily: "'Lato', sans-serif", fontSize: "0.85rem", color: "#8a7a60", letterSpacing: "1px" }}>
                     Loading…
                   </div>
-                ) : householdMembers.map((m) => {
+                ) : (() => {
+                  // Slice 2 (E14): a household event's members come in two groups, the host's (aboard automatically,
+                  // removed only from the host) and the guests. Everything else is one list, as today.
+                  const renderMember = (m) => {
                   const clerkId = m.users?.clerk_id;
                   const isMe = clerkId === user?.id;
                   const displayName = m.users?.full_name
@@ -13239,7 +13390,7 @@ function ProvisionsApp({ scrollRootRef }) {
                           background: "#F1E7D8", borderRadius: "4px", padding: "2px 7px",
                         }}>you</span>
                       )}
-                      {!isMe && m.role !== 'owner' && (
+                      {!isMe && m.role !== 'owner' && !m.viaHost && (
                         <button
                           onClick={() => handleRemoveMember(m)}
                           title="Remove member"
@@ -13258,7 +13409,21 @@ function ProvisionsApp({ scrollRootRef }) {
                       )}
                     </div>
                   );
-                })}
+                  };
+                  if (!isHouseholdEvent(headerEvent)) return householdMembers.map(renderMember);
+                  const { fromHost, guests } = memberGroups(householdMembers);
+                  const sub = { fontFamily: "'Lato', sans-serif", fontSize: ts(13), fontWeight: 700, color: "#8A5F3A" };
+                  return (
+                    <>
+                      <div className="op-members-from-host" style={sub}>From {headerHostName || "the host"} · aboard automatically</div>
+                      {fromHost.map(renderMember)}
+                      <div className="op-members-guests" style={{ ...sub, marginTop: "4px" }}>Guests</div>
+                      {guests.length ? guests.map(renderMember) : (
+                        <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#6f5a45" }}>None yet.</div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Two share verbs (SPEC_solo_start_experience.md D6–D8), styled per
@@ -13300,7 +13465,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   </div>
                   {/* Light-on-espresso: the sand stays — #8A5F3A on #2C1A0E would be ~2.6:1 (gold copy sweep, 2026-10-06). */}
                   <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#C9A97A", marginTop: "1px" }}>
-                    Add someone to this place’s shared list
+                    {isHouseholdEvent(headerEvent) ? `Add a guest to ${household?.name || "the event"} only` : "Add someone to this place’s shared list"}
                   </div>
                 </div>
               </button>
@@ -13781,6 +13946,42 @@ function ProvisionsApp({ scrollRootRef }) {
                 </div>
               )}
               {openEvent && edDatesErr && <div className="field-error" role="alert">{edDatesErr}</div>}
+              {/* E19: Hosted by — No one, or one of my homes (a guest sees the host by name, and can only detach it) */}
+              {openEvent && (() => {
+                const hostId = openEvent.hostHouseholdId || "";
+                const homes = placesSplit ? placesSplit.places : [];
+                const curName = hostNameFor(openEvent, myHouseholds, householdMembers);
+                const opts = [{ id: "", name: "No one" }, ...homes.map((h) => ({ id: h.id, name: h.name }))];
+                if (hostId && !homes.some((h) => h.id === hostId)) opts.splice(1, 0, { id: hostId, name: curName || "Another place" });
+                const nameOf = (id) => (opts.find((o) => o.id === id) || {}).name || null;
+                const line = edHostPending !== null ? hostChangeLine(openEvent.name, hostId ? nameOf(hostId) : null, edHostPending ? nameOf(edHostPending) : null) : null;
+                return (
+                  <div className="op-hosted-by" style={{ marginTop: "14px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                    <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                      <span style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A" }}>Hosted by</span>
+                      <select
+                        value={edHostPending !== null ? edHostPending : hostId}
+                        disabled={edHostBusy}
+                        onChange={(e) => setEdHostPending(e.target.value === hostId ? null : e.target.value)}
+                        style={{ width: "100%", background: "#FBF7F0", border: "1px solid rgba(44,26,14,0.10)", borderRadius: "12px", padding: "12px", fontFamily: "'Lato', sans-serif", fontSize: "16px", color: "#2C1A0E", boxSizing: "border-box" }}
+                      >
+                        {opts.map((o) => <option key={o.id || "none"} value={o.id}>{o.name}</option>)}
+                      </select>
+                    </label>
+                    {line && (
+                      <div role="alertdialog" aria-label="Change the host" className="op-host-confirm" style={{ background: "#F1E7D8", borderRadius: "12px", padding: "12px 14px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                        <span style={{ fontFamily: "'Lato', sans-serif", fontSize: "14px", color: "#2C1A0E", lineHeight: 1.45 }}>{line}</span>
+                        <span style={{ display: "flex", gap: "8px" }}>
+                          <button type="button" onClick={() => setEdHostPending(null)} disabled={edHostBusy}
+                            style={{ flex: 1, padding: "11px", background: "#E8D5B7", border: "none", borderRadius: "10px", fontFamily: "'Lato', sans-serif", fontSize: "14px", fontWeight: 700, color: "#2C1A0E", cursor: "pointer" }}>Cancel</button>
+                          <button type="button" onClick={confirmEventHost} disabled={edHostBusy}
+                            style={{ flex: 1, padding: "11px", background: "#2C1A0E", border: "none", borderRadius: "10px", fontFamily: "'Lato', sans-serif", fontSize: "14px", fontWeight: 900, color: "#F4E6CC", cursor: edHostBusy ? "default" : "pointer" }}>{edHostBusy ? "Saving…" : "Confirm"}</button>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.72rem", color: "#9a8a78", lineHeight: 1.5, margin: "12px 2px 0" }}>
                 {openEvent ? "Anyone aboard can change the photo, the name, the dates and the wordmark." : "Anyone in the place can change the photo, the name, and the wordmark."}
               </div>
@@ -14479,6 +14680,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     <HeaderAction verb="add" label="Add something" onClick={() => openPicker("list_add")} />
                   </div>
                 </div>
+                {hostedEvents.length > 0 && <ListFilterPills events={hostedEvents} value={listFilter} onChange={setListFilter} />}
                 {ONE_ADD_ENABLED && removedNoteText && (
                   <div className="op-since" role="status">
                     <span className="op-since-line op-name">
@@ -14532,12 +14734,13 @@ function ProvisionsApp({ scrollRootRef }) {
                     <div key={cat.category}>
                       <div className="list-cat-title">{cat.category}</div>
                       {cat.items.map((item) => (
-                        <SwipeToRemove key={item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
+                        <SwipeToRemove key={item.rowKey || item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
                           <div className={`list-item shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}${arrive.ids.has(item.catalogItemId) ? " op-arrive" : ""}`}>
                             <ShopCheckbox checked={!!checked[item.listItemId]} unsynced={!checked[item.listItemId] && unsynced(item.listItemId)} name={item.name} onToggle={() => handleShopToggle(item)} />
                             <div style={{ flex: 1 }}>
                               <div className="li-name">
                                 {item.name}
+                                {item.eventTag && <EventTag name={item.eventTag} />}
                                 {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
                                 {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
                               </div>
@@ -14563,11 +14766,12 @@ function ProvisionsApp({ scrollRootRef }) {
                   /* (one add: a ghost whose aisle is gone, in Aisles, is drawn below the aisles) */
                   <div>
                     {shopFlatItems.map((item) => (
-                      <SwipeToRemove key={item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
+                      <SwipeToRemove key={item.rowKey || item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
                         <div className={`list-item az shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}${arrive.ids.has(item.catalogItemId) ? " op-arrive" : ""}`}>
                           <ShopCheckbox checked={!!checked[item.listItemId]} unsynced={!checked[item.listItemId] && unsynced(item.listItemId)} name={item.name} onToggle={() => handleShopToggle(item)} />
                           <div className="li-name">
                             {item.name}
+                            {item.eventTag && <EventTag name={item.eventTag} />}
                             {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
                             {othersFx.arrivals[item.catalogItemId] && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
                           </div>
@@ -15434,6 +15638,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {EVENTS_ENABLED && createEventOpen && (
         <CreateEventSheet
           homes={placesSplit ? placesSplit.places : []}
+          activeHouseholdId={activeHouseholdId}
           busy={createEventBusy}
           error={createEventError}
           onCancel={() => { if (!createEventBusy) setCreateEventOpen(false); }}
