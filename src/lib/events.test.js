@@ -1,5 +1,7 @@
 // Run: CI=true npx react-scripts test --watchAll=false src/lib/events
 // Events slice 1 (SPEC_events rev 5 §7.1): the pure rules, flag off = today's app, and the source gates.
+jest.mock("@splunk/otel-web", () => ({ __esModule: true, default: { init: () => {}, setGlobalAttributes: () => {} } }));
+jest.mock("@splunk/otel-web-session-recorder", () => ({ __esModule: true, default: { init: () => {} } }));
 const fs = require("fs");
 const path = require("path");
 const ev = require("./events");
@@ -93,6 +95,28 @@ describe("flag off = today's app", () => {
     expect(APP).toContain('data-op-event-ended={eventEnded ? "1" : undefined}');
     // The marker literal never appears in the source, so a flag-off bundle can't carry it.
     expect(APP).not.toContain("op-events:on");
+  });
+});
+
+describe("Home's List card (empty) names who can add", () => {
+  const oa = require("./oneAdd");
+  test("an event: \"Everyone aboard can add to it.\"; a home keeps today's line", () => {
+    expect(oa.HOME_LIST_EMPTY_SUB_EVENT).toBe("Everyone aboard can add to it.");
+    expect(oa.HOME_LIST_EMPTY_SUB).toBe("Everyone in the house can add to it.");
+  });
+  test("isEvent comes from openEvent, which is null with the flag off and on a home", () => {
+    expect(APP).toContain("tipEligible, isEvent: !!openEvent,");
+    expect(APP).toContain("export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible = false, isEvent = false }) {");
+  });
+  test("rendered: the event line on an event, today's line on a home", () => {
+    const React = require("react");
+    const { renderToStaticMarkup } = require("react-dom/server");
+    const { HomeListCard } = require("../App");
+    const props = { total: 0, open: 0, checked: 0, onAdd: () => {}, onOpen: () => {} };
+    expect(renderToStaticMarkup(React.createElement(HomeListCard, { ...props, isEvent: true }))).toContain("Everyone aboard can add to it.");
+    const homeHtml = renderToStaticMarkup(React.createElement(HomeListCard, props));
+    expect(homeHtml).toContain("Everyone in the house can add to it.");
+    expect(homeHtml).not.toContain("aboard");
   });
 });
 

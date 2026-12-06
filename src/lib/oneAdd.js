@@ -202,6 +202,8 @@ export const LANDSCAPE_TIP_SHOWS = 3;
 export const LANDSCAPE_TIP_MIN_STAPLES = 8;
 export const LANDSCAPE_TIP = "Tip: turn your phone sideways to add our staples.";
 export const HOME_LIST_EMPTY_SUB = "Everyone in the house can add to it.";
+// Events slice 1: the same line when the open place is an event (an event has people aboard, not a house).
+export const HOME_LIST_EMPTY_SUB_EVENT = "Everyone aboard can add to it.";
 export const LANDSCAPE_TIP_HOME = "or turn your phone sideways for our staples";
 export function landscapeTipRead(storage) {
   try {

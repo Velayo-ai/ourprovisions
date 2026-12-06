@@ -76,7 +76,7 @@ import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER } from './lib/featureFlags';
 import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem } from './lib/events';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
-  LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
+  LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
   onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved, ARRIVE_MS } from './lib/oneAdd';
 import { trace } from '@opentelemetry/api';
@@ -1634,7 +1634,8 @@ export function OnDeckCard({
 
 // THE LIST CARD (one add) — the deck's card, eyebrow "List". total = live rows, open = unchecked (the Helm's
 // badge number), checked = in the cart. Counts sit in .deck-title (masked); the buttons carry fixed copy only.
-function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible = false }) {
+// isEvent (Events slice 1): the open place is an event — only ever true with EVENTS_ENABLED (openEvent is null otherwise).
+export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible = false, isEvent = false }) {
   const empty = !total;
   const tip = useLandscapeTip(empty && tipEligible);
   const title = empty ? "Let's build our list."   // the deck's title style, as "What sounds good?"
@@ -1648,7 +1649,7 @@ function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible = false
       <div className="deck-body">
         <h3 className="deck-title">{title}</h3>
         {/* Empty: the meal card's subtitle style. The landscape tip (beside + Add items) takes its place when it shows. */}
-        {empty && !tip && <p className="deck-status">{HOME_LIST_EMPTY_SUB}</p>}
+        {empty && !tip && <p className="deck-status">{isEvent ? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB}</p>}
       </div>
       <div className="deck-actions">
         {empty
@@ -13821,7 +13822,7 @@ function ProvisionsApp({ scrollRootRef }) {
             // One add: the list's card near the top. + Add items opens the List feeder inside the tap (its keyboard
             // rule), on List, so Done lands on Our list.
             listCard={ONE_ADD_ENABLED ? {
-              total: totalItems, open: totalItems - checkedCount, checked: checkedCount, tipEligible,
+              total: totalItems, open: totalItems - checkedCount, checked: checkedCount, tipEligible, isEvent: !!openEvent,
               onAdd: () => { goToDoor("list"); openPicker("home"); },
               onOpen: () => goToDoor("list"),
             } : null}

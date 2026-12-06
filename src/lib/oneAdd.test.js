@@ -674,7 +674,8 @@ describe("Home: the greeting is the largest text; card headings one step below; 
   });
   test("the empty LIST card: \"Everyone in the house can add to it.\" in the deck's subtitle style, unless the tip shows", () => {
     expect(HOME_LIST_EMPTY_SUB).toBe("Everyone in the house can add to it.");
-    expect(APP).toContain('{empty && !tip && <p className="deck-status">{HOME_LIST_EMPTY_SUB}</p>}');
+    // Events slice 1: an event reads "Everyone aboard…"; a home (and every flag-off build: openEvent is null) is unchanged
+    expect(APP).toContain('{empty && !tip && <p className="deck-status">{isEvent ? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB}</p>}');
   });
 });
 
