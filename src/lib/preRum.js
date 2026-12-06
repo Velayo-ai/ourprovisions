@@ -118,6 +118,13 @@ export function clearHeld(key, storage) {
 }
 
 // The app's store, or null when even reaching it throws (blocked storage).
+// Events (flag on; Dan's walk 2026-12-06): is the live held invite an event's? Only an events build writes `until`
+// (cleanEntryUrl, E18), so a flag-off hold never answers true. Reads; clears only what readHeld itself would (stale).
+export function heldInviteIsEvent(storage, now = Date.now()) {
+  if (!storage || !readHeld(INVITE_KEY, INVITE_MAX_AGE_MS, storage, now)) return false;
+  try { const held = JSON.parse(storage.getItem(INVITE_KEY)); return !!(held && typeof held.until === "string" && held.until); } catch (e) { return false; }
+}
+
 export function heldStore() {
   try { return typeof window !== "undefined" ? window.localStorage : null; } catch (e) { return null; }
 }

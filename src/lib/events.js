@@ -91,6 +91,13 @@ export function splitPlaces(households, today = localToday()) {
 }
 
 // The active household's entry in the context list, when events are on and it is an event; else null.
+// Joining an event (Dan's walk 2026-12-06): one calm line while the invite is redeemed, and the banner on arrival.
+// The name is bootstrap's (just_joined_household); until it answers there is none yet.
+export function joiningEventLine(name) {
+  return name ? `Joining ${name}…` : "Joining the event…";
+}
+export const aboardBanner = (name) => `You're aboard ${name}.`;
+
 export function activeEvent(households, activeHouseholdId, eventsOn = EVENTS_ENABLED) {
   if (!eventsOn) return null;
   const h = (households || []).find((x) => x.id === activeHouseholdId);

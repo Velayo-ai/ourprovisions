@@ -28,7 +28,7 @@ import { ShelfPhotoStrip } from './components/ShelfPhotoStrip';
 import { manageRow, shelfNote, saveOutcome } from './lib/askManage';
 import { askBlocks, categoryPartShown, browseFilterCount as countBrowseFilters, browseFilterDescriptor as describeBrowseFilters } from './lib/askBrowse';
 import { GiftCard } from './components/GiftCard';
-import { GIFT_KEY, GIFT_MAX_AGE_MS, readHeld, clearHeld, heldStore, takeInviteHeld } from './lib/preRum';
+import { GIFT_KEY, GIFT_MAX_AGE_MS, readHeld, clearHeld, heldStore, takeInviteHeld, heldInviteIsEvent } from './lib/preRum';
 import { inviteCodeFromInput, inviteShareText } from './lib/inviteLink';
 import { useConnectivity } from './contexts/ConnectivityContext';
 import { useAuthHealth, useSessionLive, resetAuthHealth, markDeliberateSignOut, consumeDeliberateSignOut, isPollingOpen, REJECTED_HOLD_MS } from './lib/authHealth';
@@ -74,7 +74,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem } from './lib/events';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine } from './lib/events';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -6137,6 +6137,19 @@ export const EVENT_DATES_CSS = `
   .op-date-pair input[type="date"]::-webkit-datetime-edit { padding: 0; }
 `;
 
+// Joining an event (flag on; Dan's walk 2026-12-06: an existing member saw their old place and its cards, then the
+// event). While an event invite is redeemed, this is the whole screen: one calm line, nothing of any place.
+export function JoiningEvent({ name }) {
+  return (
+    <div className="op-joining" role="status" aria-live="polite" style={{
+      position: "fixed", inset: 0, zIndex: 3000, display: "flex", alignItems: "center", justifyContent: "center",
+      background: "#FAF4EC", padding: "24px", textAlign: "center", boxSizing: "border-box",
+    }}>
+      <p style={{ margin: 0, fontFamily: "'Playfair Display', serif", fontSize: ts(22, 0.4), color: "#2C1A0E" }}>{joiningEventLine(name)}</p>
+    </div>
+  );
+}
+
 // The Create event sheet (SPEC_events §4; mockups row 2). Name, starts / ends, "Who's it for?". Slice 1:
 // "Just the people I invite" is the one choice; each household option shows, disabled, "Coming soon".
 // No "Bring in" yet (slice 3). "Create and invite" lands in the event with Places open on its Invite aboard.
@@ -8243,6 +8256,12 @@ function ProvisionsApp({ scrollRootRef }) {
   const [addModalResetDone, setAddModalResetDone] = useState(false);
   const [invitePreparing, setInvitePreparing] = useState(false); // share hand-off link generation in flight
   const [joinBanner, setJoinBanner] = useState(null); // household name after accepting
+  // Joining an event (flag on; Dan's walk 2026-12-06): from an event invite held at load until the event is on screen,
+  // the app shows one calm "Joining <event name>…" (JoiningEvent) — never the old place, Home's cards or a first-run
+  // surface. { id, name } fill in from bootstrap's just_joined_household(_id); null = not joining. A home invite (no
+  // `until`) and flag off never start it.
+  const [eventJoin, setEventJoin] = useState(() => (EVENTS_ENABLED && heldInviteIsEvent(heldStore()) ? { id: null, name: null } : null));
+  const eventJoinOn = !!eventJoin;
   const [pendingJoinId, setPendingJoinId] = useState(null); // joined household id awaiting the lens switch (reactive; see join effect)
   const [showVelayoMenu, setShowVelayoMenu] = useState(false);
   const [showHouseholdModal, setShowHouseholdModal] = useState(false);
@@ -9035,6 +9054,32 @@ function ProvisionsApp({ scrollRootRef }) {
     // No hidden match → today's behavior: add as a (possibly new) item (+1 through adjustQty).
     return adjustQty(typed, 1, rawCategory, undefined, opts);
   };
+
+  // Joining an event, advanced on every render (declared BEFORE the banner and switch effects below, which consume the
+  // same sessionStorage keys): take bootstrap's id and name; end once the lens AND the loaded household are the event
+  // (then the banner, set here so a long join can't outlive its 5 s timer); end at once if bootstrap answered without
+  // a join (the held code is gone, no joined id), so today's failure notice shows.
+  useEffect(() => {
+    if (!eventJoin) return;
+    const id = eventJoin.id || sessionStorage.getItem("just_joined_household_id");
+    const name = eventJoin.name || sessionStorage.getItem("just_joined_household");
+    if (id && (id !== eventJoin.id || name !== eventJoin.name)) { setEventJoin({ id, name }); return; }
+    if (id) {
+      if (!loading && activeHouseholdId === id && household?.id === id) {
+        setEventJoin(null);
+        if (name) setJoinBanner(name);
+        sessionStorage.removeItem("just_joined_household");
+      }
+      return;
+    }
+    if (!loading && !heldInviteIsEvent(heldStore())) setEventJoin(null);
+  }, [eventJoin, loading, activeHouseholdId, household?.id]);
+  // The bound: signed in and still joining after 20 s → show the app as it is (the join effects keep going).
+  useEffect(() => {
+    if (!eventJoinOn || !isSignedIn) return;
+    const t = setTimeout(() => setEventJoin(null), 20000);
+    return () => clearTimeout(t);
+  }, [eventJoinOn, isSignedIn]);
 
   // Show the join banner once the lens has landed on the joined household.
   // Banner DISPLAY ONLY — the switch itself is driven by the durable-intent effect
@@ -10875,8 +10920,14 @@ function ProvisionsApp({ scrollRootRef }) {
   const CHROME_SHADOW = bannerHasPhoto ? "0 1px 6px rgba(0,0,0,0.9)" : "none";
   const WORDMARK_SHADOW = bannerHasPhoto ? "0 2px 14px rgba(0,0,0,0.85), 0 1px 3px rgba(0,0,0,0.7)" : "none";
 
+  // Joining an event: the shell stays mounted (the join and load effects keep running) but hidden; signed out (a fresh
+  // invitee at the sign-in door) never hides it. Before Clerk has loaded, a held event invite already shows the line.
+  const joiningEvent = eventJoinOn && (isSignedIn || !isLoaded);
+
   return (
-      <div className="app-root" data-op-ask={ASK_FLAG_MARKER} data-op-one-add={ONE_ADD_FLAG_MARKER} data-op-events={EVENTS_ENABLED ? EVENTS_FLAG_MARKER : undefined} data-op-event-ended={eventEnded ? "1" : undefined} style={{ fontFamily: "'Georgia', serif", background: "#FAF4EC", color: "#2C1A0E" }}>
+      <>
+      {joiningEvent && <JoiningEvent name={eventJoin.name} />}
+      <div className="app-root" data-op-ask={ASK_FLAG_MARKER} data-op-one-add={ONE_ADD_FLAG_MARKER} data-op-events={EVENTS_ENABLED ? EVENTS_FLAG_MARKER : undefined} data-op-event-ended={eventEnded ? "1" : undefined} style={{ fontFamily: "'Georgia', serif", background: "#FAF4EC", color: "#2C1A0E", ...(joiningEvent ? { display: "none" } : null) }}>
       {/* ready (§5): Clerk auth resolved, and — if signed in — household/provisions
           loaded. Signed-out has nothing to load, so it's ready once auth resolves. */}
       {/* Gated on householdReady for the same reason as the landing effect — the list must have actually arrived, not merely stopped loading — so the landing tab is settled before the splash dissolves and there is no flash of Browse before Shop; the 5s failsafe still bounds it. */}
@@ -13770,13 +13821,15 @@ function ProvisionsApp({ scrollRootRef }) {
 
       {/* Join success banner */}
       {joinBanner && (
-        <div style={{
+        <div className={EVENTS_ENABLED ? "op-join-banner" : undefined} style={{
           position: "relative", zIndex: 1,
           background: "#4a9e4a", color: "white", padding: "12px 20px",
           display: "flex", justifyContent: "space-between", alignItems: "center",
           fontFamily: "'Lato', sans-serif", fontSize: "0.85rem",
         }}>
-          <span>🎉 You joined <strong>{joinBanner}</strong>! Your list is now shared.</span>
+          {openEvent && openEvent.name === joinBanner
+            ? <span>You're aboard <strong>{joinBanner}</strong>.</span>
+            : <span>🎉 You joined <strong>{joinBanner}</strong>! Your list is now shared.</span>}
           <button onClick={() => setJoinBanner(null)} style={{
             background: "none", border: "none", color: "white", fontSize: "1.1rem", cursor: "pointer",
           }}>×</button>
@@ -15738,6 +15791,7 @@ function ProvisionsApp({ scrollRootRef }) {
         );
       })()}
     </div>
+      </>
   );
 }
 

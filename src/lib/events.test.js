@@ -5,7 +5,7 @@ jest.mock("@splunk/otel-web-session-recorder", () => ({ __esModule: true, defaul
 const fs = require("fs");
 const path = require("path");
 const ev = require("./events");
-const { cleanEntryUrl, readHeld, INVITE_KEY, INVITE_MAX_AGE_MS } = require("./preRum");
+const { cleanEntryUrl, readHeld, heldInviteIsEvent, INVITE_KEY, INVITE_MAX_AGE_MS } = require("./preRum");
 
 const SRC = path.join(__dirname, "..");
 const APP = fs.readFileSync(path.join(SRC, "App.js"), "utf8");
@@ -153,6 +153,54 @@ describe("Starts / Ends side by side (E21; Dan's iPhone walk 2026-12-06)", () =>
   test("Create: setting Starts sets Ends when Ends is empty or earlier; Ends' min is Starts", () => {
     expect(APP).toContain("onChange={(e) => { setStartsOn(e.target.value); if (!endsOn || e.target.value > endsOn) setEndsOn(e.target.value); }}");
     expect(APP).toContain("min={startsOn || undefined}");
+  });
+});
+
+describe("joining an event (Dan's walk 2026-12-06): one calm state, then You're aboard", () => {
+  const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+  const NOW = Date.UTC(2026, 11, 6, 12);
+  test("an event invite's hold (it carries until) is an event's; a home invite's, none, or a stale one is not", () => {
+    const a = mem(); cleanEntryUrl("https://x.test/?invite=ABC123&until=2027-05-25", a, NOW, true);
+    expect(heldInviteIsEvent(a, NOW)).toBe(true);
+    const b = mem(); cleanEntryUrl("https://x.test/?invite=ABC123", b, NOW, true);
+    expect(heldInviteIsEvent(b, NOW)).toBe(false);
+    expect(heldInviteIsEvent(mem(), NOW)).toBe(false);
+    expect(heldInviteIsEvent(null, NOW)).toBe(false);
+    const c = mem(); cleanEntryUrl("https://x.test/?invite=ABC123&until=2026-12-01", c, NOW - 30 * 864e5, true);
+    expect(heldInviteIsEvent(c, NOW)).toBe(false);   // past its until and its 7 days
+    const off = mem(); cleanEntryUrl("https://x.test/?invite=ABC123&until=2027-05-25", off, NOW, false);
+    expect(heldInviteIsEvent(off, NOW)).toBe(false);   // flag off never writes until
+  });
+  test("the words", () => {
+    expect(ev.joiningEventLine("Golf Weekend Spring 2027")).toBe("Joining Golf Weekend Spring 2027…");
+    expect(ev.joiningEventLine(null)).toBe("Joining the event…");
+    expect(ev.aboardBanner("Golf Weekend Spring 2027")).toBe("You're aboard Golf Weekend Spring 2027.");
+  });
+  test("starts only on a flag-on event hold; the shell stays mounted but hidden; never while signed out", () => {
+    expect(APP).toContain("const [eventJoin, setEventJoin] = useState(() => (EVENTS_ENABLED && heldInviteIsEvent(heldStore()) ? { id: null, name: null } : null));");
+    expect(APP).toContain("const joiningEvent = eventJoinOn && (isSignedIn || !isLoaded);");
+    expect(APP).toContain("{joiningEvent && <JoiningEvent name={eventJoin.name} />}");
+    expect(APP).toContain('color: "#2C1A0E", ...(joiningEvent ? { display: "none" } : null) }}>');
+  });
+  test("ends when the lens and the loaded household are the event, then the banner; ends at once on a failed invite", () => {
+    expect(APP).toContain("if (!loading && activeHouseholdId === id && household?.id === id) {");
+    expect(APP).toContain("if (!loading && !heldInviteIsEvent(heldStore())) setEventJoin(null);");
+    expect(APP.indexOf("const id = eventJoin.id || sessionStorage.getItem(\"just_joined_household_id\");"))
+      .toBeLessThan(APP.indexOf("const justJoined = sessionStorage.getItem(\"just_joined_household\");"));   // reads before the banner effect consumes
+  });
+  test("the banner: an event reads You're aboard <name>. (no emoji); a home keeps today's words", () => {
+    expect(APP).toContain("? <span>You're aboard <strong>{joinBanner}</strong>.</span>");
+    expect(APP).toContain(": <span>🎉 You joined <strong>{joinBanner}</strong>! Your list is now shared.</span>}");
+    expect(APP).toContain("{openEvent && openEvent.name === joinBanner");
+  });
+  test("the rendered line", () => {
+    const React = require("react");
+    const { renderToStaticMarkup } = require("react-dom/server");
+    const { JoiningEvent } = require("../App");
+    const html = renderToStaticMarkup(React.createElement(JoiningEvent, { name: "Golf Weekend Spring 2027" }));
+    expect(html).toContain('class="op-joining"');
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Joining Golf Weekend Spring 2027…");
   });
 });
 
