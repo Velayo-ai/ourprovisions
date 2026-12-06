@@ -76,6 +76,20 @@ const headerDates = (p) => p.evaluate(() => (document.querySelector(".op-event-h
 const HIDDEN_WHEN_ENDED = [".hdr-action", ".helm-plus", ".shop-check", ".add-btn", ".qty-controls", ".rv-plan", ".plan-welcome-add", ".deck-actions", ".board-actions", ".plan-addall"];
 // Home's List card, empty: who can add (one add's card; an event says "aboard")
 const deckStatus = (p) => p.evaluate(() => (document.querySelector(".home-list-card .deck-status")?.innerText || "").replace(/\s+/g, " ").trim());
+// the Edit place / Edit event sheet, read by its words (textContent: the labels are upper-cased by CSS)
+const editSheet = (p) => p.evaluate(() => {
+  const words = (re) => [...document.querySelectorAll("div, button, span")].some((e) => e.offsetParent && re.test((e.textContent || "").replace(/\s+/g, " ").trim()));
+  return {
+    editEvent: words(/^Edit event$/), editPlace: words(/^Edit place$/),
+    eventName: words(/^Event name$/), placeName: words(/^Place name$/),
+    footEvent: words(/^Anyone aboard can change the photo, the name, the dates and the wordmark\.$/),
+    footPlace: words(/^Anyone in the place can change the photo, the name, and the wordmark\.$/),
+    deleteEvent: words(/^Delete event$/), deletePlace: words(/^Delete place$/),
+    deletes: [...document.querySelectorAll("div")].map((e) => (e.textContent || "").replace(/\s+/g, " ").trim()).find((t) => /^Deletes .+ for everyone aboard\. This can't be undone\.$/.test(t)) || null,
+    photo: words(/^(Choose a photo|Replace photo)$/),
+    dates: [...document.querySelectorAll(".op-edit-event-dates input[type=date]")].map((i) => i.value),
+  };
+});
 const visibleControls = (p) => p.evaluate((sels) => {
   const out = {};
   for (const s of sels) { const n = [...document.querySelectorAll(s)].filter((e) => e.offsetParent || e.getClientRects().length).length; if (n) out[s] = n; }
@@ -181,7 +195,8 @@ async function testingToken() {
     const hhOpt = opt.find((o) => /household \+ anyone I invite/.test(o.text));
     check("Create: the household option is disabled and reads \"Coming soon\"", !!hhOpt && hhOpt.disabled && /Coming soon/.test(hhOpt.text) && hhOpt.text.toLowerCase().includes(h.name.toLowerCase()), JSON.stringify(opt));
     check("Create: \"Just the people I invite\" is the chosen option", opt.some((o) => /^Just the people I invite/.test(o.text) && o.checked === "true" && !o.disabled), JSON.stringify(opt));
-    const name1 = `${tag} Weekend`, s1 = plus(30), e1 = plus(32);
+    const name1 = `${tag} Weekend`, s1 = plus(30);
+    let e1 = plus(32);   // Edit event moves it to plus(33)
     await A.type('[role="dialog"][aria-label="New event"] input:not([type])', name1, { delay: 10 });
     const dates = await A.$$('[role="dialog"][aria-label="New event"] input[type="date"]');
     await setInput(A, '[role="dialog"][aria-label="New event"] input[type="date"]', s1);
@@ -214,6 +229,27 @@ async function testingToken() {
     if (code) {
       const inv = (await rest("GET", `household_invites?select=expires_at&household_id=eq.${createdId}&code=eq.${encodeURIComponent(code)}`))[0];
       check("invite: the server's expiry is (ends_on + 3) 00:00 UTC (E18)", !!inv && new Date(inv.expires_at).toISOString() === `${plus(35)}T00:00:00.000Z`, inv && inv.expires_at);
+    }
+
+    // ── Edit event: the sheet's words, the dates (update_event_dates), the open invite follows the new end ──
+    await openPlaces(A);
+    await clickButton(A, new RegExp(`^${name1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), ".op-events-places");   // the active row: Edit
+    const es = await waitFor(async () => { const v = await editSheet(A); return v.editEvent || v.editPlace ? v : null; }, 8000);
+    check("Edit event: the title, \"Event name\", the photo control, the aboard footnote", !!es && es.editEvent && !es.editPlace && es.eventName && !es.placeName && es.photo && es.footEvent && !es.footPlace, JSON.stringify(es));
+    check(`Edit event: "Delete event" — "Deletes ${name1} for everyone aboard. This can't be undone."`, !!es && es.deleteEvent && !es.deletePlace && es.deletes === `Deletes ${name1} for everyone aboard. This can't be undone.`, JSON.stringify(es && { del: es.deleteEvent, deletes: es.deletes }));
+    check("Edit event: Starts / Ends under the name, holding the event's dates", !!es && es.dates.length === 2 && es.dates[0] === s1 && es.dates[1] === e1, JSON.stringify(es && es.dates));
+    const ends = await A.$$(".op-edit-event-dates input[type=date]");
+    if (ends[1]) await ends[1].evaluate((el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }, plus(33));
+    await clickButton(A, /^Save$/);
+    const closed = await waitFor(async () => { const v = await editSheet(A); return !v.editEvent || null; }, 10000);
+    e1 = plus(33);
+    const row1 = (await rest("GET", `households?select=starts_on,ends_on&id=eq.${createdId}`))[0];
+    check(`Edit event: Save moves the end (update_event_dates): ${e1}`, !!closed && row1 && row1.starts_on === s1 && row1.ends_on === e1, JSON.stringify(row1));
+    await home(A);
+    check(`Edit event: the header reads the new dates ("${fmtDates(s1, e1)}")`, (await headerDates(A)).startsWith(fmtDates(s1, e1)), await headerDates(A));
+    if (code) {
+      const inv2 = (await rest("GET", `household_invites?select=expires_at&household_id=eq.${createdId}&code=eq.${encodeURIComponent(code)}`))[0];
+      check(`Edit event: the open invite follows the new end ((ends_on + 3) 00:00 UTC = ${plus(36)})`, !!inv2 && new Date(inv2.expires_at).toISOString() === `${plus(36)}T00:00:00.000Z`, inv2 && inv2.expires_at);
     }
 
     // ── a second, sooner event (create_event, as the app calls it): Your events in date order, with dates ──
@@ -329,6 +365,12 @@ async function testingToken() {
     check("Ended (1) › folds the ended event away, and unfolds it (\"Ended <day>\")", folded && open && !r2.some((x) => x.startsWith(name1)), JSON.stringify({ r0, r1, r2 }));
     check("Your events still lists the live one", r0.some((r) => r.startsWith(name2)), JSON.stringify(r0));
     check(`header back at ${h.name}: no event dates`, (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() && (await headerDates(A)) === "", await headerLabel(A));
+    // ── a home's Edit sheet is today's: Edit place, Place name, no dates, the place footnote ──
+    await openPlaces(A);
+    await clickButton(A, new RegExp(`^(Edit )?${h.name}`, "i"));   // the active place row opens Edit
+    const ps = await waitFor(async () => { const v = await editSheet(A); return v.editEvent || v.editPlace ? v : null; }, 8000);
+    check("a home's Edit sheet is unchanged: Edit place, Place name, no dates, the place footnote", !!ps && ps.editPlace && !ps.editEvent && ps.placeName && !ps.eventName && ps.dates.length === 0 && ps.footPlace && !ps.footEvent, JSON.stringify(ps));
+    await clickButton(A, /^Cancel$/);
 
     // ── spans: household.kind ──
     await sleep(9000);   // one RUM export interval at home
