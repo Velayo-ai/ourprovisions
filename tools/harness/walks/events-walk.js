@@ -573,6 +573,8 @@ async function existingUser(browser, h) {
     {
       const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const evCount = (await rest("GET", `household_members?select=user_id&household_id=eq.${createdId}&deleted_at=is.null`)).length;
+      await home(A);   // the members list as it is now (the existing user joined after this page loaded it)
+      await waitFor(async () => (await headerDates(A)).endsWith(`· ${evCount} aboard`) || null, 15000);
       const hdr = [];
       const sampleHeader = async (ms) => {
         const t0 = Date.now();
