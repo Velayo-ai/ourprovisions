@@ -6502,6 +6502,11 @@ function ProvisionsApp({ scrollRootRef }) {
   // controls hide (data-op-event-ended). Flag off, endedGuard hands back each handler itself.
   const openEvent = activeEvent(myHouseholds, activeHouseholdId);
   const eventEnded = isEventEnded(openEvent);
+  // The header is ONE place's (Dan 2026-12-06: switching home ↔ event showed "EVIE'S PLACE Jan 5–8 · 1 aboard"): its
+  // name (household), its event dates and its "aboard" (householdMembers, loaded for household.id) all key on the
+  // LOADED household's id, never the lens's activeHouseholdId, which moves first.
+  const headerEvent = household?.id ? activeEvent(myHouseholds, household.id) : null;
+  const headerEnded = isEventEnded(headerEvent);
   // E14: the Places sheet's split (places, events, ended) — null with the flag off, so the sheet is today's.
   const placesSplit = EVENTS_ENABLED ? splitPlaces(myHouseholds) : null;
   // The Create event sheet.
@@ -12842,12 +12847,12 @@ function ProvisionsApp({ scrollRootRef }) {
                 <path d="M6 11h12" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
                 <path d="M3 13c0 5 4 7 9 7s9-2 9-7" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
               </svg>
-              {openEvent ? (
+              {headerEvent ? (
                 // Events: the event's name, and under it its dates (or "Ended Jun 13") and who's aboard.
                 <span style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: 0, lineHeight: 1.2 }}>
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{household.name}</span>
                   <span className="op-event-header-dates" style={{ fontSize: "11px", textTransform: "none", letterSpacing: 0, fontWeight: 400, opacity: 0.9 }}>
-                    {eventEnded ? endedLabel(openEvent) : formatEventDates(openEvent.startsOn, openEvent.endsOn)}
+                    {headerEnded ? endedLabel(headerEvent) : formatEventDates(headerEvent.startsOn, headerEvent.endsOn)}
                     {membersLoaded && householdMembers.length > 0 ? ` · ${householdMembers.length} aboard` : ""}
                   </span>
                 </span>

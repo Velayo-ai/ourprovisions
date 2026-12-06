@@ -204,6 +204,16 @@ describe("joining an event (Dan's walk 2026-12-06): one calm state, then You're 
   });
 });
 
+describe("the header is one place's (Dan 2026-12-06: no mixed header on a home ↔ event switch)", () => {
+  test("its event, dates and ended state key on the loaded household's id, not the lens", () => {
+    expect(APP).toContain("const headerEvent = household?.id ? activeEvent(myHouseholds, household.id) : null;");
+    expect(APP).toContain("const headerEnded = isEventEnded(headerEvent);");
+    expect(APP).toContain("{headerEvent ? (\n                // Events: the event's name");
+    expect(APP).toContain("{headerEnded ? endedLabel(headerEvent) : formatEventDates(headerEvent.startsOn, headerEvent.endsOn)}");
+    expect(APP).toContain("{membersLoaded && householdMembers.length > 0 ? ` · ${householdMembers.length} aboard` : \"\"}");
+  });
+});
+
 describe("invites (E8, E18)", () => {
   const url = "https://dev.ourprovisions.velayo.ai?invite=ABC123";
   test("the share text names the occasion and keeps the code line", () => {
