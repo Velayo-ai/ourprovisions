@@ -5,7 +5,8 @@
 //   the event invite link first (the durable hold keeps the code), signs up through Clerk (dev: +clerk_test, code
 //   424242), and the app's own bootstrap joins the event. Its address and password are generated and never printed.
 //   Checks: Places (Your places, then Your events in date order with dates, + New event, Ended (n) folds and unfolds);
-//   Create event (the household option disabled, "Coming soon"; Create and invite lands in the event with Invite
+//   Create event (slice 2: two options, both enabled, the household one chosen by default; this walk picks "Just the
+//   people I invite"; Create and invite lands in the event with Invite
 //   aboard ready); the header's name and dates; the invite's share text (occasion + dates) and its link's `until`;
 //   the guest lands in the event with ONE membership and no place of its own; the guest reads zero rows of the
 //   creator's home (list, catalog, meals, staples, contributors, the household row), with the creator's own counts
@@ -378,8 +379,12 @@ async function existingUser(browser, h) {
       return [...d.querySelectorAll('[role="radio"]')].map((b) => ({ text: b.innerText.replace(/\s+/g, " ").trim(), disabled: b.disabled, checked: b.getAttribute("aria-checked") }));
     });
     const hhOpt = opt.find((o) => /household \+ anyone I invite/.test(o.text));
-    check("Create: the household option is disabled and reads \"Coming soon\"", !!hhOpt && hhOpt.disabled && /Coming soon/.test(hhOpt.text) && hhOpt.text.toLowerCase().includes(h.name.toLowerCase()), JSON.stringify(opt));
-    check("Create: \"Just the people I invite\" is the chosen option", opt.some((o) => /^Just the people I invite/.test(o.text) && o.checked === "true" && !o.disabled), JSON.stringify(opt));
+    // slice 2 (E20): two options, both enabled; the household one names the open place and is chosen by default.
+    // This walk's events are standalone, so it picks "Just the people I invite" (household-events-walk covers hosting).
+    check("Create: \"<place> household + anyone I invite\" is enabled, names the open place, chosen by default (E20)", !!hhOpt && !hhOpt.disabled && hhOpt.checked === "true" && hhOpt.text.toLowerCase().includes(h.name.toLowerCase()), JSON.stringify(opt));
+    check("Create: \"Just the people I invite\" is enabled", opt.some((o) => /^Just the people I invite/.test(o.text) && !o.disabled), JSON.stringify(opt));
+    await clickButton(A, /^Just the people I invite/, '[role="dialog"][aria-label="New event"]');
+    check("Create: choosing \"Just the people I invite\" checks it", await A.evaluate(() => [...document.querySelectorAll('[role="dialog"][aria-label="New event"] [role="radio"]')].some((b) => /^Just the people I invite/.test(b.innerText.trim()) && b.getAttribute("aria-checked") === "true")));
     const name1 = `${tag} Weekend`, s1 = plus(30);
     let e1 = plus(32);   // Edit event moves it to plus(33)
     await A.type('[role="dialog"][aria-label="New event"] input:not([type])', name1, { delay: 10 });

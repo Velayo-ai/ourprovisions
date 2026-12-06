@@ -1,0 +1,501 @@
+// household-events-walk.js — Events slice 2 (SPEC_events rev 6: E5, E14, E16, E17, E19, E20; prompt 46f03fb): household
+// events, the parts a harness can drive, on a build with REACT_APP_FEATURE_EVENTS=on (it refuses any other build) and a
+// database with 094. A new walk, not an extension of events-walk: it needs the worker's pair (a second member of the
+// pool house: harness-a2 on worker 1, walkmap needsPair), and events-walk runs on every worker.
+//   A = the worker's pool user (OP_HOUSE / OP_USER) in the harness Chrome; A2 = the pair, in its own harness Chrome
+//   (OP_PAIR_PORT); the guest = a FRESH account made for the run (an isolated context, Clerk dev sign-up, code 424242;
+//   address and password generated, never printed).
+//   Create: A's New event, "<house> household + anyone I invite" (chosen by default, the house picked) → create_event
+//     with p_host_household_id; A2 sees the event in Places with no invite (the app's own households read).
+//   Places: the house marked Hosting while the event is selected; members "From <house> · aboard automatically" (A, A2;
+//     no remove) and "Guests"; Invite aboard reads "Add a guest to <event> only"; the header "at <house>", "2 aboard".
+//   Guest: through the event's invite; sees the event, host members as first name + place only, no host email in the DOM
+//     or in any response the page received; 0 rows of the house by query.
+//   Combined view (A's list at the house): All · Home · <event>, Home by default; Home = the house's rows, All = both
+//     (event rows tagged), <event> = the event's; a check-off in All lands on the row's own household_id; the trip is one
+//     session (the house's) on both rows' events; Wrap up from All closes the house's cycle and the event's (its bought
+//     rows archived).
+//   Staples: the landscape Staples follow the Places selection (the house's at the house in All, the event's in the event).
+//   E19: a standalone event; Hosted by → the house (the confirmation's words; A2 aboard via the host), → No one (the
+//     words; A2 gone on the next poll); a host member who was invited as a guest stays through attach + detach.
+//   A host member removed from the house loses the event on the next poll (then rejoins the house by invite).
+//   Clean-up, always: the guest and A2 out of the events, A2 back in the house, every event deleted, the fresh Clerk user
+//   deleted where Clerk allows; read back.
+//   (tier.js --build events runs it: a local events build on :3000, worker 1, under the house lock.)
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+const lib = require("../lib");
+const houses = require("../houses");
+const { restFor } = require("../local/rest");
+const { log, sleep, connect, firstPage, applyView, shot } = lib;
+const { spawnSync } = require("child_process");
+const puppeteer = require("puppeteer-core");
+
+const BASE = lib.DEV_URL;
+const iso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+const plus = (n) => { const t = new Date(); t.setHours(12, 0, 0, 0); t.setDate(t.getDate() + n); return iso(t); };
+
+let pass = 0, total = 0;
+const check = (name, ok, detail = "") => {
+  total++; if (ok) pass++;
+  log(`${ok ? "PASS" : "FAIL"} ${name}${!ok && detail ? "  " + String(detail).slice(0, 400) : ""}`);
+  return ok;
+};
+const waitFor = async (fn, ms = 15000, step = 300) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await fn().catch(() => null); if (v) return v; await sleep(step); } return v; };
+const text = (p) => p.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
+const has = (a, b) => String(a).toLowerCase().includes(String(b).toLowerCase());
+const clickButton = (p, re, within = "body") => p.evaluate((src, within) => {
+  const re = new RegExp(src);
+  const root = document.querySelector(within) || document.body;
+  const b = [...root.querySelectorAll("button, [role=radio]")].find((x) => x.offsetParent && re.test(x.innerText.replace(/\s+/g, " ").trim()));
+  if (b) b.click();
+  return !!b;
+}, re.source, within);
+const headerLabel = (p) => p.evaluate(() => (document.querySelector('button[aria-label="Manage place"]')?.innerText || "").replace(/\s+/g, " ").trim());
+const headerDates = (p) => p.evaluate(() => (document.querySelector(".op-event-header-dates")?.innerText || "").replace(/\s+/g, " ").trim());
+const openPlaces = async (p) => {
+  await p.waitForSelector('button[aria-label="Manage place"]', { visible: true, timeout: 30000 });
+  await p.evaluate(() => document.querySelector('button[aria-label="Manage place"]').click());
+  return waitFor(() => p.evaluate(() => /YOUR PLACES/i.test(document.body.innerText)), 8000);
+};
+const closePlaces = (p) => p.keyboard.press("Escape").catch(() => {});
+const go = async (p, hash = "#/home") => {
+  await p.goto(`${BASE}?hev=${Date.now()}${hash}`, { waitUntil: "networkidle2" });
+  await p.waitForFunction(() => window.Clerk && window.Clerk.user, { timeout: 30000 });
+  await p.waitForSelector('button[aria-label="Manage place"]', { visible: true, timeout: 30000 });
+  await sleep(1500);
+};
+// the Places sheet, read: the hosting row, the member groups, the invite card's sub-line
+const placesState = (p) => p.evaluate(() => {
+  const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
+  const hosting = document.querySelector(".op-place-hosting");
+  const from = document.querySelector(".op-members-from-host"), guests = document.querySelector(".op-members-guests");
+  // the member rows between the two group labels, and after Guests
+  const rowsAfter = (label, stop) => {
+    const out = []; if (!label) return out;
+    for (let e = label.nextElementSibling; e && e !== stop; e = e.nextElementSibling) {
+      const name = t(e.querySelector("span")); if (name) out.push({ name: name, remove: !!e.querySelector('button[title="Remove member"]') });
+    }
+    return out;
+  };
+  const invite = [...document.querySelectorAll("button")].find((b) => /^Invite aboard/.test(t(b)));
+  return {
+    hosting: hosting ? t(hosting) : null,
+    hostingStyle: hosting ? { border: getComputedStyle(hosting).borderTopColor, bg: getComputedStyle(hosting).backgroundColor } : null,
+    from: t(from), guests: t(guests), fromRows: rowsAfter(from, guests), guestRows: rowsAfter(guests, null),
+    invite: invite ? t(invite) : null,
+  };
+});
+// the List: the filter pills and the aisle rows (name, event tag)
+const listState = (p) => p.evaluate(() => {
+  const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
+  const pills = [...document.querySelectorAll(".op-list-filter button")].map((b) => ({ text: t(b), on: b.getAttribute("aria-pressed") === "true" }));
+  const rows = [...document.querySelectorAll(".list-item")].filter((r) => !r.closest(".tray-body") && r.offsetParent)
+    .map((r) => { const n = r.querySelector(".li-name"); const tag = n && n.querySelector(".op-event-tag"); return { name: n ? (n.childNodes[0]?.textContent || "").trim() : "", tag: tag ? t(tag) : null }; });
+  return { pills, rows, allDone: !!document.querySelector(".all-done") };
+});
+const pick = (p, label) => p.evaluate((label) => {
+  const b = [...document.querySelectorAll(".op-list-filter button")].find((x) => x.innerText.trim() === label);
+  if (b) b.click(); return !!b;
+}, label);
+const tapRow = (p, name, tag) => p.evaluate((name, tag) => {
+  const row = [...document.querySelectorAll(".list-item")].find((r) => !r.closest(".tray-body") && r.offsetParent
+    && (r.querySelector(".li-name")?.childNodes[0]?.textContent || "").trim() === name
+    && ((r.querySelector(".op-event-tag")?.innerText.trim() || null) === (tag || null)));
+  const b = row && row.querySelector("button.shop-check");
+  if (b) { b.scrollIntoView({ block: "center" }); b.click(); }
+  return !!b;
+}, name, tag);
+const staplesShown = (p) => p.evaluate(() => [...document.querySelectorAll(".ls-root .ls-name")].map((e) => e.textContent.trim()));
+// Edit event: Hosted by
+const hostedBy = (p) => p.evaluate(() => {
+  const sel = document.querySelector(".op-hosted-by select");
+  return sel ? { value: sel.value, shown: sel.options[sel.selectedIndex]?.text, options: [...sel.options].map((o) => o.text) } : null;
+});
+const setHostedBy = (p, value) => p.evaluate((value) => {
+  const sel = document.querySelector(".op-hosted-by select");
+  if (!sel) return false;
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(sel, value);
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}, value);
+const confirmLine = (p) => p.evaluate(() => (document.querySelector(".op-host-confirm span")?.innerText || "").trim());
+
+function fapiHost() {
+  const raw = fs.readFileSync(path.join(lib.ROOT, ".env.local"), "utf8");
+  const pk = (raw.match(/^REACT_APP_CLERK_PUBLISHABLE_KEY=(.*)$/m) || [])[1]?.trim() || "";
+  if (!/^pk_test_/.test(pk)) throw new Error("the Clerk publishable key in .env.local is not a dev (pk_test_) key");
+  return Buffer.from(pk.slice("pk_test_".length), "base64").toString("utf8").replace(/\$$/, "");
+}
+async function testingToken() {
+  const sk = lib.env("CLERK_DEV_SECRET_KEY");
+  if (!/^sk_test_/.test(sk)) throw new Error("CLERK_DEV_SECRET_KEY is not a dev (sk_test_) key — refusing");
+  const r = await fetch("https://api.clerk.com/v1/testing_tokens", { method: "POST", headers: { Authorization: `Bearer ${sk}` } });
+  if (!r.ok) throw new Error(`Clerk testing token: HTTP ${r.status}`);
+  const j = await r.json();
+  if (!j.token) throw new Error("Clerk testing token: no token in the answer");
+  return j.token;
+}
+// the pair (harness-a2) in its own harness Chrome
+async function pairPage(h) {
+  if (!process.env.OP_PAIR_PORT || !process.env.OP_PAIR_USER) throw new Error("household-events-walk needs the worker's pair (OP_PAIR_PORT / OP_PAIR_USER): run it on worker 1");
+  const dir = path.join(__dirname, "..");
+  const env = { ...process.env, OP_PORT: process.env.OP_PAIR_PORT, OP_PROFILE: process.env.OP_PAIR_PROFILE };
+  spawnSync("node", ["chrome.js", "start"], { cwd: dir, env, timeout: 60000 });
+  let pb = await puppeteer.connect({ browserURL: `http://127.0.0.1:${process.env.OP_PAIR_PORT}`, defaultViewport: lib.VIEWPORT });
+  let pg = await firstPage(pb);
+  await applyView(pg);
+  await pg.goto(`${BASE}#/home`, { waitUntil: "networkidle2" });
+  const signedIn = await waitFor(() => pg.evaluate(() => !!(window.Clerk && window.Clerk.loaded && window.Clerk.user)), 15000);
+  if (!signedIn) {
+    pb.disconnect();
+    spawnSync("node", ["signin.js"], { cwd: dir, env: { ...env, OP_USER: process.env.OP_PAIR_USER, OP_HOUSE: h.name, OP_BASE_URL: BASE }, timeout: 180000 });
+    pb = await puppeteer.connect({ browserURL: `http://127.0.0.1:${process.env.OP_PAIR_PORT}`, defaultViewport: lib.VIEWPORT });
+    pg = await firstPage(pb);
+    await applyView(pg);
+    await pg.goto(`${BASE}#/home`, { waitUntil: "networkidle2" });
+  }
+  await waitFor(async () => (await headerLabel(pg)) || null, 30000);
+  const r = restFor(pg);
+  const clerk = await pg.evaluate(() => window.Clerk.user.id);
+  const me = (await r.rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerk)}`))[0].id;
+  return { page: pg, rest: r.rest, rpc: r.rpc, me,
+    close: async () => { await pg.goto("about:blank").catch(() => {}); pb.disconnect(); spawnSync("node", ["chrome.js", "stop"], { cwd: dir, env, timeout: 60000 }); } };
+}
+// an invite row, as the app mints one (household_invites; a code of 6)
+const mintInvite = async (rest, householdId, me) => {
+  const code = crypto.randomBytes(4).toString("hex").slice(0, 6).toUpperCase();
+  await rest("POST", "household_invites", { household_id: householdId, created_by: me, code, expires_at: new Date(Date.now() + 86400000).toISOString() });
+  return code;
+};
+// A2's Places, read from its own app (no reload: the app's households poll must bring the change)
+const a2Places = async (p) => {
+  await openPlaces(p);
+  const t = await text(p);
+  await closePlaces(p);
+  return t;
+};
+
+(async () => {
+  const h = houses.current();
+  if (!h || !h.id || !process.env.OP_USER) throw new Error(`OP_HOUSE / OP_USER must name a pool house and its user (got ${process.env.OP_HOUSE} / ${process.env.OP_USER})`);
+  const tag = `HEV ${Date.now().toString(36)}`;
+  const browser = await connect();
+  const A = await firstPage(browser);
+  await applyView(A);
+  await A.evaluateOnNewDocument(() => {
+    window.__opShared = [];
+    Object.defineProperty(navigator, "share", { configurable: true, value: (d) => { window.__opShared.push(d); return Promise.resolve(); } });
+  });
+  const answers = {};   // rpc name → last JSON answer (A's page)
+  A.on("response", async (r) => {
+    const m = /\/rest\/v1\/rpc\/(create_event|set_event_host)/.exec(r.url());
+    if (m && r.request().method() === "POST") { try { answers[m[1]] = { ok: r.ok(), body: await r.text(), args: JSON.parse(r.request().postData() || "{}") }; } catch (e) { /* ignore */ } }
+  });
+
+  await go(A);
+  const marker = await A.evaluate(() => document.querySelector(".app-root")?.getAttribute("data-op-events"));
+  if (marker !== "op-events:on") throw new Error(`not an events build (data-op-events = ${marker}) — household-events-walk is flag-on only`);
+  const { rest, rpc } = restFor(A);
+  const clerkA = await A.evaluate(() => window.Clerk.user.id);
+  const meA = (await rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerkA)}`))[0].id;
+  if ((await headerLabel(A)).toLowerCase() !== h.name.toLowerCase()) throw new Error(`the app is on "${await headerLabel(A)}", not ${h.name}`);
+
+  const events = [];
+  let A2 = null, guest = null, a2RemovedFromHouse = false;
+  try {
+    A2 = await pairPage(h);
+    const hostProfiles = await rpc("get_household_member_profiles", { p_household_id: h.id });
+    const hostEmails = hostProfiles.map((x) => x.email).filter(Boolean);
+    const firstOf = (uid) => ((hostProfiles.find((x) => x.user_id === uid)?.full_name || "").trim().split(/\s+/)[0]) || null;
+    check("setup: the house has A and the pair A2, both with emails (the E17 control)", hostProfiles.length === 2 && hostEmails.length === 2 && hostProfiles.some((x) => x.user_id === A2.me), JSON.stringify(hostProfiles.map((x) => !!x.email)));
+
+    // ── Create: a household event hosted by the house ──
+    const name1 = `${tag} Feast`, s1 = plus(3), e1 = plus(4);
+    check("Places opens", await openPlaces(A));
+    await clickButton(A, /^\+ New event$/);
+    const NEW = '[role="dialog"][aria-label="New event"]';
+    await A.waitForSelector(NEW, { visible: true, timeout: 8000 });
+    const opts = await A.evaluate((NEW) => [...document.querySelectorAll(`${NEW} [role="radio"]`)].map((b) => ({ text: b.innerText.replace(/\s+/g, " ").trim(), checked: b.getAttribute("aria-checked") })), NEW);
+    check(`Create (E20): "The ${h.name} household + anyone I invite" chosen by default, "Just the people I invite" beside it`,
+      opts.length === 2 && opts[0].checked === "true" && has(opts[0].text, h.name) && /household \+ anyone I invite/.test(opts[0].text) && /aboard automatically/.test(opts[0].text) && /^Just the people I invite/.test(opts[1].text) && opts[1].checked === "false", JSON.stringify(opts));
+    await A.type(`${NEW} input:not([type])`, name1, { delay: 10 });
+    await A.evaluate((NEW, a, b) => {
+      const ins = document.querySelectorAll(`${NEW} input[type="date"]`);
+      const set = (el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); };
+      set(ins[0], a); set(ins[1], b);
+    }, NEW, s1, e1);
+    await sleep(200);
+    await clickButton(A, /^Create and invite$/, NEW);
+    const cr = await waitFor(async () => answers.create_event, 15000);
+    const id1 = cr && cr.ok ? JSON.parse(cr.body) : null;
+    if (id1) events.push(id1);
+    check("Create: create_event carried p_host_household_id = the house and answered an id", !!id1 && cr.args.p_host_household_id === h.id, JSON.stringify(cr && { ok: cr.ok, host: cr.args.p_host_household_id }));
+    const evRow = id1 ? (await rest("GET", `households?select=kind,host_household_id&id=eq.${id1}`))[0] : null;
+    const evMembers = id1 ? await rest("GET", `household_members?select=user_id&household_id=eq.${id1}&deleted_at=is.null`) : [];
+    check("Create: the event is hosted by the house, with no member rows of its own (aboard through the host)", !!evRow && evRow.kind === "event" && evRow.host_household_id === h.id && evMembers.length === 0, JSON.stringify({ evRow, evMembers: evMembers.length }));
+    await waitFor(async () => has(await headerLabel(A), name1) || null, 15000);
+
+    // ── A2 sees it with no invite ──
+    const a2gh = await A2.rpc("get_my_households", {});
+    const a2Row = a2gh.find((x) => x.household_id === id1);
+    check("A2: get_my_households lists the event, role via_host, with no invite", !!a2Row && a2Row.role === "via_host", JSON.stringify(a2gh.map((x) => [x.name, x.role])));
+    await go(A2.page);
+    const a2t = await a2Places(A2.page);
+    check("A2: the event shows in Places (Your events) with no invite", has(a2t, name1), a2t.slice(0, 200));
+
+    // ── Places on A: Hosting, members grouped, the invite's words; the header ──
+    const ps = await waitFor(async () => { const s = await placesState(A); return s.from ? s : null; }, 10000);
+    check(`Places (E14): ${h.name} marked Hosting (gold outline) while the event is selected`, !!ps && has(ps.hosting || "", h.name) && /hosting/i.test(ps.hosting || "") && /200, 151, 58|c8973a/i.test(ps.hostingStyle?.border || ""), JSON.stringify(ps && { hosting: ps.hosting, style: ps.hostingStyle }));
+    check(`Places: "From ${h.name} · aboard automatically" lists A and A2 with no remove; "Guests" none yet`,
+      !!ps && ps.from === `From ${h.name} · aboard automatically` && ps.fromRows.length === 2 && ps.fromRows.every((r) => !r.remove) && ps.guests === "Guests" && ps.guestRows.length === 0, JSON.stringify(ps));
+    check(`Places: Invite aboard reads "Add a guest to ${name1} only"`, !!ps && (ps.invite || "").endsWith(`Add a guest to ${name1} only`), ps && ps.invite);
+    await closePlaces(A);
+    const hd = await headerDates(A);
+    check(`header: dates · at ${h.name} · 2 aboard`, hd.includes(`at ${h.name}`) && /2 aboard$/.test(hd), hd);
+    await shot(A, "hev-places");
+
+    // ── the guest: a fresh account through the event's invite ──
+    await go(A);
+    await openPlaces(A);
+    const nShared = await A.evaluate(() => (window.__opShared || []).length);
+    await clickButton(A, /^Invite aboard/);
+    const shared = await waitFor(() => A.evaluate((n) => (window.__opShared || [])[n] || null, nShared), 10000);
+    let code = null, until = null;
+    try { const u = new URL(shared.url); code = u.searchParams.get("invite"); until = u.searchParams.get("until"); } catch (e) { /* none */ }
+    if (!code) throw new Error("no invite code for the guest");
+    await closePlaces(A);
+    const ctx = await browser.createBrowserContext();
+    const G = await ctx.newPage();
+    await applyView(G);
+    const fapi = fapiHost(), ttok = await testingToken();
+    await G.setRequestInterception(true);
+    G.on("request", (req) => {
+      if (req.isInterceptResolutionHandled()) return;
+      let u; try { u = new URL(req.url()); } catch (e) { req.continue(); return; }
+      if (u.host === fapi) { u.searchParams.set("__clerk_testing_token", ttok); req.continue({ url: u.toString() }); } else req.continue();
+    });
+    const bodies = [];   // every Supabase answer the guest's page received
+    G.on("response", async (r) => { if (/\/rest\/v1\//.test(r.url())) { try { bodies.push(await r.text()); } catch (e) { /* streamed / redirected */ } } });
+    await G.goto(`${BASE}?invite=${encodeURIComponent(code)}&until=${until || ""}`, { waitUntil: "networkidle2" });
+    await G.waitForFunction(() => window.Clerk && window.Clerk.loaded, { timeout: 30000 });
+    const domain = lib.env(`OP_USER_${process.env.OP_USER.toUpperCase()}_EMAIL`).split("@")[1];
+    const email = `ophev-${Date.now().toString(36)}+clerk_test@${domain}`;
+    const password = `${crypto.randomBytes(12).toString("base64url")}Aa1!`;
+    const signed = await Promise.race([new Promise((r) => setTimeout(() => r({ ok: false, err: "sign-up did not finish in 60 s" }), 60000)), G.evaluate(async (email, password) => {
+      try {
+        if (!document.getElementById("clerk-captcha")) { const d = document.createElement("div"); d.id = "clerk-captcha"; document.body.appendChild(d); }
+        window.Clerk.client.captchaBypass = true;
+        let su = await window.Clerk.client.signUp.create({ emailAddress: email, password });
+        if (su.status === "missing_requirements" && (su.missingFields || []).includes("first_name")) su = await su.update({ firstName: "Gwen" });
+        await su.prepareEmailAddressVerification({ strategy: "email_code" });
+        su = await su.attemptEmailAddressVerification({ code: "424242" });
+        if (su.status !== "complete") return { ok: false, status: su.status };
+        await window.Clerk.setActive({ session: su.createdSessionId });
+        return { ok: true };
+      } catch (e) { return { ok: false, err: (e.errors && e.errors[0] && e.errors[0].code) || e.message }; }
+    }, email, password)]);
+    check("guest: a fresh account signs up through the invite", signed.ok, JSON.stringify(signed));
+    const gIn = await waitFor(async () => has(await headerLabel(G), name1) || null, 40000, 500);
+    check("guest: lands in the event", !!gIn, await headerLabel(G));
+    const gr = restFor(G);
+    const clerkG = await G.evaluate(() => window.Clerk.user && window.Clerk.user.id);
+    const meG = clerkG ? (await gr.rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerkG)}`))[0]?.id : null;
+    guest = { ctx, page: G, rest: gr.rest, rpc: gr.rpc, me: meG };
+    await sleep(2500);
+    await openPlaces(G);
+    const gps = await waitFor(async () => { const s = await placesState(G); return s.fromRows.length ? s : null; }, 12000);
+    const gDom = await G.evaluate(() => document.body.innerText);
+    const gProf = await gr.rpc("get_household_member_profiles", { p_household_id: id1 });
+    const via = gProf.filter((x) => x.via_host);
+    check(`guest (E17): host members as first name + place only ("From ${h.name}"), the guest under Guests`,
+      !!gps && gps.from === `From ${h.name} · aboard automatically` && gps.fromRows.length === 2 && gps.fromRows.every((r) => !/\s/.test(r.name) && !r.remove)
+      && gps.fromRows.map((r) => r.name).sort().join() === [firstOf(meA), firstOf(A2.me)].filter(Boolean).sort().join() && gps.guestRows.length === 1,
+      JSON.stringify(gps && { from: gps.fromRows, guests: gps.guestRows.length }));
+    check("guest (E17): the profiles answer gives host members no email, no clerk id, a first name and the place", via.length === 2 && via.every((x) => !x.email && !x.clerk_id && x.place_name === h.name && !/\s/.test(x.full_name || "")), JSON.stringify(via.map((x) => ({ e: !!x.email, c: !!x.clerk_id, p: x.place_name }))));
+    const leaked = hostEmails.filter((e) => gDom.includes(e) || bodies.some((b) => b.includes(e)));
+    check(`guest (E17): no host email in the DOM or in any of the ${bodies.length} responses the page received`, leaked.length === 0 && bodies.length > 0, `${leaked.length} leaked`);
+    const hostHeader = await headerDates(G);
+    check(`guest: the header reads "at ${h.name}" and counts 3 aboard (2 host members + the guest)`, hostHeader.includes(`at ${h.name}`) && /3 aboard$/.test(hostHeader), hostHeader);
+    await closePlaces(G);
+    // 0 rows of the house by query (the creator's own counts are the control)
+    await rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: (await rest("GET", "catalog_items?select=id&is_global=eq.true&deleted_at=is.null&order=name&limit=1"))[0].id, p_delta: 1 });
+    const reads = {
+      list: `list_items?select=id&household_id=eq.${h.id}`, catalog: `catalog_items?select=id&household_id=eq.${h.id}`,
+      meals: `meals?select=id&household_id=eq.${h.id}`, staples: `household_staples?select=catalog_item_id&household_id=eq.${h.id}`,
+      household: `households?select=id&id=eq.${h.id}`, members: `household_members?select=id&household_id=eq.${h.id}`,
+    };
+    const asA = {}, asG = {};
+    for (const [k, q] of Object.entries(reads)) { asA[k] = (await rest("GET", q)).length; asG[k] = (await gr.rest("GET", q)).length; }
+    const gList = await gr.rpc("get_list_items_for_households", { p_household_ids: [h.id] }).then((r) => r.length).catch(() => "refused");
+    check("guest: 0 rows of the house (list, catalog, meals, staples, household, members; the plural list RPC refuses)",
+      Object.values(asG).every((n) => n === 0) && asA.list > 0 && asA.household === 1 && gList === "refused", JSON.stringify({ host: asA, guest: asG, rpc: gList }));
+
+    // ── the combined view, on A's list at the house ──
+    const g = await rest("GET", "catalog_items?select=id,name&is_global=eq.true&deleted_at=is.null&order=name&offset=3&limit=6");
+    const [hItem, eItem1, eItem2, hStaple, eStaple] = g;
+    // the house list: hItem only (the reset's list plus the guest-check row: clear to a known set)
+    for (const r of await rest("GET", `list_items?select=catalog_item_id,quantity&household_id=eq.${h.id}&deleted_at=is.null`)) {
+      if (r.quantity > 0) await rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: r.catalog_item_id, p_delta: -r.quantity });
+    }
+    await rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: hItem.id, p_delta: 1 });
+    await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: eItem1.id, p_delta: 2 });
+    await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: eItem2.id, p_delta: 1 });
+    await go(A);
+    await openPlaces(A);
+    await clickButton(A, new RegExp(`^${h.name}`, "i"));
+    await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000);
+    await go(A, "#/shop");
+    const l0 = await waitFor(async () => { const s = await listState(A); return s.pills.length && s.rows.length ? s : null; }, 15000);
+    check(`combined (E5): pills All · Home · ${name1}, Home chosen by default`, !!l0 && l0.pills.map((x) => x.text).join(" · ") === `All · Home · ${name1}` && l0.pills[1].on, JSON.stringify(l0 && l0.pills));
+    const names = (s) => s.rows.map((r) => `${r.name}${r.tag ? "@" + r.tag : ""}`).sort().join(" | ");
+    check("combined: Home shows the house's rows only", !!l0 && names(l0) === hItem.name, l0 && names(l0));
+    await pick(A, "All"); await sleep(600);
+    const lAll = await listState(A);
+    check("combined: All shows both lists, the event's rows tagged with the event", names(lAll) === [hItem.name, `${eItem1.name}@${name1}`, `${eItem2.name}@${name1}`].sort().join(" | "), names(lAll));
+    await pick(A, name1); await sleep(600);
+    const lEv = await listState(A);
+    check("combined: the event's pill shows the event's rows only", names(lEv) === [`${eItem1.name}@${name1}`, `${eItem2.name}@${name1}`].sort().join(" | "), names(lEv));
+    await pick(A, "All"); await sleep(600);
+    // the poll: one plural call carries both
+    const polls = [];
+    const onReq = (req) => { const m = /\/rest\/v1\/rpc\/(get_list_items_for_households?)\b/.exec(req.url()); if (m) polls.push(m[1]); };
+    A.on("request", onReq);
+    await sleep(4500);
+    A.off("request", onReq);
+    check("combined: one poll, get_list_items_for_households (no single-id read beside it)", polls.length > 0 && polls.every((x) => x === "get_list_items_for_households"), JSON.stringify(polls));
+    // check-offs in All: an event row and the house row
+    check(`combined: check off ${eItem1.name} (event) and ${hItem.name} (house) in All`, (await tapRow(A, eItem1.name, name1)) && (await sleep(900), await tapRow(A, hItem.name, null)));
+    await sleep(3500);
+    const liE = (await rest("GET", `list_items?select=id,household_id,status&household_id=eq.${id1}&catalog_item_id=eq.${eItem1.id}&deleted_at=is.null`))[0];
+    const liH = (await rest("GET", `list_items?select=id,household_id,status&household_id=eq.${h.id}&catalog_item_id=eq.${hItem.id}&deleted_at=is.null`))[0];
+    check("combined: each check-off lands on its own list (household_id = the event / the house), bought", liE && liE.status === "bought" && liH && liH.status === "bought", JSON.stringify({ liE, liH }));
+    const evs = liE && liH ? await rest("GET", `list_item_events?select=household_id,session_id,event_type&list_item_id=in.(${liE.id},${liH.id})&event_type=eq.checked`) : [];
+    const sids = [...new Set(evs.map((x) => x.session_id))];
+    const sess = sids[0] ? (await rest("GET", `shopping_sessions?select=household_id&id=eq.${sids[0]}`))[0] : null;
+    check("combined: one trip — both check events carry the same session, the house's", evs.length === 2 && sids.length === 1 && !!sids[0] && sess && sess.household_id === h.id && evs.some((x) => x.household_id === id1) && evs.some((x) => x.household_id === h.id), JSON.stringify({ evs: evs.map((x) => x.household_id === id1 ? "event" : "house"), sids: sids.length, sess }));
+    // Wrap up from All
+    const cycBefore = {
+      house: (await rest("GET", `provision_cycles?select=id&household_id=eq.${h.id}&closed_at=is.null`)).map((x) => x.id),
+      event: (await rest("GET", `provision_cycles?select=id&household_id=eq.${id1}&closed_at=is.null`)).map((x) => x.id),
+    };
+    await tapRow(A, eItem2.name, name1);
+    const done = await waitFor(async () => (await listState(A)).allDone || null, 12000, 400);
+    check("combined: all three checked → the All done card", !!done);
+    await A.evaluate(() => document.querySelector(".all-done-btn")?.click());
+    await sleep(1200);
+    await clickButton(A, /^Wrap up/, '[role="dialog"][aria-label="Wrap up this trip"]');   // only if the sheet asks
+    await sleep(5000);
+    const closedQ = async (ids) => (ids.length ? (await rest("GET", `provision_cycles?select=id,closed_at&id=in.(${ids.join(",")})`)).every((x) => !!x.closed_at) : null);
+    const evBought = await rest("GET", `list_items?select=id&household_id=eq.${id1}&status=eq.bought&deleted_at=is.null`);
+    const hClosed = await closedQ(cycBefore.house), eClosed = await closedQ(cycBefore.event);
+    check("combined: Wrap up from All closes both cycles (house and event) and archives the event's bought rows",
+      hClosed === true && (eClosed === true || (eClosed === null && evBought.length === 0)) && evBought.length === 0,
+      JSON.stringify({ cycBefore: { house: cycBefore.house.length, event: cycBefore.event.length }, hClosed, eClosed, evBoughtLeft: evBought.length }));
+    log(`NOTE  the event's open cycle before Wrap up: ${cycBefore.event.length ? "one (closed by Wrap up: " + eClosed + ")" : "none (archive only)"}`);
+    await shot(A, "hev-wrapped");
+
+    // ── Staples follow the Places selection (E16) ──
+    await rest("POST", "household_staples", { household_id: h.id, catalog_item_id: hStaple.id });
+    await rest("POST", "household_staples", { household_id: id1, catalog_item_id: eStaple.id });
+    await go(A, "#/shop");
+    await pick(A, "All"); await sleep(1500);
+    const stH = await staplesShown(A);
+    check(`Staples: at the house (list on All) → the house's (${hStaple.name}), not the event's`, stH.includes(hStaple.name) && !stH.includes(eStaple.name), JSON.stringify(stH.slice(0, 12)));
+    await openPlaces(A);
+    await clickButton(A, new RegExp(`^${name1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    await waitFor(async () => has(await headerLabel(A), name1) || null, 15000);
+    await closePlaces(A);
+    await sleep(2500);
+    const stE = await staplesShown(A);
+    check(`Staples: the event selected → the event's (${eStaple.name}), not the house's`, stE.includes(eStaple.name) && !stE.includes(hStaple.name), JSON.stringify(stE.slice(0, 12)));
+
+    // ── E19: attach a host to a standalone event, then detach ──
+    const name2 = `${tag} Picnic`;
+    const id2 = await rpc("create_event", { p_name: name2, p_starts_on: plus(5), p_ends_on: plus(5) });
+    events.push(id2);
+    check("E19: a standalone event; A2 is not aboard", !(await A2.rpc("get_my_households", {})).some((x) => x.household_id === id2));
+    await go(A);
+    await openPlaces(A);
+    await clickButton(A, new RegExp(`^${name2}`));
+    await waitFor(async () => has(await headerLabel(A), name2) || null, 15000);
+    await clickButton(A, new RegExp(`^${name2}`));   // the open event's row opens Edit event
+    const hb0 = await waitFor(() => hostedBy(A), 8000);
+    check("E19: Edit event shows Hosted by: No one", !!hb0 && hb0.shown === "No one" && hb0.options.includes(h.name), JSON.stringify(hb0));
+    await setHostedBy(A, h.id); await sleep(300);
+    const line1 = await confirmLine(A);
+    check(`E19: attaching asks first: "Everyone in ${h.name} will be aboard ${name2}."`, line1 === `Everyone in ${h.name} will be aboard ${name2}.`, line1);
+    delete answers.set_event_host;
+    await clickButton(A, /^Confirm$/);
+    const sh1 = await waitFor(async () => answers.set_event_host, 10000);
+    check("E19: Confirm calls set_event_host(event, house)", !!sh1 && sh1.ok && sh1.args.p_event === id2 && sh1.args.p_host === h.id, JSON.stringify(sh1 && { ok: sh1.ok, args: sh1.args }));
+    const a2gh2 = await A2.rpc("get_my_households", {});
+    check("E19: attached — A2 is aboard via the host", a2gh2.some((x) => x.household_id === id2 && x.role === "via_host"), JSON.stringify(a2gh2.map((x) => [x.name, x.role])));
+    const a2t2 = await waitFor(async () => { const t = await a2Places(A2.page); return has(t, name2) ? t : null; }, 30000, 3000);
+    check("E19: A2's own app lists the event on its next poll (no reload)", !!a2t2);
+    await sleep(500);
+    const hb1 = await waitFor(async () => { const v = await hostedBy(A); return v && v.shown === h.name ? v : null; }, 8000);
+    check(`E19: Hosted by now reads ${h.name}`, !!hb1, JSON.stringify(await hostedBy(A)));
+    await setHostedBy(A, ""); await sleep(300);
+    const line2 = await confirmLine(A);
+    check(`E19: detaching asks first: "${h.name}'s members will leave ${name2} unless they were invited as guests."`, line2 === `${h.name}'s members will leave ${name2} unless they were invited as guests.`, line2);
+    delete answers.set_event_host;
+    await clickButton(A, /^Confirm$/);
+    const sh2 = await waitFor(async () => answers.set_event_host, 10000);
+    check("E19: Confirm calls set_event_host(event, null)", !!sh2 && sh2.ok && sh2.args.p_host === null, JSON.stringify(sh2 && sh2.args));
+    check("E19: detached — A2 is no longer aboard (server)", !(await A2.rpc("get_my_households", {})).some((x) => x.household_id === id2));
+    const a2gone = await waitFor(async () => { const t = await a2Places(A2.page); return !has(t, name2) ? true : null; }, 30000, 3000);
+    check("E19: detached — the event leaves A2's app on its next poll (no reload)", !!a2gone);
+    // a host member invited as a guest stays through attach + detach
+    const code2 = await mintInvite(rest, id2, meA);
+    await A2.rpc("join_household", { p_invite_code: code2 });
+    await rpc("set_event_host", { p_event: id2, p_host: h.id });
+    await rpc("set_event_host", { p_event: id2, p_host: null });
+    const a2still = await A2.rest("GET", `household_members?select=id&household_id=eq.${id2}&user_id=eq.${A2.me}&deleted_at=is.null`);
+    check("E19: A2, also invited as a guest, stays aboard after attach + detach", a2still.length === 1 && (await A2.rpc("get_my_households", {})).some((x) => x.household_id === id2 && x.role !== "via_host"));
+
+    // ── a host member removed from the house loses the household event on the next poll ──
+    await go(A2.page);
+    await openPlaces(A2.page);
+    await clickButton(A2.page, new RegExp(`^${h.name}`, "i"));   // A2 rests on the house (its own row: Edit, or stays)
+    await closePlaces(A2.page);
+    await rpc("remove_member", { p_household_id: h.id, p_user_id: A2.me });
+    a2RemovedFromHouse = true;
+    check("removed from the house: get_my_households drops the household event for A2 (server)", !(await A2.rpc("get_my_households", {})).some((x) => x.household_id === id1));
+    const a2lost = await waitFor(async () => { const t = await a2Places(A2.page).catch(() => ""); return t && !has(t, name1) ? true : null; }, 40000, 3000);
+    check("removed from the house: the household event leaves A2's app on its next poll", !!a2lost);
+  } catch (e) {
+    check("the walk ran to its end", false, e.message.split("\n")[0]);
+  } finally {
+    try {
+      // A2 back in the house (by invite, as the app joins), out of every event; the guest out; events deleted
+      if (A2) {
+        if (a2RemovedFromHouse) {
+          const back = await mintInvite(rest, h.id, meA);
+          await A2.rpc("join_household", { p_invite_code: back }).catch((e) => log(`NOTE  rejoin: ${e.message.split("\n")[0]}`));
+        }
+        for (const id of events) await rpc("remove_member", { p_household_id: id, p_user_id: A2.me }).catch(() => {});
+      }
+      if (guest && guest.me) for (const id of events) await rpc("remove_member", { p_household_id: id, p_user_id: guest.me }).catch(() => {});
+      for (const id of events) await rpc("delete_household", { p_household_id: id }).catch((e) => log(`NOTE  delete_household: ${e.message.split("\n")[0]}`));
+      let clerkGone = "no guest";
+      if (guest) clerkGone = await guest.page.evaluate(async () => { try { await window.Clerk.user.delete(); return "deleted"; } catch (e) { return "kept"; } }).catch(() => "kept");
+      const placesA = await rpc("get_my_households", {});
+      const a2In = A2 ? (await rest("GET", `household_members?select=user_id&household_id=eq.${h.id}&user_id=eq.${A2.me}&deleted_at=is.null`)).length : 1;
+      const a2After = A2 ? await A2.rpc("get_my_households", {}) : [];
+      check("clean-up: the events deleted; A's places are the house alone; A2 back in the house and in no event",
+        placesA.length === 1 && placesA[0].household_id === h.id && a2In === 1 && !a2After.some((x) => events.includes(x.household_id)),
+        JSON.stringify({ placesA: placesA.map((x) => x.name), a2In, a2: a2After.map((x) => x.name) }));
+      log(`clean-up: ${events.length} event(s) deleted · the fresh Clerk user ${clerkGone}`);
+      if (A2) { await A2.page.goto(`${BASE}#/home`).catch(() => {}); await sleep(1500); await A2.close().catch(() => {}); }
+      if (guest) await guest.ctx.close().catch(() => {});
+    } catch (e) {
+      check("clean-up", false, e.message.split("\n")[0]);
+    }
+    await A.goto("about:blank").catch(() => {});
+    browser.disconnect();
+    log(`${pass}/${total} ${pass === total ? "PASS" : "FAIL"}`);
+    process.exitCode = pass === total ? 0 : 1;
+  }
+})().catch((e) => { log(`FAIL household-events-walk: ${e.message.split("\n")[0]}`); log(`${pass}/${total + 1} FAIL`); process.exit(1); });

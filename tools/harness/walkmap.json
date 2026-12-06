@@ -483,6 +483,24 @@
       },
       "mins": 3,
       "note": "flag-on only (REACT_APP_FEATURE_EVENTS=on; it refuses any other build): Places, Create event, the header, the invite text + until, a fresh guest through the invite (one membership, zero rows of the creator's home), ended = read-only, household.kind spans; it deletes its events and the guest's membership. Needs 093 on the database."
+    },
+    "household-events-walk": {
+      "cmd": "walks/household-events-walk.js",
+      "tee": true,
+      "needsPair": true,
+      "builds": [
+        "events"
+      ],
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      },
+      "mins": 5,
+      "note": "flag-on only, worker 1 (the pair A2), 094 on the database: a household event hosted by the pool house (A2 aboard with no invite), Places Hosting + the member groups, a fresh guest (first name + place only, no host email anywhere, 0 house rows), the combined view (filters, one poll, check-offs on their own list, one session, Wrap up closes both), Staples follow the selection, E19 attach / detach, a host member removed from the house; it deletes its events and puts A2 back in the house."
     }
   },
   "smoke": {
@@ -502,7 +520,8 @@
     ],
     "flag-off-note": "the spec names the one-add smoke only; this flag-off smoke (for a hotfix on main) is Claude Code's proposal",
     "events": [
-      "events-walk:phone"
+      "events-walk:phone",
+      "household-events-walk:phone"
     ]
   },
   "smokeIf": [
@@ -592,7 +611,9 @@
     ],
     "events": [
       "events-walk:phone",
-      "events-walk:desktop"
+      "events-walk:desktop",
+      "household-events-walk:phone",
+      "household-events-walk:desktop"
     ]
   },
   "groups": {
@@ -657,7 +678,8 @@
       "shop-burst:phone"
     ],
     "EVENTS": [
-      "events-walk"
+      "events-walk",
+      "household-events-walk"
     ]
   },
   "rules": [
@@ -698,9 +720,10 @@
       ]
     },
     {
-      "why": "Events (slice 1)",
+      "why": "Events (slices 1 and 2)",
       "walks": [
-        "events-walk"
+        "events-walk",
+        "household-events-walk"
       ],
       "files": [
         "src/lib/events.js"
