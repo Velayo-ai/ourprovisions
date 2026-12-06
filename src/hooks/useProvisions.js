@@ -388,6 +388,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const boughtFingerprintRef = useRef("");
   const checkedByRetryRef = useRef(0);
   const myHouseholdsRef = useRef(myHouseholds || []);
+  // E5: events the combined read was refused for (detached, or this person left the host), left out of the read until
+  // the households list next changes (checkPresence brings the change; a refusal here must never hold the polls).
+  const hostedRefusedRef = useRef({ list: null, ids: new Set() });
+  if (hostedRefusedRef.current.list !== (myHouseholds || null)) hostedRefusedRef.current = { list: myHouseholds || null, ids: new Set() };
   myHouseholdsRef.current = myHouseholds || [];
   const bootstrapHouseholdIdRef = useRef(null);
   const bootstrappedRef = useRef(false);
@@ -524,10 +528,19 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const wrapAtStart = currentWrap(householdId);
     // E5: one poll, not two. When the home hosts live household events, the plural RPC reads the home and those
     // events together; the home's rows go on exactly as today's single-id answer, the events' rows to eventRows.
-    const hostedIds = EVENTS_ENABLED ? hostedLiveEvents(myHouseholdsRef.current, householdId).map((e) => e.id).slice(0, 9) : [];
+    const refused = hostedRefusedRef.current.ids;
+    const hostedIds = EVENTS_ENABLED ? hostedLiveEvents(myHouseholdsRef.current, householdId).map((e) => e.id).filter((id) => !refused.has(id)).slice(0, 9) : [];
     let polled, listErr, listStatus, polledEvents = null;
-    if (hostedIds.length > 0) {
-      const res = await db.rpc("get_list_items_for_households", { p_household_ids: [householdId, ...hostedIds] });
+    let plural = hostedIds.length > 0 ? await db.rpc("get_list_items_for_households", { p_household_ids: [householdId, ...hostedIds] }) : null;
+    // A refusal names an event this person can no longer reach (the households list is behind): read the home alone
+    // this tick, as today, and leave those events out until the list changes. A real auth failure fails the single read
+    // below too, and holds there as it always has.
+    if (plural && plural.error && (plural.error.code === "42501" || plural.status === 403)) {
+      hostedIds.forEach((id) => refused.add(id));
+      plural = null;
+    }
+    if (plural) {
+      const res = plural;
       listErr = res.error; listStatus = res.status;
       if (res.data) {
         polled = res.data.filter((r) => r.household_id === householdId).map(({ household_id, ...rest }) => rest);

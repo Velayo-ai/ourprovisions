@@ -92,7 +92,7 @@ const listState = (p) => p.evaluate(() => {
   const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
   const pills = [...document.querySelectorAll(".op-list-filter button")].map((b) => ({ text: t(b), on: b.getAttribute("aria-pressed") === "true" }));
   const rows = [...document.querySelectorAll(".list-item")].filter((r) => !r.closest(".tray-body") && r.offsetParent)
-    .map((r) => { const n = r.querySelector(".li-name"); const tag = n && n.querySelector(".op-event-tag"); return { name: n ? (n.childNodes[0]?.textContent || "").trim() : "", tag: tag ? t(tag) : null }; });
+    .map((r) => { const n = r.querySelector(".li-name"); const tag = n && n.querySelector(".op-event-tag"); return { name: n ? (n.childNodes[0]?.textContent || "").trim() : "", tag: tag ? tag.textContent.trim() : null }; });
   return { pills, rows, allDone: !!document.querySelector(".all-done") };
 });
 const pick = (p, label) => p.evaluate((label) => {
@@ -102,7 +102,7 @@ const pick = (p, label) => p.evaluate((label) => {
 const tapRow = (p, name, tag) => p.evaluate((name, tag) => {
   const row = [...document.querySelectorAll(".list-item")].find((r) => !r.closest(".tray-body") && r.offsetParent
     && (r.querySelector(".li-name")?.childNodes[0]?.textContent || "").trim() === name
-    && ((r.querySelector(".op-event-tag")?.innerText.trim() || null) === (tag || null)));
+    && ((r.querySelector(".op-event-tag")?.textContent.trim() || null) === (tag || null)));
   const b = row && row.querySelector("button.shop-check");
   if (b) { b.scrollIntoView({ block: "center" }); b.click(); }
   return !!b;
@@ -171,6 +171,7 @@ const mintInvite = async (rest, householdId, me) => {
 };
 // A2's Places, read from its own app (no reload: the app's households poll must bring the change)
 const a2Places = async (p) => {
+  await p.bringToFront().catch(() => {});   // a hidden page's timers are throttled (the 30 s households poll with them)
   await openPlaces(p);
   const t = await text(p);
   await closePlaces(p);
@@ -206,6 +207,10 @@ const a2Places = async (p) => {
   let A2 = null, guest = null, a2RemovedFromHouse = false;
   try {
     A2 = await pairPage(h);
+    // diagnostics: the pair app's refusals and its households reads (a 401 / 403 holds every poll)
+    const a2Net = [];
+    A2.page.on("response", (r) => { const u = r.url(); if (r.status() === 401 || r.status() === 403 || /get_my_households/.test(u)) a2Net.push(`${new Date().toISOString().slice(11, 19)} ${r.status()} ${u.replace(/^.*\/rest\/v1\//, "").slice(0, 70)}`); });
+    A2.net = a2Net;
     const hostProfiles = await rpc("get_household_member_profiles", { p_household_id: h.id });
     const hostEmails = hostProfiles.map((x) => x.email).filter(Boolean);
     const firstOf = (uid) => ((hostProfiles.find((x) => x.user_id === uid)?.full_name || "").trim().split(/\s+/)[0]) || null;
@@ -333,8 +338,11 @@ const a2Places = async (p) => {
       Object.values(asG).every((n) => n === 0) && asA.list > 0 && asA.household === 1 && gList === "refused", JSON.stringify({ host: asA, guest: asG, rpc: gList }));
 
     // ── the combined view, on A's list at the house ──
-    const g = await rest("GET", "catalog_items?select=id,name&is_global=eq.true&deleted_at=is.null&order=name&offset=3&limit=6");
-    const [hItem, eItem1, eItem2, hStaple, eStaple] = g;
+    const g = await rest("GET", "catalog_items?select=id,name&is_global=eq.true&deleted_at=is.null&order=name&offset=3&limit=3");
+    const [hItem, eItem1, eItem2] = g;
+    // the staples: custom items of each list's own catalog (the pool's globals are mostly the reset's staples already)
+    const hStaple = (await rest("POST", "catalog_items", { name: `${tag} house staple`, category: "Other", is_global: false, household_id: h.id, created_by: meA }))[0];
+    const eStaple = (await rest("POST", "catalog_items", { name: `${tag} event staple`, category: "Other", is_global: false, household_id: id1, created_by: meA }))[0];
     // the house list: hItem only (the reset's list plus the guest-check row: clear to a known set)
     for (const r of await rest("GET", `list_items?select=catalog_item_id,quantity&household_id=eq.${h.id}&deleted_at=is.null`)) {
       if (r.quantity > 0) await rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: r.catalog_item_id, p_delta: -r.quantity });
@@ -366,12 +374,13 @@ const a2Places = async (p) => {
     A.off("request", onReq);
     check("combined: one poll, get_list_items_for_households (no single-id read beside it)", polls.length > 0 && polls.every((x) => x === "get_list_items_for_households"), JSON.stringify(polls));
     // check-offs in All: an event row and the house row
+    const checkedFrom = new Date(Date.now() - 2000).toISOString();
     check(`combined: check off ${eItem1.name} (event) and ${hItem.name} (house) in All`, (await tapRow(A, eItem1.name, name1)) && (await sleep(900), await tapRow(A, hItem.name, null)));
     await sleep(3500);
     const liE = (await rest("GET", `list_items?select=id,household_id,status&household_id=eq.${id1}&catalog_item_id=eq.${eItem1.id}&deleted_at=is.null`))[0];
     const liH = (await rest("GET", `list_items?select=id,household_id,status&household_id=eq.${h.id}&catalog_item_id=eq.${hItem.id}&deleted_at=is.null`))[0];
     check("combined: each check-off lands on its own list (household_id = the event / the house), bought", liE && liE.status === "bought" && liH && liH.status === "bought", JSON.stringify({ liE, liH }));
-    const evs = liE && liH ? await rest("GET", `list_item_events?select=household_id,session_id,event_type&list_item_id=in.(${liE.id},${liH.id})&event_type=eq.checked`) : [];
+    const evs = liE && liH ? await rest("GET", `list_item_events?select=household_id,session_id,event_type&list_item_id=in.(${liE.id},${liH.id})&event_type=eq.checked&created_at=gte.${encodeURIComponent(checkedFrom)}`) : [];
     const sids = [...new Set(evs.map((x) => x.session_id))];
     const sess = sids[0] ? (await rest("GET", `shopping_sessions?select=household_id&id=eq.${sids[0]}`))[0] : null;
     check("combined: one trip — both check events carry the same session, the house's", evs.length === 2 && sids.length === 1 && !!sids[0] && sess && sess.household_id === h.id && evs.some((x) => x.household_id === id1) && evs.some((x) => x.household_id === h.id), JSON.stringify({ evs: evs.map((x) => x.household_id === id1 ? "event" : "house"), sids: sids.length, sess }));
@@ -432,7 +441,7 @@ const a2Places = async (p) => {
     check("E19: Confirm calls set_event_host(event, house)", !!sh1 && sh1.ok && sh1.args.p_event === id2 && sh1.args.p_host === h.id, JSON.stringify(sh1 && { ok: sh1.ok, args: sh1.args }));
     const a2gh2 = await A2.rpc("get_my_households", {});
     check("E19: attached — A2 is aboard via the host", a2gh2.some((x) => x.household_id === id2 && x.role === "via_host"), JSON.stringify(a2gh2.map((x) => [x.name, x.role])));
-    const a2t2 = await waitFor(async () => { const t = await a2Places(A2.page); return has(t, name2) ? t : null; }, 30000, 3000);
+    const a2t2 = await waitFor(async () => { const t = await a2Places(A2.page); return has(t, name2) ? t : null; }, 70000, 3000);   // checkPresence polls every 30 s
     check("E19: A2's own app lists the event on its next poll (no reload)", !!a2t2);
     await sleep(500);
     const hb1 = await waitFor(async () => { const v = await hostedBy(A); return v && v.shown === h.name ? v : null; }, 8000);
@@ -445,8 +454,12 @@ const a2Places = async (p) => {
     const sh2 = await waitFor(async () => answers.set_event_host, 10000);
     check("E19: Confirm calls set_event_host(event, null)", !!sh2 && sh2.ok && sh2.args.p_host === null, JSON.stringify(sh2 && sh2.args));
     check("E19: detached — A2 is no longer aboard (server)", !(await A2.rpc("get_my_households", {})).some((x) => x.household_id === id2));
-    const a2gone = await waitFor(async () => { const t = await a2Places(A2.page); return !has(t, name2) ? true : null; }, 30000, 3000);
-    check("E19: detached — the event leaves A2's app on its next poll (no reload)", !!a2gone);
+    log(`NOTE  A2's page visibility: ${await A2.page.evaluate(() => document.visibilityState).catch(() => "?")}`);
+    const a2gone = await waitFor(async () => { const t = await a2Places(A2.page); return !has(t, name2) ? true : null; }, 70000, 3000);   // checkPresence polls every 30 s
+    let a2ctx = "";
+    if (!a2gone) { const t = await a2Places(A2.page).catch(() => ""); const i = t.toLowerCase().indexOf(name2.toLowerCase()); a2ctx = `${await headerLabel(A2.page)} || ${t.slice(Math.max(0, i - 160), i + 80)}`; }
+    check("E19: detached — the event leaves A2's app on its next poll (no reload)", !!a2gone, a2ctx);
+    if (!a2gone) log(`NOTE  A2 network (refusals and households reads): ${A2.net.slice(-14).join(" · ")}`);
     // a host member invited as a guest stays through attach + detach
     const code2 = await mintInvite(rest, id2, meA);
     await A2.rpc("join_household", { p_invite_code: code2 });
@@ -463,8 +476,10 @@ const a2Places = async (p) => {
     await rpc("remove_member", { p_household_id: h.id, p_user_id: A2.me });
     a2RemovedFromHouse = true;
     check("removed from the house: get_my_households drops the household event for A2 (server)", !(await A2.rpc("get_my_households", {})).some((x) => x.household_id === id1));
-    const a2lost = await waitFor(async () => { const t = await a2Places(A2.page).catch(() => ""); return t && !has(t, name1) ? true : null; }, 40000, 3000);
+    const a2lost = await waitFor(async () => { const t = await a2Places(A2.page).catch(() => ""); return t && !has(t, name1) ? true : null; }, 70000, 3000);   // checkPresence polls every 30 s
     check("removed from the house: the household event leaves A2's app on its next poll", !!a2lost);
+    const held = A2.net.filter((x) => / 40[13] .*rest|rpc\//.test(x) && / 40[13] /.test(x));
+    check("A2's app was never refused by the database through the detach and the removal (no poll hold)", held.length === 0, held.slice(-4).join(" · "));
   } catch (e) {
     check("the walk ran to its end", false, e.message.split("\n")[0]);
   } finally {

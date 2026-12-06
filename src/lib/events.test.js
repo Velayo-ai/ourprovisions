@@ -314,5 +314,7 @@ describe("slice 2: household events (E5, E14, E17, E19, E20)", () => {
     expect(HOOK).toContain('const hostedIds = EVENTS_ENABLED ? hostedLiveEvents(');
     expect(HOOK).toContain('await db.rpc("get_list_items_for_household", { p_household_id: householdId });');
     expect(APP).toContain("{!isMe && m.role !== 'owner' && !m.viaHost && (");
+    // a refused combined read (an event no longer reachable) reads the home alone and never holds the polls
+    expect(HOOK).toContain('if (plural && plural.error && (plural.error.code === "42501" || plural.status === 403)) {');
   });
 });
