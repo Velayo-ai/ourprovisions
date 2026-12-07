@@ -636,6 +636,83 @@ const a2Places = async (p) => {
     let lostCtx = "";
     if (!a2lost) { const t = await a2Places(A2.page).catch(() => ""); const i = t.toLowerCase().indexOf(name1.toLowerCase()); lostCtx = `${await headerLabel(A2.page)} || ${t.slice(Math.max(0, i - 120), i + 60)} || ${A2.net.slice(-8).join(" · ")}`; }
     check("removed from the house: the household event leaves A2's app with it, and its list reads answer again (no hold)", !!a2lost && listOk, `${lostCtx} list 200s in 6 s: ${listOks}`);
+    // ── Part 2 (prompt d02c541): the member list catches up, with no switch or reload ──
+    const aboardN = (p) => p.evaluate(() => { const m = /(\d+) aboard/.exec(document.body.innerText); return m ? Number(m[1]) : null; });
+    const addedByOf = (p, itemName) => p.evaluate((n) => {
+      const r = [...document.querySelectorAll(".list-item")].find((x) => (x.querySelector(".li-name")?.childNodes[0]?.textContent || "").trim() === n);
+      if (!r) return null;
+      const m = /Added by ([^\n·]+)/.exec(r.innerText);
+      return m ? m[1].trim() : "";
+    }, itemName);
+    const a2First = firstOf(A2.me) || "Harness";
+    const pool = await rest("GET", "catalog_items?select=id,name&is_global=eq.true&deleted_at=is.null&order=name&offset=12&limit=3");
+    const name3 = `${tag} Golf`;
+    const id3 = await rpc("create_event", { p_name: name3, p_starts_on: plus(40), p_ends_on: plus(41) });
+    events.push(id3);
+    await go(A, "#/shop");
+    await openPlaces(A);
+    await clickButton(A, new RegExp(`^${name3}`));
+    await waitFor(async () => has(await headerLabel(A), name3) || null, 15000);
+    await closePlaces(A).catch(() => {});
+    await go(A, "#/shop");
+    // the tick cost while nobody joins: list polls only — no member or contributor-name reads
+    const quiet = { list: 0, members: 0, names: 0, households: 0 };
+    const onQuiet = (req) => { const u = req.url();
+      if (/rpc\/get_list_items_for_households?\b/.test(u)) quiet.list += 1;
+      else if (/rpc\/get_household_member_profiles/.test(u)) quiet.members += 1;
+      else if (/rpc\/get_contributor_names/.test(u)) quiet.names += 1;
+      else if (/rpc\/get_my_households/.test(u)) quiet.households += 1; };
+    A.on("request", onQuiet);
+    await sleep(10000);
+    A.off("request", onQuiet);
+    const before3 = await aboardN(A);
+    check("member catch-up: while nobody joins, the tick is the list poll alone (no member or contributor-name reads in 10 s)", quiet.list >= 3 && quiet.members === 0 && quiet.names === 0 && before3 === 1, JSON.stringify({ quiet, aboard: before3 }));
+    // a second account joins the event A has open, and adds an item
+    await A2.rpc("join_household", { p_invite_code: await mintInvite(rest, id3, meA) });
+    await A2.rpc("adjust_list_item_quantity", { p_household_id: id3, p_catalog_item_id: pool[0].id, p_delta: 1 });
+    let t0 = Date.now();
+    const caught = await waitFor(async () => { const n = await aboardN(A); const ab = await addedByOf(A, pool[0].name); return n === 2 && ab && ab.startsWith(a2First) ? { n, ab, s: Math.round((Date.now() - t0) / 100) / 10 } : null; }, 25000, 500);
+    check(`member catch-up (event): A2 joins ${name3} while A has it open and adds ${pool[0].name} — A reads "2 aboard" and "Added by ${a2First}…" with no switch or reload`,
+      !!caught, JSON.stringify(caught || { aboard: await aboardN(A), addedBy: await addedByOf(A, pool[0].name) }));
+    if (caught) log(`NOTE  the join reached A in ${caught.s} s (trigger: a list poll named a contributor A didn't know)`);
+    // the member who added it leaves: still named, first name only, never "someone who left"
+    await A.bringToFront();   // the presence read is a 30 s timer: a background tab's runs as slowly as once a minute
+    const leaveNet = [];
+    const onLeaveNet = async (r) => { const u = r.url(); if (/rpc\/(get_my_households|get_household_member_profiles|get_contributor_names)/.test(u)) {
+      let extra = ""; if (/get_my_households/.test(u)) { try { const j = await r.json(); extra = String((j.find((x) => x.household_id === id3) || {}).member_count); } catch (e) { extra = "?"; } }
+      leaveNet.push(`${Math.round((Date.now() - t0) / 1000)}s ${u.split("/rpc/")[1].split("?")[0]} ${r.status()} ${extra}`); } };
+    A.on("response", onLeaveNet);
+    await A2.rpc("leave_household", { p_household_id: id3 });
+    t0 = Date.now();
+    // the row stays named throughout (by profile until the members refresh, then by get_contributor_names)
+    let unnamedSeen = false;
+    const leftNamed = await waitFor(async () => { const n = await aboardN(A); const ab = await addedByOf(A, pool[0].name); if (ab && /someone who left/.test(ab)) unnamedSeen = true;
+      return n === 1 && ab === a2First ? { n, ab, s: Math.round((Date.now() - t0) / 100) / 10 } : null; }, 70000, 1000);
+    check(`member catch-up: A2 leaves — A reads "1 aboard" and still "Added by ${a2First}" (first name, from get_contributor_names), not "someone who left"`,
+      !!leftNamed && !unnamedSeen, JSON.stringify(leftNamed || { aboard: await aboardN(A), addedBy: await addedByOf(A, pool[0].name), unnamedSeen, net: leaveNet.slice(0, 12) }));
+    A.off("response", onLeaveNet);
+    if (leftNamed) log(`NOTE  the leave reached A in ${leftNamed.s} s (trigger: the presence read's member_count)`);
+    // the same join-and-add on a home: A2, removed from the house above, comes back by invite while A has the house open
+    await openPlaces(A);
+    await clickButton(A, new RegExp(`^${h.name}`, "i"));
+    await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000);
+    await closePlaces(A).catch(() => {});
+    await go(A, "#/shop");
+    await sleep(3000);
+    await A2.rpc("join_household", { p_invite_code: await mintInvite(rest, h.id, meA) });
+    a2RemovedFromHouse = false;
+    await A2.rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: pool[1].id, p_delta: 1 });
+    t0 = Date.now();
+    // a home's header carries no "N aboard": the row's Added by, then the Places member list
+    const caughtH = await waitFor(async () => { const ab = await addedByOf(A, pool[1].name); return ab && ab.startsWith(a2First) ? { ab, s: Math.round((Date.now() - t0) / 100) / 10 } : null; }, 25000, 500);
+    await openPlaces(A);
+    await sleep(800);
+    const a2Full = (await rpc("get_household_member_profiles", { p_household_id: h.id })).find((x) => x.user_id === A2.me)?.full_name || "";
+    const listedH = await A.evaluate((n) => !!n && document.body.innerText.includes(n), a2Full);
+    await closePlaces(A).catch(() => {});
+    check(`member catch-up (home): A2 rejoins ${h.name} while A has it open and adds ${pool[1].name} — A's row reads "Added by ${a2First}…" and Places lists A2, with no switch or reload`,
+      !!caughtH && listedH, JSON.stringify({ caughtH, listedH, a2Full: !!a2Full }));
+    await rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: pool[1].id, p_delta: -1 }).catch(() => {});
     // a refused combined read is expected once per change (the households list is behind); it must not hold the polls,
     // which the two "next poll" checks above prove. Logged for the report.
     log(`NOTE  A2's refused combined reads through the detach and the removal: ${A2.net.filter((x) => / 403 rpc\/get_list_items_for_households/.test(x)).length}`);
