@@ -68,7 +68,8 @@ export function endedLabel(h) {
 // server that predates 093).
 const COMBINED_VIEWS = ["auto", "always", "never"];
 export function householdFromRow(row, eventsOn = EVENTS_ENABLED) {
-  const base = { id: row.household_id, name: row.name, role: row.role };
+  // 097: the people aboard (the 30 s presence read carries it; null before 097) — flag on or off (the member catch-up)
+  const base = { id: row.household_id, name: row.name, role: row.role, memberCount: typeof row.member_count === "number" ? row.member_count : null };
   if (!eventsOn) return base;
   return {
     ...base,

@@ -916,6 +916,16 @@
       ]
     },
     {
+      "why": "the member list catches up (joins, leaves, Added by)",
+      "walks": [
+        "household-events-walk",
+        "others"
+      ],
+      "files": [
+        "src/lib/memberCatchUp.js"
+      ]
+    },
+    {
       "why": "sheets / scroll lock / keyboard",
       "walks": "@SHEETS",
       "files": [

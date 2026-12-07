@@ -33,6 +33,7 @@ import { createAskArgs, editAskArgs, shapeAsks } from "../lib/askCreate";
 import { asksAfterCatalogDelete } from "../lib/askRun";
 import { ASK_ENABLED, ONE_ADD_ENABLED, EVENTS_ENABLED } from "../lib/featureFlags";
 import { mergeHostMembers, hostedLiveEvents } from "../lib/events";
+import { unknownContributors, catchUpDue, contributorName, memberCountDisagrees } from "../lib/memberCatchUp";
 import { ensureTripSession } from "../lib/tripSession";
 
 // RUM custom events ride the provider SplunkOtelWeb.init() registers in src/rum.js
@@ -153,6 +154,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // ACTIVE household, so a switch reads as not-loaded until the new place's
   // rows are in. Reset with the rest of the household world on sign-out.
   const [membersLoadedFor, setMembersLoadedFor] = useState(null);
+  const membersLoadedForRef = useRef(null);
+  membersLoadedForRef.current = membersLoadedFor;
   // The household whose meal_cooks reduce (`cooks`) has been read at least once.
   // A meal with no entry in `cooks` is "never cooked" ONLY once this says so —
   // before that it is "unknown", and the recipe view shows no tags (2026-10-18).
@@ -395,6 +398,15 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const sessionStartingRef = useRef(null);
   const boughtFingerprintRef = useRef("");
   const checkedByRetryRef = useRef(0);
+  // THE MEMBER LIST CATCHES UP (lib/memberCatchUp, Dan's walk 2026-12-06): per open place, when the last catch-up ran,
+  // the contributor first names get_contributor_names gave (097), and the ids it had no name for.
+  const catchUpRef = useRef({ for: null, lastAt: 0, names: new Map(), unnamed: new Set(), running: false });
+  const catchUpFor = (householdId) => {
+    if (catchUpRef.current.for !== householdId) catchUpRef.current = { for: householdId, lastAt: 0, names: new Map(), unnamed: new Set(), running: false };
+    return catchUpRef.current;
+  };
+  const refreshMembersRef = useRef(null);
+  const memberCountSeenRef = useRef({ for: null, count: null });
   const myHouseholdsRef = useRef(myHouseholds || []);
   // E5: events the combined read was refused for (detached, or this person left the host), left out of the read until
   // the households list next changes (checkPresence brings the change; a refusal here must never hold the polls).
@@ -461,6 +473,32 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     // until the bought set changes again.
     const missing = boughtIds.some(id => !map[id]);
     checkedByRetryRef.current = missing ? Math.max(0, checkedByRetryRef.current - 1) : 0;
+  }
+
+  // Trigger 1's catch-up: the members again (a joiner is "N aboard" and named), then, for anyone still unknown, their
+  // first names from get_contributor_names (a contributor who left). Once per CATCH_UP_GAP_MS per place; before 097 the
+  // name lookup fails and the refresh alone stands. The next poll draws the names.
+  async function catchUpMembers(householdId, unknownIds) {
+    const cu = catchUpFor(householdId);
+    if (cu.running || !catchUpDue(cu.lastAt)) return;
+    cu.running = true;
+    cu.lastAt = Date.now();
+    try {
+      if (refreshMembersRef.current) await refreshMembersRef.current();
+      if (householdRef.current?.id !== householdId || catchUpRef.current !== cu) return;
+      const still = unknownIds.filter((id) => !(householdMembersRef.current || []).some((m) => m.user_id === id));
+      if (!still.length) return;
+      const db = supabaseRef.current;
+      if (!db) return;
+      const { data, error } = await db.rpc("get_contributor_names", { p_household_id: householdId });
+      if (error || !Array.isArray(data) || catchUpRef.current !== cu) return;
+      data.forEach((r) => { if (r && r.user_id && r.first_name) cu.names.set(r.user_id, r.first_name); });
+      still.forEach((id) => { if (!cu.names.has(id)) cu.unnamed.add(id); });
+    } catch (e) {
+      console.warn("member catch-up (non-fatal):", e?.message || e);
+    } finally {
+      cu.running = false;
+    }
   }
 
   async function loadListItems(db, householdId) {
@@ -647,6 +685,11 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       contributorRows = contribs || [];
     }
 
+    // Trigger 1: a contributor nobody here knows (someone joined since the switch, or left) → catch up, throttled.
+    const cu = catchUpFor(householdId);
+    const unknownIds = unknownContributors(contributorRows, householdMembersRef.current, cu.names, cu.unnamed);
+    if (unknownIds.length) catchUpMembers(householdId, unknownIds);
+
     const newQty = {};
     const newChecked = {};
     const newPrices = {};
@@ -685,7 +728,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           const profile = householdMembersRef.current?.find(m => m.user_id === c.user_id);
           return {
             userId: c.user_id,
-            fullName: profile?.users?.full_name || null,
+            fullName: contributorName(c.user_id, profile, cu.names, cu.unnamed),
             clerkId: profile?.users?.clerk_id || null,
             quantityAdded: c.quantity_added,
           };
@@ -3762,6 +3805,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // catalog poll can call it without taking it as an effect dependency.
   refreshCatalogRef.current = refreshCatalog;
 
+  // (assigned below, after refreshMembers) — the catch-up and the member-count trigger call it through the ref
   const refreshMembers = useCallback(async () => {
     const db = supabaseRef.current;
     const hh = householdRef.current;
@@ -3786,6 +3830,23 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);  // refs-only, intentional empty deps
+  refreshMembersRef.current = refreshMembers;
+  // Trigger 2: the 30 s presence read (get_my_households) counts the open place's people differently from the members
+  // held here → its members again, once per new count (memberCountDisagrees).
+  useEffect(() => {
+    const hh = householdRef.current;
+    if (!hh || membersLoadedForRef.current !== hh.id) return;
+    const row = (myHouseholds || []).find((h) => h.id === hh.id);
+    const server = row && typeof row.memberCount === "number" ? row.memberCount : null;
+    const chased = memberCountSeenRef.current.for === hh.id ? memberCountSeenRef.current.count : null;
+    const held = (householdMembersRef.current || []).length;
+    if (memberCountDisagrees(server, held, chased)) {
+      memberCountSeenRef.current = { for: hh.id, count: server };
+      refreshMembers();
+    } else if (server === held) {
+      memberCountSeenRef.current = { for: null, count: null };   // in step again: the next disagreement is chased
+    }
+  }, [myHouseholds, refreshMembers]);
 
   // Returns true once the row is renamed (2026-11-05: Edit item saves the category after the
   // name, under the new name, so it needs to know the rename landed).

@@ -61,11 +61,12 @@ describe("the Places split (E14)", () => {
 
 describe("flag off = today's app", () => {
   const row = { household_id: "h1", name: "Madbury", role: "owner", kind: "event", starts_on: "2027-06-11", ends_on: "2027-06-13", host_household_id: null };
-  test("householdFromRow off: exactly { id, name, role }", () => {
-    expect(ev.householdFromRow(row, false)).toEqual({ id: "h1", name: "Madbury", role: "owner" });
+  test("householdFromRow off: exactly { id, name, role } + memberCount (097, the member catch-up: today's app)", () => {
+    expect(ev.householdFromRow(row, false)).toEqual({ id: "h1", name: "Madbury", role: "owner", memberCount: null });
+    expect(ev.householdFromRow({ ...row, member_count: 2 }, false).memberCount).toBe(2);
   });
   test("householdFromRow on: + kind and dates; a pre-093 row is a home", () => {
-    expect(ev.householdFromRow(row, true)).toEqual({ id: "h1", name: "Madbury", role: "owner", kind: "event", startsOn: "2027-06-11", endsOn: "2027-06-13", hostHouseholdId: null, combinedView: "auto", hasItems: false });
+    expect(ev.householdFromRow(row, true)).toEqual({ id: "h1", name: "Madbury", role: "owner", kind: "event", startsOn: "2027-06-11", endsOn: "2027-06-13", memberCount: null, hostHouseholdId: null, combinedView: "auto", hasItems: false });
     expect(ev.householdFromRow({ household_id: "h", name: "x", role: "member" }, true).kind).toBe("home");
   });
   test("activeEvent is null with the flag off, even on an event", () => {
