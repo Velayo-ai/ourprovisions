@@ -13,8 +13,9 @@
 //     no remove) and "Guests"; Invite aboard reads "Add a guest to <event> only"; the header "at <house>", "2 aboard".
 //   Guest: through the event's invite; sees the event, host members as first name + place only, no host email in the DOM
 //     or in any response the page received; 0 rows of the house by query.
-//   Combined view (A's list at the house): All · Home · <event>, Home by default; Home = the house's rows, All = both
-//     (event rows tagged), <event> = the event's; a check-off in All lands on the row's own household_id; the trip is one
+//   Combined view (A's list at the house): All · Home · <event>, All by default (E24, 2026-12-07); Home = the house's
+//     rows, All = both (event rows tagged), <event> = the event's; a tapped pill holds across a Plan ↔ List tab switch,
+//     and a place switch away and back starts on All again; a check-off in All lands on the row's own household_id; the trip is one
 //     session (the house's) on both rows' events; Wrap up from All closes the house's cycle and the event's (its bought
 //     rows archived).
 //   Staples: the landscape Staples follow the Places selection (the house's at the house in All, the event's in the event).
@@ -380,15 +381,31 @@ const a2Places = async (p) => {
     await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000);
     await go(A, "#/shop");
     const l0 = await waitFor(async () => { const s = await listState(A); return s.pills.length && s.rows.length ? s : null; }, 15000);
-    check(`combined (E5): pills All · Home · ${name1}, Home chosen by default`, !!l0 && l0.pills.map((x) => x.text).join(" · ") === `All · Home · ${name1}` && l0.pills[1].on, JSON.stringify(l0 && l0.pills));
     const names = (s) => s.rows.map((r) => `${r.name}${r.tag ? "@" + r.tag : ""}`).sort().join(" | ");
-    check("combined: Home shows the house's rows only", !!l0 && names(l0) === hItem.name, l0 && names(l0));
-    await pick(A, "All"); await sleep(600);
-    const lAll = await listState(A);
-    check("combined: All shows both lists, the event's rows tagged with the event", names(lAll) === [hItem.name, `${eItem1.name}@${name1}`, `${eItem2.name}@${name1}`].sort().join(" | "), names(lAll));
+    const ALL = [hItem.name, `${eItem1.name}@${name1}`, `${eItem2.name}@${name1}`].sort().join(" | ");
+    const EV = [`${eItem1.name}@${name1}`, `${eItem2.name}@${name1}`].sort().join(" | ");
+    const onPill = (s) => (s.pills.find((x) => x.on) || {}).text || null;
+    check(`combined (E24): pills All · Home · ${name1}, All chosen by default`, !!l0 && l0.pills.map((x) => x.text).join(" · ") === `All · Home · ${name1}` && onPill(l0) === "All", JSON.stringify(l0 && l0.pills));
+    check("combined: All (the default) shows both lists, the event's rows tagged with the event", !!l0 && names(l0) === ALL, l0 && names(l0));
+    await pick(A, "Home"); await sleep(600);
+    const lHome = await listState(A);
+    check("combined: Home shows the house's rows only (today's list exactly)", onPill(lHome) === "Home" && names(lHome) === hItem.name, names(lHome));
     await pick(A, name1); await sleep(600);
     const lEv = await listState(A);
-    check("combined: the event's pill shows the event's rows only", names(lEv) === [`${eItem1.name}@${name1}`, `${eItem2.name}@${name1}`].sort().join(" | "), names(lEv));
+    check("combined: the event's pill shows the event's rows only", names(lEv) === EV, names(lEv));
+    // a tapped pill holds across a tab switch (Plan ↔ List, no reload)
+    await A.evaluate(() => { window.location.hash = "#/plan"; }); await sleep(1200);
+    await A.evaluate(() => { window.location.hash = "#/shop"; }); await sleep(1200);
+    const lTab = await waitFor(async () => { const s = await listState(A); return s.pills.length ? s : null; }, 8000);
+    check(`combined (E24): ${name1}'s pill holds across a Plan ↔ List tab switch`, !!lTab && onPill(lTab) === name1 && names(lTab) === EV, JSON.stringify(lTab && { on: onPill(lTab), rows: names(lTab) }));
+    // a place switch to the event and back to the host starts on All again
+    await openPlaces(A); await clickButton(A, new RegExp(`^${name1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i"));
+    await waitFor(async () => has(await headerLabel(A), name1) || null, 15000); await sleep(800);
+    await openPlaces(A); await clickButton(A, new RegExp(`^${h.name}`, "i"));
+    await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000);
+    await A.evaluate(() => { window.location.hash = "#/shop"; }); await sleep(800);
+    const lBack = await waitFor(async () => { const s = await listState(A); return s.pills.length && s.rows.length ? s : null; }, 15000);
+    check("combined (E24): a place switch away and back to the host starts on All again", !!lBack && onPill(lBack) === "All" && names(lBack) === ALL, JSON.stringify(lBack && { on: onPill(lBack), rows: names(lBack) }));
     await pick(A, "All"); await sleep(600);
     // the poll: one plural call carries both
     const polls = [];

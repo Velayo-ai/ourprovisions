@@ -6128,7 +6128,7 @@ export function EventDateField(props) {
 }
 
 // E5: the host's combined view. A small event tag on an event's row in All, and the pills All · Home · <event>
-// (the mockup's order; Home is the default).
+// (the mockup's order; All is the default since E24, 2026-12-07).
 export function EventTag({ name }) {
   return (
     <span className="op-event-tag op-name" style={{
@@ -6557,13 +6557,17 @@ function ProvisionsApp({ scrollRootRef }) {
   // Slice 2: a household event's header adds "at <host>" (from my places, or the via_host profiles for a guest).
   const headerHostName = hostNameFor(headerEvent, myHouseholds, householdMembers);
   // E5: the host's combined view. On a home that hosts live household events (starts_on − 14 days to ended), the
-  // list gains All · Home · <event>; Home (the default) is today's list exactly. Event rows come on the same poll
+  // list gains All · Home · <event>; Home is today's list exactly. Event rows come on the same poll
   // (useProvisions eventRows) and keep their own household; a check-off lands on the item's own list.
+  // E24 (SPEC_events rev 9, Dan's iPhone 2026-12-07; supersedes E5's "Home by default"): it opens on All, the event's
+  // teal tags orient. A pill tapped holds while the person stays (tab switches included); a place switch back to the
+  // host, or the next open of the app, starts on All again. Not persisted.
   const hostedEvents = useMemo(() => (household?.id && !headerEvent ? hostedLiveEvents(myHouseholds, household.id) : []),
     [myHouseholds, household?.id, headerEvent]);
-  const [combinedPick, setCombinedPick] = useState({ for: null, filter: "home" });
-  const listFilter = hostedEvents.length && combinedPick.for === household?.id
-    && (combinedPick.filter === "all" || hostedEvents.some((e) => e.id === combinedPick.filter)) ? combinedPick.filter : "home";
+  const [combinedPick, setCombinedPick] = useState({ for: null, filter: "all" });
+  useEffect(() => { setCombinedPick({ for: null, filter: "all" }); }, [household?.id]);   // a place switch: All again
+  const listFilter = !hostedEvents.length ? "home"
+    : combinedPick.for === household?.id && (combinedPick.filter === "home" || hostedEvents.some((e) => e.id === combinedPick.filter)) ? combinedPick.filter : "all";
   const setListFilter = (f) => setCombinedPick({ for: household?.id || null, filter: f });
   const shownEventRows = useMemo(() => {
     if (listFilter === "home" || !eventRows || eventRows.length === 0) return [];
