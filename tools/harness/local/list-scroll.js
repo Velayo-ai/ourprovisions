@@ -2,7 +2,8 @@
 // after switching places / events, the List stopped scrolling until the app was reopened). The cause: page locks that
 // closed out of order — the + Add picker's, then the new member welcome's over it (the first adds make a new place's
 // list non-empty), the picker closed first, the welcome closed on the switch and put back the picker's "hidden".
-// Phone view (390×844, touch). After each step: a real touch drag on the List (CDP synthesizeScrollGesture) moves it
+// Phone view (390×844, touch). After each step: a real touch drag on the List (CDP synthesizeScrollGesture; where that
+// Chrome can't synthesize touch scroll, the Windows nightly, the mouse wheel, and the detail says which) moves it
 // (window.scrollY or the column's scrollTop), the page lock count (<html data-op-scroll-locks>, absent = 0) is 0, body
 // and the column carry no inline overflow, no sheet carries data-op-kb-lift, --op-vv-h is gone. While the new member
 // welcome is up its own lock (one) is right. A short list (no scroll room) checks the locks alone, and says so.
@@ -16,6 +17,7 @@
 const lib = require("../lib.js");
 const { sleep, log, connect, firstPage } = lib;
 const REMOTE = process.argv[2] === "remote";
+const GESTURE = process.env.OP_LS_GESTURE || "touch";   // "wheel": skip the touch drag (a check of the fallback)
 const BASE = REMOTE ? (process.env.OP_BASE_URL || lib.DEV_URL) : require("./use-local.js").LOCAL_URL;
 let checks = 0, fails = 0;
 const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`); };
@@ -62,11 +64,23 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     const before = await state();
     await p.evaluate(() => window.scrollTo(0, 0)); await sleep(200);
     const s0 = await state();
-    await cdp.send("Input.synthesizeScrollGesture", { x: 195, y: 600, yDistance: -300, speed: 800, gestureSourceType: "touch" });
-    await sleep(600);
-    const s1 = await state();
-    const moved = s1.y - s0.y + (s1.rootTop - s0.rootTop);
-    return { before, moved };
+    const delta = (a, b2) => b2.y - a.y + (b2.rootTop - a.rootTop);
+    let moved = 0, via = "touch";
+    if (GESTURE !== "wheel") {
+      await cdp.send("Input.synthesizeScrollGesture", { x: 195, y: 600, yDistance: -300, speed: 800, gestureSourceType: "touch" });
+      await sleep(600);
+      moved = delta(s0, await state());
+    }
+    // A touch drag that moved nothing: try the mouse wheel before judging. The 12-07 nightly (Windows desktop, headless
+    // Chrome) failed every step on the drag alone, while sheet-frame's lock checks passed there: that Chrome's synthetic
+    // touch scroll doesn't move the page. A wheel is stopped by the same inline overflow lock, and the lock checks stand.
+    if (moved <= 20) {
+      const w0 = await state();
+      await p.mouse.move(195, 600); await p.mouse.wheel({ deltaY: 300 }); await sleep(600);
+      const m = delta(w0, await state());
+      if (m > 20 || GESTURE === "wheel") { moved = m; via = "wheel"; }
+    }
+    return { before, moved, via };
   };
   const step = async (name) => {
     const r = await drag();
@@ -80,16 +94,33 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     }
     const clean = !s.body && (s.root === "" || s.root === "-") && !s.vvh && !s.lift && s.locks === 0;
     if (!(clean && (short || r.moved > 20))) await ovLog(name.slice(0, 40)); else await p.evaluate(() => window.__ovLog && window.__ovLog.splice(0));
-    check(`${name}: ${short ? "(a short list) nothing locked" : "the List scrolls, nothing locked"}`, clean && (short || r.moved > 20), `moved ${r.moved}px · ${JSON.stringify(s)}`);
+    check(`${name}: ${short ? "(a short list) nothing locked" : "the List scrolls, nothing locked"}`, clean && (short || r.moved > 20), `moved ${r.moved}px (${r.via}) · ${JSON.stringify(s)}`);
   };
   const go = async (hash = "#/shop") => {
     await p.goto(`${BASE}?sp=${Date.now()}${hash}`, { waitUntil: "networkidle2" });
-    await p.waitForFunction(() => !document.querySelector("[class*=splash]"), { timeout: 30000 }); await sleep(800);
+    await p.waitForFunction(() => !document.querySelector("[class*=splash]"), { timeout: 30000 });
+    // the List itself, not just the splash gone: on a slower machine (the Windows nightly, 4 workers) the header or the
+    // empty guide can land well after the splash, and a click before it opened nothing (12-07 nightly: 0/10)
+    await p.waitForFunction(() => document.querySelector(".list-header .hdr-action, .list-guide-row.teal"), { timeout: 30000 }).catch(() => {});
+    await sleep(800);
     if (await p.$(".list-welcome-ok")) { await p.evaluate(() => document.querySelector(".list-welcome-ok").click()); await sleep(500); }
   };
+  // + Add: wait for its opener (the header's + Add, or the empty list's Add items), click, and click again if the
+  // picker hasn't opened (a click that landed before the handler was live); on a miss, say what was on screen
   const openPicker = async () => {
-    await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal"))?.click());
-    await lib.waitSel(p, ".item-picker.open", { visible: true }); await sleep(500);
+    const t0 = Date.now();
+    for (let i = 0; Date.now() - t0 < 30000; i++) {
+      const clicked = await p.evaluate(() => {
+        const o = document.querySelector(".list-header .hdr-action:not(:disabled)") || document.querySelector(".list-guide-row.teal");
+        if (o) o.click(); return !!o;
+      });
+      if (clicked && await p.waitForSelector(".item-picker.open", { visible: true, timeout: 5000 }).then(() => true, () => false)) { await sleep(500); return; }
+      if (!clicked) await sleep(500);
+    }
+    const seen = await p.evaluate(() => ({ hash: location.hash, splash: !!document.querySelector("[class*=splash]"), header: !!document.querySelector(".list-header"),
+      add: !!document.querySelector(".list-header .hdr-action"), guide: !!document.querySelector(".list-guide-row.teal"), picker: !!document.querySelector(".item-picker"),
+      dialogs: [...document.querySelectorAll("[role=dialog]")].map((d) => d.getAttribute("aria-label") || d.className).slice(0, 4), text: document.body.innerText.replace(/\s+/g, " ").slice(0, 200) }));
+    throw new Error(`+ Add: the picker never opened in 30 s — on screen: ${JSON.stringify(seen)}`);
   };
   const addN = (n) => p.evaluate(async (n) => {
     const s = (ms) => new Promise((r) => setTimeout(r, ms));
