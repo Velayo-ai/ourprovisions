@@ -15206,7 +15206,7 @@ function ProvisionsApp({ scrollRootRef }) {
             </button>
             {/* Attribution lives here now, not in a footer on every door — the doors
                 carry no brand chrome; the mark stays on the landing page and sign-in. */}
-            <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "0.5px", color: "#8a7a60", padding: "6px 20px 16px" }}>
+            <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "0.5px", color: "#8a7a60", padding: "6px 20px 16px", textAlign: "center" }}>
               A Velayo app
             </div>
           </SheetPanel>
