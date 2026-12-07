@@ -25,6 +25,76 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-12-07] — [Cross] — Events: designed (E1–E23), slices 1 + 2 built on dev behind the flag with 093 → 097, 092 on prod; Dan's walk fixes, the last one (scroll locks) local and in close mode; the Mac a full harness machine (design handoff `b3febcf` merged)
+**Goal:** Design Events (household and standalone), build them on dev behind `REACT_APP_FEATURE_EVENTS`, fix what Dan's iPhone walks found, and make the Mac a full test machine while Dan travels. Design chat 2026-12-04 → 12-07 (design handoff `b3febcf`, on `origin/handoff`); Claude Code took prompts `9ce3884`, `d02c541` and `ed35698` from `origin/handoff` this session.
+**Completed:**
+- **Designed Events end to end and ruled E1–E23** (`SPEC_events.md` rev 8, filed to `docs/specs/active/`). An event is a household with a date window: a household event lets its host's members in automatically, a standalone event only the invited. Canvas: https://claude.ai/artifact/2bxQH2E4vU5kuLQwwTXrGn. Rulings:
+  - host pays, being invited is always free (fleet rule)
+  - Staples belong to their list and follow the place selected in Places
+  - events stay out of household learning, metrics and billing; store-location learning is shared
+  - first names only inside events
+  - the combined view is a per-event setting (E22)
+  - in All, the same item on both lists is one merged row (E23; details open)
+- **Shipped 092 to prod first** (2026-12-06 13:41 UTC), found by Events Step 0: "Added by" reads by membership, and list adds check catalog ownership. Step 0 also found that households inserts and updates had to be locked.
+- **Built Events on dev behind the flag** (on for Preview + Development only, Vercel `q0kr8r2cm0z1jWpe`):
+  - **093:** slice 1, standalone events, the front door for event-first newcomers
+  - **094:** slice 2, household events, Hosting, the combined All · Home · <event> view, attaching a host
+  - **095:** first names only in events (`069fd19a…`)
+  - **096:** E22 `combined_view`: auto / always / never, set by `set_event_combined_view` for host members only (lock `8ab09ffa…`, setter `bb5e40bb…`, fixtures 19/19), dev `7d58a6d`
+  - **097:** `get_contributor_names` and `member_count` (`44334771…` / `cdfd20e8…`, fixtures 15/15), dev `9d477e4`
+  - Each was applied through the CLI and read back by object, with grants read back exactly.
+- **Fixed what Dan's iPhone walks found** (all users, no flag, unless noted):
+  - the date fields overflowed (iOS Safari only)
+  - Edit opened "Edit place" on an event
+  - a join flashed the old place's content; now "Joining…", then "You're aboard"
+  - the header mixed two places' names and dates
+  - sheets sat under the keyboard (`360d7f7`, `useKeyboardLift`)
+  - event check-offs failed offline (`43dfcd6`, flag on)
+  - removal from the open place took minutes to switch (`9021d56`: a polled 42501 is a removal signal)
+  - the member list went stale (`4a42cdb`: refresh on an unknown contributor or a `member_count` change; no new poll)
+- **Found and fixed the List freezing after + Add and place switches (prompt `ed35698`; local `15d6e96`).** Cause: page scroll locks that didn't count each other.
+  - On a new event, the first adds open the new-member welcome over the + Add picker.
+  - Done released the picker; the place switch then closed the welcome, which put back the picker's "hidden".
+  - Body and column stayed locked until the app was reopened.
+  - Fix: the lock is counted (the first saves, the last restores, on any unmount path), and the splash goes through it. The keyboard lift also drops a sheet that unmounted with its field focused.
+  - Checks: Jest 1567/1567. New walk `list-scroll`: 20a995b 15/18, the fix 18/18. sheet-frame phone now closes every sheet and checks nothing is left locked.
+- **Made the Mac a full harness machine (Velayo OS):**
+  - the Homebrew Supabase CLI
+  - `.env.test.local` from Bitwarden (pool logins plus the Clerk dev testing key)
+  - macOS Chrome and house-lock support
+  - new walks: `events-walk` (48 checks), `household-events-walk` (62 checks, the pair) and `list-scroll`
+- **Ruled the fleet pricing principle: hosting is the paid act; being invited is always free.**
+**Unfinished:**
+- **`15d6e96` (scroll locks) is local, not pushed or reported.** At this SESSION END its flag-off full set was still running on the exact commit. The events walks (events-walk, household-events-walk, list-scroll on the events build, both views) haven't run on it. After that: Dan's OK, push dev, check the preview, the event walks there, and the relay report for `ed35698`.
+- **The main cherry-pick set is tried, not run.** In a throwaway worktree on `origin/main` `5bbb4da`, `360d7f7`, `15d6e96`, `9021d56` and `4a42cdb` apply with two resolutions:
+  - `15d6e96`: `walkmap.json` without the events build
+  - `4a42cdb`: ported without `events.js`; on prod it falls back to the contributor refresh alone, since 097 is dev-only
+  - Jest hasn't run there. Promote them together, never `360d7f7` without `15d6e96`.
+- **Phone walks open:**
+  - scroll after + Add, and after switching places and events
+  - Profile name editing (home-screen app, Safari, Chrome)
+  - Christmas Eve 2026: Always / Automatically / Never
+  - a second phone joining Golf Weekend while Dan's is open
+  - Thanksgiving 2027 attached to Madbury_Dev
+  - a household-event guest's view of the family
+- **The welcome card still opens over the + Add picker** when a new place's list becomes non-empty. The lock no longer breaks scrolling, but it shouldn't interrupt someone mid-add.
+- **E23 design open:** the matching rule (Apple vs Apples), unchecking or editing a quantity from a merged row, "Added by" on merged rows, offline replay. Event rows in All and the event pill show no "Added by", and in the event pill the teal tag repeats on every row.
+- **Housekeeping:**
+  - dev holds walk leftovers (soft-deleted events, guest `users` rows)
+  - the desktop's `.env.test.local` needs `CLERK_DEV_SECRET_KEY` for the events walks
+  - the harness can't see Safari-only bugs (a WebKit / safaridriver pass would)
+  - the dev query API threw intermittent Cloudflare errors on house-lock writes 2026-12-07; a retry cleared them
+- **Deferred:** NOW 0 (the Logbook build) for Events this weekend. Open for later: the hosting price ($1.99 one-off vs some free events with a paid plan); slice 3 (bring in, Bring back); slice 4 (the after-event offer); Events to prod.
+**Next session:**
+SESSION START
+Goal: Land `15d6e96` (close mode complete, pushed, preview checked, reported), get Dan's iPhone checks on the today's-app fixes, and promote `360d7f7` + `15d6e96` + `9021d56` + the `4a42cdb` port to prod together. Then design E23 with "Added by" on event rows.
+State: dev = Events slices 1 + 2 + fixes (origin/dev `20a995b` + this docs commit; `15d6e96` local), flag on for Preview + Development only. 093 → 097 are on dev. Prod = main `5bbb4da` + 092 on the database.
+Done when: `15d6e96` is on origin/dev and green (flag-off full set + the events walks, both views, on the exact commit). Dan has confirmed on the iPhone: scroll after + Add and after switching, sheets above the keyboard in the home-screen app, a stale member list catching up. The four fixes are on main and live, with close mode on the exact commit. E23 is designed and spec'd.
+**Files updated:** `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/specs/active/SPEC_events.md` (filed from `origin/handoff`). Code this session (dev): `7d58a6d`, `4a42cdb`, `9d477e4`, `20a995b` on origin/dev; `15d6e96` local.
+**DB changes:**
+- Prod: 092 (list ownership; 2026-12-06 13:41 UTC).
+- Dev: 092, 093, 094, 095, 096, 097, each with rolled-back proofs.
+
 ### [2026-12-04] — [Cross] — First run as clips: SPEC_logbook.md written and approved; four clips prototyped against the real app (Family in the loop, Staples, Ask, Add to our list); the welcome modal retired (design handoff `1a9e149` merged)
 **Goal:** Write `SPEC_logbook.md` (the clips, unlock rules, placement, reduced motion, the welcome-change ruling) and prototype the Ask clip (ROADMAP NOW 0, item 1). Design chat 2026-12-03 22:23 → 12-04 00:28 ET (design handoff `1a9e149`, on `origin/handoff`).
 **Completed:**
