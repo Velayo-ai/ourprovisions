@@ -263,8 +263,10 @@ const a2Places = async (p) => {
     check("Create: the event is hosted by the house, with no member rows of its own (aboard through the host)", !!evRow && evRow.kind === "event" && evRow.host_household_id === h.id && evMembers.length === 0, JSON.stringify({ evRow, evMembers: evMembers.length }));
     await waitFor(async () => has(await headerLabel(A), name1) || null, 15000);
     await sleep(1200);
-    const landHh = await A.evaluate(() => ({ places: /YOUR PLACES/i.test(document.body.innerText), dialogs: [...document.querySelectorAll('[role="dialog"]')].filter((d) => d.getClientRects().length && !d.closest(".item-picker:not(.open)")).map((d) => d.getAttribute("aria-label") || "?") }));   // the + Add picker stays mounted, closed
-    check("Create event (household): lands in the event, Places not opened (the house is aboard already)", has(await headerLabel(A), name1) && !landHh.places && !landHh.dialogs.length, JSON.stringify(landHh));
+    // what "Create and invite" opens: Places with Invite aboard (other sheets stay mounted closed, so they aren't counted)
+    const landHh = await A.evaluate(() => ({ places: /YOUR PLACES/i.test(document.body.innerText),
+      invite: [...document.querySelectorAll("button, div")].some((e) => e.offsetParent && /^Invite aboard/i.test((e.innerText || "").trim()) && e.getBoundingClientRect().top < innerHeight) }));
+    check("Create event (household): lands in the event, Places / Invite aboard not opened (the house is aboard already)", has(await headerLabel(A), name1) && !landHh.places && !landHh.invite, JSON.stringify(landHh));
 
     // ── A2 sees it with no invite ──
     const a2gh = await A2.rpc("get_my_households", {});
