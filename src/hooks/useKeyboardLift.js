@@ -78,6 +78,8 @@ export function useKeyboardLift() {
 
     const apply = () => {
       frame = null;
+      // the lifted sheet unmounted with its field focused (closed, or a place switch): no focusout came; let it go
+      if (lifted && !lifted.isConnected) drop();
       const el = document.activeElement;
       const layer = isTextEntry(el) ? sheetOverlayOf(el) : null;
       const kb = keyboardBox(window);

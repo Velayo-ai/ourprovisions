@@ -327,6 +327,20 @@
       },
       "mins": 3
     },
+    "list-scroll": {
+      "cmd": "local/list-scroll.js",
+      "builds": [
+        "one-add",
+        "flag-off"
+      ],
+      "timeout": 600,
+      "tee": true,
+      "views": {
+        "phone": {}
+      },
+      "mins": 2.5,
+      "note": "ed35698 (2026-12-07): the List still scrolls after + Add and the List sheets (main: no events build, so no home ↔ event switches)"
+    },
     "idle-tap": {
       "cmd": "local/idle-tap.js",
       "builds": [
@@ -533,6 +547,7 @@
       "cold-shop",
       "picker-frame:phone",
       "sheet-frame:phone",
+      "list-scroll:phone",
       "wagon:desktop",
       "ask-offline:desktop",
       "shop-burst:desktop",
@@ -563,6 +578,7 @@
       "top-band",
       "verify-walk",
       "sheet-frame:phone",
+      "list-scroll:phone",
       "picker-frame:desktop",
       "wagon:desktop",
       "ask-offline:desktop",
@@ -613,7 +629,8 @@
     "SHEETS": [
       "sheet-frame:phone",
       "sheet-frame:desktop",
-      "picker-frame"
+      "picker-frame",
+      "list-scroll:phone"
     ],
     "LANDSCAPE": [
       "landscape-tip",
