@@ -9,7 +9,7 @@
 // welcome is up its own lock (one) is right. A short list (no scroll room) checks the locks alone, and says so.
 // Steps: the picker (no keyboard; search focused + the emulated keyboard; keyboard down first; type + return), the
 // sheets from the List (Places, + Create new place with its field focused, Edit place focused, Account with the name
-// field focused, View & filter), and on an events build (data-op-events) the home ↔ event switches: to an event,
+// field focused, View & filter — Browse's Filters on a flag-off build), and on an events build (data-op-events) the home ↔ event switches: to an event,
 // + Add there (the welcome comes up), back home; + Add then Places then Done; + Add during an event's load.
 // Every check logs the timed body / column style changes since the last step (a diagnosis trail) on a FAIL.
 // Writes (the walk house, normal app use): ~35 items on its list (the reset clears them), one household event
@@ -193,7 +193,20 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     await sheet("Account", async () => (await clickSel('button[aria-label="Open profile"]')) && (await sleep(900), await p.evaluate(() => {
       const d = document.querySelector('[role=dialog][aria-label="Account and preferences"]');
       const n = d && [...d.querySelectorAll("div")].find((e) => e.style.cursor === "pointer" && e.style.fontWeight === "600"); n?.click(); return !!d; })), '[role=dialog][aria-label="Account and preferences"] input');
-    await sheet("View & filter", () => clickSel('button[aria-label="View and filter"], button[aria-label="View and organize"], button[aria-label="Filters"]'));
+    // View & filter: on the List with one add; a flag-off List has none, so there it's Browse's Filters sheet (as
+    // sheet-frame opens it), reached by a hash change (no reload: whatever it leaves locked stays), then back to the List
+    if (await p.$('button[aria-label="View and filter"], button[aria-label="View and organize"]')) {
+      await sheet("View & filter", () => clickSel('button[aria-label="View and filter"], button[aria-label="View and organize"]'));
+    } else {
+      await p.evaluate(() => { window.location.hash = "#/browse"; }); await sleep(1500);
+      const opened = await clickSel('button[aria-label="Filters"]');
+      if (!opened) check("Browse's Filters (flag off): opens", false, "no Filters button on Browse");
+      else {
+        await sleep(900); await closeAll(); await sleep(500);
+        await p.evaluate(() => { window.location.hash = "#/shop"; }); await sleep(1500);
+        await step("Browse's Filters (flag off: the List has no View & filter) opened and closed, back to the List");
+      }
+    }
     // ── home ↔ event switches (an events build) ──
     const events = (await p.evaluate(() => document.querySelector(".app-root")?.getAttribute("data-op-events"))) === "op-events:on";
     if (!events) log("NOTE  not an events build (data-op-events off): the home ↔ event switches run on the events build");
