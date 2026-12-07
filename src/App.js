@@ -6150,7 +6150,25 @@ export const EVENT_DATES_CSS = `
   .op-date-pair input[type="date"] { display: block; width: 100%; max-width: 100%; min-width: 0; -webkit-appearance: none; appearance: none; text-align: left; line-height: 1.25; min-height: calc(1.25em + 26px); }
   .op-date-pair input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
   .op-date-pair input[type="date"]::-webkit-datetime-edit { padding: 0; }
+  .op-date-field { position: relative; display: block; min-width: 0; }
+  .op-date-field input[type="date"] { padding-right: 40px !important; }
+  .op-date-field input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position: absolute; top: 0; right: 0; bottom: 0; width: 40px; height: auto; margin: 0; padding: 0; cursor: pointer; }
+  .op-date-ico { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; pointer-events: none; color: #8A5F3A; }
 `;
+
+// The calendar outline inside a Starts / Ends field (Dan's iPhone 2026-12-07: the fields read as plain text boxes).
+// Decoration only: aria-hidden, pointer-events none, so the whole field stays the one tap target that opens the native
+// picker; the field reserves 40px on the right so the date never runs under it.
+export function EventDateField(props) {
+  return (
+    <span className="op-date-field">
+      <input type="date" {...props} />
+      <svg className="op-date-ico" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" />
+      </svg>
+    </span>
+  );
+}
 
 // E5: the host's combined view. A small event tag on an event's row in All, and the pills All · Home · <event>
 // (the mockup's order; Home is the default).
@@ -6241,11 +6259,11 @@ export function CreateEventSheet({ homes, activeHouseholdId, busy, error, onCanc
         <div className="op-date-pair">
           <label>
             <span style={label}>Starts</span>
-            <input type="date" value={startsOn} onChange={(e) => { setStartsOn(e.target.value); if (!endsOn || e.target.value > endsOn) setEndsOn(e.target.value); }} style={field} />
+            <EventDateField value={startsOn} onChange={(e) => { setStartsOn(e.target.value); if (!endsOn || e.target.value > endsOn) setEndsOn(e.target.value); }} style={field} />
           </label>
           <label>
             <span style={label}>Ends</span>
-            <input type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} style={field} />
+            <EventDateField value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} style={field} />
           </label>
         </div>
         <div role="radiogroup" aria-label="Who's it for?" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -13956,8 +13974,8 @@ function ProvisionsApp({ scrollRootRef }) {
                     ["Ends", edEndsOn, (v) => setEdEndsOn(v), edStartsOn || undefined]].map(([label, value, set, min]) => (
                     <label key={label}>
                       <span style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A" }}>{label}</span>
-                      <input
-                        type="date" value={value} min={min}
+                      <EventDateField
+                        value={value} min={min}
                         onChange={(e) => { set(e.target.value); setEdDatesErr(""); }}
                         style={{ width: "100%", background: "#FBF7F0", border: "1px solid rgba(44,26,14,0.10)", borderRadius: "12px", padding: "12px", fontFamily: "'Lato', sans-serif", fontSize: "16px", color: "#2C1A0E", boxSizing: "border-box", minWidth: 0 }}
                       />

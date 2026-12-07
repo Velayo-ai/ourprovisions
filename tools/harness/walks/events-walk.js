@@ -124,12 +124,24 @@ const datesLayout = (p, pairSel) => p.evaluate((pairSel) => {
     n: ins.length, vw: innerWidth, docScrollW: document.documentElement.scrollWidth, wide,
     box: { left: r1(box.left), right: r1(box.right) }, inputs: rs.map((x) => ({ left: r1(x.left), right: r1(x.right), top: r1(x.top), w: r1(x.width) })),
     gap: rs.length === 2 ? r1(rs[1].left - rs[0].right) : null, align: ins.map((i) => getComputedStyle(i).textAlign),
+    // the calendar icon inside each field (Dan's iPhone 2026-12-07): on the right, inside the input, decoration only, and
+    // clear of the text — the input's content box (where the date is drawn) ends before the icon starts
+    icons: ins.map((i) => {
+      const ico = i.parentElement && i.parentElement.querySelector(".op-date-ico");
+      if (!ico) return null;
+      const a = ico.getBoundingClientRect(), b = i.getBoundingClientRect(), c = getComputedStyle(i);
+      const textRight = b.right - parseFloat(c.paddingRight) - parseFloat(c.borderRightWidth);
+      return { inside: a.left >= b.left + b.width / 2 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5,
+        clear: r1(a.left - textRight), hidden: ico.getAttribute("aria-hidden") === "true", passThrough: getComputedStyle(ico).pointerEvents === "none",
+        textFits: i.scrollWidth <= i.clientWidth + 1 };
+    }),
   };
 }, pairSel);
 const datesFit = (L) => !!L && L.n === 2 && L.wide.length === 0 && L.docScrollW <= L.vw
   && L.inputs.every((x) => x.left >= L.box.left - 0.5 && x.right <= L.box.right + 0.5)
   && Math.abs(L.inputs[0].top - L.inputs[1].top) < 1 && L.gap >= 8 && Math.abs(L.inputs[0].w - L.inputs[1].w) <= 1
-  && L.align.every((a) => a === "left" || a === "start");
+  && L.align.every((a) => a === "left" || a === "start")
+  && L.icons.length === 2 && L.icons.every((x) => x && x.inside && x.clear >= 0 && x.hidden && x.passThrough && x.textFits);
 // The layout at today's text size and at the largest step (XXL, 1.75); the scale is put back after.
 const datesFitBoth = async (p, pairSel) => {
   const base = await datesLayout(p, pairSel);
@@ -391,13 +403,15 @@ async function existingUser(browser, h) {
     const dates = await A.$$('[role="dialog"][aria-label="New event"] input[type="date"]');
     const NEW = '[role="dialog"][aria-label="New event"]', NEWD = `${NEW} input[type="date"]`;
     const fitNew = await datesFitBoth(A, `${NEW} .op-date-pair`);
-    check("Create: Starts / Ends side by side inside the sheet, a gap, left-aligned, no sideways overflow (today's text size and XXL)", fitNew.ok, JSON.stringify(fitNew.ok ? { vw: fitNew.base.vw, gap: fitNew.base.gap, w: fitNew.base.inputs.map((x) => x.w) } : fitNew));
+    check("Create: Starts / Ends side by side inside the sheet, a gap, left-aligned, no sideways overflow, the calendar icon on the right inside each, clear of the text (today's text size and XXL)", fitNew.ok, JSON.stringify(fitNew.ok ? { vw: fitNew.base.vw, gap: fitNew.base.gap, w: fitNew.base.inputs.map((x) => x.w), clear: fitNew.xxl.icons.map((x) => x.clear) } : fitNew));
     const setEnds = (v) => dates[1].evaluate((el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }, v);
     await setInput(A, NEWD, s1); await sleep(100);
     const f1 = await dateVals(A, NEWD);                                   // Ends empty: follows Starts
     await setEnds(e1); await sleep(100);
     await setInput(A, NEWD, plus(40)); await sleep(100);
     const f2 = await dateVals(A, NEWD);                                   // Ends earlier: follows Starts
+    const fitNewVal = await datesFitBoth(A, `${NEW} .op-date-pair`);     // the same, with dates in both fields
+    check("Create: with dates in both, the date text stays clear of the icon, no overflow (today's text size and XXL)", fitNewVal.ok, JSON.stringify(fitNewVal.ok ? { clear: fitNewVal.xxl.icons.map((x) => x.clear) } : fitNewVal));
     await setInput(A, NEWD, s1); await sleep(100);
     const f3 = await dateVals(A, NEWD);                                   // Ends later: stays
     check("Create: Ends follows Starts when empty or earlier, stays when later; Ends' min is Starts (E21)",
@@ -441,7 +455,7 @@ async function existingUser(browser, h) {
     check(`Edit event: "Delete event" — "Deletes ${name1} for everyone aboard. This can't be undone."`, !!es && es.deleteEvent && !es.deletePlace && es.deletes === `Deletes ${name1} for everyone aboard. This can't be undone.`, JSON.stringify(es && { del: es.deleteEvent, deletes: es.deletes }));
     check("Edit event: Starts / Ends under the name, holding the event's dates", !!es && es.dates.length === 2 && es.dates[0] === s1 && es.dates[1] === e1, JSON.stringify(es && es.dates));
     const fitEd = await datesFitBoth(A, ".op-edit-event-dates");
-    check("Edit event: Starts / Ends side by side inside the sheet, a gap, left-aligned, no sideways overflow (today's text size and XXL)", fitEd.ok, JSON.stringify(fitEd.ok ? { gap: fitEd.base.gap, w: fitEd.base.inputs.map((x) => x.w) } : fitEd));
+    check("Edit event: Starts / Ends side by side inside the sheet, a gap, left-aligned, no sideways overflow, the calendar icon on the right inside each, clear of the text (today's text size and XXL)", fitEd.ok, JSON.stringify(fitEd.ok ? { gap: fitEd.base.gap, w: fitEd.base.inputs.map((x) => x.w) } : fitEd));
     const ends = await A.$$(".op-edit-event-dates input[type=date]");
     if (ends[1]) await ends[1].evaluate((el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }, plus(33));
     await clickButton(A, /^Save$/);
