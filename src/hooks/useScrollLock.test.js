@@ -56,13 +56,13 @@ test("no column (ref not attached): the body is still locked and released", () =
 describe("overlapping locks", () => {
   test("closed out of order (A on, B on, A off, B off): body and column are released", () => {
     const { el, ref } = column();
-    const a = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
-    const b = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    const { rerender: rerenderA } = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    const { rerender: rerenderB } = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
     expect(document.documentElement.getAttribute("data-op-scroll-locks")).toBe("2");
-    a.rerender({ on: false });
+    rerenderA({ on: false });
     expect(document.body.style.overflow).toBe("hidden");   // B still holds it
     expect(el.style.overflow).toBe("hidden");
-    b.rerender({ on: false });
+    rerenderB({ on: false });
     expect(document.body.style.overflow).toBe("");
     expect(el.style.overflow).toBe("");
     expect(document.documentElement.hasAttribute("data-op-scroll-locks")).toBe(false);
@@ -71,20 +71,20 @@ describe("overlapping locks", () => {
 
   test("in order (A on, B on, B off, A off): released, the stylesheet's own inline value back", () => {
     const { el, ref } = column({ overflow: "auto" });
-    const a = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
-    const b = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
-    b.rerender({ on: false });
+    const { rerender: rerenderA } = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    const { rerender: rerenderB } = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    rerenderB({ on: false });
     expect(el.style.overflow).toBe("hidden");
-    a.rerender({ on: false });
+    rerenderA({ on: false });
     expect(el.style.overflow).toBe("auto");
   });
 
   test("unmounted while held (a place switch, a sheet gone): the count drops, nothing left locked", () => {
     const { el, ref } = column();
-    const a = renderHook(() => useScrollLock(true, ref));
-    const b = renderHook(() => useScrollLock(true, ref));
-    b.unmount();
-    a.unmount();
+    const { unmount: unmountA } = renderHook(() => useScrollLock(true, ref));
+    const { unmount: unmountB } = renderHook(() => useScrollLock(true, ref));
+    unmountB();
+    unmountA();
     expect(document.body.style.overflow).toBe("");
     expect(el.style.overflow).toBe("");
     expect(scrollLockCount()).toBe(0);
@@ -92,11 +92,11 @@ describe("overlapping locks", () => {
 
   test("the splash's body-only lock and a sheet's: the splash goes first, the sheet's close releases the body", () => {
     const { ref } = column();
-    const splash = renderHook(() => useScrollLock(true));
-    const sheet = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
-    splash.unmount();
+    const { unmount: unmountSplash } = renderHook(() => useScrollLock(true));
+    const { rerender: rerenderSheet } = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    unmountSplash();
     expect(document.body.style.overflow).toBe("hidden");
-    sheet.rerender({ on: false });
+    rerenderSheet({ on: false });
     expect(document.body.style.overflow).toBe("");
   });
 
@@ -111,12 +111,12 @@ describe("overlapping locks", () => {
 
   test("the column's scrollTop comes back from the first lock, on the last release", () => {
     const { el, ref } = column({ scrollTop: 500 });
-    const a = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    const { rerender: rerenderA } = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
     el.scrollTop = 0;
-    const b = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
-    a.rerender({ on: false });
+    const { rerender: rerenderB } = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    rerenderA({ on: false });
     expect(el.scrollTop).toBe(0);
-    b.rerender({ on: false });
+    rerenderB({ on: false });
     expect(el.scrollTop).toBe(500);
   });
 });
