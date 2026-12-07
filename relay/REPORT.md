@@ -1,65 +1,104 @@
-Reported: 2026-12-06 20:10 ET · dev 08c3881 · main 5bbb4da · re: Events slice 2 · prompt 46f03fb
+Reported: 2026-12-06 22:47 ET · dev b9a172d · main 5bbb4da · re: four fixes from Dan's walk · prompt 9ce3884
 
-# Events slice 2 (household events): built on dev, flag on; pushed to dev (08c3881), the preview walked
+# Four fixes from Dan's walk: report
 
-## Part A: migration 094 (applied on dev with your go)
-- `migrations/094_events_slice2.sql` + `094_proofs.sql` (1708d6b). The diffs, the fixtures (35/35) and the departures were in the Part A report (relay); summary:
-  - `is_member_of` host branch; the two inline policies (`list_items_select`, the catalog UPDATE policy) → `is_member_of`; `get_my_households` + live hosted events as `via_host` (still 7 columns); member profiles + `via_host`, `place_name` (E17: first name only, no email / clerk id, to guests); `get_household_user_ids`; `create_event` with a host (no member rows); `set_event_host` (new); invite no-op for host members (`bootstrap_new_user`, `join_household`); `idx_households_host_event`; `get_list_items_for_households(uuid[])` (new, ≤ 10 ids, each `is_member_of`).
-  - The one-trip shape needed no function change (the host's session; Wrap up once per list from the client).
-- Applied through the CLI; read back by object: md5 per function matches the file, both policy expressions, ACLs exactly (new functions: postgres + authenticated), the index, the ledger row. Proofs 35/35 again after the apply.
-- **The slice 1 set, flag off, against dev with 094 applied: 25/25 PASS** (8 resets PASS) on d66bc89's flag-off build. `is_member_of` changed under every policy; today's app is unchanged.
+All four parts are done, pushed to dev (08c3881..b9a172d), and green on the preview. 095 is applied on dev. Prod and `main` are untouched.
 
-## Part B: client (flag on; flag off = today's app)
-1. **Create, "Who's it for?" (E20):** two options, both enabled. "The <place> household + anyone I invite" (a place picker inside it when you have more than one home, defaulting to the open place; "Everyone in <place> is aboard automatically") is chosen by default when you have a home, as in the mockup; "Just the people I invite" ("<place> isn't included"). `create_event` gets `p_host_household_id` for the first.
-2. **Edit event, "Hosted by" (E19):** No one, or one of your homes (a guest sees the current host by name, and can choose No one). A change waits on a confirmation with the effect in words, e.g. "Everyone in Harness A will be aboard … ." / "Harness A's members will leave … unless they were invited as guests.", then `set_event_host` on its own (not with Save). Someone aboard only through the host who detaches lands back on the host (a deliberate loss, no "No longer a member").
-3. **Places (E14):**
-   - the host place, while its household event is selected: a gold outline on a lighter sand, the anchor and "HOSTING" (mockup screen 3), lighter than *selected*; tapping it opens the host.
-   - members in two groups: "From <host> · aboard automatically" (no remove) and "Guests" (removable; "None yet." when empty).
-   - Invite aboard on a household event: "Add a guest to <event> only".
-   - event rows read "<dates> · at <host>".
-4. **The combined view (E5):** on a home's List while it hosts a live household event (starts − 14 days to ended): pills **All · Home · <event>**, Home by default (today's list exactly).
-   - One poll: the list tick calls `get_list_items_for_households([home, …events])` instead of the single-id read; the home's rows go through today's pipeline unchanged; the events' rows go to their own state and never enter the home's quantities / checked / catalog.
-   - In All, event rows carry a small teal tag with the event's name; keyed apart from a same-named home row.
-   - A check-off on an event row writes that row (household_id = the event) and logs `list_item_events` with the event's household and open cycle and the **host's** session (the trip is one session).
-   - Wrap up from All (or the event pill) runs the host's Wrap up, then `archive_trip_items` + `close_cycle` on each shown event (its pending rows carried).
-   - Event rows don't join the Wrap up's carry-forward picker (they are always carried), and a swipe on an event row says "Remove it from <event>'s list" (a view, never a merge).
-5. **Staples (E16):** they follow the selected place by construction: Staples (landscape and ★) come from the loaded place's catalog, which the All / Home / event filter never changes; event rows never enter the home's catalog.
-6. **The event header:** name, dates, "· at <host>", "n aboard" counting host members + guests (host members are merged into the members list as `via_host` rows).
-- A household event's creator has no member row, so "creator" (Delete event) is `households.created_by` there.
-- **Found by the walk and fixed (68bead5):** when an event is detached (or you leave its host) before the 30 s households poll knows, the combined read is refused (403), and the app took that as an auth refusal and held *every* poll, including the households poll that would have cleared it: a deadlock. Now a refused combined read reads the home alone that tick and leaves those events out until the households list changes; a real auth failure still fails the single read and holds as before.
+## Part 1: bottom sheets sit above the keyboard (all users, no flag) · 360d7f7
+- **What changed:** a new `useKeyboardLift` hook, mounted once in the app. When a text field inside a fixed sheet has focus and the keyboard is up (visualViewport at least 80 px shorter than the window), the hook moves that sheet:
+  - A full-screen scrim (`.modal-overlay`, or an inline `fixed; inset: 0` scrim) is fitted to the visible area: `top = vv.offsetTop`, `height = vv.height`. Updates come from vv `resize`/`scroll`, batched once per frame.
+  - A sheet anchored to the bottom is raised by the keyboard's height.
+  - The field scrolls into view, and the root gets `--op-vv-h`. SheetPanel's height cap is now `min(--op-frame-h, --op-vv-h) − 24px`, so a tall sheet shrinks instead of hiding under the keyboard.
+  - On blur, the sheet's own inline geometry goes back exactly as it was.
+  - The hook leaves alone: the Ask picker, which already follows visualViewport, and the app frame.
+  - Desktop is unchanged (the keyboard never shrinks the visual viewport there). It reuses the visualViewport pattern of the Ask picker; I didn't reuse `--op-frame-h`.
+- **Sheets covered:** every fixed sheet with a text field. The hook works by detecting the sheet, so there is no per-sheet code:
+  - Profile ("Account and preferences", the name field)
+  - Places: "+ Create new place"
+  - Edit place / Edit event
+  - New event
+  - New meal / Edit meal
+  - New item, Edit item
+  - View and organize (category name)
+  - Set budget goal
+  - The no-shop sheet
+  - Manage household
+  - Invite aboard has no text field (it's a share button), so there is nothing to lift.
+- **Checks:**
+  - Jest: 4 new hook tests; SheetPanel 10/10.
+  - sheet-frame phone has a new keyboard pass (an emulated 380 px keyboard). For each sheet it focuses the first field, then asserts the field sits wholly inside the visible viewport and on top, and that the lift drops afterwards. It covers New meal, Edit meal, Edit place, Profile and Places create. Result: 31/31.
+  - Without the lift, the Profile name field and the Edit place name field sat under the keyboard. The walk logs this as `wouldHide`.
+  - sheet-frame desktop: 42/42, unchanged.
+- **What standalone (home-screen) needs that the harness can't emulate:**
+  - iOS's pan of the layout viewport (`offsetTop > 0`).
+  - The standalone app's own layout viewport.
+  - The height of the form / autofill bar.
 
-## Part C: the walks
-**`household-events-walk`** (a new walk, not an events-walk extension: it needs the pair A2, so it runs on worker 1, walkmap `needsPair`; events-walk runs on any worker). Flag on, from resets, under the lock. **45/45, both views.**
-- Create hosted by the pool house (create_event carries the host; no member rows); **A2 sees it with no invite** (server `via_host`, and in its own Places).
-- Places: Hosting on the house (gold outline), "From Harness A · aboard automatically" (A, A2, no remove), Guests none, "Add a guest to … only"; header "at Harness A · 2 aboard".
-- **Guest** (fresh account via the invite): host members as first name + place only, the guest under Guests; the profiles answer has no email / clerk id for host members; **no host email in the DOM or in any of the ~42 Supabase responses the page received**; header "at Harness A · 3 aboard"; **0 house rows** (list, catalog, meals, staples, household, members; the plural RPC refuses).
-- **Combined:** pills, Home by default; Home = the house's row, All = both (event rows tagged), event pill = the event's; one poll (only `get_list_items_for_households` over 4.5 s); check-offs in All land on their own `household_id`; both check events carry **one session, the house's**; all checked → All done → Wrap up: **the house's cycle and the event's cycle closed**, the event's bought rows archived.
-- **Staples:** the house's custom staple at the house (in All), not the event's; the event's in the event, not the house's.
-- **E19:** standalone event, A2 not aboard → Hosted by shows No one → choose the house → the confirmation's exact words → `set_event_host(event, house)` → A2 aboard via the host, and in A2's app on its next poll (no reload) → Hosted by reads the house → No one → the detach words → `set_event_host(event, null)` → A2 gone (server) and **gone from A2's app on the next poll**. A2, also invited as a guest, stays through attach + detach.
-- **A host member removed from the house** loses the household event (server, and A2's app on its next poll; A2 rests on a place it keeps, see below).
-- Clean-up, always: both events deleted, A2 out of them and back in the house (by invite), the guest's Clerk user deleted; read back.
-- **events-walk** (slice 1): its Create checks follow E20 (two options, both enabled, the household one default; the walk picks "Just the people I invite"). **48/48, both views.**
+  The hook reads `offsetTop` and listens to vv `scroll` for exactly these cases. There is no standalone-only code path. Your phone is the check.
+- **Cherry-pick to main:** `360d7f7`, then `9021d56` (Part 4). Both apply cleanly onto main 5bbb4da (tried in a throwaway worktree, not pushed). Neither needs a migration, and neither touches Events code.
 
-**Close mode on 08c3881 (local builds):** Jest 1546/1546 (Ask off and on); the flag-off full set **25/25 PASS**; events-walk + household-events-walk, both views, events build: **4/4 PASS** (events-walk 48/48 ×2, household-events-walk 45/45 ×2).
-**Pushed** d66bc89..08c3881 (6 commits: 094 + proofs 1708d6b, the client 7e3d760, the poll fix 68bead5, the walks). The preview served 08c3881 after ~75 s; there, **events-walk 48/48 and household-events-walk 45/45** (phone), from resets.
+## Part 2: event check-offs work offline (flag on) · 43dfcd6
+- **What changed:** an event row's check or uncheck that can't reach the server now waits in an event queue instead of rolling back.
+  - The queue is kept under the host, beside the home queue (`op_event_checks:<clerk>:<host>`).
+  - Each entry carries its tap time, its own household_id, and the host's session at the tap.
+  - **Replay:** in tap order, on the row's own household_id. The write has the same conditions as a home check (088: never onto a row already at that status, only if its check hasn't changed since the tap). Event checks replay after the home checks of the same stretch and before a queued Wrap up. The list_item_events row goes on the session captured at the tap; if no trip was open then, it goes on the trip the flush opens (R3).
+  - **Calm rules unchanged:** the row keeps its intent, the small dot shows, and the change count includes event rows.
+- **Wrap up from All while offline (or with checks waiting)** behaves as a home's offline Wrap up does:
+  - The host's Wrap up is queued, and the events' close rides along with it.
+  - The events' bought rows leave the screen at once.
+  - On replay, the host's trip closes first. Then each event's list archives its bought rows and carries what is pending on the server at that moment.
+  - If one event's close fails, it is logged and not retried. That matches an online Wrap up from All.
+- **Checks:**
+  - Jest: 4 new queue tests.
+  - household-events-walk now does its All check-offs offline, one house row and one event row:
+    - While offline: both rows held checked, one entry in each queue, both still pending on the server, a dot on each.
+    - Back online: both bought on their own household_id, both list_item_events rows on the house's one session, no flip back, dots cleared.
 
-## Departures from the spec / the prompt
-- **Removed from the place you have open (today's behaviour, not slice 2's):** the list read is refused (403) and the auth hold re-arms every 2 s tick, so the 30 s presence check rarely gets through and the "No longer a member" switch can take minutes. Homes behave the same today. The walk checks "loses the event on the next poll" with A2 resting on a place it keeps. The fix belongs in the shared auth / presence code (a 42501 on the list read is a removal, not a token problem); not done here. Want it as a follow-up?
-- **E17, the event's own members:** a guest still sees the event's *own* members' emails, as in slice 1 (Part A report); only host members are reduced.
-- **Event rows in All:** no "Added by" line and no per-row price from the home's history (they have their own household's contributors, not read in the combined poll); the tag says whose list it is.
-- **Check-off of an event row is online-only** (no offline queue: if it can't reach the server the row flips back). Home rows keep the full offline queue.
-- **Staples needed no code:** they already follow the loaded place (the walk proves it).
-- **The Wrap up carry-forward picker lists home rows only;** event rows' pending items are always carried.
-- **The create default:** the household option is pre-chosen when you have a home (the mockup's state), not "Just the people I invite" as in slice 1.
+## Part 3: inside an event, everyone is first name only · migration 095 · 40314f7
+- **What changed:** `get_household_member_profiles` returns a member whole (email, clerk id, full name) only when the caller and that member are both live members of the same `kind = 'home'` household. Everyone else comes back as first name only, with no email and no clerk id (plus place, for host members). The caller's own row is always whole, because the client finds "me" by clerk id.
+  - Homes are unchanged.
+  - Same signature, so `create or replace`; the ACL is untouched.
+  - No other function or policy hands out another person's email: `users` is select-own only, and `bootstrap_new_user` only writes the caller's own.
+- **Fixtures** (`migrations/095_proofs.sql`, real dev JWT sessions, one transaction ending in a RAISE so it rolls back): **15/15**. Against today's function (the control): 6/15.
+  - Cassy's case: three guests (B, C, D) in a standalone event, sharing no home. No email anywhere but the caller's own, for each of the three.
+  - A household event: host members A and A2 see each other whole; guest C sees "Harness" + place.
+  - Two guests who share a home (A, A2 in B's standalone event): they see each other whole, and B sees them first name only.
+  - Homes whole; a non-member refused with 42501.
+- **Applied on dev** through the CLI after your yes (system id 7642734024280108049). Read-backs:
+  - `md5(replace(prosrc, E'\r',''))` = `069fd19abb212b0213446d49d5dacff3`, matching the file.
+  - `proacl` = `{postgres=X/postgres,authenticated=X/postgres}`, exactly.
+  - SECURITY DEFINER, `search_path=public, extensions`.
+  - The fixtures run against the applied function: 15/15.
+- **Walk:** household-events-walk has the fresh guest join a standalone event with A and A2 aboard. The answer has no email and no clerk id for either of them, and no member email appears in the DOM or in any of the 55 responses. Control: A and A2 still see each other whole.
+- **Wording:** I read "no email anywhere" as no other member's email. The caller's own row keeps its own email.
 
-## Dan's phone walk (eyes / real iOS)
-1. On Madbury_Dev: Places → + New event → "The Madbury_Dev household + anyone I invite" is chosen (picker if you have more than one home) → Create and invite → you land in the event; the header reads "… · at Madbury_Dev · n aboard".
-2. Places with the event selected: Madbury_Dev marked **Hosting** (gold outline, anchor, lighter than the selected event); members "From Madbury_Dev · aboard automatically" (no remove), "Guests".
-3. A second family member's phone: the event is in their Places with no invite.
-4. Invite a guest ("Add a guest to … only") → on the guest's phone: the family shows as first names + "From Madbury_Dev", no emails.
-5. On Madbury_Dev's List: All · Home · <event>; put a few items on the event's list; in **All**, shop both in one trip (event rows tagged), All done → Wrap up; check both lists come back empty except what you carried.
-6. Edit Thanksgiving 2027 → Hosted by → Madbury_Dev → read the confirmation → Confirm; the family is aboard.
+## Part 4: removal from the open place switches promptly (all users, no flag) · 9021d56 (+ walk b9a172d)
+- **What changed:** every polled read now treats a 42501 refusal as a removal signal, not as an auth failure. The read asks ActiveHouseholdContext to run the presence check at once (at most every 5 s), which does today's "No longer a member of…" switch. A real auth failure (401/403 without 42501) still holds and refreshes as before.
+  - **Before:** the list tick refused every 2 s and re-armed the hold, and the hold skipped checkPresence, the one path that resolves a removal.
+- **Checks:**
+  - Jest: 2 new authHealth tests.
+  - household-events-walk: A2 has the house open when A removes it.
+    - With the fix: A2 switches **1.4 s** later with "No longer a member of Harness A", loses the household event, and its list reads answer 200 again.
+    - Control on the build before the fix: no switch in 45 s, with five 403s.
+- **No token-expiry walk exists**, so there was nothing to re-run there.
 
-Look for: the Hosting state against the selected event; the pills and the tag at your text size; the Hosted by confirmation on a small screen.
+## Close mode on b9a172d (local builds of the exact commit)
+- Jest 1556/1556.
+- Flag-off full set, both views: **25/25 PASS**. This includes offline-walk 60/60, ask-offline 31/31 ×2, sheet-frame 31/31 + 42/42, verify-walk 48/48 and one-list-walk 80/80.
+- Events build: events-walk 48/48 ×2, household-events-walk 50/50 ×2.
+- **Preview** (dev.ourprovisions.velayo.ai serves b9a172d, main.bc8ac550.js): events-walk 48/48 on phone and desktop; household-events-walk 50/50 on phone and desktop.
 
-No prod, no `main`, no SESSION END. Stopping here.
+## Your phone checks
+1. **Profile name editing**: open Profile → tap your name.
+   - In the home-screen app.
+   - In Safari.
+   - In Chrome, including the autofill bar.
+
+   The field should sit above the keyboard, and the sheet should drop back when you dismiss it.
+2. **One event sheet's name field** (Edit event, or New event): it should sit above the keyboard.
+3. **An offline check-off in All**:
+   - Airplane mode on, then check one home row and one event row: both stay checked and show a small dot.
+   - Back online: the dots clear and nothing flips back.
+4. **A guest's members list** in a standalone event with other guests: first names only, no emails.
+
+I've stopped here. Cherry-picking Parts 1 and 4 to main, and SESSION END, are yours to start.
