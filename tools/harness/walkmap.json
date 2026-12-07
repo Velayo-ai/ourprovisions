@@ -874,6 +874,15 @@
       ]
     },
     {
+      "why": "the member list catches up (joins, leaves, Added by)",
+      "walks": [
+        "others"
+      ],
+      "files": [
+        "src/lib/memberCatchUp.js"
+      ]
+    },
+    {
       "why": "sheets / scroll lock / keyboard",
       "walks": "@SHEETS",
       "files": [
