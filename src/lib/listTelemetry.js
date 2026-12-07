@@ -37,6 +37,5 @@ export const pickerTapOnListed = (householdId) => oneListSpan("picker_tap_on_lis
 // choice: add | browse | plan; browse_kind (browse only): aisles | staples.
 export const listGuideCta = (choice, browseKind, householdId) =>
   oneListSpan("list_guide_cta", { choice, ...(choice === "browse" ? { browse_kind: browseKind } : {}), ...hh(householdId) });
-// after: guide | welcome; s: the time from first seeing it to the first add, as a bucket.
+// after: guide (the retired welcome was the other); s: the time from first seeing it to the first add, as a bucket.
 export const firstItemAdded = (after, ms, householdId) => oneListSpan("first_item_added", { after, s: openBucket(ms), ...hh(householdId) });
-export const listWelcomeDismissed = (householdId) => oneListSpan("list_welcome_dismissed", hh(householdId));

@@ -69,8 +69,8 @@ describe("click-text privacy block", () => {
     // the header share button (Dan 2026-10-30): out .rv-more (the ⋯ and its menu are gone); .rv-give is now the button itself,
     // .rv-stop-giving the give sheet's top-line button → 83; SPEC_ask_slice2 C1 adds no entry → 83;
     // SPEC_one_list Slice 2 (2026-11-26): in .item-search-done (the quick picker's Done) → 84;
-    // Slice 3 (2026-11-27): in .list-guide-row, .list-welcome-ok → 86
-    expect(rules.slice(0, -3)).toHaveLength(86);
+    // Slice 3 (2026-11-27): in .list-guide-row, .list-welcome-ok → 86; the welcome retired (2026-12-07): out .list-welcome-ok → 85
+    expect(rules.slice(0, -3)).toHaveLength(85);
     const sel = rules.map((r) => r.selector);
     [".rv-photo-replace", ".rv-photo-details", ".rv-photo-save", ".rv-photo-remove", ".rv-photo-confirm-remove", ".rv-photo-confirm-keep", ".rv-photo-placeholder",
       ".rv-photo-make-showcase", ".rv-photo-make-cook", ".rv-showcase-go", ".rv-showcase-cancel", ".rv-photo-full-ok", ".gift-add", ".gift-signin", ".gift-what", ".gift-retry",
@@ -107,9 +107,9 @@ describe(".op-name — excluded everywhere, allow-listed nowhere", () => {
       expect(unmasks.some((r) => r.selector.includes("op-name"))).toBe(false);
     }
   });
-  test("the prod click-text allow-list stays at 86 entries", () => {
+  test("the prod click-text allow-list stays at 85 entries (.list-welcome-ok out with the welcome, 2026-12-07)", () => {
     const rules = initWith("production").web.privacy.sensitivityRules;
-    expect(rules.filter((r) => r.rule === "unmask")).toHaveLength(86);
+    expect(rules.filter((r) => r.rule === "unmask")).toHaveLength(85);
   });
 });
 

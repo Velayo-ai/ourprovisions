@@ -8,8 +8,7 @@ jest.mock("@splunk/otel-web", () => ({ __esModule: true, default: { init: () => 
 jest.mock("@splunk/otel-web-session-recorder", () => ({ __esModule: true, default: { init: () => {} } }));
 const { ListGuide } = require("./App");
 // One add (SPEC_results_feeder_standard R1, the exp/one-add experiment): with REACT_APP_FEATURE_ONE_ADD=on the
-// guide is Add items and Plan a meal ("Browse our staples" retires: Browse lives inside + Add), and the welcome's
-// Browse line is an Ask line. Each test below states both builds; the flag-off expectations are today's, untouched.
+// guide is Add items and Plan a meal ("Browse our staples" retires: Browse lives inside + Add). Each test below states both builds; the flag-off expectations are today's, untouched.
 const { ONE_ADD_ENABLED } = require("./lib/featureFlags");
 
 const rows = () => [...document.querySelectorAll(".list-guide-row")].map((b) => [b.querySelector(".list-guide-label").textContent, b.querySelector(".list-guide-sub").textContent]);
@@ -56,72 +55,22 @@ test("on the source: Add items opens the picker in the tap; Browse carries Stapl
   expect(app).not.toMatch(/Your list is empty/);
 });
 
-// ── The new member welcome (SPEC_one_list R12–R13, mockup screen 5) ──
-const { ListWelcome } = require("./App");
-const { welcomeKey, welcomeSeen, markWelcomeSeen, shouldShowWelcome } = require("./lib/listWelcome");
-
-describe("the welcome card", () => {
-  test("the copy, three lines and Got it; the dialog is named by its heading, never by an attribute holding the name", () => {
-    const onDone = jest.fn();
-    render(<ListWelcome householdName="Madbury" onDone={onDone} />);
-    const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveAttribute("aria-labelledby", "list-welcome-title");
-    expect(dialog).not.toHaveAttribute("aria-label");
-    expect(document.getElementById("list-welcome-title").textContent).toBe("This is Madbury's list");
-    expect(document.querySelector(".list-welcome-eyebrow").textContent).toBe("Welcome aboard");
-    expect([...document.querySelectorAll(".list-welcome-head")].map((x) => x.textContent)).toEqual(ONE_ADD_ENABLED ? [
-      "+ Add brings things onto the list", "Ask when someone else should choose", "Check off in the store",
-    ] : [
-      "+ Add when you know what you need", "Browse when you want to choose", "Check off in the store",
-    ]);
-    // No attribute anywhere in the card carries the household's name (the recorder copies attributes).
-    const attrs = [...document.querySelectorAll(".list-welcome-scrim, .list-welcome-scrim *")].flatMap((el) => [...el.attributes].map((a) => a.value));
-    expect(attrs.some((v) => v.includes("Madbury"))).toBe(false);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Got it" }));
-    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
-    expect(onDone).toHaveBeenCalledTimes(1);
+// ── The new member welcome is retired (Dan's iPhone 2026-12-07; SPEC_logbook retires it too) ──
+describe("the welcome card is gone", () => {
+  const fs = require("fs"), path = require("path");
+  const app = fs.readFileSync(path.join(__dirname, "App.js"), "utf8");
+  test("no card, no trigger, no storage lib: first adds never open it, on a home or an event, flag on or off", () => {
+    expect(require("./App").ListWelcome).toBeUndefined();
+    expect(fs.existsSync(path.join(__dirname, "lib", "listWelcome.js"))).toBe(false);
+    expect(app).not.toMatch(/list-welcome|listWelcomeOpen|shouldShowWelcome|markWelcomeSeen/);
   });
-  test("Escape dismisses too", () => {
-    const onDone = jest.fn();
-    render(<ListWelcome householdName="Madbury" onDone={onDone} />);
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(onDone).toHaveBeenCalledTimes(1);
+  test("its old memory is swept from the phone once (op_list_welcome_seen:*)", () => {
+    expect(app).toContain('k.startsWith("op_list_welcome_seen:")');
   });
 });
 
-describe("the welcome's memory (R13)", () => {
-  const store = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
-  test("one key per person per household", () => {
-    expect(welcomeKey("user_1", "hh_1")).toBe("op_list_welcome_seen:user_1:hh_1");
-  });
-  test("unseen until Got it, then seen for good on that phone — and only for that person in that household", () => {
-    const s = store();
-    expect(welcomeSeen("u", "h", s)).toBe(false);
-    markWelcomeSeen("u", "h", s);
-    expect(welcomeSeen("u", "h", s)).toBe(true);
-    expect(welcomeSeen("u", "other", s)).toBe(false);
-    expect(welcomeSeen("someone", "h", s)).toBe(false);
-  });
-  test("storage that throws, or no ids, counts as seen (it never shows on every open)", () => {
-    const bad = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
-    expect(welcomeSeen("u", "h", bad)).toBe(true);
-    expect(() => markWelcomeSeen("u", "h", bad)).not.toThrow();
-    expect(welcomeSeen(null, "h", store())).toBe(true);
-  });
-  test("shown only on List, signed in, the list loaded and NOT empty, not seen", () => {
-    const base = { view: "list", signedIn: true, listReady: true, totalItems: 3, seen: false };
-    expect(shouldShowWelcome(base)).toBe(true);
-    expect(shouldShowWelcome({ ...base, totalItems: 0 })).toBe(false);   // the guide instead
-    expect(shouldShowWelcome({ ...base, seen: true })).toBe(false);
-    expect(shouldShowWelcome({ ...base, view: "home" })).toBe(false);
-    expect(shouldShowWelcome({ ...base, listReady: false })).toBe(false);
-    expect(shouldShowWelcome({ ...base, signedIn: false })).toBe(false);
-  });
-});
-
-// V13 for Slice 3: the guide's rows and the welcome's Got it are allow-listed; the welcome's heading (the
-// household's name) is under no unmask rule.
-describe("V13 privacy (prod config) — the guide and the welcome", () => {
+// V13 for Slice 3: the guide's rows are allow-listed (the welcome and its Got it are retired).
+describe("V13 privacy (prod config) — the guide", () => {
   const unmask = (() => {
     const src = require("fs").readFileSync(require("path").join(__dirname, "rum.js"), "utf8");
     const block = src.slice(src.indexOf("const CHROME_ALLOW_LIST = ["), src.indexOf("];", src.indexOf("const CHROME_ALLOW_LIST = [")));
@@ -131,11 +80,5 @@ describe("V13 privacy (prod config) — the guide and the welcome", () => {
   test("every guide row label and line sits under .list-guide-row (fixed copy)", () => {
     render(<ListGuide hasStaples onAdd={jest.fn()} onBrowse={jest.fn()} onPlan={jest.fn()} />);
     document.querySelectorAll(".list-guide-label, .list-guide-sub").forEach((el) => expect(under(el)).toEqual([".list-guide-row"]));
-  });
-  test("Got it is unmasked; the heading with the household's name, the lead and the lines are not", () => {
-    render(<ListWelcome householdName="Madbury" onDone={jest.fn()} />);
-    expect(under(screen.getByRole("button", { name: "Got it" }))).toEqual([".list-welcome-ok"]);
-    [document.getElementById("list-welcome-title"), document.querySelector(".list-welcome-lead"), ...document.querySelectorAll(".list-welcome-head")]
-      .forEach((el) => expect(under(el)).toEqual([]));
   });
 });

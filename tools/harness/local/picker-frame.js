@@ -15,7 +15,8 @@ const box = (r) => r && `${Math.round(r.left)},${Math.round(r.top)} ${Math.round
 async function openPicker(p) {
   if (await nav.isOneAdd(p)) { await nav.openFeeder(p, BASE); return; }
   await p.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(2000);
-  if (await p.$(".list-welcome-ok")) { await p.evaluate(() => document.querySelector(".list-welcome-ok").click()); await sleep(600); }
+  // the new member welcome is retired (2026-12-07): if it ever shows, the walk fails here
+  if (await p.$(".list-welcome")) throw new Error("the retired list welcome card showed (2026-12-07: it never should)");
   await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal")).click());
   await lib.waitSel(p, ".item-picker.open", { visible: true }); await sleep(500);
 }
