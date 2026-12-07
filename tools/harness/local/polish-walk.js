@@ -89,7 +89,8 @@ const startsWithIcon = (t) => /^[^\p{L}\p{N}\s]/u.test((t || "").trim());
       for (const r of await rest("GET", `list_items?select=catalog_item_id&household_id=eq.${HH}&quantity=gt.0&deleted_at=is.null`)) await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: r.catalog_item_id }).catch(() => {});
       for (const id of ids) await rpc("adjust_list_item_quantity", { p_household_id: HH, p_catalog_item_id: id, p_delta: 1, p_price_per_unit: null });
       await p.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(3500);
-      if (await p.$(".list-welcome-ok")) { await p.evaluate(() => document.querySelector(".list-welcome-ok").click()); await sleep(500); }
+      // the new member welcome is retired (2026-12-07): if it ever shows, the walk fails here
+      if (await p.$(".list-welcome")) throw new Error("the retired list welcome card showed (2026-12-07: it never should)");
       const tapRow = (n) => p.evaluate((n) => { const r = [...document.querySelectorAll(".list-item")].find((x) => x.querySelector(".li-name")?.firstChild?.textContent.trim() === n); r?.querySelector(".shop-check")?.click(); }, n);
       await tapRow(TRIP[0]); await sleep(1500);
       const midQ = await p.evaluate(() => !!document.querySelector(".store-prompt-q"));

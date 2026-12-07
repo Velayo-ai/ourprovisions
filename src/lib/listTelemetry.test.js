@@ -22,7 +22,6 @@ test.each([
   ["list_guide_cta (browse)", () => T.listGuideCta("browse", "staples", "hh"), { choice: "browse", browse_kind: "staples", household_id: "hh" }],
   ["list_guide_cta (plan)", () => T.listGuideCta("plan", "aisles", "hh"), { choice: "plan", household_id: "hh" }],
   ["first_item_added", () => T.firstItemAdded("guide", 12000, "hh"), { after: "guide", s: "10_30", household_id: "hh" }],
-  ["list_welcome_dismissed", () => T.listWelcomeDismissed("hh"), { household_id: "hh" }],
 ])("%s: exactly its attributes, plus workflow.name = its name", (label, fire, attrs) => {
   fire();
   const s = last();
@@ -52,7 +51,8 @@ describe("the callers (source)", () => {
   const HOOK = fs.readFileSync(path.join(__dirname, "..", "hooks", "useProvisions.js"), "utf8");
   test("App sends the one-list events only through lib/listTelemetry (no hand-rolled picker spans)", () => {
     expect(APP).not.toMatch(/startSpan\("(picker_opened|picker_closed|picker_tap_on_listed|list_guide_cta|first_item_added|list_welcome_dismissed)"/);
-    for (const fn of ["pickerOpened(from", "pickerClosed(added, openMs", "pickerTapOnListed(", "listGuideCta(\"add\"", "listGuideCta(\"browse\", hasStaples ? \"staples\" : \"aisles\"", "listGuideCta(\"plan\"", "firstItemAdded(m.after", "listWelcomeDismissed("]) {
+    expect(APP).not.toContain("listWelcomeDismissed(");   // the welcome is retired (2026-12-07)
+    for (const fn of ["pickerOpened(from", "pickerClosed(added, openMs", "pickerTapOnListed(", "listGuideCta(\"add\"", "listGuideCta(\"browse\", hasStaples ? \"staples\" : \"aisles\"", "listGuideCta(\"plan\"", "firstItemAdded(m.after"]) {
       expect(APP).toContain(fn);
     }
   });

@@ -926,8 +926,7 @@
         "cold-shop"
       ],
       "files": [
-        "src/lib/listTelemetry.js",
-        "src/lib/listWelcome.js"
+        "src/lib/listTelemetry.js"
       ]
     },
     {

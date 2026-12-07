@@ -197,7 +197,8 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
     // It is injected again after load, so it's also hidden on every document (evaluateOnNewDocument, below) and removed
     // right before each measurement.
     await p.evaluate(() => document.querySelectorAll("vercel-live-feedback").forEach((e) => e.remove())).catch(() => {});
-    if (await p.$(".list-welcome-ok")) { await p.evaluate(() => document.querySelector(".list-welcome-ok").click()); await sleep(500); }
+    // the new member welcome is retired (2026-12-07): if it ever shows, the walk fails here
+    if (await p.$(".list-welcome")) throw new Error("the retired list welcome card showed (2026-12-07: it never should)");
   };
   const clickBtn = (re, scope = "body") => p.evaluate((re, scope) => { const s = document.querySelector(scope) || document.body; const x = [...s.querySelectorAll("button")].find((e) => new RegExp(re).test(e.textContent.trim()) && e.offsetParent); if (x) x.click(); return !!x; }, re, scope);
   const clickSel = (sel) => p.evaluate((sel) => { const x = [...document.querySelectorAll(sel)].find((e) => e.offsetParent || e.getClientRects().length); if (x) x.click(); return !!x; }, sel);

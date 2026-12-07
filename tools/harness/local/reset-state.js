@@ -99,19 +99,19 @@ const { sleep, log, connect, firstPage } = lib;
   for (let i = 0; i < 30 && !shown; i++) { shown = await p.evaluate(() => document.querySelector('button[aria-label="Manage place"]')?.innerText.trim() || null).catch(() => null); if (!shown) await sleep(500); }
   const houseOk = !!shown && shown.toLowerCase() === HOUSE.toLowerCase();
   // 6. this origin's storage
-  const storage = await p.evaluate((wkey) => {
+  // (the new member welcome is retired, 2026-12-07: no op_list_welcome_seen key is seeded any more)
+  const storage = await p.evaluate(() => {
     const gone = [];
     for (const st of [localStorage, sessionStorage]) for (const k of Object.keys(st)) if (/^op_/.test(k)) { st.removeItem(k); gone.push(k.replace(/:.*/, ":…")); }
-    localStorage.setItem(wkey, "1");
     return { gone: [...new Set(gone)], left: [localStorage, sessionStorage].flatMap((st) => Object.keys(st).filter((k) => /^op_/.test(k))) };
-  }, `op_list_welcome_seen:${clerkId}:${HH}`);
+  });
 
   // read back
   const got = { trips: (await trips()).length, rows: (await rows()).length, meals: (await meals()).length, placements: (await openPl()).length,
     customs: (await customs()).length, hidden: (await hidden()).length, asks: (await asks()).map((a) => a.label).sort(),
     staples: (await rest("GET", `household_staples?select=catalog_item_id&household_id=eq.${HH}`).catch(() => [])).length };
   const extraAsks = got.asks.filter((l) => !STANDING_ASKS.includes(l));
-  const okStore = storage.left.length === 1 && /^op_list_welcome_seen:/.test(storage.left[0]);
+  const okStore = storage.left.length === 0;
   const ok = houseOk && !got.trips && !got.rows && !got.meals && !got.placements && !got.customs && !got.hidden && !extraAsks.length && okStore && !errs.length;
   log(`reset: ${ok ? "PASS" : "FAIL"}  ${HOUSE} ${HH.slice(0, 8)}… at ${new URL(BASE).host} — the app shows ${JSON.stringify(shown)}${houseOk ? " ✓" : " ✗"} · open trips ${got.trips} · list rows ${got.rows} · meals ${got.meals} · open placements ${got.placements} · custom items ${got.customs} · hidden ${got.hidden} · asks ${JSON.stringify(got.asks)} · staples ${got.staples} (kept) · storage cleared ${JSON.stringify(storage.gone)}${errs.length ? ` · errors ${JSON.stringify(errs)}` : ""}`);
   // Off the app, so nothing of this document's memory (React state, timers) outlives the cleared storage.

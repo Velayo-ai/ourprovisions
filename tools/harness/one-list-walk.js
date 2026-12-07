@@ -1,9 +1,7 @@
 // one-list-walk.js — the SPEC_one_list pre-walk: Slice 1 (V1–V5, V10), Slice 2, the quick picker (V6, V7, V8,
-// V12, with R8 revised: the row is the undo), and Slice 3 (V9 the guide, V11 the welcome, the one-list spans read
-// off the wire): the parts a harness can drive. Dev only, Cody Test House, signed in already (signin.js).
-//   The welcome (R12) would cover the list on this account's first List visit, so the walk marks it seen for
-//   Cody Test House up front and V11 clears it on purpose. There is one test account: V11's "second account"
-//   is the same account with its welcome key cleared (the per-person key is pinned in Jest).
+// V12, with R8 revised: the row is the undo), and Slice 3 (V9 the guide, V11 the welcome — retired 2026-12-07, so
+// V11 now checks it never shows and its old key is swept — the one-list spans read off the wire): the parts a
+// harness can drive. Dev only, Cody Test House, signed in already (signin.js).
 //   Tab A is the phone under test (the deployed dev URL, 375 × 667).
 //   Tab B is only the "second phone": the same account's token, writing to dev's PostgREST straight from here.
 //   V4's stale case: A checks an item off (its trip opens and A holds it as activeSession), then B ends that
@@ -197,7 +195,6 @@ async function sheetAdd(name) {
   const clerkId = await B.evaluate(() => window.Clerk.user.id);
   const WKEY = `op_list_welcome_seen:${clerkId}:${HH}`;
   const setWelcome = (v) => A.evaluate((k, v) => { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }, WKEY, v);
-  await setWelcome("1");   // V11 clears it on purpose
   const openSessions = () => rest("GET", `shopping_sessions?select=id,started_at,created_at&household_id=eq.${HH}&ended_at=is.null`);
   const seeds = await rest("GET", `catalog_items?select=id,name,category&is_global=eq.true&deleted_at=is.null&order=name&limit=400`);
   const pool = seeds.filter((s) => /^[A-Za-z][A-Za-z ]+$/.test(s.name)).slice(0, 19);
@@ -499,35 +496,29 @@ async function sheetAdd(name) {
   s = await listState();
   check("V9 the first add replaces the guide with the list", g.rows.length === 0 && s.rows.some((r) => r.name === P1), JSON.stringify({ guide: g.rows.length, rows: s.rows.map((r) => r.name) }));
 
-  // ── V11: the welcome — once on a non-empty List (this account, its key cleared), Got it for good; never on an empty one ──
-  await setWelcome(null);
-  await go(A, "#/home"); await sleep(1000);
-  await go(A, "#/shop");
-  const wel = await waitFor(() => A.evaluate(() => { const d = document.querySelector(".list-welcome"); return d ? { title: document.getElementById("list-welcome-title")?.textContent.trim(), ok: !!d.querySelector(".list-welcome-ok"), labelled: d.getAttribute("aria-labelledby"), label: d.getAttribute("aria-label") } : null; }), 8000, 300);
-  check(`V11 the welcome shows on the non-empty List: "This is ${HOUSE}'s list", Got it`, !!wel && wel.title === `This is ${HOUSE}'s list` && wel.ok && wel.labelled === "list-welcome-title" && !wel.label, JSON.stringify(wel));
-  await shot(A, "olw-v11-welcome");
-  await A.click(".list-welcome-ok"); await sleep(600);
-  check("V11 Got it dismisses it and remembers (op_list_welcome_seen = 1)", !(await A.$(".list-welcome")) && (await A.evaluate((k) => localStorage.getItem(k), WKEY)) === "1");
-  await sleep(8000);   // one RUM export interval: a reload sooner drops list_welcome_dismissed from the batch
+  // ── V11: the new member welcome is retired (Dan's iPhone 2026-12-07) — never on a non-empty List after the first
+  // adds, never after a reload, never on an empty one; its old key, left on a phone, is swept on load ──
+  const noWelcome = async (ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await A.$(".list-welcome")) return false; await sleep(250); } return true; };
+  check("V11 after the first add, the non-empty List shows no welcome card (watched 4 s)", await noWelcome(4000));
+  await setWelcome("1");   // a phone that saw the old card
   await A.reload({ waitUntil: "networkidle2" }); await sleep(3000);
-  await go(A, "#/shop"); await sleep(1500);
-  check("V11 …and it never shows again on this phone (after a reload)", !(await A.$(".list-welcome")));
+  await go(A, "#/shop");
+  check("V11 …nor after a reload, and the old op_list_welcome_seen key is swept", (await noWelcome(3000)) && (await A.evaluate((k) => localStorage.getItem(k), WKEY)) === null);
   await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: CID[P1] });
-  await setWelcome(null);
   await A.reload({ waitUntil: "networkidle2" }); await sleep(3000);
   await go(A, "#/shop"); await sleep(2000);
   g = await guide();
-  check("V11 an empty List shows the guide, not the welcome", g.rows.length === 3 && !g.welcome, JSON.stringify({ guide: g.rows.length, welcome: g.welcome }));
-  await setWelcome("1");
+  check("V11 an empty List shows the guide, no welcome", g.rows.length === 3 && !g.welcome, JSON.stringify({ guide: g.rows.length, welcome: g.welcome }));
 
   // ── the one-list spans, off the wire: workflow.name on every one, added_bucket on picker_closed, no names ──
   await go(A, "#/home"); await sleep(1000);
   await A.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("pagehide")); });
   await sleep(8000);   // the agent's export interval
-  const ONE = ["picker_opened", "picker_closed", "picker_tap_on_listed", "item_added_to_list", "list_guide_cta", "first_item_added", "list_welcome_dismissed"];
+  const ONE = ["picker_opened", "picker_closed", "picker_tap_on_listed", "item_added_to_list", "list_guide_cta", "first_item_added"];
   const seen = spans.filter((x) => ONE.includes(x.name));
   const byName = Object.fromEntries(ONE.map((n) => [n, seen.filter((x) => x.name === n)]));
   log(`spans seen: ${JSON.stringify(Object.fromEntries(ONE.map((n) => [n, byName[n].length])))}`);
+  check("spans: no list_welcome_dismissed (the welcome is retired)", !spans.some((x) => x.name === "list_welcome_dismissed"));
   check("spans: every one-list event was sent at least once", ONE.every((n) => byName[n].length > 0), JSON.stringify(Object.fromEntries(ONE.map((n) => [n, byName[n].length]))));
   check("spans: every one carries workflow.name = its own name", seen.length > 0 && seen.every((x) => x.attrs["workflow.name"] === x.name), JSON.stringify(seen.filter((x) => x.attrs["workflow.name"] !== x.name).map((x) => x.name)));
   check("spans: picker_closed carries added_bucket (0 · 1 · 2-4 · 5+) and open_s", byName.picker_closed.length > 0 && byName.picker_closed.every((x) => ["0", "1", "2-4", "5+"].includes(x.attrs.added_bucket) && !!x.attrs.open_s), JSON.stringify(byName.picker_closed.map((x) => x.attrs)));

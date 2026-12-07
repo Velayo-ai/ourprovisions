@@ -2,15 +2,16 @@
 // after switching places / events, the List stopped scrolling until the app was reopened). The cause: page locks that
 // closed out of order — the + Add picker's, then the new member welcome's over it (the first adds make a new place's
 // list non-empty), the picker closed first, the welcome closed on the switch and put back the picker's "hidden".
+// The welcome is retired since (2026-12-07): every step also checks it never shows.
 // Phone view (390×844, touch). After each step: a real touch drag on the List (CDP synthesizeScrollGesture; where that
 // Chrome can't synthesize touch scroll, the Windows nightly, the mouse wheel, and the detail says which) moves it
 // (window.scrollY or the column's scrollTop), the page lock count (<html data-op-scroll-locks>, absent = 0) is 0, body
-// and the column carry no inline overflow, no sheet carries data-op-kb-lift, --op-vv-h is gone. While the new member
-// welcome is up its own lock (one) is right. A short list (no scroll room) checks the locks alone, and says so.
+// and the column carry no inline overflow, no sheet carries data-op-kb-lift, --op-vv-h is gone, no welcome card. A
+// short list (no scroll room) checks the locks alone, and says so.
 // Steps: the picker (no keyboard; search focused + the emulated keyboard; keyboard down first; type + return), the
 // sheets from the List (Places, + Create new place with its field focused, Edit place focused, Account with the name
 // field focused, View & filter — Browse's Filters on a flag-off build), and on an events build (data-op-events) the home ↔ event switches: to an event,
-// + Add there (the welcome comes up), back home; + Add then Places then Done; + Add during an event's load.
+// + Add there (its first items: where the welcome used to come up), back home; + Add then Places then Done; + Add during an event's load.
 // Every check logs the timed body / column style changes since the last step (a diagnosis trail) on a FAIL.
 // Writes (the walk house, normal app use): ~35 items on its list (the reset clears them), one household event
 // "List scroll walk" (deleted at the end). A local build (node -r ./local/use-local.js …) or the dev URL with `remote`.
@@ -87,14 +88,10 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     const s = r.before;
     const welcome = await p.evaluate(() => !!document.querySelector(".list-welcome"));
     const short = s.docH <= 844 + 20;
-    if (welcome) {   // the new member welcome is up over the list: its own lock, one, is right
-      if (s.locks !== 1) await ovLog(name.slice(0, 40)); else await p.evaluate(() => window.__ovLog && window.__ovLog.splice(0));
-      check(`${name}: the new member welcome is up — one lock, its own`, s.locks === 1, JSON.stringify(s));
-      return;
-    }
-    const clean = !s.body && (s.root === "" || s.root === "-") && !s.vvh && !s.lift && s.locks === 0;
+    // the new member welcome is retired (Dan's iPhone 2026-12-07): it never comes up, after first adds or anywhere
+    const clean = !s.body && (s.root === "" || s.root === "-") && !s.vvh && !s.lift && s.locks === 0 && !welcome;
     if (!(clean && (short || r.moved > 20))) await ovLog(name.slice(0, 40)); else await p.evaluate(() => window.__ovLog && window.__ovLog.splice(0));
-    check(`${name}: ${short ? "(a short list) nothing locked" : "the List scrolls, nothing locked"}`, clean && (short || r.moved > 20), `moved ${r.moved}px (${r.via}) · ${JSON.stringify(s)}`);
+    check(`${name}: ${short ? "(a short list) nothing locked" : "the List scrolls, nothing locked"}, no welcome card`, clean && (short || r.moved > 20), `moved ${r.moved}px (${r.via}) · welcome ${welcome} · ${JSON.stringify(s)}`);
   };
   const go = async (hash = "#/shop") => {
     await p.goto(`${BASE}?sp=${Date.now()}${hash}`, { waitUntil: "networkidle2" });
@@ -103,7 +100,8 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     // empty guide can land well after the splash, and a click before it opened nothing (12-07 nightly: 0/10)
     await p.waitForFunction(() => document.querySelector(".list-header .hdr-action, .list-guide-row.teal"), { timeout: 30000 }).catch(() => {});
     await sleep(800);
-    if (await p.$(".list-welcome-ok")) { await p.evaluate(() => document.querySelector(".list-welcome-ok").click()); await sleep(500); }
+    // the new member welcome is retired (2026-12-07): if it ever shows, the walk fails here
+    if (await p.$(".list-welcome")) throw new Error("the retired list welcome card showed (2026-12-07: it never should)");
   };
   // + Add: wait for its opener (the header's + Add, or the empty list's Add items), click, and click again if the
   // picker hasn't opened (a click that landed before the handler was live); on a miss, say what was on screen
@@ -223,9 +221,9 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
       check("switch: the event row in Places", await toEvent()); await sleep(2500);
       await step("switched to the event");
       await openPicker(); await focusSearch(); await kb(380); await sleep(300); await addN(2); await done(); await kb(0); await sleep(500);
-      await step("the event: + Add, add 2 (its first items), Done");
+      await step("the event: + Add, add 2 (its first items), Done — the welcome used to come up here");
       check("switch: the home row in Places", await toHome()); await sleep(2500);
-      await step("switched back home (the welcome closed by the switch)");
+      await step("switched back home");
       await openPicker(); await focusSearch(); await kb(380); await sleep(300);
       await openPlaces().catch(() => {}); await sleep(300); await p.keyboard.press("Escape"); await sleep(500); await done(); await kb(0); await sleep(500);
       await step("+ Add with the keyboard up, then Places, then Done");

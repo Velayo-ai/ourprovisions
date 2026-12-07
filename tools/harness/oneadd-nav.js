@@ -12,9 +12,8 @@ async function openFeeder(p, BASE) {
   if (p.url().startsWith(BASE.replace(/\/$/, "").replace(/#.*$/, ""))) { await p.evaluate(() => { window.location.hash = "#/shop"; }); await sleep(1500); }
   else { await p.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(2000); }
   await closeFeeder(p);
-  // The new member welcome (SPEC_one_list R12) sits over a non-empty List once per person, household and
-  // origin — the first walk on a new deployment URL meets it. Got it, for good on this browser profile.
-  if (await p.$(".list-welcome-ok")) { await p.evaluate(() => document.querySelector(".list-welcome-ok").click()); await sleep(600); }
+  // the new member welcome is retired (2026-12-07): if it ever shows, the walk fails here
+  if (await p.$(".list-welcome")) throw new Error("the retired list welcome card showed (2026-12-07: it never should)");
   await p.waitForSelector(".list-header .hdr-action, .list-guide-row.teal", { timeout: 15000 });
   // DOM clicks, as the walks' other taps: a CDP mouse click after a hold gesture can go missing on this tab.
   await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal")).click());
