@@ -263,7 +263,7 @@ const a2Places = async (p) => {
     check("Create: the event is hosted by the house, with no member rows of its own (aboard through the host)", !!evRow && evRow.kind === "event" && evRow.host_household_id === h.id && evMembers.length === 0, JSON.stringify({ evRow, evMembers: evMembers.length }));
     await waitFor(async () => has(await headerLabel(A), name1) || null, 15000);
     await sleep(1200);
-    const landHh = await A.evaluate(() => ({ places: /YOUR PLACES/i.test(document.body.innerText), dialogs: [...document.querySelectorAll('[role="dialog"]')].filter((d) => d.getClientRects().length).map((d) => d.getAttribute("aria-label") || "?") }));
+    const landHh = await A.evaluate(() => ({ places: /YOUR PLACES/i.test(document.body.innerText), dialogs: [...document.querySelectorAll('[role="dialog"]')].filter((d) => d.getClientRects().length && !d.closest(".item-picker:not(.open)")).map((d) => d.getAttribute("aria-label") || "?") }));   // the + Add picker stays mounted, closed
     check("Create event (household): lands in the event, Places not opened (the house is aboard already)", has(await headerLabel(A), name1) && !landHh.places && !landHh.dialogs.length, JSON.stringify(landHh));
 
     // ── A2 sees it with no invite ──
@@ -404,7 +404,9 @@ const a2Places = async (p) => {
     await openPlaces(A); await clickButton(A, new RegExp(`^${h.name}`, "i"));
     await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000);
     await A.evaluate(() => { window.location.hash = "#/shop"; }); await sleep(800);
-    const lBack = await waitFor(async () => { const s = await listState(A); return s.pills.length && s.rows.length ? s : null; }, 15000);
+    // read once the switch has settled (the event's own rows can show for a moment while the host's list loads)
+    let lBack = null;
+    await waitFor(async () => { const s = await listState(A); if (s.pills.length && s.rows.length) lBack = s; return lBack && names(lBack) === ALL ? true : null; }, 10000);
     check("combined (E24): a place switch away and back to the host starts on All again", !!lBack && onPill(lBack) === "All" && names(lBack) === ALL, JSON.stringify(lBack && { on: onPill(lBack), rows: names(lBack) }));
     await pick(A, "All"); await sleep(600);
     // the poll: one plural call carries both
