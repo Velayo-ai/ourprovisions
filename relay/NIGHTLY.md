@@ -1,10 +1,10 @@
 # Nightly harness run
 
-**Last run: 2026-12-06 02:30 ET** · DESKTOP-G2T4FIC · dev 8a33f4a · main 5bbb4da (main is never tested here: dev DB only)
+**Last run: 2026-12-07 02:30 ET** · DESKTOP-G2T4FIC · dev 9510aa0 · main 5bbb4da (main is never tested here: dev DB only)
 
 ## exp/one-add preview — skipped: 20005be was green on 2026-12-03 02:30
 
-## dev 8a33f4a, built locally, one add OFF — 25 PASS, 0 FAIL
+## dev 9510aa0, built locally, one add OFF — 25 PASS, 1 FAIL
 
 **Tier: FULL SET** · build flag-off · target local · no diff · 4 workers · Jest
 Why: requested (--full: a promotion, the nightly run or "full set")
@@ -30,52 +30,54 @@ Why: requested (--full: a promotion, the nightly run or "full set")
 | 17 | top-band | — | usual | the full set |
 | 18 | verify-walk | — | usual | the full set |
 | 19 | sheet-frame | phone | usual | the full set |
-| 20 | picker-frame | desktop | desktop | the full set |
-| 21 | wagon | desktop | desktop | the full set |
-| 22 | ask-offline | desktop | desktop | the full set |
-| 23 | shop-burst | desktop | desktop | the full set |
-| 24 | undo-loop | desktop | desktop | the full set |
-| 25 | sheet-frame | desktop | desktop | the full set |
+| 20 | list-scroll | phone | usual | the full set |
+| 21 | picker-frame | desktop | desktop | the full set |
+| 22 | wagon | desktop | desktop | the full set |
+| 23 | ask-offline | desktop | desktop | the full set |
+| 24 | shop-burst | desktop | desktop | the full set |
+| 25 | undo-loop | desktop | desktop | the full set |
+| 26 | sheet-frame | desktop | desktop | the full set |
 
-**Jest on 8a33f4a:** Ask off PASS (Test Suites: 91 passed, 91 total · Tests:       1503 passed, 1503 total) · Ask on PASS (Test Suites: 91 passed, 91 total · Tests:       1503 passed, 1503 total)
+**Jest on 9510aa0:** Ask off PASS (Test Suites: 94 passed, 94 total · Tests:       1567 passed, 1567 total) · Ask on PASS (Test Suites: 94 passed, 94 total · Tests:       1567 passed, 1567 total)
 
-**Ran 25 walks in 13.0 min on 4 workers (their summed walk time 40.3 min) — 25 PASS, 0 FAIL.**
+**Ran 26 walks in 13.4 min on 4 workers (their summed walk time 42.6 min) — 25 PASS, 1 FAIL.**
 
 | walk | worker · house | Chrome | result | summary | retry | speed | time |
 |---|---|---|---|---|---|---|---|
-| one-list-walk | w4 · Harness D | usual | PASS | 80/80 PASS |  | ok | 2.7 min |
-| picker-frame · phone | w4 · Harness D | usual | PASS | 8/8 ALL PASS |  | ok | 0.3 min |
+| one-list-walk | w4 · Harness D | usual | PASS | 80/80 PASS |  | ok | 2.8 min |
+| picker-frame · phone | w2 · Harness B | usual | PASS | 8/8 ALL PASS |  | ok | 0.3 min |
 | cold-shop | w4 · Harness D | usual | PASS | 4/4 ALL PASS |  |  | 0.7 min |
 | idle-tap | w1 · Harness A | usual | PASS | 5/5 ALL PASS |  | ok | 0.8 min |
-| wagon · phone | w4 · Harness D | usual | PASS | ALL PASS |  | ok | 1.3 min |
+| wagon · phone | w1 · Harness A | usual | PASS | ALL PASS |  | ok | 1.3 min |
 | ask-offline · phone | w1 · Harness A | usual | PASS | 31/31 PASS |  | ok | 3.7 min |
-| shop-burst · phone | w2 · Harness B | usual | PASS | ALL PASS |  | ok | 0.8 min |
-| undo-loop · phone | w2 · Harness B | usual | PASS | ALL PASS |  | ok | 2.4 min |
-| offline-walk | w3 · Harness C | usual | PASS | 60/60 PASS |  | ok | 3.6 min |
-| see-walk | w1 · Harness A | usual | PASS | ALL PASS |  |  | 1.6 min |
-| qty-burst | w4 · Harness D | usual | PASS | ALL PASS: 20 bursts |  |  | 1.4 min |
+| shop-burst · phone | w4 · Harness D | usual | PASS | ALL PASS |  | ok | 0.8 min |
+| undo-loop · phone | w1 · Harness A | usual | PASS | ALL PASS |  | ok | 2.4 min |
+| offline-walk | w3 · Harness C | usual | PASS | 60/60 PASS |  | ok | 3.7 min |
+| see-walk | w3 · Harness C | usual | PASS | ALL PASS |  |  | 1.6 min |
+| qty-burst | w2 · Harness B | usual | PASS | ALL PASS: 20 bursts |  |  | 1.5 min |
 | qty-race | w2 · Harness B | usual | PASS | ALL PASS: 0 losses in 80 rounds |  |  | 0.6 min |
 | version-walk | w3 · Harness C | usual | PASS | 20/20 PASS |  | ok | 0.7 min |
-| app-wide | w3 · Harness C | usual | PASS | DONE 27/27 passed |  | ok | 1.3 min |
-| empty-state | w4 · Harness D | usual | PASS | DONE 7/7 passed |  |  | 0.3 min |
-| rotation | w1 · Harness A | usual | PASS | DONE 105/105 passed |  |  | 1.5 min |
-| top-band | w2 · Harness B | usual | PASS | DONE 19/19 passed |  |  | 1.1 min |
-| verify-walk | w4 · Harness D | usual | PASS | DONE 48/48 passed |  |  | 1.2 min |
-| sheet-frame · phone | w4 · Harness D | usual | PASS | 21/21 ALL PASS |  | ok | 2.1 min |
-| picker-frame · desktop | w3 · Harness C | desktop | PASS | 4/4 ALL PASS |  | ok | 0.3 min |
-| wagon · desktop | w2 · Harness B | desktop | PASS | ALL PASS |  | ok | 1.3 min |
+| app-wide | w4 · Harness D | usual | PASS | DONE 27/27 passed |  | ok | 1.3 min |
+| empty-state | w1 · Harness A | usual | PASS | DONE 7/7 passed |  |  | 0.3 min |
+| rotation | w2 · Harness B | usual | PASS | DONE 105/105 passed |  |  | 1.5 min |
+| top-band | w1 · Harness A | usual | PASS | DONE 19/19 passed |  |  | 1.1 min |
+| verify-walk | w2 · Harness B | usual | PASS | DONE 48/48 passed |  |  | 1.2 min |
+| sheet-frame · phone | w4 · Harness D | usual | PASS | 42/42 ALL PASS |  | ok | 2.5 min |
+| list-scroll · phone | w2 · Harness B | usual | FAIL | 0/10 FAIL |  | ok | 1.7 min |
+| picker-frame · desktop | w1 · Harness A | desktop | PASS | 4/4 ALL PASS |  | ok | 0.3 min |
+| wagon · desktop | w3 · Harness C | desktop | PASS | ALL PASS |  | ok | 1.3 min |
 | ask-offline · desktop | w2 · Harness B | desktop | PASS | 31/31 PASS |  | ok | 3.7 min |
-| shop-burst · desktop | w3 · Harness C | desktop | PASS | ALL PASS |  | ok | 0.9 min |
-| undo-loop · desktop | w1 · Harness A | desktop | PASS | ALL PASS |  | ok | 2.4 min |
+| shop-burst · desktop | w1 · Harness A | desktop | PASS | ALL PASS |  | ok | 0.8 min |
+| undo-loop · desktop | w4 · Harness D | desktop | PASS | ALL PASS |  | ok | 2.4 min |
 | sheet-frame · desktop | w3 · Harness C | desktop | PASS | 42/42 ALL PASS |  | ok | 3.7 min |
 
-Waits with no baseline for local flag-off (not judged for speed; `--baseline`): shop-burst:phone L77 server has the top-up, undo-loop:phone L77 server has the top-up, version-walk:phone .ask-run, version-walk:phone L91 notice shows, version-walk:phone L93 notice hides, version-walk:phone L95 notice shows, version-walk:phone L100 notice hides, version-walk:phone L120 notice shows, app-wide:phone L75 sideways add on the List, shop-burst:desktop L77 server has the top-up, undo-loop:desktop L77 server has the top-up
+Waits with no baseline for local flag-off (not judged for speed; `--baseline`): shop-burst:phone L77 server has the top-up, undo-loop:phone L77 server has the top-up, version-walk:phone .ask-run, version-walk:phone L91 notice shows, version-walk:phone L93 notice hides, version-walk:phone L95 notice shows, version-walk:phone L100 notice hides, version-walk:phone L120 notice shows, app-wide:phone L75 sideways add on the List, list-scroll:phone .item-picker.open, shop-burst:desktop L77 server has the top-up, undo-loop:desktop L77 server has the top-up
 
 **Final read-back (a reset per house):**
 
-- w1 · 07:42:56 reset: PASS  Harness A bed555d7… at localhost:3005 — the app shows "HARNESS A" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_lis
-- w2 · 07:43:05 reset: PASS  Harness B c5efe7a7… at localhost:3005 — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_sho
-- w3 · 07:43:13 reset: PASS  Harness C 8a80f811… at localhost:3005 — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_lis
-- w4 · 07:43:28 reset: PASS  Harness D 83258dab… at localhost:3005 — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_lan
+- w1 · 07:43:28 reset: PASS  Harness A bed555d7… at localhost:3005 — the app shows "HARNESS A" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_lis
+- w2 · 07:43:37 reset: PASS  Harness B c5efe7a7… at localhost:3005 — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_sho
+- w3 · 07:43:46 reset: PASS  Harness C 8a80f811… at localhost:3005 — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_lis
+- w4 · 07:43:55 reset: PASS  Harness D 83258dab… at localhost:3005 — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · storage cleared ["op_sho
 
 _Skip rule: a head green on its last nightly is skipped, but every target runs at least weekly. Logs: /c/users/mr_dh/op-nightly/tools/harness/out/nightly on DESKTOP-G2T4FIC._
