@@ -446,6 +446,69 @@ const a2Places = async (p) => {
     log(`NOTE  the event's open cycle before Wrap up: ${cycBefore.event.length ? "one (closed by Wrap up: " + eClosed + ")" : "none (archive only)"}`);
     await shot(A, "hev-wrapped");
 
+    // ── E22 (096): "Show on <host>'s list" — the combined view follows the event's own setting ──
+    const pillsShown = async () => {
+      await go(A, "#/shop");
+      await waitFor(async () => { const x = await listState(A); return x.pills.length || x.rows.length ? x : null; }, 6000, 400);
+      await sleep(800);
+      return (await listState(A)).pills.map((p) => p.text).includes(name1);
+    };
+    const setCv = (value) => rpc("set_event_combined_view", { p_event: id1, p_value: value });
+    const evItem = (d) => rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: eItem1.id, p_delta: d });
+    for (const r of await rest("GET", `list_items?select=catalog_item_id,quantity&household_id=eq.${id1}&deleted_at=is.null&quantity=gt.0`)) {
+      await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: r.catalog_item_id, p_delta: -r.quantity });
+    }
+    await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(30), p_ends_on: plus(31) });
+    await evItem(1);
+    check("E22: auto, items on the event's list, 30 days out → All · Home · event shown", await pillsShown());
+    await evItem(-1);
+    check("E22: auto, the event's list empty, 30 days out → no pills", !(await pillsShown()));
+    await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(10), p_ends_on: plus(11) });
+    check("E22: auto, empty, 10 days out → shown", await pillsShown());
+    await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(30), p_ends_on: plus(31) });
+    // Always, set in Edit event by a host member (A): the control, its three choices, the tap
+    await openPlaces(A);
+    await clickButton(A, new RegExp(`^${name1}`));
+    await waitFor(async () => has(await headerLabel(A), name1) || null, 15000);
+    await clickButton(A, new RegExp(`^${name1}`));   // the open event's row opens Edit event
+    const cv0 = await waitFor(() => A.evaluate(() => {
+      const g = document.querySelector(".op-combined-view");
+      return g ? { label: g.getAttribute("aria-label"), choices: [...g.querySelectorAll('[role="radio"]')].map((b) => ({ v: b.dataset.value, on: b.getAttribute("aria-checked") === "true", text: b.innerText.replace(/\s+/g, " ").trim() })) } : null;
+    }), 8000);
+    check(`E22: Edit event (host member) shows "Show on ${h.name}'s list": Automatically (When it has items, or 2 weeks before it starts) · Always · Never, Automatically chosen`,
+      !!cv0 && cv0.label === `Show on ${h.name}'s list` && cv0.choices.map((c) => c.v).join() === "auto,always,never" && cv0.choices[0].on
+      && cv0.choices[0].text === "Automatically When it has items, or 2 weeks before it starts" && cv0.choices[1].text === "Always" && cv0.choices[2].text === "Never",
+      JSON.stringify(cv0));
+    await A.evaluate(() => document.querySelector('.op-combined-view [data-value="always"]')?.click());
+    const cvSaved = await waitFor(async () => ((await rest("GET", `households?select=combined_view&id=eq.${id1}`))[0]?.combined_view === "always") || null, 8000, 400);
+    check("E22: the tap on Always saves through set_event_combined_view (households.combined_view = always)", !!cvSaved);
+    await closePlaces(A).catch(() => {});
+    await openPlaces(A);
+    await clickButton(A, new RegExp(`^${h.name}`, "i"));
+    await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000);
+    await closePlaces(A).catch(() => {});
+    check("E22: always, the event's list empty, 30 days out → shown", await pillsShown());
+    await setCv("never");
+    await evItem(1);
+    check("E22: never, with items → no pills", !(await pillsShown()));
+    await evItem(-1);
+    // the guest: the control isn't shown, and the RPC refuses
+    if (guest) {
+      const gRefused = await guest.rpc("set_event_combined_view", { p_event: id1, p_value: "always" }).then(() => "answered").catch((e) => String(e.message || e));
+      const G = guest.page;
+      await go(G);
+      await openPlaces(G);
+      await clickButton(G, new RegExp(`^${name1}`));
+      await waitFor(async () => has(await headerLabel(G), name1) || null, 15000);
+      await clickButton(G, new RegExp(`^${name1}`));
+      const gEdit = await waitFor(() => G.evaluate(() => (document.querySelector(".op-hosted-by") ? { cv: !!document.querySelector(".op-combined-view") } : null)), 8000);
+      await closePlaces(G).catch(() => {});
+      check("E22: a guest can't change it — set_event_combined_view refused, and Edit event shows no control", gRefused !== "answered" && /42501|not a member of the host|403/i.test(gRefused) && !!gEdit && !gEdit.cv,
+        JSON.stringify({ gRefused: gRefused.slice(0, 120), gEdit }));
+    }
+    await setCv("auto");
+    await rpc("update_event_dates", { p_household_id: id1, p_starts_on: s1, p_ends_on: e1 });
+
     // ── Staples follow the Places selection (E16) ──
     await rest("POST", "household_staples", { household_id: h.id, catalog_item_id: hStaple.id });
     await rest("POST", "household_staples", { household_id: id1, catalog_item_id: eStaple.id });

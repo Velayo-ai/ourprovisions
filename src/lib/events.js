@@ -66,6 +66,7 @@ export function endedLabel(h) {
 // One get_my_households row → the context's household. Flag off: exactly today's { id, name, role }, so nothing
 // downstream sees a new key. Flag on: + kind, startsOn, endsOn, hostHouseholdId (kind defaults to 'home' for a
 // server that predates 093).
+const COMBINED_VIEWS = ["auto", "always", "never"];
 export function householdFromRow(row, eventsOn = EVENTS_ENABLED) {
   const base = { id: row.household_id, name: row.name, role: row.role };
   if (!eventsOn) return base;
@@ -75,6 +76,8 @@ export function householdFromRow(row, eventsOn = EVENTS_ENABLED) {
     startsOn: row.starts_on || null,
     endsOn: row.ends_on || null,
     hostHouseholdId: row.host_household_id || null,
+    combinedView: COMBINED_VIEWS.includes(row.combined_view) ? row.combined_view : "auto",   // 096 (E22)
+    hasItems: !!row.has_items,   // 096: the event's list has a live row ('auto')
   };
 }
 
@@ -179,12 +182,28 @@ export function hostChangeLine(eventName, fromName, toName) {
 }
 
 // E5: a household event shows in its host's combined view from 14 days before it starts until it has ended.
+// E22 (096): the window is the event's own setting, shared by the host household. auto = the event's list has live
+// items, or from starts_on − 14 days; always = from creation; never = not shown. Every one ends when the event ends.
 export const COMBINED_LEAD_DAYS = 14;
 export function inCombinedWindow(ev, today = localToday()) {
   if (!isHouseholdEvent(ev) || isEventEnded(ev, today)) return false;
+  const mode = ev.combinedView || "auto";
+  if (mode === "never") return false;
+  if (mode === "always" || ev.hasItems) return true;
   const start = parseDay(ev.startsOn), t = parseDay(today);
   if (!start || !t) return false;
   return serial(t) >= serial(start) - COMBINED_LEAD_DAYS;
+}
+// E22: Edit event's "Show on <host>'s list" choices, in order.
+export const COMBINED_CHOICES = [
+  { value: "auto", label: "Automatically", line: "When it has items, or 2 weeks before it starts" },
+  { value: "always", label: "Always", line: null },
+  { value: "never", label: "Never", line: null },
+];
+// Host members only (E22): the person is a member of the event's host home itself, not a guest.
+export function canSetCombinedView(ev, households) {
+  if (!isHouseholdEvent(ev)) return false;
+  return (households || []).some((h) => h.id === ev.hostHouseholdId && h.kind !== "event");
 }
 
 // The live household events a home hosts (E5), soonest first. Empty for an event, or with the flag off.

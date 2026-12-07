@@ -75,7 +75,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents } from './lib/events';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES } from './lib/events';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -8384,6 +8384,8 @@ function ProvisionsApp({ scrollRootRef }) {
   // No one, null when nothing is pending), then goes through set_event_host on its own, not with Save.
   const [edHostPending, setEdHostPending] = useState(null);
   const [edHostBusy, setEdHostBusy] = useState(false);
+  // E22 (096): "Show on <host>'s list", host members only; each tap saves through set_event_combined_view.
+  const [edCvBusy, setEdCvBusy] = useState(false);
   const edFileInputRef = useRef(null);
   const edDragRef = useRef(null); // { startX, startY, baseX, baseY }
   const [creating, setCreating] = useState(false);
@@ -10517,6 +10519,23 @@ function ProvisionsApp({ scrollRootRef }) {
     } finally {
       if (losesIt) endDeliberateLoss();
       setEdHostBusy(false);
+    }
+  };
+
+  // E22: the host's combined view of this event (shared by the host household). Saved on the tap, like Hosted by.
+  const setEventCombinedView = async (value) => {
+    if (edCvBusy || !openEvent || (openEvent.combinedView || "auto") === value) return;
+    setEdCvBusy(true);
+    try {
+      const { error: cvErr } = await supabase.rpc("set_event_combined_view", { p_event: openEvent.id, p_value: value });
+      if (cvErr) {
+        console.error("set_event_combined_view failed:", cvErr.message);
+        showToast("Couldn't change that. Try again.", null, PROBLEM);
+        return;
+      }
+      await refreshHouseholds();
+    } finally {
+      setEdCvBusy(false);
     }
   };
 
@@ -13985,6 +14004,30 @@ function ProvisionsApp({ scrollRootRef }) {
                   </div>
                 );
               })()}
+              {/* E22: Show on <host>'s list — host members of a household event only (guests and standalone events never) */}
+              {openEvent && canSetCombinedView(openEvent, myHouseholds) && (() => {
+                const hostName = hostNameFor(openEvent, myHouseholds, householdMembers) || "the host";
+                const cur = openEvent.combinedView || "auto";
+                return (
+                  <div className="op-combined-view" role="radiogroup" aria-label={`Show on ${hostName}'s list`} style={{ marginTop: "14px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                    <span style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A" }}>{`Show on ${hostName}'s list`}</span>
+                    {COMBINED_CHOICES.map((c) => {
+                      const on = cur === c.value;
+                      return (
+                        <button key={c.value} type="button" role="radio" aria-checked={on} data-value={c.value} disabled={edCvBusy}
+                          onClick={() => setEventCombinedView(c.value)}
+                          style={{ display: "flex", alignItems: "flex-start", gap: "10px", width: "100%", textAlign: "left", background: on ? "#F1E7D8" : "#FBF7F0", border: on ? "1.5px solid #8A5F3A" : "1px solid rgba(44,26,14,0.10)", borderRadius: "12px", padding: "11px 12px", cursor: edCvBusy ? "default" : "pointer", fontFamily: "'Lato', sans-serif", color: "#2C1A0E" }}>
+                          <span aria-hidden="true" style={{ flex: "0 0 auto", width: "16px", height: "16px", marginTop: "2px", borderRadius: "50%", border: "1.5px solid #8A5F3A", background: on ? "radial-gradient(circle, #8A5F3A 0 4px, transparent 5px)" : "transparent" }} />
+                          <span style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                            <span style={{ fontSize: "15px", fontWeight: on ? 900 : 700 }}>{c.label}</span>
+                            {c.line && <span style={{ fontSize: "13px", color: "#7A6552", lineHeight: 1.4 }}>{c.line}</span>}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.72rem", color: "#9a8a78", lineHeight: 1.5, margin: "12px 2px 0" }}>
                 {openEvent ? "Anyone aboard can change the photo, the name, the dates and the wordmark." : "Anyone in the place can change the photo, the name, and the wordmark."}
               </div>
@@ -14656,6 +14699,9 @@ function ProvisionsApp({ scrollRootRef }) {
                 <div className={`list-header empty${ONE_ADD_ENABLED ? " results-head" : ""}`} ref={controlRowRef}>
                   <h2 className={`list-title${ONE_ADD_ENABLED ? " results-title" : ""}`}>Our list</h2>
                 </div>
+                {/* E5 / E22: the home's list empty (or the picked list empty) still offers the other lists: the rail
+                    stays, so an event with items is one tap away. */}
+                {hostedEvents.length > 0 && <ListFilterPills events={hostedEvents} value={listFilter} onChange={setListFilter} />}
                 {/* THE GUIDE (R10): the empty list's three ways in. It goes with the first item and returns
                     whenever the list is empty again. */}
                 <ListGuide hasStaples={hasStaples} onAdd={guideAdd} onBrowse={guideBrowse} onPlan={guidePlan} {...(ONE_ADD_ENABLED ? { tip: <ListLandscapeTip eligible={tipEligible} /> } : {})} />
