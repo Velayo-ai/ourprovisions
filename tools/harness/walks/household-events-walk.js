@@ -539,21 +539,40 @@ const a2Places = async (p) => {
       check("095: A and A2, who share a home, still see each other whole in the same event", !!aSees && !!aSees.email && !!aSees.clerk_id, JSON.stringify(aSees && { e: !!aSees.email, c: !!aSees.clerk_id }));
     }
 
-    // ── a host member removed from the house loses the household event on the next poll ──
+    // ── Part 4 (2026-12-06): A2 removed from the place it has OPEN (the house) switches within one presence cycle,
+    // with no hold — the refused list read (42501) runs the presence check at once — and loses the household event ──
     await go(A2.page);
     await openPlaces(A2.page);
-    // A2 rests on a place it keeps (the Picnic, where it is a guest): removed from the place it has OPEN, the refused
-    // list read holds the polls for minutes, as it does for a home today (reported; shared auth code, not slice 2's)
-    await clickButton(A2.page, new RegExp(`^${name2}`));
-    await waitFor(async () => has(await headerLabel(A2.page), name2) || null, 15000);
+    await clickButton(A2.page, new RegExp(`^${h.name}`, "i"));
+    const a2OnHouse = await waitFor(async () => (await headerLabel(A2.page)).toLowerCase() === h.name.toLowerCase() || null, 15000);
     await closePlaces(A2.page);
+    await sleep(2500);
+    const netMark = A2.net.length;
+    const removedAt = Date.now();
     await rpc("remove_member", { p_household_id: h.id, p_user_id: A2.me });
     a2RemovedFromHouse = true;
-    check("removed from the house: get_my_households drops the household event for A2 (server)", !(await A2.rpc("get_my_households", {})).some((x) => x.household_id === id1));
-    const a2lost = await waitFor(async () => { const t = await a2Places(A2.page).catch(() => ""); return t && !has(t, name1) ? true : null; }, 70000, 3000);   // checkPresence polls every 30 s
+    check("removed from the house: get_my_households drops the house and the household event for A2 (server)", !(await A2.rpc("get_my_households", {})).some((x) => x.household_id === id1 || x.household_id === h.id));
+    const a2Switched = await waitFor(async () => {
+      const label = (await headerLabel(A2.page).catch(() => "")).toLowerCase();
+      const notice = await A2.page.evaluate(() => /No longer a member of/.test(document.body.innerText)).catch(() => false);
+      return label && label !== h.name.toLowerCase() ? { label, notice, s: Math.round((Date.now() - removedAt) / 100) / 10 } : null;
+    }, 45000, 500);
+    const refusals = A2.net.slice(netMark).filter((x) => / 403 /.test(x));
+    check(`removed from the open place: A2 switches within one presence cycle (30 s) — "No longer a member of ${h.name}", no hold`,
+      !!a2OnHouse && !!a2Switched && a2Switched.s < 30 && a2Switched.notice,
+      JSON.stringify({ onHouse: !!a2OnHouse, switched: a2Switched, refusals: refusals.length, net: A2.net.slice(netMark, netMark + 6) }));
+    log(`NOTE  A2 switched ${a2Switched ? a2Switched.s + " s" : "—"} after the removal (the presence poll alone: up to 30 s, and a hold skipped it); refused reads before the switch: ${refusals.length}`);
+    // no hold: A2's list reads answer (200) on the place it landed on, within a few ticks
+    let listOks = 0;
+    const onList = (r) => { if (/\/rpc\/get_list_items_for_households?\b/.test(r.url()) && r.status() === 200) listOks += 1; };
+    A2.page.on("response", onList);
+    await sleep(6000);
+    A2.page.off("response", onList);
+    const listOk = listOks > 0;
+    const a2lost = await waitFor(async () => { const t = await a2Places(A2.page).catch(() => ""); return t && !has(t, name1) ? true : null; }, 20000, 2000);
     let lostCtx = "";
     if (!a2lost) { const t = await a2Places(A2.page).catch(() => ""); const i = t.toLowerCase().indexOf(name1.toLowerCase()); lostCtx = `${await headerLabel(A2.page)} || ${t.slice(Math.max(0, i - 120), i + 60)} || ${A2.net.slice(-8).join(" · ")}`; }
-    check("removed from the house: the household event leaves A2's app on its next poll", !!a2lost, lostCtx);
+    check("removed from the house: the household event leaves A2's app with it, and its list reads answer again (no hold)", !!a2lost && listOk, `${lostCtx} list 200s in 6 s: ${listOks}`);
     // a refused combined read is expected once per change (the households list is behind); it must not hold the polls,
     // which the two "next poll" checks above prove. Logged for the report.
     log(`NOTE  A2's refused combined reads through the detach and the removal: ${A2.net.filter((x) => / 403 rpc\/get_list_items_for_households/.test(x)).length}`);
