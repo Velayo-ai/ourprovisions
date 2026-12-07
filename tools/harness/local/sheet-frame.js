@@ -6,6 +6,12 @@
 // is always visible (Dan, 2026-11-30). On a phone (unchanged by the fix) a footer may sit at the end of a scrolling
 // sheet: it passes when scrolling it into view shows it whole and uncovered ("reached by scrolling").
 // A sheet the walk can't open is a FAIL with the reason, never a silent skip.
+// THE KEYBOARD (Dan's iPhone 2026-12-06, the Profile sheet behind the keyboard in the home-screen app): in the phone view,
+// each sheet with a text field has its first field focused, then the keyboard is emulated by shrinking the visual
+// viewport (window.visualViewport is wrapped on every document: it reads the real one, minus __opKb(px) from its
+// height, and fires resize). The field must sit wholly inside the visible area and on top, and the sheet must drop back
+// when the field blurs and the keyboard closes. What it can't emulate: iOS's own pan of the layout viewport
+// (offsetTop > 0), the standalone app's layout viewport, the form / autofill bar's height — the phone check is Dan's.
 // Sheets: View & filter · New ask · Edit ask · New meal · recipe view · Edit meal · Give · place panel (Invite aboard)
 // · Edit place · account · Wrap up · Already on hand (when the meal's set-up allows it).
 // Writes (the dev test house, normal app use): one meal "Sheet walk" (made in the New meal sheet, then deleted by the
@@ -88,6 +94,52 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
     const add = () => { const st = document.createElement("style"); st.textContent = css; (document.head || document.documentElement).appendChild(st); };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", add); else add();
   });
+  // the keyboard emulation (see the header): the real visualViewport, minus __opKb(px) from its height
+  await p.evaluateOnNewDocument(() => {
+    const real = window.visualViewport; if (!real) return;
+    const et = new EventTarget(); let kb = 0;
+    const fake = {
+      get height() { return real.height - kb; }, get width() { return real.width; }, get offsetTop() { return real.offsetTop; },
+      get offsetLeft() { return real.offsetLeft; }, get pageTop() { return real.pageTop; }, get pageLeft() { return real.pageLeft; }, get scale() { return real.scale; },
+      addEventListener: (...a) => { et.addEventListener(...a); real.addEventListener(...a); },
+      removeEventListener: (...a) => { et.removeEventListener(...a); real.removeEventListener(...a); },
+      dispatchEvent: (e) => et.dispatchEvent(e),
+    };
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
+    window.__opKb = (px) => { kb = px; et.dispatchEvent(new Event("resize")); };
+  });
+  const KB_PX = 380;   // an iPhone keyboard (~336) plus the form / autofill bar
+  // focus the sheet's first text field (or the one `sel` names), raise the keyboard, measure; then blur and lower it
+  const kbCheck = async (name, dialogSel, sel) => {
+    const r = await p.evaluate(async (dialogSel, sel, KB) => {
+      const frame = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+      const textish = 'input:not([type]), input[type=text], input[type=search], input[type=email], input[type=number], input[type=tel], input[type=url], textarea';
+      const d = dialogSel ? [...document.querySelectorAll(dialogSel)].find((e) => e.getBoundingClientRect().height > 0) : document;
+      // sel "after:<text>": the field right after the element whose text is exactly <text> (a sheet without a dialog role)
+      const after = sel && sel.startsWith("after:") ? [...document.querySelectorAll("div, label, span")].find((e) => e.offsetParent && e.textContent.trim() === sel.slice(6)) : null;
+      const f = after ? after.nextElementSibling : sel ? document.querySelector(sel) : d && [...d.querySelectorAll(textish)].find((e) => e.offsetParent);
+      if (!f) return { field: false };
+      f.focus();
+      await frame();
+      const pre = f.getBoundingClientRect();
+      window.__opKb(KB);
+      await new Promise((res) => setTimeout(res, 250)); await frame();
+      const vv = window.visualViewport, q = f.getBoundingClientRect();
+      const top = vv.offsetTop, bottom = vv.offsetTop + vv.height;
+      const hit = document.elementFromPoint((q.left + q.right) / 2, (q.top + q.bottom) / 2);
+      const lift = !!document.querySelector("[data-op-kb-lift]");
+      const out = { field: true, focused: document.activeElement === f, before: Math.round(pre.bottom), y: [Math.round(q.top), Math.round(q.bottom)], visible: [Math.round(top), Math.round(bottom)],
+        inside: q.top >= top - 1 && q.bottom <= bottom + 1, onTop: !!hit && (hit === f || f.contains(hit)), lift, wouldHide: pre.bottom > bottom };
+      f.blur(); window.__opKb(0);
+      await new Promise((res) => setTimeout(res, 250)); await frame();
+      out.dropped = !document.querySelector("[data-op-kb-lift]") && !document.documentElement.style.getPropertyValue("--op-vv-h");
+      return out;
+    }, dialogSel, sel || null, KB_PX);
+    if (!r.field) { check(`phone · ${name}: keyboard — a text field to focus`, false, "none found"); return; }
+    check(`phone · ${name}: keyboard up (${KB_PX}px) — the focused field wholly visible above it, on top`, r.focused && r.inside && r.onTop && r.lift,
+      `${JSON.stringify(r)}${r.wouldHide ? " · without the lift it sat under the keyboard" : ""}`);
+    check(`phone · ${name}: keyboard down — the sheet drops back`, r.dropped, JSON.stringify(r));
+  };
   const { restFor } = require("./rest.js"); const { rest } = restFor(p);
   const fresh = async (hash = "#/shop") => {
     // a real load every time (a hash change alone keeps every open layer and sheet): a fresh query string
@@ -138,7 +190,7 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
       open: async () => { const r = await openViewFilter(); if (r !== "ok") return r; if (!(await clickBtn("New ask$"))) return "no + New ask"; await sleep(1200); return "ok"; } },
     { key: "edit-ask", name: "Edit ask", spec: { dialog: '.ask-editor[aria-label="Edit ask"]', footer: ".ask-form-actions button" },
       open: async () => { const r = await openViewFilter(); if (r !== "ok") return r; if (!(await clickSel('button[aria-label="Edit this ask"]'))) return "no Edit this ask"; await sleep(2000); return "ok"; } },
-    { key: "new-meal", name: "New meal", spec: { dialog: '[role=dialog][aria-label="New meal"]', footer: ".modal-actions button" },
+    { key: "new-meal", name: "New meal", kb: { dialog: '[role=dialog][aria-label="New meal"]' }, spec: { dialog: '[role=dialog][aria-label="New meal"]', footer: ".modal-actions button" },
       open: async () => {
         if (oneAdd) {
           await openMealsFeeder();
@@ -162,16 +214,24 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
         log(`set-up: the meal "${MEAL}" ${(await mealExists()) ? "saved" : "did NOT save"}`);
       } },
     { key: "recipe", name: "Recipe view", spec: { dialog: '[role=dialog][aria-labelledby="rv-title"]', footer: ".rv-edit" }, open: openRecipe },
-    { key: "edit-meal", name: "Edit meal", spec: { dialog: '[role=dialog][aria-label="Edit meal"]', footer: ".modal-actions button" },
+    { key: "edit-meal", name: "Edit meal", kb: { dialog: '[role=dialog][aria-label="Edit meal"]' }, spec: { dialog: '[role=dialog][aria-label="Edit meal"]', footer: ".modal-actions button" },
       open: async () => { const r = await openRecipe(); if (r !== "ok") return r; await clickSel(".rv-edit"); await sleep(1200); return "ok"; } },
     { key: "give", name: "Give (gift)", spec: { dialog: ".rv-psheet" },
       open: async () => { const r = await openRecipe(); if (r !== "ok") return r; if (!(await clickSel(".rv-give"))) return "no Give button"; await sleep(1500); return "ok"; } },
-    { key: "place", name: "Place panel (Invite aboard)", spec: { dialogByText: "^Your Places$", close: false, footerText: "^(Invite aboard|Preparing…|Copied ✓|Share the app|Leave place)" },
+    { key: "place", name: "Place panel (Invite aboard)", kb: { dialog: null, sel: 'input[placeholder="Place name"]', before: async () => {
+        // "+ Create new place" opens its name field (Invite aboard itself is a share button: no field)
+        await p.evaluate(() => { [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "+ Create new place")?.click(); });
+        await sleep(500);
+      } }, spec: { dialogByText: "^Your Places$", close: false, footerText: "^(Invite aboard|Preparing…|Copied ✓|Share the app|Leave place)" },
       open: async () => { await fresh("#/shop"); if (!(await clickSel('button[aria-label="Manage place"]'))) return "no Manage place"; await sleep(1200); return "ok"; } },
-    { key: "edit-place", name: "Edit place", spec: { dialogByText: "^Edit place$", close: false, footerText: "^(Save|Save changes|Cancel)$" },
+    { key: "edit-place", name: "Edit place", kb: { dialog: null, sel: "after:Place name" }, spec: { dialogByText: "^Edit place$", close: false, footerText: "^(Save|Save changes|Cancel)$" },
       open: async () => { await fresh("#/shop"); if (!(await clickSel('button[aria-label="Manage place"]'))) return "no Manage place"; await sleep(1000);
         if (!(await clickSel('button[aria-labelledby^="hh-verb-edit"]'))) return "no edit on the place row"; await sleep(1200); return "ok"; } },
-    { key: "account", name: "Account and preferences", spec: { dialog: '[role=dialog][aria-label="Account and preferences"]', footerText: "^Sign out$" },
+    { key: "account", name: "Account and preferences", kb: { dialog: '[role=dialog][aria-label="Account and preferences"]', before: async () => {
+        // the name row opens its field (Dan's case: editing his name)
+        await p.evaluate(() => { const d = document.querySelector('[role=dialog][aria-label="Account and preferences"]'); const n = d && [...d.querySelectorAll("div")].find((e) => e.style.cursor === "pointer" && e.style.fontWeight === "600"); n?.click(); });
+        await sleep(500);
+      } }, spec: { dialog: '[role=dialog][aria-label="Account and preferences"]', footerText: "^Sign out$" },
       open: async () => { await fresh("#/shop"); if (!(await clickSel('button[aria-label="Open profile"]'))) return "no Open profile"; await sleep(1200); return "ok"; } },
     { key: "wrap-up", name: "Wrap up", spec: { dialog: '[role=dialog][aria-label="Wrap up this trip"]', footer: ".modal-cancel, .modal-confirm" },
       open: async () => {
@@ -223,6 +283,7 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
           check(`${v.name} · ${s.name}: footer ${v.desk ? "always visible" : "visible"} (${m.footer.map((f) => f.label).join(" / ") || "none"})`, m.footer.length > 0 && bad.length === 0,
             `${bad.length ? JSON.stringify(bad) : reached.length ? `reached by scrolling: ${reached.join(" / ")}` : "all in"} · ${frameNote}`);
         }
+        if (!v.desk && s.kb) { if (s.kb.before) await s.kb.before(); await kbCheck(s.name, s.kb.dialog, s.kb.sel); }
         if (s.after) await s.after();
       }
     }
