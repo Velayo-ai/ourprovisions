@@ -12,6 +12,9 @@ import {
   getAuthHealth,
   isPollingOpen,
   REJECTED_HOLD_MS,
+  requestPresenceCheck,
+  subscribePresenceRequests,
+  isMembershipRefusal,
 } from "./authHealth";
 import { classifyFetchError, classifyAuthFailure } from "./classifyFetchError";
 import { AuthTokenMissing } from "./supabaseClient";
@@ -244,5 +247,27 @@ describe("the fetch wrapper — a null token's class", () => {
     const { error } = await refusal(async () => { throw new TypeError("Load failed"); });
     expect(error.message).toMatch(/\(network\)/);
     expect(classifyFetchError(error)).toBe("transient");
+  });
+});
+
+describe("a refusal is a removal signal (2026-12-06): 42501 asks for a presence check, never holds", () => {
+  test("42501 is the membership refusal; a 401/403 without it is not", () => {
+    expect(isMembershipRefusal({ code: "42501", message: "get_list_items_for_household: not a member of household x" })).toBe(true);
+    expect(isMembershipRefusal({ code: "PGRST301", message: "JWT expired" })).toBe(false);
+    expect(isMembershipRefusal(null)).toBe(false);
+    // the auth class still reads a 403 as rejected: the readers ask isMembershipRefusal first
+    expect(classifyAuthFailure({ code: "42501" }, 403)).toBe("rejected");
+  });
+  test("requestPresenceCheck reaches every subscriber, and leaves the polls open (no hold)", () => {
+    resetAuthHealth();
+    const seen = [];
+    const off = subscribePresenceRequests((r) => seen.push(r));
+    requestPresenceCheck("refusal");
+    expect(seen).toEqual(["refusal"]);
+    expect(isPollingOpen()).toBe(true);
+    expect(getAuthHealth().rejectedAt).toBeNull();
+    off();
+    requestPresenceCheck("refusal");
+    expect(seen).toEqual(["refusal"]);
   });
 });

@@ -113,6 +113,21 @@ export function reportAuthRejected(status) {
   emit();
 }
 
+// A REFUSAL IS A REMOVAL SIGNAL (2026-12-06, Dan's walk): a polled read answered 42501 (the RLS / membership refusal:
+// "not a member of household") means this person was taken off the place they have open, not that their session is
+// bad. It never arms the hold above (a hold skips checkPresence, the one path that resolves a removal: minutes of a
+// frozen list). It asks ActiveHouseholdContext to check presence at once instead; that check switches to the next
+// place with today's "No longer a member" notice. A real auth failure (401/403 without 42501) still holds as before.
+const presenceListeners = new Set();
+export function requestPresenceCheck(reason = "refusal") {
+  presenceListeners.forEach((fn) => { try { fn(reason); } catch (e) { /* a listener never breaks the reader */ } });
+}
+export function subscribePresenceRequests(fn) {
+  presenceListeners.add(fn);
+  return () => presenceListeners.delete(fn);
+}
+export const isMembershipRefusal = (error) => !!error && error.code === "42501";
+
 // A NEW Clerk session (sessionId changed) starts with a clean slate.
 export function resetAuthHealth() {
   if (state.nullStreak === 0 && state.clerkFailStreak === 0 && state.lastTokenAt === null && state.rejectedAt === null) return;

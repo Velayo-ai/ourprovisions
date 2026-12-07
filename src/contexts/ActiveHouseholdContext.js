@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { trace } from "@opentelemetry/api";
 import { createSupabaseClient } from "../lib/supabaseClient";
 import { setHousehold } from "../rum";
-import { isPollingOpen } from "../lib/authHealth";
+import { isPollingOpen, subscribePresenceRequests } from "../lib/authHealth";
 import { classifyFetchError, classifyAuthFailure } from "../lib/classifyFetchError";
 import { scheduleHoldRetry } from "../lib/holdRetry";
 // A6 (Amendment 2026-09-27): the remembered active place is PER USER
@@ -316,7 +316,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
   useEffect(() => {
     if (!clerkId) return;
 
-    const checkPresence = async () => {
+    const checkPresence = async (source = "poll") => {
       if (provisioningRef.current) return;
       if (resolvingRef.current) return;   // a deliberate loss-resolution owns this — don't double-fire
       if (deliberateLossRef.current) return;   // a deliberate delete/leave owns this window
@@ -393,7 +393,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
             "household.name": lostName ?? "unknown",
             "household.deleted_at": deletedAt ?? "unavailable",
             "user.clerk_id": clerkId ?? "unknown",
-            "trigger.source": "poll",
+            "trigger.source": source,
             "household.age_seconds": activeSinceRef.current
               ? Math.round((Date.now() - activeSinceRef.current) / 1000)
               : -1,
@@ -413,8 +413,17 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
       }
     };
 
-    const intervalId = setInterval(checkPresence, 30000);
-    return () => clearInterval(intervalId);
+    const intervalId = setInterval(() => checkPresence("poll"), 30000);
+    // A polled read refused with 42501 (removed from the open place): check now, not at the next 30 s tick. The list
+    // tick refuses every 2 s until the switch, so a check runs at most once per 5 s.
+    let lastAsked = 0;
+    const unsubscribe = subscribePresenceRequests((reason) => {
+      const now = Date.now();
+      if (now - lastAsked < 5000) return;
+      lastAsked = now;
+      checkPresence(reason);
+    });
+    return () => { clearInterval(intervalId); unsubscribe(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clerkId, sessionId]);
 

@@ -4,7 +4,7 @@ import { classifyFetchFailure } from "../lib/importErrors";
 import { isMalformedGalleyDraft, measureSteps } from "../lib/galleyDraft";
 import { createSupabaseClient } from "../lib/supabaseClient";
 import { classifyFetchError, classifyAuthFailure } from "../lib/classifyFetchError";
-import { reportAuthRejected, isPollingOpen } from "../lib/authHealth";
+import { reportAuthRejected, isPollingOpen, requestPresenceCheck, isMembershipRefusal } from "../lib/authHealth";
 import { scheduleHoldRetry } from "../lib/holdRetry";
 import { createRowWriteChain, mergePolledById } from "../lib/checkWrites";
 import { readQueue, writeQueue, putEntry, settleEntry, earliestCheckTap, discardForeign, readListCache, writeListCache, listCacheSignature, cachedHouseholdFor, OFFLINE_SKIP, isOfflineSkip, makeQueuedWrap, readWrap, writeWrap, wrapKeepIds, hideForWrap, splitAtTaps } from "../lib/checkQueue";
@@ -172,7 +172,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // session outright via reportAuthRejected, and the sign-out reset stops every
   // interval. Returns true when the caller must return silently. Reads only —
   // an RLS-denied WRITE is a 403 too, and that is a bug to toast, not a loss.
+  // A 42501 (the membership refusal) is a removal signal, never a hold: checkPresence runs now (lib/authHealth).
   const stopOnAuthFailure = (error, status) => {
+    if (isMembershipRefusal(error)) { requestPresenceCheck("refusal"); return true; }
     const cls = classifyAuthFailure(error, status);
     if (cls === 'rejected') { reportAuthRejected(status); return true; }
     if (cls === 'missing') return true;
