@@ -922,7 +922,8 @@
         "src/components/SheetPanel.js",
         "src/hooks/useSheetDrag.js",
         "src/hooks/useScrollLock.js",
-        "src/hooks/useKeyboardInset.js"
+        "src/hooks/useKeyboardInset.js",
+        "src/hooks/useKeyboardLift.js"
       ]
     },
     {

@@ -3,6 +3,7 @@ import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } fr
 import { createPortal } from "react-dom";
 import { useProvisions, isPendingCatalogId, normalizeOccasion } from './hooks/useProvisions';
 import { useScrollLock } from './hooks/useScrollLock';
+import { useKeyboardLift } from './hooks/useKeyboardLift';
 import { NAV_DOORS, COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH, useScrollCompact, WRAP_UP_HASH, hashForView, viewForHash } from './nav';
 import { ActiveHouseholdProvider, useActiveHousehold } from './contexts/ActiveHouseholdContext';
 import { ConnectivityProvider } from './contexts/ConnectivityContext';
@@ -8729,6 +8730,8 @@ function ProvisionsApp({ scrollRootRef }) {
   };
   // The Ask drawn pressed on its pills: the one whose run is open or whose edit sheet is up.
   const activeAskId = runAskId || editAskId || null;
+  // Every sheet with a text field rides above the on-screen keyboard (Dan's iPhone 2026-12-06; hooks/useKeyboardLift).
+  useKeyboardLift();
   useScrollLock(!!runAskId || newAskOpen || !!editAskId || browseFilterOpen, scrollRootRef);   // the run and the Ask screen are full screen; View & organize is the one scroller while open
   // eslint-disable-next-line no-unused-vars
   const [categoryError, setCategoryError] = useState(null);

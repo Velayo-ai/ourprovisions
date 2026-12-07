@@ -34,7 +34,8 @@ const CAP = {
   // (proven on the phone 2026-10-17). --op-inset-top is the height of the bar ABOVE the viewport
   // and is never subtracted from layout inside it — the 2026-10-16 subtraction here was wrong.
   // On a desktop the phone frame's height (--op-frame-h, set only there — 2026-11-30); a phone keeps 100dvh.
-  maxHeight: "calc(var(--op-frame-h, 100dvh) - 24px)",
+  // While the keyboard is up, the visible height (--op-vv-h, set by useKeyboardLift; dvh never shrinks for the keyboard).
+  maxHeight: "calc(min(var(--op-frame-h, 100dvh), var(--op-vv-h, 100dvh)) - 24px)",
   overflowY: "auto",
   overscrollBehavior: "contain",
 };
