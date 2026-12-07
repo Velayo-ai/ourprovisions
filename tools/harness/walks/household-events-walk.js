@@ -509,6 +509,36 @@ const a2Places = async (p) => {
     const a2still = await A2.rest("GET", `household_members?select=id&household_id=eq.${id2}&user_id=eq.${A2.me}&deleted_at=is.null`);
     check("E19: A2, also invited as a guest, stays aboard after attach + detach", a2still.length === 1 && (await A2.rpc("get_my_households", {})).some((x) => x.household_id === id2 && x.role !== "via_host"));
 
+    // ── 095 (Part 3, Cassy's case): inside a standalone event everyone is first name only. The fresh guest joins
+    // name2, where A (its creator) and A2 (a guest) are aboard; the guest shares no home with either ──
+    if (guest) {
+      const code3 = await mintInvite(rest, id2, meA);
+      await guest.rpc("join_household", { p_invite_code: code3 });
+      const G = guest.page;
+      const gb = [];
+      const onRes = async (r) => { if (/\/rest\/v1\//.test(r.url())) { try { gb.push(await r.text()); } catch (e) { /* streamed */ } } };
+      G.on("response", onRes);
+      await go(G);
+      await openPlaces(G);
+      await clickButton(G, new RegExp(`^${name2}`, "i"));
+      const gOn2 = await waitFor(async () => has(await headerLabel(G), name2) || null, 20000, 500);
+      await sleep(2500);
+      await openPlaces(G);
+      await sleep(1500);
+      const dom3 = await G.evaluate(() => document.body.innerText);
+      const prof3 = await guest.rpc("get_household_member_profiles", { p_household_id: id2 });
+      G.off("response", onRes);
+      await closePlaces(G);
+      const others3 = prof3.filter((x) => x.user_id !== guest.me);
+      const leaked3 = hostEmails.filter((e) => dom3.includes(e) || gb.some((b) => b.includes(e)));
+      check(`095: a guest in a standalone event with two others (A, A2; no home shared) sees each first name only — no email, no clerk id in the answer; no member email in the DOM or any of the ${gb.length} responses`,
+        !!gOn2 && others3.length === 2 && others3.every((x) => !x.email && !x.clerk_id && !/\s/.test(x.full_name || "")) && leaked3.length === 0 && gb.length > 0,
+        JSON.stringify({ on: !!gOn2, others: others3.map((x) => ({ e: !!x.email, c: !!x.clerk_id, n: x.full_name })), leaked: leaked3.length }));
+      // the control: A and A2 share Harness A, so they still see each other whole there
+      const aSees = (await rpc("get_household_member_profiles", { p_household_id: id2 })).find((x) => x.user_id === A2.me);
+      check("095: A and A2, who share a home, still see each other whole in the same event", !!aSees && !!aSees.email && !!aSees.clerk_id, JSON.stringify(aSees && { e: !!aSees.email, c: !!aSees.clerk_id }));
+    }
+
     // ── a host member removed from the house loses the household event on the next poll ──
     await go(A2.page);
     await openPlaces(A2.page);
