@@ -2,6 +2,7 @@ import {
   queueKey, cacheKey, discardForeign, clearCheckStorage, readQueue, writeQueue, putEntry, settleEntry,
   earliestCheckTap, writeListCache, readListCache, listCacheSignature, OFFLINE_SKIP, isOfflineSkip, cachedHouseholdFor,
   wrapKey, makeQueuedWrap, readWrap, writeWrap, wrapKeepIds, hideForWrap, splitAroundWrap,
+  eventQueueKey, readEventQueue, writeEventQueue, putEventEntry,
 } from "./checkQueue";
 
 const memStore = () => {
@@ -190,5 +191,43 @@ describe("checkQueue — the queued Wrap up (SPEC_offline_calm C6)", () => {
     };
     expect(splitAroundWrap(entries, { tapAt: "2026-11-23T20:00:00.000Z" })).toEqual({ before: ["a", "b"], after: ["z"] });
     expect(splitAroundWrap(entries, null)).toEqual({ before: ["a", "b", "z"], after: [] });
+  });
+});
+
+describe("checkQueue — event rows checked in the host's combined view (E5 offline, 2026-12-06)", () => {
+  const T1 = "2026-12-06T20:00:00.000Z", T2 = "2026-12-06T20:01:00.000Z";
+  test("an entry keeps its own list (hh) and the host's trip at the tap (sess); it round-trips under the host", () => {
+    const store = memStore();
+    let e = putEventEntry({}, "r1", true, T1, false, { hh: "ev1", cid: "c1", sess: "s1" });
+    expect(e).toEqual({ r1: { want: true, tapAt: T1, cid: "c1", hh: "ev1", sess: "s1" } });
+    writeEventQueue("u1", "host1", e, store);
+    expect(store._keys()).toEqual([eventQueueKey("u1", "host1")]);
+    expect(readEventQueue("u1", "host1", store)).toEqual(e);
+    // a later tap keeps the first tap's trip and list unless it names its own
+    e = putEventEntry(e, "r1", false, T2, null, {});
+    expect(e.r1).toEqual({ want: false, tapAt: T2, cid: "c1", hh: "ev1", sess: "s1" });
+  });
+  test("a tap back to the synced state cancels out; an entry without its list is never read back", () => {
+    const e = putEventEntry({}, "r1", true, T1, false, { hh: "ev1" });
+    expect(putEventEntry(e, "r1", false, T2, false, { hh: "ev1" })).toEqual({});
+    const store = memStore();
+    store.setItem(eventQueueKey("u1", "host1"), JSON.stringify({ r1: { want: true, tapAt: T1 }, r2: { want: true, tapAt: T1, hh: "ev2" } }));
+    expect(Object.keys(readEventQueue("u1", "host1", store))).toEqual(["r2"]);
+  });
+  test("discardForeign keeps this person's event queue at this place; it drops another place's", () => {
+    const store = memStore();
+    writeEventQueue("u1", "host1", { r1: { want: true, tapAt: T1, hh: "ev1" } }, store);
+    writeEventQueue("u1", "host2", { r2: { want: true, tapAt: T1, hh: "ev2" } }, store);
+    discardForeign("u1", "host1", store);
+    expect(store._keys()).toEqual([eventQueueKey("u1", "host1")]);
+    clearCheckStorage(store);
+    expect(store._keys()).toEqual([]);
+  });
+  test("a queued Wrap up from All keeps the events it closes and the event rows it took off screen", () => {
+    const store = memStore();
+    writeWrap("u1", "host1", { tapAt: T1, dropIds: [], hideIds: ["h1"], eventIds: ["ev1"], eventHideIds: ["r1"] }, store);
+    expect(readWrap("u1", "host1", store)).toEqual({ tapAt: T1, dropIds: [], hideIds: ["h1"], eventIds: ["ev1"], eventHideIds: ["r1"] });
+    writeWrap("u1", "host1", { tapAt: T1, dropIds: [], hideIds: [] }, store);
+    expect(readWrap("u1", "host1", store)).toEqual({ tapAt: T1, dropIds: [], hideIds: [] });
   });
 });

@@ -7,7 +7,7 @@ import { classifyFetchError, classifyAuthFailure } from "../lib/classifyFetchErr
 import { reportAuthRejected, isPollingOpen } from "../lib/authHealth";
 import { scheduleHoldRetry } from "../lib/holdRetry";
 import { createRowWriteChain, mergePolledById } from "../lib/checkWrites";
-import { readQueue, writeQueue, putEntry, settleEntry, earliestCheckTap, discardForeign, readListCache, writeListCache, listCacheSignature, cachedHouseholdFor, OFFLINE_SKIP, isOfflineSkip, makeQueuedWrap, readWrap, writeWrap, wrapKeepIds, hideForWrap, splitAtTaps } from "../lib/checkQueue";
+import { readQueue, writeQueue, putEntry, settleEntry, earliestCheckTap, discardForeign, readListCache, writeListCache, listCacheSignature, cachedHouseholdFor, OFFLINE_SKIP, isOfflineSkip, makeQueuedWrap, readWrap, writeWrap, wrapKeepIds, hideForWrap, splitAtTaps, readEventQueue, writeEventQueue, putEventEntry } from "../lib/checkQueue";
 import { readAskQueue, writeAskQueue, makeAskLanding, isSynthKey, rekeySynth, synthKeysOf, askSendIsTransient, heldByLanding, planFlushStep, shownListState, ASK_LAND_TIMEOUT_MS } from "../lib/askQueue";
 import { activeKeyFor } from "../lib/rememberedHousehold";
 import { createQtyQueue, adoptQtyResult, seedRowKey, isListEntry, guessChange, adoptCheckedResult } from "../lib/qtyWrites";
@@ -135,7 +135,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // checked, so Home is exactly today's list. [] with the flag off, on an event, or when the home hosts nothing live.
   const [eventRows, setEventRows] = useState([]);
   const eventRowsRef = useRef([]);
-  const eventCheckPendingRef = useRef(new Map());   // list item id → the status a check-off is writing
+  const eventCheckPendingRef = useRef(new Map());   // list item id → the status a check-off is writing (or queued)
+  const eventServerStatusRef = useRef(new Map());   // list item id → its status as the last poll read it (the queue's synced state)
   const [hiddenCatalogItems, setHiddenCatalogItems] = useState([]);
   const [loading, setLoading] = useState(true);
   // householdReady — true once THIS household's list has been read successfully
@@ -275,6 +276,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // "not shared yet" dot from (SPEC_offline_calm C1); it is published as each change settles, so the dots
   // clear one by one, silently (C4).
   const checkQueueRef = useRef({ clerkId: null, householdId: null, entries: {} });
+  // Event rows checked in the host's combined view (E5) that couldn't reach the server: the same queue, kept under
+  // the host, each entry carrying its own list (hh) and the host's trip at the tap (sess). Published with the home
+  // entries, so the calm rules (the dot, the note, the change count) are the same rules.
+  const eventQueueRef = useRef({ clerkId: null, householdId: null, entries: {} });
   const [queuedChecks, setQueuedChecks] = useState({});
   const flushingChecksRef = useRef(false);
   // ASK LANDINGS THAT WAIT ON THIS PHONE (SPEC_ask_offline D1–D5, 089; lib/askQueue). An Ask send that can't
@@ -301,7 +306,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     else if (prev) writeWrap(prev.clerkId, prev.householdId, null);
     setQueuedWrap(!!entry);
   };
-  const publishQueuedChecks = () => setQueuedChecks({ ...checkQueueRef.current.entries });
+  const publishQueuedChecks = () => setQueuedChecks({ ...checkQueueRef.current.entries, ...eventQueueRef.current.entries });
+  const persistEventQueue = () => { const q = eventQueueRef.current; writeEventQueue(q.clerkId, q.householdId, q.entries); };
   const persistCheckQueue = () => { const q = checkQueueRef.current; writeQueue(q.clerkId, q.householdId, q.entries); };
   const publishAskQueue = () => setAskQueue([...askQueueRef.current.list]);
   const persistAskQueue = () => { const a = askQueueRef.current; writeAskQueue(a.clerkId, a.householdId, a.list); };
@@ -480,6 +486,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     setQueuedWrap(!!wrap);
     askQueueRef.current = { clerkId: clerk, householdId, list: ASK_ENABLED ? readAskQueue(clerk, householdId) : [] };
     publishAskQueue();
+    const evEntries = EVENTS_ENABLED ? readEventQueue(clerk, householdId) : {};
+    eventQueueRef.current = { clerkId: clerk, householdId, entries: evEntries };
+    eventCheckPendingRef.current = new Map(Object.entries(evEntries).map(([id, e]) => [id, e.want ? "bought" : "pending"]));
     const ids = Object.keys(entries);
     if (ids.length > 0) {
       ids.forEach((id) => { pendingCheckRef.current.add(id); touchCheck(id); });
@@ -695,7 +704,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     listReadyForRef.current = householdId;
     if (EVENTS_ENABLED && householdRef.current?.id === householdId) {
       const pending = eventCheckPendingRef.current;
-      const evRows = (polledEvents || []).filter((r) => (r.quantity || 0) > 0).map((r) => ({
+      // A queued Wrap up from All keeps the event rows it finished off screen until it lands (as hideForWrap does).
+      const evHide = new Set(currentWrap(householdId)?.eventHideIds || []);
+      eventServerStatusRef.current = new Map((polledEvents || []).map((r) => [r.id, r.status]));
+      const evRows = (polledEvents || []).filter((r) => (r.quantity || 0) > 0 && !evHide.has(r.id)).map((r) => ({
         id: r.id, householdId: r.household_id, catalogItemId: r.catalog_item_id, name: r.name, category: r.category,
         isStaple: r.is_staple, quantity: r.quantity, pricePerUnit: r.price_per_unit != null ? parseFloat(r.price_per_unit) : null,
         status: pending.has(r.id) ? pending.get(r.id) : r.status, addedBy: r.added_by,
@@ -1082,6 +1094,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     // clears them from storage — App.js; any other end leaves storage keyed to this person, discarded on
     // load by anyone else).
     checkQueueRef.current = { clerkId: null, householdId: null, entries: {} };
+    eventQueueRef.current = { clerkId: null, householdId: null, entries: {} };
+    eventCheckPendingRef.current = new Map();
     setQueuedChecks({});
     wrapQueueRef.current = null;
     setQueuedWrap(false);
@@ -2312,7 +2326,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const q = checkQueueRef.current;
     if (!db || !hh || q.householdId !== hh.id) return;
     const landings = () => (askQueueRef.current.householdId === hh.id ? askQueueRef.current.list : []);
-    if (Object.keys(q.entries).length === 0 && !currentWrap(hh.id) && landings().length === 0) return;
+    const evQ = () => (eventQueueRef.current.householdId === hh.id ? eventQueueRef.current.entries : {});
+    if (Object.keys(q.entries).length === 0 && Object.keys(evQ()).length === 0 && !currentWrap(hh.id) && landings().length === 0) return;
     // Not before bootstrap has named this person (a list restored from the cache can be up first): the
     // confirmed checks must be logged, and recordListEvent needs the internal user id.
     if (!internalUserIdRef.current) return;
@@ -2325,8 +2340,12 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const wrap0 = currentWrap(hh.id);
       const [pre, post] = wrap0 ? splitAtTaps(entries0, [wrap0.tapAt]) : [Object.keys(entries0), []];
       const subset = (ids) => Object.fromEntries(ids.map((id) => [id, entries0[id]]));
-      const tripBefore = earliestCheckTap(subset(pre));
-      const tripAfter = earliestCheckTap(subset(post));
+      // The event rows' queued checks join the host's trip (E5), so they count toward when it started too.
+      const ev0 = evQ();
+      const [evPre, evPost] = wrap0 ? splitAtTaps(ev0, [wrap0.tapAt]) : [Object.keys(ev0), []];
+      const evSubset = (ids) => Object.fromEntries(ids.map((id) => [id, ev0[id]]));
+      const tripBefore = earliestCheckTap({ ...subset(pre), ...evSubset(evPre) });
+      const tripAfter = earliestCheckTap({ ...subset(post), ...evSubset(evPost) });
       let wrapLanded = !wrap0;
       // Each pass replays one boundary or stops; the bound only guards against a loop that can't happen.
       for (let pass = 0; pass < 100; pass++) {
@@ -2334,10 +2353,13 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         // The trip after a queued Wrap up starts at its own first check; with no Wrap up queued there is one
         // trip, and it starts at the first queued check of all (R3). (wrapLanded starts true when there is
         // no Wrap up, and `post` is then empty: keying on wrapLanded alone opened that trip at the reconnect.)
-        const sent = await sendQueuedChecks(send, wrap0 && wrapLanded ? tripAfter : tripBefore);
+        const tripStart = wrap0 && wrapLanded ? tripAfter : tripBefore;
+        const sent = await sendQueuedChecks(send, tripStart);
+        // The event checks of the same stretch: everything before a queued Wrap up goes before it (it ends the trip).
+        const evSent = await sendQueuedEventChecks(boundary ? boundary.tapAt : null, tripStart);
         if (!boundary) return;
         // Every check before the boundary has to have landed (or been dropped) before it goes.
-        if (!sent || send.some((id) => checkQueueRef.current.entries[id])) return;
+        if (!sent || !evSent || send.some((id) => checkQueueRef.current.entries[id])) return;
         if (boundary.kind === "wrap") {
           if (!(await replayQueuedWrap(boundary.wrap))) return;
           wrapLanded = true;
@@ -2770,77 +2792,170 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   }, [ensureSession]);
 
   // E5: an event row checked in the host's combined view lands on its OWN list (household_id = the event, the
-  // event's open cycle) and joins the host's trip (the host's session_id: Part A #10, one trip, plain FKs). Online
-  // only: offline it refuses and the row stays as it was. Resolves to the committed status, null on no change, false on
-  // failure.
+  // event's open cycle) and joins the host's trip (the host's session_id: Part A #10, one trip, plain FKs).
+  // OFFLINE (2026-12-06, Dan's walk): a check that can't reach the server waits in the event queue, exactly as a home
+  // row's does (the calm rules unchanged: the row keeps its intent, a small dot, no rollback), with its tap time and
+  // the host's trip as it stood at the tap; the flush replays it in tap order on the row's own household_id.
+  // Resolves to the committed status, null on no change, "queued" when it waits on this phone, false when refused.
+  async function sendEventCheck(listItemId, hhId, to, tapAt) {
+    const db = supabaseRef.current;
+    if (!db) return { queued: true };
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return { queued: true };
+    try {
+      // Conditional like a home check (088): only onto a row not already there, and only if its check hasn't
+      // changed since the tap (a check from another phone after this tap wins).
+      const { data: rows, error } = await db
+        .from("list_items")
+        .update({ status: to, status_changed_at: tapAt })
+        .eq("id", listItemId)
+        .eq("household_id", hhId)
+        .is("deleted_at", null)
+        .neq("status", to)
+        .lt("status_changed_at", tapAt)
+        .select("status");
+      if (error) throw error;
+      return { status: rows && rows.length ? rows[0].status : null };
+    } catch (err) {
+      if (isOfflineSkip(err) || classifyFetchError(err) === "transient") return { queued: true, transient: !isOfflineSkip(err) };
+      return { refused: err };
+    }
+  }
+
+  // The event row's list_item_events row: on the event's own list and open cycle, on the host's trip — the session
+  // captured at the tap when there was one, else the host's trip now (opened at the first queued tap, R3).
+  async function logEventCheck({ listItemId, hhId, catalogItemId, status, sessionId = null, occurredAt = null, tripStartedAt = null }) {
+    const db = supabaseRef.current;
+    if (!db || !internalUserIdRef.current) return;
+    try {
+      const sid = sessionId || (await ensureSession({ silent: true, startedAt: tripStartedAt }))?.id || null;
+      const { data: cyc } = await db
+        .from("provision_cycles").select("id").eq("household_id", hhId).is("closed_at", null)
+        .order("started_at", { ascending: false }).limit(1);
+      eventSeqRef.current += 1;
+      const { error: evErr } = await db.from("list_item_events").insert({
+        household_id: hhId, list_item_id: listItemId, catalog_item_id: catalogItemId,
+        user_id: internalUserIdRef.current, session_id: sid, cycle_id: cyc?.[0]?.id || null,
+        event_type: status === "bought" ? "checked" : "unchecked", sequence: eventSeqRef.current,
+        ...(occurredAt ? { created_at: occurredAt } : {}),
+      });
+      if (evErr) console.warn("list_item_events (event row):", evErr.message);
+    } catch (err) {
+      console.warn("list_item_events (event row):", err?.message || err);
+    }
+  }
+
   const toggleEventChecked = useCallback(async (listItemId, toWanted) => {
     const db = supabaseRef.current;
     const row = eventRowsRef.current.find((r) => r.id === listItemId);
     if (!db || !row || !internalUserIdRef.current) return false;
     const to = toWanted || (row.status === "bought" ? "pending" : "bought");
     if (row.status === to) return null;
+    const tapAt = new Date().toISOString();
+    const sess = activeSessionRef.current?.id || null;   // the host's trip at the tap
     const flip = (status) => {
       eventRowsRef.current = eventRowsRef.current.map((r) => (r.id === listItemId ? { ...r, status } : r));
       setEventRows(eventRowsRef.current);
     };
     eventCheckPendingRef.current.set(listItemId, to);
     flip(to);
-    try {
-      const { data: rows, error: upErr } = await db
-        .from("list_items")
-        .update({ status: to, status_changed_at: new Date().toISOString() })
-        .eq("id", listItemId)
-        .eq("household_id", row.householdId)
-        .select("status");
-      if (upErr) throw upErr;
-      if (!rows || rows.length === 0) return null;
-      const session = await ensureSession({ silent: true });
-      const { data: cyc } = await db
-        .from("provision_cycles").select("id").eq("household_id", row.householdId).is("closed_at", null)
-        .order("started_at", { ascending: false }).limit(1);
-      eventSeqRef.current += 1;
-      const { error: evErr } = await db.from("list_item_events").insert({
-        household_id: row.householdId, list_item_id: listItemId, catalog_item_id: row.catalogItemId,
-        user_id: internalUserIdRef.current, session_id: session?.id || null, cycle_id: cyc?.[0]?.id || null,
-        event_type: to === "bought" ? "checked" : "unchecked", sequence: eventSeqRef.current,
-      });
-      if (evErr) console.warn("list_item_events (event row):", evErr.message);
-      return rows[0].status;
-    } catch (err) {
-      console.warn("toggleEventChecked failed:", err?.message || err);
+    const q = eventQueueRef.current;
+    // A row with a change already waiting queues behind it (one row's changes land in order, never beside it).
+    const res = q.entries[listItemId] ? { queued: true } : await sendEventCheck(listItemId, row.householdId, to, tapAt);
+    if (res.queued && q.householdId && q.householdId === householdRef.current?.id) {
+      const synced = eventServerStatusRef.current.has(listItemId) ? eventServerStatusRef.current.get(listItemId) === "bought" : null;
+      q.entries = putEventEntry(q.entries, listItemId, to === "bought", tapAt, synced, { hh: row.householdId, cid: row.catalogItemId, sess });
+      persistEventQueue();
+      if (!q.entries[listItemId]) eventCheckPendingRef.current.delete(listItemId);   // the change cancelled itself out
+      publishQueuedChecks();
+      if (res.transient) reportTransientFailure();
+      return "queued";
+    }
+    eventCheckPendingRef.current.delete(listItemId);
+    if (res.queued || res.refused) {
+      console.warn("toggleEventChecked failed:", res.refused?.message || "no signal");
       flip(row.status);
       return false;
-    } finally {
-      eventCheckPendingRef.current.delete(listItemId);
     }
+    reportSuccess();
+    if (!res.status) return null;
+    await logEventCheck({ listItemId, hhId: row.householdId, catalogItemId: row.catalogItemId, status: res.status, sessionId: sess });
+    return res.status;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ensureSession]);
+
+  // THE EVENT FLUSH: the queued event checks tapped at or before `beforeTap` (all of them when null), oldest tap
+  // first, each on its own household_id with its tap time; its event on the trip captured at the tap. Runs inside
+  // flushQueuedChecks, after the home checks of the same stretch and before a queued Wrap up (which ends the trip).
+  // Resolves false when one couldn't reach the server (it stays queued; the next flush starts there).
+  async function sendQueuedEventChecks(beforeTap, tripStartedAt) {
+    const hh = householdRef.current;
+    const q = eventQueueRef.current;
+    if (!hh || q.householdId !== hh.id) return true;
+    const at = beforeTap ? Date.parse(beforeTap) : Infinity;
+    const ids = Object.keys(q.entries)
+      .filter((id) => Date.parse(q.entries[id].tapAt) <= at)
+      .sort((a, b) => Date.parse(q.entries[a].tapAt) - Date.parse(q.entries[b].tapAt));
+    for (const id of ids) {
+      const e = eventQueueRef.current.entries[id];
+      if (!e) continue;
+      const to = e.want ? "bought" : "pending";
+      const res = await sendEventCheck(id, e.hh, to, e.tapAt);
+      if (res.queued) { if (res.transient) reportTransientFailure(); return false; }
+      const cur = eventQueueRef.current;
+      cur.entries = settleEntry(cur.entries, id, e.tapAt);
+      persistEventQueue();
+      if (!cur.entries[id]) eventCheckPendingRef.current.delete(id);   // the next poll shows the server's row
+      publishQueuedChecks();
+      if (res.refused) { console.warn("[events] queued check dropped:", res.refused?.code || "unknown"); continue; }
+      reportSuccess();
+      if (res.status) await logEventCheck({ listItemId: id, hhId: e.hh, catalogItemId: e.cid || null, status: res.status, sessionId: e.sess || null, occurredAt: e.tapAt, tripStartedAt });
+    }
+    return true;
+  }
 
   // E5: Wrap up from All closes each list's own cycle. After the host's Wrap up, every event in the view archives its
   // bought rows and carries its pending ones (archive_trip_items / close_cycle on the event, as the host's do).
+  // OFFLINE (2026-12-06): when the host's Wrap up was queued (offline, or checks still waiting — C6), the events'
+  // close rides it: their bought rows leave the screen now, and the replay closes each event's list right after the
+  // host's, once the checks tapped before the Wrap up have landed — what a home's offline Wrap up does.
+  async function closeEventList(db, evId, keep) {
+    const { error: archErr } = await db.rpc("archive_trip_items", { p_household_id: evId, p_keep_item_ids: keep });
+    if (archErr) throw archErr;
+    const { data: cyc } = await db
+      .from("provision_cycles").select("id").eq("household_id", evId).is("closed_at", null)
+      .order("started_at", { ascending: false }).limit(1);
+    if (cyc?.[0]?.id) {
+      const { error: closeErr } = await db.rpc("close_cycle", { p_cycle_id: cyc[0].id, p_roll_item_ids: keep });
+      if (closeErr) throw closeErr;
+    }
+  }
   const wrapUpEvents = useCallback(async (eventIds) => {
     const db = supabaseRef.current;
     if (!db || !eventIds || eventIds.length === 0) return true;
+    const hh = householdRef.current;
+    const wrap = hh ? currentWrap(hh.id) : null;
+    const finished = eventRowsRef.current.filter((r) => eventIds.includes(r.householdId) && r.status === "bought").map((r) => r.id);
+    eventRowsRef.current = eventRowsRef.current.filter((r) => !eventIds.includes(r.householdId) || r.status !== "bought");
+    setEventRows(eventRowsRef.current);
+    if (wrap) {
+      // In place, so a flush already holding this Wrap up replays the events with it.
+      wrap.eventIds = [...new Set([...(wrap.eventIds || []), ...eventIds])];
+      wrap.eventHideIds = [...new Set([...(wrap.eventHideIds || []), ...finished])];
+      writeWrap(wrapQueueRef.current.clerkId, wrapQueueRef.current.householdId, wrap);
+      return true;
+    }
     let ok = true;
     for (const evId of eventIds) {
       try {
         const keep = eventRowsRef.current.filter((r) => r.householdId === evId && r.status !== "bought").map((r) => r.id);
-        const { error: archErr } = await db.rpc("archive_trip_items", { p_household_id: evId, p_keep_item_ids: keep });
-        if (archErr) throw archErr;
-        const { data: cyc } = await db
-          .from("provision_cycles").select("id").eq("household_id", evId).is("closed_at", null)
-          .order("started_at", { ascending: false }).limit(1);
-        if (cyc?.[0]?.id) {
-          const { error: closeErr } = await db.rpc("close_cycle", { p_cycle_id: cyc[0].id, p_roll_item_ids: keep });
-          if (closeErr) throw closeErr;
-        }
+        await closeEventList(db, evId, keep);
       } catch (err) {
         ok = false;
         console.error("wrapUpEvents error:", err?.message || err);
       }
     }
-    eventRowsRef.current = eventRowsRef.current.filter((r) => !eventIds.includes(r.householdId) || r.status !== "bought");
-    setEventRows(eventRowsRef.current);
     return ok;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Queue a Wrap up (C6). The roll-forward set is named by the rows on screen (ids, not names: the replay
@@ -2923,6 +3038,17 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const { data: newCycleId, error: closeErr } = await db.rpc("close_cycle", { p_cycle_id: cycle.id, p_roll_item_ids: keep });
       if (closeErr) throw closeErr;
       closed = true;
+      // A Wrap up from All: each shown event's own list closes after the host's, carrying what is pending on it now.
+      for (const evId of wrap.eventIds || []) {
+        try {
+          const { data: evPending, error: evPendErr } = await db
+            .from("list_items").select("id").eq("household_id", evId).eq("status", "pending").is("deleted_at", null);
+          if (evPendErr) throw evPendErr;
+          await closeEventList(db, evId, (evPending || []).map((r) => r.id));
+        } catch (err) {
+          console.error("queued wrapUpEvents error:", err?.message || err);
+        }
+      }
       setWrapQueue(null);
       if (newCycleId) {
         const { data: newCycle } = await db
@@ -2966,7 +3092,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     // the server when signal returns. On this phone the trip is over now: the same summary, the list
     // wrapped up. Below, the online path is unchanged.
     const q = checkQueueRef.current;
-    const waiting = q.householdId === hh.id && Object.keys(q.entries).length > 0;
+    const waiting = (q.householdId === hh.id && Object.keys(q.entries).length > 0)
+      || (eventQueueRef.current.householdId === hh.id && Object.keys(eventQueueRef.current.entries).length > 0);   // an event row's check waiting too (E5)
     const offlineNow = (typeof navigator !== "undefined" && navigator.onLine === false) || offlineRef.current;
     if (offlineNow || waiting || currentWrap(hh.id)) return queueWrapUp(rollItemNames);
 

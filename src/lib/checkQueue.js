@@ -32,12 +32,16 @@ export const QUEUE_PREFIX = "op_check_queue:";
 export const CACHE_PREFIX = "op_list_cache:";
 export const WRAP_PREFIX = "op_wrap_queue:";
 export const ASK_PREFIX = "op_ask_queue:";
+export const EVENT_PREFIX = "op_event_checks:";
 const CACHE_VERSION = 1;
 
 export const queueKey = (clerkId, householdId) => `${QUEUE_PREFIX}${clerkId}:${householdId}`;
 export const cacheKey = (clerkId, householdId) => `${CACHE_PREFIX}${clerkId}:${householdId}`;
 export const wrapKey = (clerkId, householdId) => `${WRAP_PREFIX}${clerkId}:${householdId}`;
 export const askKey = (clerkId, householdId) => `${ASK_PREFIX}${clerkId}:${householdId}`;
+// The event rows checked in the HOST's combined view (Events slice 2, E5) wait under the host: they are shown, and
+// replayed, only while the host is the open place.
+export const eventQueueKey = (clerkId, hostId) => `${EVENT_PREFIX}${clerkId}:${hostId}`;
 
 export const defaultStorage = () => {
   try { return typeof window !== "undefined" ? window.localStorage : null; } catch (e) { return null; }
@@ -48,7 +52,7 @@ const ownKeys = (store) => {
   try {
     for (let i = 0; i < store.length; i++) {
       const k = store.key(i);
-      if (k && (k.startsWith(QUEUE_PREFIX) || k.startsWith(CACHE_PREFIX) || k.startsWith(WRAP_PREFIX) || k.startsWith(ASK_PREFIX))) out.push(k);
+      if (k && (k.startsWith(QUEUE_PREFIX) || k.startsWith(CACHE_PREFIX) || k.startsWith(WRAP_PREFIX) || k.startsWith(ASK_PREFIX) || k.startsWith(EVENT_PREFIX))) out.push(k);
     }
   } catch (e) { /* storage unavailable */ }
   return out;
@@ -57,7 +61,7 @@ const ownKeys = (store) => {
 // Removes every queue and cache key that isn't this person's at this place. Returns the keys removed.
 export function discardForeign(clerkId, householdId, store = defaultStorage()) {
   if (!store) return [];
-  const keep = new Set([queueKey(clerkId, householdId), cacheKey(clerkId, householdId), wrapKey(clerkId, householdId), askKey(clerkId, householdId)]);
+  const keep = new Set([queueKey(clerkId, householdId), cacheKey(clerkId, householdId), wrapKey(clerkId, householdId), askKey(clerkId, householdId), eventQueueKey(clerkId, householdId)]);
   const gone = ownKeys(store).filter((k) => !keep.has(k));
   gone.forEach((k) => { try { store.removeItem(k); } catch (e) { /* storage unavailable */ } });
   return gone;
@@ -84,6 +88,35 @@ export function readQueue(clerkId, householdId, store = defaultStorage()) {
     Object.keys(parsed || {}).forEach((id) => { if (validEntry(parsed[id])) out[id] = cleanEntry(parsed[id]); });
     return out;
   } catch (e) { return {}; }
+}
+
+// AN EVENT ROW'S CHECK, QUEUED (Events slice 2 E5 offline, 2026-12-06): as a home entry, plus the row's own list
+// (hh = the event's household_id, the write's key) and the host's trip as it stood at the tap (sess, when one was
+// open), so the replay logs it on the trip it was tapped in.
+const cleanEventEntry = (e) => ({ ...cleanEntry(e), hh: e.hh, ...(typeof e.sess === "string" && e.sess ? { sess: e.sess } : {}) });
+export function readEventQueue(clerkId, hostId, store = defaultStorage()) {
+  if (!store || !clerkId || !hostId) return {};
+  try {
+    const parsed = JSON.parse(store.getItem(eventQueueKey(clerkId, hostId)) || "{}");
+    const out = {};
+    Object.keys(parsed || {}).forEach((id) => { const e = parsed[id]; if (validEntry(e) && typeof e.hh === "string" && e.hh) out[id] = cleanEventEntry(e); });
+    return out;
+  } catch (e) { return {}; }
+}
+export function writeEventQueue(clerkId, hostId, entries, store = defaultStorage()) {
+  if (!store || !clerkId || !hostId) return;
+  try {
+    if (Object.keys(entries).length === 0) store.removeItem(eventQueueKey(clerkId, hostId));
+    else store.setItem(eventQueueKey(clerkId, hostId), JSON.stringify(entries));
+  } catch (e) { /* storage unavailable: the queue lives in memory for this session */ }
+}
+// putEntry for an event row: a tap back to the synced state cancels out; otherwise the newest intent, keeping the
+// session the row's first queued tap saw (the trip it belongs to) unless this tap names one.
+export function putEventEntry(entries, id, want, tapAt, syncedWant, { hh, cid = null, sess = null } = {}) {
+  const next = { ...entries };
+  if (syncedWant !== null && syncedWant !== undefined && want === syncedWant) delete next[id];
+  else next[id] = cleanEventEntry({ want, tapAt, hh: hh || entries[id]?.hh, cid: cid || entries[id]?.cid || null, sess: sess || entries[id]?.sess || null });
+  return next;
 }
 
 export function writeQueue(clerkId, householdId, entries, store = defaultStorage()) {
@@ -201,7 +234,10 @@ export function readWrap(clerkId, householdId, store = defaultStorage()) {
     if (!raw) return null;
     const w = JSON.parse(raw);
     if (!w || typeof w.tapAt !== "string" || Number.isNaN(Date.parse(w.tapAt))) return null;
-    return { tapAt: w.tapAt, dropIds: idList(w.dropIds), hideIds: idList(w.hideIds) };
+    const out = { tapAt: w.tapAt, dropIds: idList(w.dropIds), hideIds: idList(w.hideIds) };
+    // A Wrap up from All also closes each shown event's own list (E5): their ids, and the event rows it took off screen.
+    if (Array.isArray(w.eventIds) && w.eventIds.length) { out.eventIds = idList(w.eventIds); out.eventHideIds = idList(w.eventHideIds); }
+    return out;
   } catch (e) { return null; }
 }
 

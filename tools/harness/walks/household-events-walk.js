@@ -374,17 +374,57 @@ const a2Places = async (p) => {
     await sleep(4500);
     A.off("request", onReq);
     check("combined: one poll, get_list_items_for_households (no single-id read beside it)", polls.length > 0 && polls.every((x) => x === "get_list_items_for_households"), JSON.stringify(polls));
-    // check-offs in All: an event row and the house row
+    // check-offs in All, OFFLINE (Part 2, 2026-12-06): an event row and the house row wait on the phone, keep their
+    // intent (no flip back), then land on their own lists with the house's trip when the signal comes back
     const checkedFrom = new Date(Date.now() - 2000).toISOString();
-    check(`combined: check off ${eItem1.name} (event) and ${hItem.name} (house) in All`, (await tapRow(A, eItem1.name, name1)) && (await sleep(900), await tapRow(A, hItem.name, null)));
-    await sleep(3500);
-    const liE = (await rest("GET", `list_items?select=id,household_id,status&household_id=eq.${id1}&catalog_item_id=eq.${eItem1.id}&deleted_at=is.null`))[0];
-    const liH = (await rest("GET", `list_items?select=id,household_id,status&household_id=eq.${h.id}&catalog_item_id=eq.${hItem.id}&deleted_at=is.null`))[0];
-    check("combined: each check-off lands on its own list (household_id = the event / the house), bought", liE && liE.status === "bought" && liH && liH.status === "bought", JSON.stringify({ liE, liH }));
-    const evs = liE && liH ? await rest("GET", `list_item_events?select=household_id,session_id,event_type&list_item_id=in.(${liE.id},${liH.id})&event_type=eq.checked&created_at=gte.${encodeURIComponent(checkedFrom)}`) : [];
+    const sessBefore = (await rest("GET", `shopping_sessions?select=id&household_id=eq.${h.id}&ended_at=is.null`)).map((x) => x.id);
+    await A.setOfflineMode(true);
+    await sleep(800);
+    const tapped = (await tapRow(A, eItem1.name, name1)) && (await sleep(900), await tapRow(A, hItem.name, null));
+    // watch both rows while offline and through the reconnect: neither may read unchecked again
+    const flips = [];
+    const watchRows = async (label) => {
+      if (await A.evaluate(() => { const t = document.querySelector(".tray-head"); if (t && t.getAttribute("aria-expanded") !== "true") { t.click(); return true; } return false; })) await sleep(400);
+      const st = await A.evaluate((names) => {
+        // checked rows move to In cart: the walk reads it open (as offline-walk does)
+        const tray = document.querySelector(".tray-head");
+        if (tray && tray.getAttribute("aria-expanded") !== "true") tray.click();
+        return names.map(([n, t]) => {
+        const r = [...document.querySelectorAll(".list-item")].find((x) => x.offsetParent && (x.querySelector(".li-name")?.childNodes[0]?.textContent || "").trim() === n
+          && ((x.querySelector(".op-event-tag")?.textContent.trim() || null) === (t || null)));
+        const b = r && r.querySelector("button.shop-check");
+        return { n, checked: b ? b.getAttribute("aria-checked") === "true" : null, dot: !!(r && r.querySelector(".sync-dot")) };
+        });
+      }, [[eItem1.name, name1], [hItem.name, null]]);
+      st.forEach((x) => { if (x.checked === false) flips.push(`${label}:${x.n}`); });
+      return st;
+    };
+    await sleep(4500);   // the hold, then In cart (a dot shows on the In cart row)
+    const off1 = await watchRows("offline");
+    const queuedNow = await A.evaluate(() => Object.keys(localStorage).filter((k) => /^op_(check_queue|event_checks):/.test(k)).map((k) => [k.split(":")[0], Object.keys(JSON.parse(localStorage.getItem(k) || "{}")).length]));
+    const srvOff = await rest("GET", `list_items?select=status&or=(and(household_id.eq.${id1},catalog_item_id.eq.${eItem1.id}),and(household_id.eq.${h.id},catalog_item_id.eq.${hItem.id}))&deleted_at=is.null`);
+    check(`combined offline: check off ${eItem1.name} (event) and ${hItem.name} (house) in All — both held checked, both queued on the phone, neither on the server yet`,
+      tapped && off1.every((x) => x.checked === true) && queuedNow.some(([k, n]) => k === "op_event_checks" && n === 1) && queuedNow.some(([k, n]) => k === "op_check_queue" && n === 1) && srvOff.every((x) => x.status === "pending"),
+      JSON.stringify({ tapped, off1, queuedNow, srvOff: srvOff.map((x) => x.status) }));
+    check("combined offline: the calm rules — a small dot on each, the event row's like the house row's", off1.every((x) => x.dot), JSON.stringify(off1));
+    for (let k = 0; k < 4; k++) { await sleep(1500); await watchRows("offline"); }
+    await A.setOfflineMode(false);
+    let liE = null, liH = null;
+    await waitFor(async () => {
+      await watchRows("online");
+      liE = (await rest("GET", `list_items?select=id,household_id,status&household_id=eq.${id1}&catalog_item_id=eq.${eItem1.id}&deleted_at=is.null`))[0];
+      liH = (await rest("GET", `list_items?select=id,household_id,status&household_id=eq.${h.id}&catalog_item_id=eq.${hItem.id}&deleted_at=is.null`))[0];
+      return liE && liH && liE.status === "bought" && liH.status === "bought" ? true : null;
+    }, 30000, 1000);
+    for (let k = 0; k < 4; k++) { await sleep(1500); await watchRows("after"); }
+    const after = await watchRows("after");
+    check("combined back online: each check-off lands on its own list (household_id = the event / the house), bought", liE && liE.status === "bought" && liE.household_id === id1 && liH && liH.status === "bought" && liH.household_id === h.id, JSON.stringify({ liE, liH }));
+    const evs = liE && liH ? await rest("GET", `list_item_events?select=household_id,session_id,event_type,created_at&list_item_id=in.(${liE.id},${liH.id})&event_type=eq.checked&created_at=gte.${encodeURIComponent(checkedFrom)}`) : [];
     const sids = [...new Set(evs.map((x) => x.session_id))];
-    const sess = sids[0] ? (await rest("GET", `shopping_sessions?select=household_id&id=eq.${sids[0]}`))[0] : null;
-    check("combined: one trip — both check events carry the same session, the house's", evs.length === 2 && sids.length === 1 && !!sids[0] && sess && sess.household_id === h.id && evs.some((x) => x.household_id === id1) && evs.some((x) => x.household_id === h.id), JSON.stringify({ evs: evs.map((x) => x.household_id === id1 ? "event" : "house"), sids: sids.length, sess }));
+    const sess = sids[0] ? (await rest("GET", `shopping_sessions?select=id,household_id,started_at&id=eq.${sids[0]}`))[0] : null;
+    check("combined back online: one trip — both list_item_events rows carry the same session, the house's", evs.length === 2 && sids.length === 1 && !!sids[0] && sess && sess.household_id === h.id && evs.some((x) => x.household_id === id1) && evs.some((x) => x.household_id === h.id),
+      JSON.stringify({ evs: evs.map((x) => x.household_id === id1 ? "event" : "house"), sids: sids.length, sess, sessBefore: sessBefore.length }));
+    check("combined: no row flipped back (offline, through the reconnect, after), and the dots cleared", flips.length === 0 && after.every((x) => x.checked === true && !x.dot), JSON.stringify({ flips, after }));
     // Wrap up from All
     const cycBefore = {
       house: (await rest("GET", `provision_cycles?select=id&household_id=eq.${h.id}&closed_at=is.null`)).map((x) => x.id),
