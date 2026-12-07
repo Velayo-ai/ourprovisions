@@ -140,6 +140,54 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
       `${JSON.stringify(r)}${r.wouldHide ? " · without the lift it sat under the keyboard" : ""}`);
     check(`phone · ${name}: keyboard down — the sheet drops back`, r.dropped, JSON.stringify(r));
   };
+  // CLOSED, NOTHING LEFT LOCKED (ed35698, Dan's iPhone 2026-12-07: the List stopped scrolling until the app was
+  // reopened). In the phone view each sheet is closed after its checks: with its text field focused and the keyboard
+  // up when it has one (s.kb: the unmount-while-focused path), plainly when it hasn't. Then the page lock count
+  // (<html data-op-scroll-locks>, absent = 0) is 0, body and the column carry no inline overflow, no sheet carries
+  // data-op-kb-lift and --op-vv-h is gone. The List's own drag after sheets and switches is list-scroll-walk's.
+  const lockState = () => p.evaluate(() => {
+    const root = document.querySelector(".phone-scroll");
+    return { locks: Number(document.documentElement.getAttribute("data-op-scroll-locks") || 0), body: document.body.style.overflow || "",
+      root: root ? root.style.overflow || "" : "", lift: document.querySelectorAll("[data-op-kb-lift]").length,
+      vvh: document.documentElement.style.getPropertyValue("--op-vv-h") || "",
+      open: [...document.querySelectorAll('[role=dialog], .modal-overlay, .ask-editor')].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== "hidden").length };
+  });
+  const closedClean = async (s) => {
+    let focused = false;
+    if (s.kb) {
+      if (s.kb.before) await s.kb.before().catch(() => {});
+      focused = await p.evaluate((dialogSel, sel) => {
+        const textish = 'input:not([type]), input[type=text], input[type=search], input[type=email], input[type=number], input[type=tel], input[type=url], textarea';
+        const d = dialogSel ? [...document.querySelectorAll(dialogSel)].find((e) => e.getBoundingClientRect().height > 0) : document;
+        const after = sel && sel.startsWith("after:") ? [...document.querySelectorAll("div, label, span")].find((e) => e.offsetParent && e.textContent.trim() === sel.slice(6)) : null;
+        const f = after ? after.nextElementSibling : sel ? document.querySelector(sel) : d && [...d.querySelectorAll(textish)].find((e) => e.offsetParent);
+        if (!f) return false;
+        f.focus(); window.__opKb(380); return document.activeElement === f;
+      }, s.kb.dialog, s.kb.sel || null);
+      await sleep(400);
+    }
+    // close: Escape, then the sheet's own Close / Cancel / Done, up to four layers (the recipe view under Edit meal)
+    for (let i = 0; i < 4; i++) {
+      const st = await lockState();
+      if (!st.open && !st.locks) break;
+      await p.keyboard.press("Escape").catch(() => {}); await sleep(450);
+      const st2 = await lockState();
+      if (!st2.open && !st2.locks) break;
+      await p.evaluate(() => {
+        const vis = (e) => e.getClientRects().length && getComputedStyle(e).visibility !== "hidden";
+        // the topmost layer's own Close first (the last in the document), then a Cancel; never a form's action button
+        const last = (sel) => [...document.querySelectorAll(sel)].filter(vis).pop();
+        const b = last(".sheet-close") || last('button[aria-label="Close"], button[aria-label^="Close"], .rv-close') || last(".modal-cancel")
+          || [...document.querySelectorAll("button")].filter(vis).find((x) => /^(Cancel|Done|Close)$/.test(x.textContent.trim()));
+        b?.click();
+      }).catch(() => {});
+      await sleep(600);
+    }
+    await p.evaluate(() => window.__opKb(0)).catch(() => {}); await sleep(450);
+    const st = await lockState();
+    check(`phone · ${s.name}: closed${s.kb ? ` with ${focused ? "its field focused and the keyboard up" : "(no field focused)"}` : ""} — nothing left locked (locks 0, body / column free, no lift, no --op-vv-h)`,
+      !st.open && st.locks === 0 && !st.body && !st.root && !st.lift && !st.vvh, JSON.stringify(st));
+  };
   const { restFor } = require("./rest.js"); const { rest } = restFor(p);
   const fresh = async (hash = "#/shop") => {
     // a real load every time (a hash change alone keeps every open layer and sheet): a fresh query string
@@ -285,6 +333,7 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
         }
         if (!v.desk && s.kb) { if (s.kb.before) await s.kb.before(); await kbCheck(s.name, s.kb.dialog, s.kb.sel); }
         if (s.after) await s.after();
+        if (!v.desk) await closedClean(s);
       }
     }
   } catch (e) {

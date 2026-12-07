@@ -454,11 +454,9 @@ function SplashScreen({ onDone, ready }) {
   // the restore above, which used to BE the moment the scrollbar appeared and the
   // column jumped. This lock stays for its own reason: no scrolling behind a
   // full-screen overlay. Do not re-derive it as the shimmy fix.
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = prev; };
-  }, []);
+  // 2026-12-07: through the counted page lock (hooks/useScrollLock), like every other — a lock taken while the splash
+  // is up (a sheet, the picker) no longer saves the splash's "hidden" and puts it back after the splash has gone.
+  useScrollLock(true);
 
   // Single dissolve path — idempotent so the readiness gate and the failsafe can
   // both point here without racing to double-fire onDone. Full motion does the

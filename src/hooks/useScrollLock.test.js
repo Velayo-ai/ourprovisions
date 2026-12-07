@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import { useScrollLock } from "./useScrollLock";
+import { useScrollLock, lockScroll, scrollLockCount } from "./useScrollLock";
 
 // The Add sheet's scroll lock (2026-11-05): the .phone-scroll column (by ref) and the body.
 // jsdom does not lay out, so scrollTop is a plain writable property on the element.
@@ -49,4 +49,74 @@ test("no column (ref not attached): the body is still locked and released", () =
   expect(document.body.style.overflow).toBe("hidden");
   rerender({ on: false });
   expect(document.body.style.overflow).toBe("");
+});
+
+// COUNTED (2026-12-07, Dan's iPhone: the List froze until the app was reopened). The + Add picker's lock, then the
+// new member welcome's over it; the picker closed first, then the welcome — the welcome put back the picker's "hidden".
+describe("overlapping locks", () => {
+  test("closed out of order (A on, B on, A off, B off): body and column are released", () => {
+    const { el, ref } = column();
+    const a = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    const b = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    expect(document.documentElement.getAttribute("data-op-scroll-locks")).toBe("2");
+    a.rerender({ on: false });
+    expect(document.body.style.overflow).toBe("hidden");   // B still holds it
+    expect(el.style.overflow).toBe("hidden");
+    b.rerender({ on: false });
+    expect(document.body.style.overflow).toBe("");
+    expect(el.style.overflow).toBe("");
+    expect(document.documentElement.hasAttribute("data-op-scroll-locks")).toBe(false);
+    expect(scrollLockCount()).toBe(0);
+  });
+
+  test("in order (A on, B on, B off, A off): released, the stylesheet's own inline value back", () => {
+    const { el, ref } = column({ overflow: "auto" });
+    const a = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    const b = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    b.rerender({ on: false });
+    expect(el.style.overflow).toBe("hidden");
+    a.rerender({ on: false });
+    expect(el.style.overflow).toBe("auto");
+  });
+
+  test("unmounted while held (a place switch, a sheet gone): the count drops, nothing left locked", () => {
+    const { el, ref } = column();
+    const a = renderHook(() => useScrollLock(true, ref));
+    const b = renderHook(() => useScrollLock(true, ref));
+    b.unmount();
+    a.unmount();
+    expect(document.body.style.overflow).toBe("");
+    expect(el.style.overflow).toBe("");
+    expect(scrollLockCount()).toBe(0);
+  });
+
+  test("the splash's body-only lock and a sheet's: the splash goes first, the sheet's close releases the body", () => {
+    const { ref } = column();
+    const splash = renderHook(() => useScrollLock(true));
+    const sheet = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    splash.unmount();
+    expect(document.body.style.overflow).toBe("hidden");
+    sheet.rerender({ on: false });
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  test("lockScroll's release is idempotent", () => {
+    const off = lockScroll(null);
+    const other = lockScroll(null);
+    off(); off();
+    expect(document.body.style.overflow).toBe("hidden");
+    other();
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  test("the column's scrollTop comes back from the first lock, on the last release", () => {
+    const { el, ref } = column({ scrollTop: 500 });
+    const a = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    el.scrollTop = 0;
+    const b = renderHook(({ on }) => useScrollLock(on, ref), { initialProps: { on: true } });
+    a.rerender({ on: false });
+    expect(el.scrollTop).toBe(0);
+    b.rerender({ on: false });
+    expect(el.scrollTop).toBe(500);
+  });
 });

@@ -1,6 +1,6 @@
 {
   "about": "Which walks a push runs (SPEC_parallel_testing; policy ruled by Dan 2026-11-30). THE POLICY: a push changing src/, migrations/, supabase/, public/, the package files, the Vercel config or tools/harness/ runs Jest + the FULL SET (every walk of the build, both views, 4 workers); a docs- and tests-only push runs Jest only; a file the policy names nowhere runs the full set (fail safe) and gets named here in the same round. Several close pushes: one run of the newest head (tier.js --branch), the report lists the shas it covers. The smoke / rules / lineRules below are the MANUAL tier only (tier.js --tier). Keep it current: a new walk goes in walks and full.",
-  "updated": "2026-12-06",
+  "updated": "2026-12-07",
   "policy": {
     "about": "Run policy (2026-12-01, quick and close modes; SPEC_parallel_testing). CLOSE MODE, the default (the end of every build prompt, any push to dev, any promotion on the exact commit, nightly, \"full test\"): each changed file is classified in order: tests -> Jest only; harness -> Jest only; full -> the full set, both views; docs -> Jest only; anything else -> the full set (fail safe). QUICK (tier.js --quick; design iteration on exp/* only): Jest + the mapped walks, reported as \"Quick — full set pending\"; it escalates to close mode for any file in \"shared\", any file the rules do not map, or a branch that is not exp/*. Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
     "tests": [
@@ -327,6 +327,21 @@
       },
       "mins": 3
     },
+    "list-scroll": {
+      "cmd": "local/list-scroll.js",
+      "builds": [
+        "one-add",
+        "flag-off",
+        "events"
+      ],
+      "timeout": 600,
+      "tee": true,
+      "views": {
+        "phone": {}
+      },
+      "mins": 2.5,
+      "note": "ed35698 (2026-12-07): the List still scrolls — a real touch drag moves it, the page lock count is 0 and no lift styles stay — after + Add (with and without the keyboard), the sheets from the List (focused and not), and on an events build the home ↔ event switches (the welcome over the picker: the out-of-order locks)"
+    },
     "idle-tap": {
       "cmd": "local/idle-tap.js",
       "builds": [
@@ -572,6 +587,7 @@
       "cold-shop",
       "picker-frame:phone",
       "sheet-frame:phone",
+      "list-scroll:phone",
       "wagon:desktop",
       "ask-offline:desktop",
       "shop-burst:desktop",
@@ -602,6 +618,7 @@
       "top-band",
       "verify-walk",
       "sheet-frame:phone",
+      "list-scroll:phone",
       "picker-frame:desktop",
       "wagon:desktop",
       "ask-offline:desktop",
@@ -613,7 +630,8 @@
       "events-walk:phone",
       "events-walk:desktop",
       "household-events-walk:phone",
-      "household-events-walk:desktop"
+      "household-events-walk:desktop",
+      "list-scroll:phone"
     ]
   },
   "groups": {
@@ -658,7 +676,8 @@
     "SHEETS": [
       "sheet-frame:phone",
       "sheet-frame:desktop",
-      "picker-frame"
+      "picker-frame",
+      "list-scroll:phone"
     ],
     "LANDSCAPE": [
       "landscape-tip",
