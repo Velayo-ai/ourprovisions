@@ -104,6 +104,14 @@ const visibleControls = (p) => p.evaluate((sels) => {
   for (const s of sels) { const n = [...document.querySelectorAll(s)].filter((e) => e.offsetParent || e.getClientRects().length).length; if (n) out[s] = n; }
   return out;
 }, HIDDEN_WHEN_ENDED);
+// Create event's button and the line under it (Dan 2026-12-07: they follow "Who's it for?")
+const createFoot = (p) => p.evaluate(() => {
+  const d = document.querySelector('[role="dialog"][aria-label="New event"]');
+  if (!d) return null;
+  const btn = [...d.querySelectorAll("button")].filter((b) => !b.getAttribute("role") && b.offsetParent).pop();
+  const foot = d.querySelector(".op-create-foot");
+  return { button: btn ? btn.innerText.trim() : "", line: foot ? foot.innerText.trim() : "" };
+});
 // Starts / Ends layout (SPEC_events E21; Dan's iPhone walk 2026-12-06): inside the sheet's content box, side by side,
 // a gap between them, equal widths, left-aligned, and nothing scrolls sideways. Read at the current text size.
 const datesLayout = (p, pairSel) => p.evaluate((pairSel) => {
@@ -395,7 +403,14 @@ async function existingUser(browser, h) {
     // This walk's events are standalone, so it picks "Just the people I invite" (household-events-walk covers hosting).
     check("Create: \"<place> household + anyone I invite\" is enabled, names the open place, chosen by default (E20)", !!hhOpt && !hhOpt.disabled && hhOpt.checked === "true" && hhOpt.text.toLowerCase().includes(h.name.toLowerCase()), JSON.stringify(opt));
     check("Create: \"Just the people I invite\" is enabled", opt.some((o) => /^Just the people I invite/.test(o.text) && !o.disabled), JSON.stringify(opt));
+    const footHh = await createFoot(A);
+    check(`Create, the household option: the button reads "Create event", the line "${h.name} is aboard. Guests join free."`,
+      !!footHh && footHh.button === "Create event" && footHh.line === `${h.name} is aboard. Guests join free.`, JSON.stringify(footHh));
     await clickButton(A, /^Just the people I invite/, '[role="dialog"][aria-label="New event"]');
+    await sleep(100);
+    const footInv = await createFoot(A);
+    check('Create, "Just the people I invite": the button reads "Create and invite", the line "Friends join free." (live on the change)',
+      !!footInv && footInv.button === "Create and invite" && footInv.line === "Friends join free.", JSON.stringify(footInv));
     check("Create: choosing \"Just the people I invite\" checks it", await A.evaluate(() => [...document.querySelectorAll('[role="dialog"][aria-label="New event"] [role="radio"]')].some((b) => /^Just the people I invite/.test(b.innerText.trim()) && b.getAttribute("aria-checked") === "true")));
     const name1 = `${tag} Weekend`, s1 = plus(30);
     let e1 = plus(32);   // Edit event moves it to plus(33)

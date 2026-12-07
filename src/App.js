@@ -6219,6 +6219,7 @@ export function CreateEventSheet({ homes, activeHouseholdId, busy, error, onCanc
   const [hostId, setHostId] = useState(() => defaultHostId(homes, activeHouseholdId));
   const [hosted, setHosted] = useState(() => !!defaultHostId(homes, activeHouseholdId));
   const hostName = (homes.find((h) => h.id === hostId) || {}).name || "";
+  const willHost = hosted && !!hostId;   // what submit sends: a host only when the household option is chosen
   const [name, setName] = useState("");
   const [startsOn, setStartsOn] = useState("");
   const [endsOn, setEndsOn] = useState("");
@@ -6318,8 +6319,10 @@ export function CreateEventSheet({ homes, activeHouseholdId, busy, error, onCanc
             fontFamily: "'Lato', sans-serif", fontWeight: 900, fontSize: ts(16), padding: "15px", minHeight: "52px",
             cursor: busy ? "default" : "pointer",
           }}
-        >{busy ? "Creating…" : "Create and invite"}</button>
-        <span style={{ textAlign: "center", fontFamily: "'Lato', sans-serif", fontSize: ts(13), color: "#6f5a45" }}>Friends join free.</span>
+        >{busy ? "Creating…" : willHost ? "Create event" : "Create and invite"}</button>
+        {/* The button follows "Who's it for?" (Dan 2026-12-07): a household's members are aboard already, so inviting
+            isn't the next step there; "Just the people I invite" goes on to Invite aboard. */}
+        <span className="op-create-foot" style={{ textAlign: "center", fontFamily: "'Lato', sans-serif", fontSize: ts(13), color: "#6f5a45" }}>{willHost ? `${hostName} is aboard. Guests join free.` : "Friends join free."}</span>
       </div>
     </div>
   );
@@ -9525,7 +9528,9 @@ function ProvisionsApp({ scrollRootRef }) {
       await refreshHouseholds();
       switchHousehold(newId);
       setCreateEventOpen(false);
-      setShowHouseholdModal(true);
+      // "Just the people I invite": lands with Places open, Invite aboard ready. A household's event: its members are
+      // already aboard, so it lands in the event (Invite aboard stays in Places as usual; Dan 2026-12-07).
+      if (!hostId) setShowHouseholdModal(true);
     } finally {
       setCreateEventBusy(false);
     }

@@ -5,8 +5,10 @@
 //   A = the worker's pool user (OP_HOUSE / OP_USER) in the harness Chrome; A2 = the pair, in its own harness Chrome
 //   (OP_PAIR_PORT); the guest = a FRESH account made for the run (an isolated context, Clerk dev sign-up, code 424242;
 //   address and password generated, never printed).
-//   Create: A's New event, "<house> household + anyone I invite" (chosen by default, the house picked) → create_event
-//     with p_host_household_id; A2 sees the event in Places with no invite (the app's own households read).
+//   Create: A's New event, "<house> household + anyone I invite" (chosen by default, the house picked); the button reads
+//     "Create event" with "<house> is aboard. Guests join free." ("Create and invite" · "Friends join free." for the
+//     other choice, live) → create_event with p_host_household_id, landing in the event with Places NOT opened; A2 sees
+//     the event in Places with no invite (the app's own households read).
 //   Places: the house marked Hosting while the event is selected; members "From <house> · aboard automatically" (A, A2;
 //     no remove) and "Guests"; Invite aboard reads "Add a guest to <event> only"; the header "at <house>", "2 aboard".
 //   Guest: through the event's invite; sees the event, host members as first name + place only, no host email in the DOM
@@ -55,6 +57,14 @@ const clickButton = (p, re, within = "body") => p.evaluate((src, within) => {
 }, re.source, within);
 const headerLabel = (p) => p.evaluate(() => (document.querySelector('button[aria-label="Manage place"]')?.innerText || "").replace(/\s+/g, " ").trim());
 const headerDates = (p) => p.evaluate(() => (document.querySelector(".op-event-header-dates")?.innerText || "").replace(/\s+/g, " ").trim());
+// Create event's button and the line under it (Dan 2026-12-07: they follow "Who's it for?")
+const createFoot = (p) => p.evaluate(() => {
+  const d = document.querySelector('[role="dialog"][aria-label="New event"]');
+  if (!d) return null;
+  const btn = [...d.querySelectorAll("button")].filter((b) => !b.getAttribute("role") && b.offsetParent).pop();
+  const foot = d.querySelector(".op-create-foot");
+  return { button: btn ? btn.innerText.trim() : "", line: foot ? foot.innerText.trim() : "" };
+});
 const openPlaces = async (p) => {
   await p.waitForSelector('button[aria-label="Manage place"]', { visible: true, timeout: 30000 });
   await p.evaluate(() => document.querySelector('button[aria-label="Manage place"]').click());
@@ -233,7 +243,16 @@ const a2Places = async (p) => {
       set(ins[0], a); set(ins[1], b);
     }, NEW, s1, e1);
     await sleep(200);
-    await clickButton(A, /^Create and invite$/, NEW);
+    // the button and its line follow the choice, live: household → "Create event"; invite-only → "Create and invite"; back
+    const fHh = await createFoot(A);
+    await clickButton(A, /^Just the people I invite/, NEW); await sleep(100);
+    const fInv = await createFoot(A);
+    await A.evaluate((NEW) => document.querySelector(`${NEW} .op-who-hosted`)?.click(), NEW); await sleep(100);
+    const fBack = await createFoot(A);
+    check(`Create: the household option reads "Create event" · "${h.name} is aboard. Guests join free."; "Just the people I invite" reads "Create and invite" · "Friends join free."; back again, live`,
+      !!fHh && fHh.button === "Create event" && fHh.line === `${h.name} is aboard. Guests join free.` && !!fInv && fInv.button === "Create and invite" && fInv.line === "Friends join free."
+      && !!fBack && fBack.button === "Create event" && fBack.line === fHh.line, JSON.stringify({ fHh, fInv, fBack }));
+    await clickButton(A, /^Create event$/, NEW);
     const cr = await waitFor(async () => answers.create_event, 15000);
     const id1 = cr && cr.ok ? JSON.parse(cr.body) : null;
     if (id1) events.push(id1);
@@ -242,6 +261,9 @@ const a2Places = async (p) => {
     const evMembers = id1 ? await rest("GET", `household_members?select=user_id&household_id=eq.${id1}&deleted_at=is.null`) : [];
     check("Create: the event is hosted by the house, with no member rows of its own (aboard through the host)", !!evRow && evRow.kind === "event" && evRow.host_household_id === h.id && evMembers.length === 0, JSON.stringify({ evRow, evMembers: evMembers.length }));
     await waitFor(async () => has(await headerLabel(A), name1) || null, 15000);
+    await sleep(1200);
+    const landHh = await A.evaluate(() => ({ places: /YOUR PLACES/i.test(document.body.innerText), dialogs: [...document.querySelectorAll('[role="dialog"]')].filter((d) => d.getClientRects().length).map((d) => d.getAttribute("aria-label") || "?") }));
+    check("Create event (household): lands in the event, Places not opened (the house is aboard already)", has(await headerLabel(A), name1) && !landHh.places && !landHh.dialogs.length, JSON.stringify(landHh));
 
     // ── A2 sees it with no invite ──
     const a2gh = await A2.rpc("get_my_households", {});
@@ -252,6 +274,7 @@ const a2Places = async (p) => {
     check("A2: the event shows in Places (Your events) with no invite", has(a2t, name1), a2t.slice(0, 200));
 
     // ── Places on A: Hosting, members grouped, the invite's words; the header ──
+    check("Places opens on the event (Invite aboard stays there as usual)", await openPlaces(A));
     const ps = await waitFor(async () => { const s = await placesState(A); return s.from ? s : null; }, 10000);
     check(`Places (E14): ${h.name} marked Hosting (gold outline) while the event is selected`, !!ps && has(ps.hosting || "", h.name) && /hosting/i.test(ps.hosting || "") && /200, 151, 58|c8973a/i.test(ps.hostingStyle?.border || ""), JSON.stringify(ps && { hosting: ps.hosting, style: ps.hostingStyle }));
     check(`Places: "From ${h.name} · aboard automatically" lists A and A2 with no remove; "Guests" none yet`,
