@@ -13111,11 +13111,13 @@ function ProvisionsApp({ scrollRootRef }) {
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
+              position: "relative",
               background: "#FAF4EC", borderRadius: "16px", padding: "32px 28px 28px",
               width: "min(340px, 90vw)", boxShadow: "0 8px 40px rgba(0,0,0,0.3)",
               display: "flex", flexDirection: "column", alignItems: "center", gap: "24px",
             }}
           >
+            <SheetClose onClose={() => setShowVelayoMenu(false)} />
             {/* C9 / C10: off grid, the menu opens with the off-grid lines at its top (worded by member count). */}
             {offline && (
               <OfflineLines
@@ -13180,13 +13182,17 @@ function ProvisionsApp({ scrollRootRef }) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
+            className="op-places-sheet"
             style={{
+              position: "relative",
               background: "#FAF4EC", borderRadius: "16px", padding: "28px 24px 24px",
               width: "min(360px, 92vw)", maxHeight: "calc(var(--op-frame-h, 100vh) * 0.85)", overflowY: "auto",
               boxShadow: "0 8px 40px rgba(0,0,0,0.3)",
               display: "flex", flexDirection: "column", gap: "22px",
             }}
           >
+            {/* The close-✕ standard (Dan 2026-12-07): every sheet, card and modal has SheetClose top-right */}
+            <SheetClose onClose={() => { setShowHouseholdModal(false); setCreating(false); setNewHouseholdName(""); }} />
 
             {/* ── Zone 1: Your Households (name-only rows; bare pencil on the active row) ── */}
             <div>
@@ -15565,6 +15571,7 @@ function ProvisionsApp({ scrollRootRef }) {
         <div className="modal-overlay" style={{ zIndex: 1010 }} onClick={() => { if (!deleteAskBusy) setDeleteAskId(null); }}>
           <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-ask-title" onClick={(e) => e.stopPropagation()}
             style={{ maxWidth: "360px", margin: "auto" }}>
+            <SheetClose onClose={() => { if (!deleteAskBusy) setDeleteAskId(null); }} disabled={deleteAskBusy} />
             <h2 id="delete-ask-title">Delete Ask <span className="op-name">{a.label}</span>?</h2>
             <p className="modal-subtitle">Anything <span className="op-name">{a.label}</span> already picked stays on the list.</p>
             {deleteAskFailed && (
@@ -15585,6 +15592,7 @@ function ProvisionsApp({ scrollRootRef }) {
         <div className="modal-overlay" style={{ zIndex: 1010 }} onClick={() => setDeletingCategory(null)}>
           <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-category-title" onClick={(e) => e.stopPropagation()}
             style={{ maxWidth: "360px", margin: "auto" }}>
+            <SheetClose onClose={() => setDeletingCategory(null)} />
             <h2 id="delete-category-title">Delete {deletingCategory.name}?</h2>
             {deletingCategory.itemCount > 0 ? (
               <>
