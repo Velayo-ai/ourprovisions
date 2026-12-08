@@ -503,14 +503,15 @@ const a2Places = async (p) => {
     await sleep(4500);   // the hold, then In cart
     const wb = await A.evaluate(() => { const b = document.querySelector("button.wrapbar"); if (b) b.click(); return !!b; });
     await sleep(1200);
-    await clickButton(A, /^Wrap up/, '[role="dialog"][aria-label="Wrap up this trip"]');   // only if the sheet asks
+    // the sheet asks here (the event's item is pending on the screen): its confirm reads "Close & clear" / "Roll N forward"
+    const sheetAsked = await A.evaluate(() => { const b = document.querySelector('[role="dialog"][aria-label="Wrap up this trip"] .modal-confirm'); if (b) b.click(); return !!b; });
     await sleep(5000);
     const evCycAfter2 = evCycBefore2.length ? await rest("GET", `provision_cycles?select=id,closed_at&id=in.(${evCycBefore2.join(",")})`) : [];
     const evItemW = (await rest("GET", `list_items?select=status,quantity,deleted_at&household_id=eq.${id1}&catalog_item_id=eq.${eItem1.id}&deleted_at=is.null`))[0];
     const hClosed2 = await closedQ(hCycBefore2);
     check("Wrap up from All with only the house's item checked: the house's trip closes; the event's list is left exactly as it was (its cycle open, its item unchecked and in place)",
       !!lw && homeTapped && wb && hClosed2 === true && evCycAfter2.every((x) => !x.closed_at) && !!evItemW && evItemW.status === "pending" && evItemW.quantity > 0,
-      JSON.stringify({ rows: lw && lw.rows.length, homeTapped, wrapbar: wb, hClosed2, evCycles: evCycAfter2.map((x) => !!x.closed_at), evItemW }));
+      JSON.stringify({ rows: lw && lw.rows.length, homeTapped, wrapbar: wb, sheetAsked, hClosed2, evCycles: evCycAfter2.map((x) => !!x.closed_at), evItemW }));
     if (evItemW) await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: eItem1.id, p_delta: -evItemW.quantity }).catch(() => {});
 
     // ── E22 (096): "Show on <host>'s list" — the combined view follows the event's own setting ──
