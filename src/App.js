@@ -9755,9 +9755,14 @@ function ProvisionsApp({ scrollRootRef }) {
   const runWrapUp = async (rollNames, snapshot) => {
     setWrappingUp(true);
     const closed = await wrapUpTrip(rollNames);
-    // E5: from All (or an event's pill), Wrap up closes each shown event's own cycle too.
+    // E5: from All (or an event's pill), Wrap up closes each shown event's own cycle too. From All, only the events
+    // shopped on this trip (Dan 2026-12-07): a list with no check-off on it is left exactly as it was — a weekly shop
+    // on All never closes Christmas Eve's list. An event's pill is unchanged (it closes that event). Offline follows:
+    // the queued Wrap up carries only these ids (a check made offline is already "bought" on the phone).
     if (closed && listFilter !== "home") {
-      await wrapUpEvents(listFilter === "all" ? hostedEvents.map((e) => e.id) : [listFilter]);
+      const shopped = (id) => (eventRows || []).some((r) => r.householdId === id && r.status === "bought");
+      const ids = listFilter === "all" ? hostedEvents.map((e) => e.id).filter(shopped) : [listFilter];
+      if (ids.length) await wrapUpEvents(ids);
     }
     setWrappingUp(false);
     closeWrapUp();

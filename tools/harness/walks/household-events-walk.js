@@ -16,7 +16,8 @@
 //   Combined view (A's list at the house): All · Home · <event>, All by default (E24, 2026-12-07); Home = the house's
 //     rows, All = both (event rows tagged), <event> = the event's; a tapped pill holds across a Plan ↔ List tab switch,
 //     and a place switch away and back starts on All again; a check-off in All lands on the row's own household_id; the trip is one
-//     session (the house's) on both rows' events; Wrap up from All closes the house's cycle and the event's (its bought
+//     session (the house's) on both rows' events; Wrap up from All closes the house's cycle and the event's when both
+//     were checked (an All trip checking only the house's item leaves the event's list as it was); (its bought
 //     rows archived).
 //   Staples: the landscape Staples follow the Places selection (the house's at the house in All, the event's in the event).
 //   E19: a standalone event; Hosted by → the house (the confirmation's words; A2 aboard via the host), → No one (the
@@ -489,6 +490,28 @@ const a2Places = async (p) => {
       JSON.stringify({ cycBefore: { house: cycBefore.house.length, event: cycBefore.event.length }, hClosed, eClosed, evBoughtLeft: evBought.length }));
     log(`NOTE  the event's open cycle before Wrap up: ${cycBefore.event.length ? "one (closed by Wrap up: " + eClosed + ")" : "none (archive only)"}`);
     await shot(A, "hev-wrapped");
+
+    // ── Wrap up closes only the lists shopped on this trip (Dan 2026-12-07): an All trip that checks only the house's
+    // item leaves the event's list exactly as it was — its cycle open, its item unchecked and in place ──
+    await rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: hItem.id, p_delta: 1 });
+    await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: eItem1.id, p_delta: 1 });
+    const evCycBefore2 = (await rest("GET", `provision_cycles?select=id&household_id=eq.${id1}&closed_at=is.null`)).map((x) => x.id);
+    const hCycBefore2 = (await rest("GET", `provision_cycles?select=id&household_id=eq.${h.id}&closed_at=is.null`)).map((x) => x.id);
+    await go(A, "#/shop");
+    const lw = await waitFor(async () => { const x = await listState(A); return x.rows.length >= 2 ? x : null; }, 15000, 400);
+    const homeTapped = await tapRow(A, hItem.name, null);
+    await sleep(4500);   // the hold, then In cart
+    const wb = await A.evaluate(() => { const b = document.querySelector("button.wrapbar"); if (b) b.click(); return !!b; });
+    await sleep(1200);
+    await clickButton(A, /^Wrap up/, '[role="dialog"][aria-label="Wrap up this trip"]');   // only if the sheet asks
+    await sleep(5000);
+    const evCycAfter2 = evCycBefore2.length ? await rest("GET", `provision_cycles?select=id,closed_at&id=in.(${evCycBefore2.join(",")})`) : [];
+    const evItemW = (await rest("GET", `list_items?select=status,quantity,deleted_at&household_id=eq.${id1}&catalog_item_id=eq.${eItem1.id}&deleted_at=is.null`))[0];
+    const hClosed2 = await closedQ(hCycBefore2);
+    check("Wrap up from All with only the house's item checked: the house's trip closes; the event's list is left exactly as it was (its cycle open, its item unchecked and in place)",
+      !!lw && homeTapped && wb && hClosed2 === true && evCycAfter2.every((x) => !x.closed_at) && !!evItemW && evItemW.status === "pending" && evItemW.quantity > 0,
+      JSON.stringify({ rows: lw && lw.rows.length, homeTapped, wrapbar: wb, hClosed2, evCycles: evCycAfter2.map((x) => !!x.closed_at), evItemW }));
+    if (evItemW) await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: eItem1.id, p_delta: -evItemW.quantity }).catch(() => {});
 
     // ── E22 (096): "Show on <host>'s list" — the combined view follows the event's own setting ──
     const pillsShown = async () => {
