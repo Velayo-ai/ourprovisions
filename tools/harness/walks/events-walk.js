@@ -690,6 +690,21 @@ async function existingUser(browser, h) {
     await sleep(9000);   // one RUM export interval at home
     const sHome = spans.filter((x) => x.attrs["household.kind"] === "home" && x.at > 0).length;
     check("spans: household.kind = event inside the event, home at home", sEvent > 0 && sHome > 0, JSON.stringify({ event: sEvent, home: sHome, spans: spans.length }));
+
+    // ── Delete event through the sheet: the toast says "Event deleted", never "Place deleted" (prompt 6c07180; Dan's
+    //    iPhone: deleting the event Test2 said "Place deleted") ──
+    const rx2 = new RegExp(`^${name2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+    await openPlaces(A);
+    await clickButton(A, rx2, ".op-events-places");   // switch to it
+    await home(A);
+    await waitFor(async () => has(await headerLabel(A), name2) || null, 10000);
+    await openPlaces(A);
+    await clickButton(A, rx2, ".op-events-places");   // the active row: Edit
+    await waitFor(async () => (await editSheet(A)).editEvent || null, 8000);
+    const asked = (await clickButton(A, /^Delete event$/)) && (await sleep(400), await clickButton(A, /^Yes, delete event$/));
+    const said = await waitFor(() => A.evaluate(() => { const d = document.querySelector(".op-toast"); const t = d ? d.textContent.replace(/\s+/g, " ").trim() : ""; return /deleted/i.test(t) ? t : null; }), 8000);
+    const goneRow = (await rest("GET", `households?select=id&id=eq.${id2}`)).length;
+    check(`Delete event: the toast says "Event deleted" (not "Place deleted"), the event is gone`, asked && !!said && /Event deleted/.test(said) && !/Place deleted/.test(said) && goneRow === 0, JSON.stringify({ asked, toast: said, rows: goneRow }));
   } catch (e) {
     check(`the walk ran to its end`, false, e.message.split("\n")[0]);
   } finally {
