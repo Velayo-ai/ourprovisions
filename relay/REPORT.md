@@ -1,95 +1,106 @@
-Reported: 2026-12-09 13:29 ET · dev 8775335 · main 79a8701 · re: prod set · prompt 712506b, part 1
+Reported: 2026-12-09 18:15 ET · dev 37b2f55 · main 79a8701 · re: E23 + E25 · prompt 712506b, part 2
 
-# Prod set LIVE ON PROD: main 79a8701 (check-off still, land at the top, the "where am I" bar ON)
+# E23 merged rows + E25 who added it: on dev (37b2f55), Events flag only
 
-## What shipped (main da5c329 → 79a8701, fast-forward, cherry-picks with -x; dev never merged; no migration)
+## Commits (dev 8775335 → 37b2f55, pushed on Dan's yes; main and prod untouched)
 
-| main | from dev | what |
-|---|---|---|
-| dd2b0fa | cc78f57 | Land at the top (all users) |
-| b2c5692 | 42ac4bb | The "where am I" bar (behind REACT_APP_FEATURE_WHERE_BAR), **adapted: no Events code** (below) |
-| 719dc74 | 3bbb712 | A check-off keeps the List still (all users) |
-| 1093973 | c18d683 | Harness: header-top walk (events-walk.js not brought; walkmap entries brought with the walk) |
-| 8b74402 | 1fca329 | Harness: checkoff-jump walk (Playwright; README: the WebKit install note only) |
-| 0e759ad | 8775335 | Harness: others pins the pair's active place |
-| 79a8701 | 692647f | Harness: two walks see the bar (new, see Close mode; on dev locally, rides the next dev push) |
-
-- **Left out: b5f289e.** It conflicts on openEvent / the event dates, which is Events code. That matches the prompt's "only if it applies with no Events code".
-- **Same as dev:** cc78f57, 3bbb712 and 8775335 have the same patch-id as on dev.
-- **The where-bar adaptation:** 42ac4bb differs from dev only in its Events parts:
-  - **Dropped:** the `headerHostName` span, the `.op-where-host` CSS, and the host part of the aria-label. Prod has no events, so the bar never says "at <host>".
-  - **Kept:** featureFlags gets the WHERE_BAR block only, and the app root gets `data-op-where-bar` only.
-  - The commit message records this.
-- **Additions:** the set adds 0 `.rpc(` / `.from(` calls and no migration.
-
-## The 092 correction
-- The c18d683 report said "prod is at 091". **That was wrong.** Prod has been at 092 since 2026-12-06 (the security fix).
-- Prod has none of 093–097, and nothing in this set needs them.
-- The read-only MCP's `list_migrations` comes back empty for prod, because prod's migrations were applied in the SQL editor. The 092 fact therefore rests on the 12-06 record.
-
-## Vercel (on Dan's yes)
-- **New Production entry** `REACT_APP_FEATURE_WHERE_BAR` = on, id **SVg93O8q2YUOG2pV**, target production only. It was created before the push.
-- **Read-back** (names, targets and comments only, never decrypted):
-  - WHERE_BAR: SVg93O8q… (production) and lqGfxm8C… (preview + development). lqGfxm8C… was not edited.
-  - ONE_ADD production SU0wdhYn… and ASK production DUS4ySH8…: unchanged.
-  - EVENTS: preview + development only (q0kr8r2c…). No Production entry.
-
-## Deployed build
-- **Deployment:** dpl_49ZYMyR848sia8xAPZx4oDNwj9Wz, READY, target production. Aliased to ourprovisions.velayo.ai, ourprovisions.vercel.app and the git-main alias.
-- **Served bundle** `main.bc1548b8.js`, marker counts:
-
-| marker | count |
+| sha | what |
 |---|---|
-| `79a8701` | 1 |
-| `op-where-bar:on` | 1 |
-| `op-where-bar:off` | 0 |
-| `op-one-add:on` | 1 |
-| `op-ask:on` | 1 |
-| the check-off guard (minified `n.top>=r.bottom`) | 1 |
-| `op-where-host` | 0 |
-| **`op-events`** | **0** |
+| 692647f | Harness: two walks see the bar (from Part 1; already on main as 79a8701) |
+| a0c8b45 | The app: E23 + E25 (`lib/mergedRows` + Jest, App.js, `adjustEventQty` in useProvisions). No migration |
+| 37b2f55 | Harness: household-events-walk proves E23 + E25 with three sessions; walkmap |
 
-- **Why `op-events` is 0, not `op-events:off`:** main has no Events code at all, so the `data-op-events` attribute doesn't exist on prod. The marker the prompt asked for can't appear. Its absence is the stronger proof: there is no Events code to switch on.
-- **Signed-out smoke:** a fresh headless profile that never signed in, one page load. No prod credentials and no harness account.
-  - 200; the bundle main.bc1548b8.js; the sign-in screen.
-  - 0 console, page or request errors.
-  - 21 RUM spans, environment `production`, version `79a8701`.
-  - The profile was deleted afterwards.
+- **Preview:** dpl_DAvgMzHSRD5kbzVrCnnpbmfZBtY4, READY. dev.ourprovisions.velayo.ai serves `main.4d6a8125.js`.
+- **Markers:** `37b2f55`, `op-events:on`, `op-one-add:on`, `op-ask:on`, `op-where-bar:on`, and the new code (`op-split-plus`, `data-row-details`, `get_contributor_names`).
+- **Flag off is today's app.** The merging, the details sheet, the names read and the first-name rule all sit behind EVENTS_ENABLED.
+  - The merged groups exist only when there are event rows in All.
+  - `openEvent` is null with the flag off.
+  - Proved by the flag-off and one-add full sets (below).
 
-## Close mode (before the push)
-- **What ran:**
-  - local builds of 0e759ad with prod's flags and the bar ON: one add on (main.c5552f34.js) and flag off (main.85289f0e.js);
-  - both views, the set's own harness;
-  - Jest 1522/1522 for both flags (and 1522/1522 on 79a8701).
+## What it does
+- **Matching (E23), exact only.** Two rows merge on the same `catalog_item_id`, or on names equal after lower-casing and trimming/collapsing spaces. Apple ≠ Apples.
+  - The rule is a pure function, `lib/mergedRows.mergeGroups`, with 13 Jest tests: same id; an event's copy of a custom item; case and spaces; Apple/Apples; three lists; two events with no home row; a duplicate on one list; a chain; a stable id; the lists line; checked only when every part is.
+- **The merged row** shows the name, ×total, the teal event flag(s), and the second line "Madbury + Christmas Eve".
+  - Its id is synthetic (`m:<part ids>`), used only by the hold, the Undo and `checked`.
+  - It never reaches the server: each part stays its own row on its own household_id.
+- **Check / uncheck.** One tap writes each part on its own path: the home part through the home check, an event part through the event check. Uncheck (from In cart) unchecks both. The row shows checked only when every part is, so it's never half-checked.
+- **Details.** A tap (or Enter) on a merged row opens "Item details":
+  - one line per list ("Madbury ×1", "Christmas Eve ×2"), each with its own −/+;
+  - each stepper changes only its own row. Home goes through `adjustQty`; an event part goes through the new `adjustEventQty` → `adjust_list_item_quantity` on the event's household_id (optimistic, reverted on error);
+  - the merged row shows the new total at once.
+  - **No quick +/− on the row itself.** A swipe on a merged row opens its details instead of removing.
+- **E25, who added it:**
+  - On the host's list, an event row's second line names the event instead of "Added by".
+  - The details say "Added by <first name> · <event>" ("you" for your own). A merged row shows each list's adder: the home part keeps its "Added by …" line.
+  - First names come from `get_contributor_names` (097), read once per event per set of adders.
+  - **On the event's own list, every adder is a first name**, for host members and guests alike. Before this, a host member saw full names there ("Harness A2").
+  - **The event pill's teal tag is gone.** On the pill every row is the event's.
+- **Unchanged:** Home, the event pill's rows (other than the tag), and wrap up from All (it rolls forward by name, as today).
 
-| build | first run | after labelled reruns / the 692647f fix |
-|---|---|---|
-| one add on | 39/42 | 42/42 |
-| flag off | 28/30 | 30/30 |
+## Offline: the proposed shape, proved
+- **A merged check is two queue entries:**
+  - one in the home check queue (`op_check_queue:<house>`), keyed by the home row's id;
+  - one in the event queue (`op_event_checks:<event>`), keyed by the event row's id.
+- Each replays on its own, with the same idempotent paths as a single row's check. The synthetic id is never queued.
+- **The walk, offline:** one tap on the merged row puts exactly one entry in each queue, and neither row is on the server.
+- **Back online:** both rows land bought, each on its own household_id, with exactly one `checked` event per row in `list_item_events` (no double replay).
 
-- **checkoff-jump:** 15/15 in both views, on both builds.
-- **header-top phone:** 13/13 (one add) and 15/15 (flag off).
+## Proved
+- **Jest:** 1583/1583, events off and on.
+- **Close mode** (local builds of 37b2f55, the bar on as on dev Preview, both views, 4 workers): **events 9/9** walks, **one add 42/42**, **flag off 30/30**. No reruns.
 
-**The five failures, labelled reruns, and their causes:**
+| events build walk | result |
+|---|---|
+| household-events-walk (both views) | 84/84 |
+| events-walk (both views) | 52/52 |
+| header-top | 23/23 phone, 24/24 desktop |
+| checkoff-jump (both views) | 15/15 |
+| list-scroll | 18/18 |
 
-1. **meal-auto-add 28/31 and others 1/2.** These were worktree faults, not app faults. The worktree's fresh pair profile failed sign-in (null `Clerk.user.id`). **Rerun** from the dev clone's harness (the walk files are identical): meal-auto-add 31/31, others 20/20.
-2. **header-top desktop 13/14 and 15/16. A walk bug.**
-   - Its media check ran on a blank tab. The desktop Chrome applies pointer and hover only after a navigation.
-   - It failed the same way on a no-bar build.
-   - **Fixed in 692647f** (navigate first, as `lib.applyView` does). Now 14/14 (one add) and 16/16 (flag off).
-3. **offline-walk 58/60, then 57/60 on the rerun. The bar covered the tap.**
-   - It failed only with the bar on: 60/60 on a no-bar build.
-   - A click scrolled to the header's light landed on the bar, fixed over the top 32 px, before its observer hid the bar.
-   - A person taps what they see, so this is a harness reach-through, not an app fault.
-   - **Fixed in 692647f** (scroll to the top, wait for the bar to go, then tap). Now 60/60 twice.
+- **On the preview (37b2f55):** household-events-walk 84/84 and events-walk 52/52, both views.
+- **household-events-walk's new E23 + E25 section** (three sessions: A at the house, A2 a host member, Gwen a fresh guest):
+  - one merged Apples ×3 across another catalog row in another case;
+  - Apple kept apart, and the same catalog item merged;
+  - Home and the pill unchanged, the pill with no tag;
+  - the check and uncheck on both household_ids;
+  - the split steppers;
+  - "Added by Gwen · <event>";
+  - the event's own list read by A and by the guest ("Added by Gwen", "Added by Harness", never "Harness A2", "you" for your own);
+  - the offline pair.
 
-## Rollback
-- **Everything:** Vercel Instant Rollback to **dpl_AnFSRk7TWV9axgSefBFaU8tRbDHW** (main da5c329, `main.807b7e53.js`). Never a redeploy of an old commit.
-- **Only the bar:** set Production entry SVg93O8q… to off (or delete it), then redeploy current main. The check-off fix and land-at-top stay.
+**Labelled reruns while building, before the commits (household-events-walk on the events build):**
+1. **79/84.** Three causes:
+   - **App: the steppers.** After a + on a merged row's house part, the − stayed disabled until the next poll, because the part read the server number. It now reads the live number, as Browse's steppers do (`qtyFor`).
+   - **App: full names.** The event's own list showed full names to host members. It now shows first names.
+   - **Walk: the guest had no name.** The fresh guest had no name at all (dev Clerk doesn't require one), so "Added by someone". The walk now names it "Gwen Guest" at sign-up, as a person signs up with a name. The app's own Clerk name sync wrote it to `users.full_name`.
+2. **83/84, twice. Walk.** A row's text runs into its "NEW" badge ("Added by GwenNEW"), so the walk's word-boundary match failed. It now matches a name up to a non-lowercase letter, and also proves the full name never shows.
+3. **84/84** in both views. The same result in close mode and on the preview.
 
-## Dan's prod phone check (ourprovisions.velayo.ai, hard refresh first)
-1. With things already in the cart, check items off mid-List. The List holds still: the row stays put through its hold and nothing slides down to the tray.
-2. Switch tabs (Home / Plan / List) and switch place. Each lands with the header in view. A quick glance away keeps your place.
-3. Scroll the List until the header is gone. The slim bar appears with the place's name. A tap on it brings the header back.
+## Decisions I made (say if any should change)
+1. **The steppers never go below 1.** Taking an item off one list is that list's own remove, from its own pill. That way a stray tap in the details can't drop a list's row.
+2. **On the event's own list, your own rows say "Added by you"**, as the home list does today.
+3. **A two-adder row on the event's list reads "Added by Gwen & you"** (the existing joiner).
+4. **A nameless adder reads "Added by someone".** Real accounts have a name. The walk's guest had none until the walk gave it one.
+5. **No migration.** Everything rides on 097 (`get_contributor_names`) and the existing `adjust_list_item_quantity`, whose membership guard already lets a host member write the event's rows.
 
-Part 2 (E23 + E25 on dev) is under way; its report follows separately.
+## Dan's phone walk (dev.ourprovisions.velayo.ai, hard refresh first; Madbury_Dev + Christmas Eve, a second phone as the guest)
+1. **Set-up.** Madbury_Dev puts Apples ×1 on its own list. The guest phone, on Christmas Eve, adds "apples" ×2 (any case) and "Apple" ×1.
+2. **Madbury_Dev, List → All:**
+   - one row "Apples ×3", teal "Christmas Eve" flag, "Madbury_Dev + Christmas Eve" under it;
+   - "Apple" is its own row, with "Christmas Eve" as its second line (no "Added by").
+3. **Tap the Apples check once.** It holds, then goes to In cart.
+   - The guest phone's Christmas Eve list shows apples checked too.
+   - Uncheck it in In cart: it comes back as the one row ×3 on both phones.
+4. **Tap the Apples row (not the check). The details:**
+   - "Madbury_Dev ×1" with "Added by you", and "Christmas Eve ×2" with "Added by <guest's first name> · Christmas Eve", each with −/+;
+   - + on Christmas Eve: the merged row reads ×4, and the guest sees ×3;
+   - + then − on Madbury_Dev: back to 1, with the guest's list untouched.
+5. **Tap "Apple".** "Added by <guest> · Christmas Eve", with no steppers.
+6. **Home pill:** only Madbury_Dev's rows, no flags. **Christmas Eve pill:** its own rows, with no teal tag on any.
+7. **Open Christmas Eve itself** (Places). Every row reads "Added by <first name>":
+   - the guest's rows by their first name;
+   - yours as "you", or "<guest> & you" where both added.
+   - **On the guest phone:** Madbury_Dev members by first name only, and its own rows "Added by you".
+8. **Optional, offline.** Airplane mode on Madbury_Dev, check the merged Apples, airplane mode off. Both lists land checked once.
+
+Report and stop. No SESSION END.
