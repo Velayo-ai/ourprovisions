@@ -64,6 +64,7 @@ import { shelfCatalog } from './lib/askCreate';
 import { MoreAsksSheet } from './components/MoreAsksSheet';
 import ShopCheckbox from './components/ShopCheckbox';
 import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD, motionTap } from './lib/shopCheck';
+import { mergeGroups, mergedChecked, listsLine } from './lib/mergedRows';
 import { useCheckUndos } from './hooks/useCheckUndos';
 import { listDiff, sinceRead, sinceWrite, slimRows, firstName, othersRemovals, removedLine, ghostRemover, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
@@ -1716,7 +1717,7 @@ export function InCartTray({ items, count, motionClass = () => "", open, onToggl
             return (
               <div key={item.rowKey || item.name} className={`list-item shop-row-in${motionClass(item.listItemId)}`}>
                 <ShopCheckbox checked filled unsynced={isUnsynced(item.listItemId)} name={item.name} onToggle={() => onUncheck(item)} />
-                <div className="li-name">{item.name}{item.eventTag && <EventTag name={item.eventTag} />}</div>
+                <div className="li-name">{item.name}<EventTags item={item} /></div>
                 {item.qty > 1 && <span className="li-qty">×{item.qty}</span>}
                 {nameFor ? (nameFor(item.listItemId) && <span className="tray-by op-name">✓ {nameFor(item.listItemId)}</span>)
                   : initial && <span className="tray-initial" title="Checked by another member">{initial}</span>}
@@ -6146,6 +6147,16 @@ export function EventTag({ name }) {
     }}>{name}</span>
   );
 }
+// E23: a merged row carries one flag per event it is on (eventTags); a lone event row its one (eventTag).
+export function EventTags({ item }) {
+  const names = item.eventTags || (item.eventTag ? [item.eventTag] : []);
+  return names.map((n) => <EventTag key={n} name={n} />);
+}
+// E25 (Dan 2026-12-09): on the host's list an event row's second line names the list it is on ("Christmas Eve"), a
+// merged row its lists ("Madbury + Christmas Eve"), instead of "Added by"; the adder is one tap away (the details).
+export function ListLine({ text }) {
+  return <div className="op-list-line op-name" style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), letterSpacing: "0.3px", marginTop: "3px", color: "#0A776D" }}>{text}</div>;
+}
 export function ListFilterPills({ events, value, onChange }) {
   const pill = (on, ev) => ({
     border: "none", borderRadius: "999px", padding: "8px 14px", minHeight: "36px", cursor: "pointer", whiteSpace: "nowrap",
@@ -6522,7 +6533,7 @@ function ProvisionsApp({ scrollRootRef }) {
     refreshSessions,
     setSessionStore,
     recordListEvent,
-    eventRows, toggleEventChecked, wrapUpEvents,
+    eventRows, toggleEventChecked, wrapUpEvents, adjustEventQty,
     wrapUpTrip,
     fetchTripReality, answerTripReality,
     createHousehold,
@@ -6584,9 +6595,56 @@ function ProvisionsApp({ scrollRootRef }) {
       .filter((r) => names[r.householdId] && (listFilter === "all" || r.householdId === listFilter))
       .map((r) => ({ ...r, eventName: names[r.householdId] }));
   }, [listFilter, eventRows, hostedEvents]);
-  const checked = useMemo(() => (shownEventRows.length
-    ? { ...checkedHome, ...Object.fromEntries(shownEventRows.map((r) => [r.id, r.status === "bought"])) }
-    : checkedHome), [checkedHome, shownEventRows]);
+  // E23 (SPEC_events rev 10, Dan 2026-12-09): in All, the same item on the home list and a live event's list is ONE
+  // row (lib/mergedRows: the same catalog item, or the same name ignoring case and spaces; "Apple" ≠ "Apples"). A
+  // view, never a merge: each part stays its own row on its own household_id. Home and the event pill: unchanged.
+  const mergedGroups = useMemo(() => {
+    if (listFilter !== "all" || !shownEventRows.length) return [];
+    const home = (listRows || []).filter((r) => (r.quantity || 0) > 0)
+      .map((r) => ({ list: "home", id: r.id, catalogItemId: r.catalogItemId, name: r.name, row: r }));
+    const evs = shownEventRows.map((r) => ({ list: r.householdId, id: r.id, catalogItemId: r.catalogItemId, name: r.name, row: r }));
+    return mergeGroups([...home, ...evs]);
+  }, [listFilter, listRows, shownEventRows]);
+  const checked = useMemo(() => {
+    if (!shownEventRows.length) return checkedHome;
+    const c = { ...checkedHome, ...Object.fromEntries(shownEventRows.map((r) => [r.id, r.status === "bought"])) };
+    // A merged row is checked only when every part is (never half-checked).
+    for (const g of mergedGroups) c[g.id] = mergedChecked(g.parts, (id) => c[id]);
+    return c;
+  }, [checkedHome, shownEventRows, mergedGroups]);
+  // E25: who added each event row on the host's list, by first name (get_contributor_names, 097: per event, first name
+  // only), read once per event per set of adders. Shown in the row's details, never on the host's everyday row.
+  const [eventAdderNames, setEventAdderNames] = useState({});   // event id → { user id → first name }
+  const adderReadRef = useRef(new Map());                        // event id → the adder ids last read for
+  const eventAdderKey = useMemo(() => shownEventRows.map((r) => `${r.householdId}:${r.addedBy || ""}`).sort().join(","), [shownEventRows]);
+  useEffect(() => {
+    if (!EVENTS_ENABLED || !supabase) return;
+    const byEvent = new Map();
+    for (const r of shownEventRows) {
+      if (!r.addedBy) continue;
+      if (!byEvent.has(r.householdId)) byEvent.set(r.householdId, new Set());
+      byEvent.get(r.householdId).add(r.addedBy);
+    }
+    byEvent.forEach((ids, evId) => {
+      const key = [...ids].sort().join(",");
+      if (adderReadRef.current.get(evId) === key) return;
+      adderReadRef.current.set(evId, key);
+      supabase.rpc("get_contributor_names", { p_household_id: evId }).then(({ data, error: namesErr }) => {
+        if (namesErr) { adderReadRef.current.delete(evId); return; }
+        setEventAdderNames((prev) => ({ ...prev, [evId]: Object.fromEntries((data || []).map((d) => [d.user_id, d.first_name])) }));
+      });
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventAdderKey, supabase]);
+  // E23 / E25: the row's details — a tap on an event row or a merged row in the host's list. The listItemId of the
+  // row open (a merged row's "m:…"); the sheet reads the row live, so a poll or a stepper shows at once.
+  const [rowDetails, setRowDetails] = useState(null);
+
+  const rowDetailsProps = (item) => (item.merged || item.eventHouseholdId ? {
+    "data-row-details": item.merged ? "merged" : "event", role: "button", tabIndex: 0,
+    onClick: () => setRowDetails(item.listItemId),
+    onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setRowDetails(item.listItemId); } },
+  } : {});
   // E14: the Places sheet's split (places, events, ended) — null with the flag off, so the sheet is today's.
   const placesSplit = EVENTS_ENABLED ? splitPlaces(myHouseholds) : null;
   // The Create event sheet.
@@ -7081,7 +7139,8 @@ function ProvisionsApp({ scrollRootRef }) {
   // Shared item (anyone else contributed) → confirm first. A row picked through
   // an Ask always confirms (R3, 2026-11-03) — the rule lives in lib/askPicks.
   const handleSwipeRemove = (item) => {
-    if (item.eventHouseholdId) { showToast(`Remove it from ${item.eventTag || "the event"}'s list`); return; }   // E5: a view, never a merge
+    if (item.eventHouseholdId) { showToast(`Remove it from ${item.eventName || "the event"}'s list`); return; }   // E5: a view, never a merge
+    if (item.merged) { setRowDetails(item.listItemId); return; }   // E23: each list's own stepper, in the row's details
     const confirm = swipeRemoveConfirm(item, user?.id);
     if (confirm) {
       setRemoveConfirmItem({
@@ -8290,8 +8349,9 @@ function ProvisionsApp({ scrollRootRef }) {
     // Facet 1 — who put it on the list directly: the members who added it, and anyone who picked
     // it through an Ask, on ONE line — "Added by you · Picked by Easton" (SPEC_ask_slice2 C4; the
     // 11-04 ruling puts "Picked by" on the "Added by" line). The whole line wears .op-name below.
+    // E25 (SPEC_events rev 10): on an event's own list every adder is a first name (095), for host members and guests alike.
     const contributorNames = (item.contributors || [])
-      .map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : c.fullName))
+      .map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : openEvent ? firstName(c.fullName) : c.fullName))
       .filter(Boolean);
     const catalogLine = provenanceClayLine(contributorNames, item.pickedByLabels);
 
@@ -8323,7 +8383,7 @@ function ProvisionsApp({ scrollRootRef }) {
         {mealLine && <div style={{ ...base, color: "#0A776D" }}>{mealLine}</div>}
       </>
     );
-  }, [mealProvenance, user?.id]);
+  }, [mealProvenance, user?.id, openEvent]);
 
   const [editModalName, setEditModalName] = useState("");
   const [editModalPrice, setEditModalPrice] = useState("");
@@ -9905,6 +9965,25 @@ function ProvisionsApp({ scrollRootRef }) {
   // a toast. The first event of a trip starts the session (and so the store
   // prompt) as a side effect inside recordListEvent.
   // `to` = "pending" when the caller means uncheck outright (Undo), never a toggle.
+  // E23: one tap moves every part of a merged row to `want`, each on its own list and household_id (home:
+  // toggleChecked; an event: toggleEventChecked). A view, never a merge. OFFLINE: each part queues on its own, in its
+  // own queue (home: the check queue; an event: the event queue), keyed by its row id with the wanted state, so the
+  // two replay independently and idempotently; an Undo or an uncheck queues the pair the same way. A part already
+  // where it should be is left alone. The row's answer: "queued" if any part waits; false only when every write
+  // failed (a part that took stays; the row shows unchecked until all are, and the next tap moves the rest).
+  const toggleMergedChecked = async (item, want) => {
+    const results = await Promise.all(item.parts.map(async (p) => {
+      if (!!checked[p.listItemId] === (want === "bought")) return null;
+      if (p.eventHouseholdId) return toggleEventChecked(p.listItemId, want);
+      const st = await toggleChecked(p.name, p.listItemId, { to: want });
+      if (st && st !== "queued") recordListEvent(st === "bought" ? "checked" : "unchecked", { listItemId: p.listItemId, catalogItemId: p.catalogItemId });
+      return st;
+    }));
+    if (results.some((r) => r === "queued")) return "queued";
+    const sent = results.filter((r) => r !== null);
+    if (sent.length && sent.every((r) => r === false)) return false;
+    return sent.find((r) => r) || null;
+  };
   const handleShopToggle = async (item, to) => {
     const name = item.name;
     const id = item.listItemId;
@@ -9958,7 +10037,9 @@ function ProvisionsApp({ scrollRootRef }) {
     // nothing (a re-tap on an already-committed row —
     // SPEC_checked_event_duplicate_emission) or was cancelled by a newer tap;
     // false when it failed and the row was put back. Only a real transition is an event.
-    const status = item.eventHouseholdId
+    const status = item.merged
+      ? await toggleMergedChecked(item, to || (checked[id] ? "pending" : "bought"))
+      : item.eventHouseholdId
       ? await toggleEventChecked(item.listItemId, to)
       : await toggleChecked(name, item.listItemId, to ? { to } : undefined);
     // "queued": it couldn't reach the server and waits on this phone. Nothing changes on screen (C1): the
@@ -9972,7 +10053,7 @@ function ProvisionsApp({ scrollRootRef }) {
       clearTimeout(rowMotionTimers.current[id]);
       clearMotion();
     }
-    if (!status || item.eventHouseholdId) return;   // an event row logged its own event (with the host's trip)
+    if (!status || item.eventHouseholdId || item.merged) return;   // an event row logged its own event (with the host's trip); a merged row's home part logged its own below
     recordListEvent(status === "bought" ? "checked" : "unchecked", { listItemId: item.listItemId, catalogItemId: item.catalogItemId });
   };
   // ONE ADD — the check-off toast never covers the In cart tray: when it shows (or grows), if the tray's head sits
@@ -10664,6 +10745,14 @@ function ProvisionsApp({ scrollRootRef }) {
     // identical on every client. catalogMap is no longer in the display path,
     // so a stale/incomplete local catalog can never drop a synced item.
     const groups = {}; // rawCategory -> items[]
+    // E23: the parts of a merged row are drawn once, as the merged row (built below from their own items).
+    const inGroup = new Set(mergedGroups.flatMap((g) => g.parts.map((p) => p.id)));
+    const partItems = new Map();   // list_items id → its row as drawn alone
+    const put = (rawCat, it) => {
+      if (inGroup.has(it.listItemId)) { partItems.set(it.listItemId, { ...it, rawCat }); return; }
+      if (!groups[rawCat]) groups[rawCat] = [];
+      groups[rawCat].push(it);
+    };
     for (const row of (EVENTS_ENABLED && listFilter !== "home" && listFilter !== "all" ? [] : listRows)) {
       if ((row.quantity || 0) <= 0) continue;
       const rawCat = row.category || "Household";
@@ -10676,8 +10765,7 @@ function ProvisionsApp({ scrollRootRef }) {
       const contributors = contributorsMap?.[row.name] || [];
       const soleContributor = contributors.length === 1 ? contributors[0] : null;
       const isOwnItem = !soleContributor || soleContributor.clerkId === user?.id;
-      if (!groups[rawCat]) groups[rawCat] = [];
-      groups[rawCat].push({
+      put(rawCat, {
         name: row.name, catalogItemId: row.catalogItemId, listItemId: row.id, qty: row.quantity,
         price: realPrice,
         subtotal: (row.quantity || 0) * realPrice,
@@ -10687,16 +10775,39 @@ function ProvisionsApp({ scrollRootRef }) {
         pickedByLabels: row.pickedByLabels || null,
       });
     }
-    // E5: the events' rows in All / <event>, each tagged with its event and keyed apart from a same-named home row.
+    // E5: the events' rows in All / <event>, keyed apart from a same-named home row. E25 (Dan 2026-12-09): on the
+    // host's list an event row's second line names its event (listLine) instead of "Added by"; the adder is one tap
+    // away (the row's details). The teal tag shows in All only: on the event's own pill every row is the event's.
     for (const row of shownEventRows) {
       const rawCat = row.category || "Household";
       const price = row.pricePerUnit != null ? row.pricePerUnit : (localPrices[row.name] || 0);
-      if (!groups[rawCat]) groups[rawCat] = [];
-      groups[rawCat].push({
+      put(rawCat, {
         name: row.name, catalogItemId: row.catalogItemId, listItemId: row.id, qty: row.quantity,
         price, subtotal: (row.quantity || 0) * price, category: CATEGORY_DISPLAY[rawCat] || rawCat,
         isOwnItem: true, contributors: [], pickedByLabels: null,
-        eventHouseholdId: row.householdId, eventTag: row.eventName, rowKey: `${row.name}@${row.householdId}`,
+        eventHouseholdId: row.householdId, eventName: row.eventName, addedBy: row.addedBy || null,
+        eventTag: listFilter === "all" ? row.eventName : null, listLine: row.eventName,
+        rowKey: `${row.name}@${row.householdId}`,
+      });
+    }
+    // E23: one row per merged group — the name, ×<total>, the event flag(s), "Madbury + Christmas Eve" under it.
+    // listItemId is the group's own id ("m:…", never a real row): the hold, the Undo and `checked` key on it.
+    for (const g of mergedGroups) {
+      // A home part reads the hook's live number (quantities[row id], as qtyFor does), so a stepper in the details moves
+      // it at once, not at the next poll (the − stays enabled after a +). An event part's is already live (adjustEventQty).
+      const parts = g.parts.map((p) => partItems.get(p.id)).filter(Boolean)
+        .map((p) => (!p.eventHouseholdId && quantities[p.listItemId] != null ? { ...p, qty: quantities[p.listItemId] } : p));
+      if (parts.length < 2) continue;
+      const lead = parts[0];
+      const qty = parts.reduce((s, p) => s + (p.qty || 0), 0);
+      const evNames = parts.filter((p) => p.eventHouseholdId).map((p) => p.eventName);
+      const homeIn = parts.some((p) => !p.eventHouseholdId);
+      put(lead.rawCat, {
+        ...lead, rawCat: undefined, listItemId: g.id, qty,
+        subtotal: parts.reduce((s, p) => s + (p.qty || 0) * (p.price || 0), 0),
+        parts, merged: true, eventHouseholdId: null, eventTag: null, eventTags: evNames,
+        listLine: listsLine([homeIn ? household?.name : null, ...evNames]),
+        rowKey: g.id,
       });
     }
 
@@ -10710,7 +10821,7 @@ function ProvisionsApp({ scrollRootRef }) {
       rawCategory: rawCat,
       items: groups[rawCat].sort((a, b) => a.name.localeCompare(b.name)),
     }));
-  }, [listRows, prices, supabasePrices, localPrices, contributorsMap, user?.id, listFilter, shownEventRows]);
+  }, [listRows, prices, supabasePrices, localPrices, contributorsMap, user?.id, listFilter, shownEventRows, mergedGroups, household?.name, quantities]);
   // "See" after an Ask (2026-11-15, revised): the landed rows get the soft teal tint; once the scroll to
   // the first one settles it holds, then fades over the last ~1.2s of ~5.2s. Leaving Shop clears it; a
   // check drops its own row. The rules are in hooks/useLandedHighlight.
@@ -11048,7 +11159,11 @@ function ProvisionsApp({ scrollRootRef }) {
   // OFFLINE IS CALM (SPEC_offline_calm C1): a change saved on this phone and not yet shared is drawn
   // exactly as online, plus a small neutral dot — on the In cart row for a check, on the circle for an
   // uncheck — that clears silently when the server confirms it.
-  const unsynced = (id) => !!queuedChecks?.[id];
+  // E23: a merged row waits while any of its parts does ("m:" + the part ids).
+  const rowDetailsItem = rowDetails ? shoppingList.flatMap((c) => c.items).find((i) => i.listItemId === rowDetails) || null : null;
+  useEffect(() => { if (rowDetails && !rowDetailsItem) setRowDetails(null); }, [rowDetails, rowDetailsItem]);   // the row left: the sheet closes
+  useEffect(() => { setRowDetails(null); }, [household?.id, view, listFilter]);   // a place, tab or pill switch closes it
+  const unsynced = (id) => !!queuedChecks?.[id] || (typeof id === "string" && id.startsWith("m:") && id.slice(2).split("+").some((x) => !!queuedChecks?.[x]));
   const inAisle = (i) => {
     const m = rowMotion[i.listItemId];
     if (m) return m.dir === "out";
@@ -11384,6 +11499,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .header { background: #2C1A0E; color: #FAF4EC; position: relative; }
         /* The "where am I" bar (prompt 6c07180 §3, behind REACT_APP_FEATURE_WHERE_BAR). 32px, the header's espresso and
            gold, a hairline under it instead of a shadow. */
+        [data-row-details] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
         .op-where-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 940; height: 32px; box-sizing: content-box;
           display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 16px; margin: 0; border: 0;
           border-bottom: 1px solid rgba(201,169,122,0.25); background: var(--op-header-dark, #2C1A0E); color: #C9A97A;
@@ -14870,14 +14986,14 @@ function ProvisionsApp({ scrollRootRef }) {
                         <SwipeToRemove key={item.rowKey || item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
                           <div className={`list-item shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}${arrive.ids.has(item.catalogItemId) ? " op-arrive" : ""}`}>
                             <ShopCheckbox checked={!!checked[item.listItemId]} unsynced={!checked[item.listItemId] && unsynced(item.listItemId)} name={item.name} onToggle={() => handleShopToggle(item)} />
-                            <div style={{ flex: 1 }}>
+                            <div style={{ flex: 1 }} {...rowDetailsProps(item)}>
                               <div className="li-name">
                                 {item.name}
-                                {item.eventTag && <EventTag name={item.eventTag} />}
+                                <EventTags item={item} />
                                 {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
                                 {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
                               </div>
-                              {provenanceLines(item, othersFx.arrivals[item.catalogItemId] && (item.contributors || []).length ? <span className="op-new">New</span> : null)}
+                              {item.listLine && <ListLine text={item.listLine} />}{!item.listLine && <>{provenanceLines(item, othersFx.arrivals[item.catalogItemId] && (item.contributors || []).length ? <span className="op-new">New</span> : null)}</>}
                             </div>
                             {item.qty > 1 && (
                               <span className="li-qty">×{item.qty}</span>
@@ -14902,9 +15018,9 @@ function ProvisionsApp({ scrollRootRef }) {
                       <SwipeToRemove key={item.rowKey || item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
                         <div className={`list-item az shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}${arrive.ids.has(item.catalogItemId) ? " op-arrive" : ""}`}>
                           <ShopCheckbox checked={!!checked[item.listItemId]} unsynced={!checked[item.listItemId] && unsynced(item.listItemId)} name={item.name} onToggle={() => handleShopToggle(item)} />
-                          <div className="li-name">
+                          <div className="li-name" {...rowDetailsProps(item)}>
                             {item.name}
-                            {item.eventTag && <EventTag name={item.eventTag} />}
+                            <EventTags item={item} />
                             {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
                             {othersFx.arrivals[item.catalogItemId] && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
                           </div>
@@ -15556,6 +15672,58 @@ function ProvisionsApp({ scrollRootRef }) {
           </div>
         </div>
       )}
+
+      {rowDetailsItem && (() => {
+        /* E23 / E25 (SPEC_events rev 10, Dan 2026-12-09): an event row's or a merged row's details. Each list's own
+           line: "<list> ×n" and "Added by <first name> · <event>" (an event row; first names only, 095), "Added by …"
+           (the home row, its contributors). A merged row adds one stepper per list; each changes only its own list's
+           row (never below 1: taking it off a list is that list's own remove), and the merged row shows the new total. */
+        const it = rowDetailsItem;
+        const parts = it.parts || [it];
+        const close = () => setRowDetails(null);
+        const me = _internalUserId?.current || null;
+        const homeName = household?.name || "Home";
+        const byLine = (p) => {
+          if (p.eventHouseholdId) {
+            const nm = p.addedBy && p.addedBy === me ? "you" : (eventAdderNames[p.eventHouseholdId] || {})[p.addedBy];
+            return `Added by ${nm || "someone"} · ${p.eventName}`;
+          }
+          const names = (p.contributors || []).map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : firstName(c.fullName))).filter(Boolean);
+          return names.length ? `Added by ${joinNames(names)}` : null;
+        };
+        const step = (p, d) => (p.eventHouseholdId ? adjustEventQty(p.listItemId, d) : adjustQty(p.name, d));
+        return (
+          <div className="modal-overlay" onClick={close}>
+            <div className="modal op-row-details" role="dialog" aria-modal="true" aria-label="Item details" onClick={(e) => e.stopPropagation()}>
+              <SheetClose onClose={close} />
+              <h2 className="op-name">{it.name}{it.qty > 1 ? ` ×${it.qty}` : ""}</h2>
+              {parts.map((p) => (
+                <div key={p.listItemId} className="op-split" data-list={p.eventHouseholdId ? "event" : "home"}
+                  style={{ display: "flex", alignItems: "center", gap: "12px", padding: "12px 0", borderTop: "1px solid rgba(44,26,14,0.08)" }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="op-split-list op-name" style={{ fontFamily: "'Lato', sans-serif", fontWeight: 700, fontSize: ts(15), color: "#2C1A0E" }}>
+                      {p.eventHouseholdId ? p.eventName : homeName} ×{p.qty}
+                    </div>
+                    {byLine(p) && <div className="op-split-by op-name" style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#8A5F3A", marginTop: "3px" }}>{byLine(p)}</div>}
+                  </div>
+                  {it.merged && (
+                    <div className="op-split-step" style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
+                      {[-1, 1].map((d) => (
+                        <button key={d} type="button" className={d < 0 ? "op-split-minus" : "op-split-plus"} aria-label={d < 0 ? "One fewer" : "One more"}
+                          disabled={d < 0 && (p.qty || 0) <= 1} onClick={() => step(p, d)}
+                          style={{ width: "40px", height: "40px", borderRadius: "999px", border: "1.5px solid #E8D5B7", background: "#FBF7F0",
+                            color: "#2C1A0E", fontSize: "20px", lineHeight: 1, cursor: "pointer", opacity: d < 0 && (p.qty || 0) <= 1 ? 0.35 : 1 }}>
+                          {d < 0 ? "−" : "+"}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {removeConfirmItem && (
         <div className="modal-overlay" onClick={() => setRemoveConfirmItem(null)}>

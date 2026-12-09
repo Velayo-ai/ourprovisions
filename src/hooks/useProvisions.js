@@ -137,6 +137,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const [eventRows, setEventRows] = useState([]);
   const eventRowsRef = useRef([]);
   const eventCheckPendingRef = useRef(new Map());   // list item id → the status a check-off is writing (or queued)
+  // E23: list item id → { q, after } — the quantity a split stepper wrote on an event row, shown over the polls until a
+  // read started after its answer lands (after: the read sequence at the answer; null while it is in flight).
+  const eventQtyPendingRef = useRef(new Map());
   const eventServerStatusRef = useRef(new Map());   // list item id → its status as the last poll read it (the queue's synced state)
   const [hiddenCatalogItems, setHiddenCatalogItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -756,7 +759,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         id: r.id, householdId: r.household_id, catalogItemId: r.catalog_item_id, name: r.name, category: r.category,
         isStaple: r.is_staple, quantity: r.quantity, pricePerUnit: r.price_per_unit != null ? parseFloat(r.price_per_unit) : null,
         status: pending.has(r.id) ? pending.get(r.id) : r.status, addedBy: r.added_by,
-      }));
+      })).map((r) => (eventQtyPendingRef.current.has(r.id) ? { ...r, quantity: eventQtyPendingRef.current.get(r.id).q } : r));
+      eventQtyPendingRef.current.forEach((v, id) => { if (v.after != null && readNo > v.after) eventQtyPendingRef.current.delete(id); });
       if (evRows.length || eventRowsRef.current.length) { eventRowsRef.current = evRows; setEventRows(evRows); }
     }
     // In the same batch as setListRows below, so a landing leaves the overlay on the render its row arrives.
@@ -2927,6 +2931,39 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     return res.status;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ensureSession]);
+
+  // E23: a split stepper on a merged row in the host's All changes only its own list's row — here an event's, by its
+  // delta on its own household_id (adjust_list_item_quantity, 085: the server applies the delta to the current value,
+  // so a guest's change meanwhile is never overwritten). Never below 1 (taking an item off a list is that list's own
+  // remove). The number moves at once; a failed write puts it back.
+  const adjustEventQty = useCallback(async (listItemId, delta) => {
+    const db = supabaseRef.current;
+    const row = eventRowsRef.current.find((r) => r.id === listItemId);
+    if (!db || !row || !delta) return false;
+    const next = Math.max(1, (row.quantity || 0) + delta);
+    const step = next - (row.quantity || 0);
+    if (!step) return null;
+    const set = (fn) => {
+      eventRowsRef.current = eventRowsRef.current.map((r) => (r.id === listItemId ? { ...r, quantity: fn(r.quantity || 0) } : r));
+      setEventRows(eventRowsRef.current);
+    };
+    set((q) => q + step);
+    eventQtyPendingRef.current.set(listItemId, { q: next, after: null });
+    const { error: adjErr } = await db.rpc("adjust_list_item_quantity", {
+      p_household_id: row.householdId, p_catalog_item_id: row.catalogItemId, p_delta: step, p_price_per_unit: null,
+    });
+    const cur = eventRowsRef.current.find((r) => r.id === listItemId);
+    if (adjErr) {
+      console.warn("adjustEventQty failed:", adjErr.message);
+      set((q) => q - step);
+      eventQtyPendingRef.current.delete(listItemId);
+      return false;
+    }
+    eventQtyPendingRef.current.set(listItemId, { q: cur ? cur.quantity : next, after: listReadSeqRef.current });
+    reportSuccess();
+    return true;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // THE EVENT FLUSH: the queued event checks tapped at or before `beforeTap` (all of them when null), oldest tap
   // first, each on its own household_id with its tap time; its event on the trip captured at the tap. Runs inside
@@ -5802,7 +5839,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     giveMeal, copyGiftPhoto, revokeMealGifts, fetchMealGifts, previewMealGift, recordMealGiftReceipt, acceptGiftPhoto,
     activeCycle, activeSession, openCycle, startSession, wrapUpTrip,
     partnerSession, storeSuggestions, checkedByMap, refreshSessions, ensureSession, setSessionStore, recordListEvent,
-    eventRows, toggleEventChecked, wrapUpEvents,
+    eventRows, toggleEventChecked, wrapUpEvents, adjustEventQty,
     fetchTripReality, answerTripReality,
     supabase: supabaseRef.current,
     _supabase: supabaseRef,
