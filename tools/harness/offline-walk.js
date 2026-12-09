@@ -299,6 +299,11 @@ const HOLD_AND_MOVE_MS = 4000;   // the 3 s hold + beat 2
   // ── Verify 4: tap the dots off grid (the words OFF GRID) → the Velayo menu with the off-grid lines at its top ──
   // Cody Test House has one member: the one-member words (C10), with no changes line (no one to share with).
   // The many-member words are covered by lib/offlineMode.test.js (the test account may not join another place).
+  // The "where am I" bar (2026-12-08, on in Production since 2026-12-09) shows while the header is scrolled wholly away,
+  // fixed over the top 32 px: a click scrolled straight to the header lands on the bar before its observer hides it. A
+  // person sees the header before tapping its light, so the walk does too: to the top, the bar gone, then the tap.
+  await A.evaluate(() => { window.scrollTo(0, 0); const r = document.querySelector(".phone-scroll"); if (r) r.scrollTop = 0; });
+  await waitFor(() => A.evaluate(() => !document.querySelector(".op-where-bar")), 3000);
   await A.click(".harbor-light");
   await sleep(500);
   const menu = await A.evaluate(() => {
