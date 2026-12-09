@@ -1,6 +1,6 @@
 {
   "about": "Which walks a push runs (SPEC_parallel_testing; policy ruled by Dan 2026-11-30). THE POLICY: a push changing src/, migrations/, supabase/, public/, the package files, the Vercel config or tools/harness/ runs Jest + the FULL SET (every walk of the build, both views, 4 workers); a docs- and tests-only push runs Jest only; a file the policy names nowhere runs the full set (fail safe) and gets named here in the same round. Several close pushes: one run of the newest head (tier.js --branch), the report lists the shas it covers. The smoke / rules / lineRules below are the MANUAL tier only (tier.js --tier). Keep it current: a new walk goes in walks and full.",
-  "updated": "2026-12-02",
+  "updated": "2026-12-08",
   "policy": {
     "about": "Run policy (2026-12-01, quick and close modes; SPEC_parallel_testing). CLOSE MODE, the default (the end of every build prompt, any push to dev, any promotion on the exact commit, nightly, \"full test\"): each changed file is classified in order: tests -> Jest only; harness -> Jest only; full -> the full set, both views; docs -> Jest only; anything else -> the full set (fail safe). QUICK (tier.js --quick; design iteration on exp/* only): Jest + the mapped walks, reported as \"Quick — full set pending\"; it escalates to close mode for any file in \"shared\", any file the rules do not map, or a branch that is not exp/*. Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
     "tests": [
@@ -480,6 +480,25 @@
       "unloaded": true,
       "about": "the confirmation fix (2026-12-02): ceilings at +400 ms (Save → ✓ ≤ 1.0 s, Add to list → toast ≤ 0.6 s, Add all → toast ≤ 0.6 s), A1 (a stale snapshot after the write settled never takes the ✓ / meal back), a failed plan. UNLOADED: tier.js runs it alone after the pool — it asserts timings.",
       "tee": true
+    },
+    "header-top": {
+      "cmd": "local/header-top.js",
+      "tee": true,
+      "builds": [
+        "one-add",
+        "flag-off"
+      ],
+      "timeout": 600,
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      },
+      "mins": 2,
+      "note": "prompt 6c07180 (2026-12-08): the header in view after every tab switch, a reload, a long resume and (events build) home → event → home; the List stays scrolled after a check-off, + Add Done, Places closed, a short resume; the where-am-I bar (data-op-where-bar on: shows the name, a tap returns to the top; off: never shows)"
     }
   },
   "smoke": {
@@ -556,7 +575,9 @@
       "sheet-frame:desktop",
       "polish:phone",
       "polish:desktop",
-      "meal-confirm-timing"
+      "meal-confirm-timing",
+      "header-top:phone",
+      "header-top:desktop"
     ],
     "flag-off": [
       "one-list-walk",
@@ -584,7 +605,9 @@
       "ask-offline:desktop",
       "shop-burst:desktop",
       "undo-loop:desktop",
-      "sheet-frame:desktop"
+      "sheet-frame:desktop",
+      "header-top:phone",
+      "header-top:desktop"
     ]
   },
   "groups": {
@@ -630,7 +653,9 @@
       "sheet-frame:phone",
       "sheet-frame:desktop",
       "picker-frame",
-      "list-scroll:phone"
+      "list-scroll:phone",
+      "header-top:phone",
+      "header-top:desktop"
     ],
     "LANDSCAPE": [
       "landscape-tip",
