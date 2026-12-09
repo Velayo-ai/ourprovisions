@@ -972,7 +972,9 @@ describe("the check-off toast in the Heads-up tone, clear of the tray (flag on)"
   test("it sits above the Wrap up bar, reserves room at the List's end while it shows, and never sits over the tray's head", () => {
     expect(APP).toContain("body:has(.wrapbar) .bottom-stack { bottom: calc(150px + var(--op-inset-bottom)); }");
     expect(APP).toContain('{ONE_ADD_ENABLED && checkUndos.entries.length > 0 && <div className="check-undo-spacer" aria-hidden="true" />}');
-    expect(APP).toContain("const overlap = head.getBoundingClientRect().bottom + 8 - toast.getBoundingClientRect().top;");
+    expect(APP).toContain("const overlap = headR.bottom + 8 - toastR.top;");
+    // only a head the toast covers (prompt f4aa7ff): a head below the toast's bottom (off screen) never scrolls the List
+    expect(APP).toContain("if (headR.top >= toastR.bottom) return;");
   });
 });
 
