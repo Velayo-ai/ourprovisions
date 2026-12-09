@@ -32,6 +32,8 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   if (DESK) {
     await p.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
     await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "hover", value: "hover" }, { name: "pointer", value: "fine" }] });
+    // A blank tab (the reset leaves one) takes the desktop Chrome's pointer / hover only once it navigates (lib.applyView).
+    if (/^about:blank/.test(p.url())) await p.goto("data:text/html,<title>desktop</title>").catch(() => {});
   } else {
     await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "hover", value: "none" }, { name: "pointer", value: "coarse" }] });
