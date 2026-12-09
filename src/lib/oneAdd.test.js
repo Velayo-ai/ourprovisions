@@ -868,14 +868,14 @@ describe("what remains: three tones (flag on)", () => {
   test("heads-ups: needs signal, skipped items (Review), left the place, the Ask hand-back (See), the growth line", () => {
     expect(APP).toContain("showToast(PICKER_COPY.needsSignal, null, HEADSUP)");
     expect(APP).toContain('{ label: "Review", onClick: () => openOnHandReview([mealId]) }, HEADSUP);');
-    expect(APP).toContain('showToast("You left the place", null, HEADSUP);');
+    expect(APP).toContain('showToast(`You left the ${noun}`, null, HEADSUP);');   // "event" for an event (prompt 6c07180)
     expect(APP).toContain('}, { ms: 10000, tone: "headsup" });');
     expect(APP).toContain(': "Saved.", null, HEADSUP);');
   });
   test("confirmations only where the result isn't on screen: added to your meals, Buy it from a review, place deleted, staples from landscape", () => {
     expect(APP).toContain('showToast("Added to your meals.", null, CONFIRM);');
     expect(APP).toContain("showToast(`${chosen.length} added to your list`, null, CONFIRM);");
-    expect(APP).toContain('showToast("Place deleted", null, CONFIRM);');
+    expect(APP).toContain('showToast(noun === "event" ? "Event deleted" : "Place deleted", null, CONFIRM);');
     expect(APP).toContain("if (line) showToast(line, null, CONFIRM);");
   });
 });
@@ -889,8 +889,8 @@ describe("races go silent, validation goes inline (flag on)", () => {
   test("\"A meal needs a name.\" under the name field; \"Place needs a name.\" under the place's; no toast / error pill", () => {
     expect((HOOK.match(/if \(!trimmed\) \{ if \(!ONE_ADD_ENABLED\) setError\("A meal needs a name\."\);/g) || []).length).toBe(2);
     expect(APP).toContain('{ONE_ADD_ENABLED && nameTouched && !name.trim() && <div className="field-error" role="alert">A meal needs a name.</div>}');
-    expect(APP).toContain('if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast("Place needs a name"); return; }');
-    expect(APP).toContain('{edNameErr && <div className="field-error" role="alert">Place needs a name.</div>}');
+    expect(APP).toContain('if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast(openEvent ? "Event needs a name" : "Place needs a name"); return; }');
+    expect(APP).toContain('{edNameErr && <div className="field-error" role="alert">{openEvent ? "Event" : "Place"} needs a name.</div>}');
   });
 });
 

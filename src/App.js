@@ -10328,7 +10328,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const handleRemoveMember = async (m) => {
     const name = m.users?.full_name || (m.users?.email ? m.users.email.split("@")[0] : "this member");
-    if (!window.confirm(`Remove ${name} from this place? Anything they added to the current list stays.`)) return;
+    if (!window.confirm(`Remove ${name} from this ${openEvent ? "event" : "place"}? Anything they added to the current list stays.`)) return;
     try {
       const { error } = await supabase.rpc("remove_member", {
         p_household_id: household.id,
@@ -10344,7 +10344,10 @@ function ProvisionsApp({ scrollRootRef }) {
   };
 
   const handleLeaveHousehold = async () => {
-    if (!window.confirm("Leave this place? Anything you added stays behind for the others.")) return;
+    // Events (prompt 6c07180, Dan's iPhone: deleting the event Test2 said "Place deleted"): an event's leave, delete and
+    // remove wording says "event"; a home's is unchanged. openEvent is null with the flag off and on a home.
+    const noun = openEvent ? "event" : "place";
+    if (!window.confirm(`Leave this ${noun}? Anything you added stays behind for the others.`)) return;
     beginDeliberateLoss();                     // BEFORE the RPC — closes the watchdog gap
     try {
       const leftId = household.id;
@@ -10356,9 +10359,9 @@ function ProvisionsApp({ scrollRootRef }) {
       await refreshHouseholds();
       const remaining = myHouseholds.filter(h => h.id !== leftId);
       if (remaining.length > 0) switchHousehold(remaining[0].id);
-      showToast("You left the place", null, HEADSUP);
+      showToast(`You left the ${noun}`, null, HEADSUP);
     } catch (err) {
-      showToast(err.message || "Could not leave place", null, PROBLEM);
+      showToast(err.message || `Could not leave ${noun}`, null, PROBLEM);
     } finally {
       endDeliberateLoss();                     // always clears, even on error
     }
@@ -10366,6 +10369,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const handleDeleteHousehold = async () => {
     const deletedId = activeHouseholdId;
+    const noun = openEvent ? "event" : "place";   // read before the delete: the event leaves myHouseholds after it
     beginDeliberateLoss();                     // BEFORE the RPC — closes the watchdog gap
     try {
       const { error } = await supabase.rpc('delete_household', { p_household_id: deletedId });
@@ -10373,10 +10377,10 @@ function ProvisionsApp({ scrollRootRef }) {
       setShowEditHousehold(false);
       setEdDeleteConfirm(false);
       setShowHouseholdModal(false);
-      showToast("Place deleted", null, CONFIRM);
+      showToast(noun === "event" ? "Event deleted" : "Place deleted", null, CONFIRM);
       await resolveAfterHouseholdLoss(deletedId, false);
     } catch (err) {
-      showToast(err.message || "Could not delete place", null, PROBLEM);
+      showToast(err.message || `Could not delete ${noun}`, null, PROBLEM);
     } finally {
       endDeliberateLoss();                     // always clears, even on error
     }
@@ -10525,7 +10529,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const saveEditHousehold = async () => {
     if (edSaving) return;
-    if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast("Place needs a name"); return; }
+    if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast(openEvent ? "Event needs a name" : "Place needs a name"); return; }
     // Edit event: both days, the end on or after the start (update_event_dates repeats the check)
     const datesProblem = openEvent ? createEventProblem(edName, edStartsOn, edEndsOn) : null;
     if (datesProblem) { setEdDatesErr(datesProblem); return; }
@@ -13922,7 +13926,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 style={{ width: "100%", background: "#FBF7F0", border: "1px solid rgba(44,26,14,0.10)", borderRadius: "12px", padding: "13px 14px", fontFamily: "'Lato', sans-serif", fontSize: "0.95rem", color: "#2C1A0E", boxSizing: "border-box" }}
               />
 
-              {edNameErr && <div className="field-error" role="alert">Place needs a name.</div>}
+              {edNameErr && <div className="field-error" role="alert">{openEvent ? "Event" : "Place"} needs a name.</div>}
               {/* Edit event: Starts / Ends, the same pickers as Create event (setting Starts pulls Ends along) */}
               {openEvent && (
                 <div className="op-edit-event-dates op-date-pair" style={{ marginTop: "14px" }}>
