@@ -1,139 +1,115 @@
-Reported: 2026-12-09 00:38 ET · dev c18d683 · main da5c329 · re: header stays in view · prompt 6c07180
+Reported: 2026-12-09 07:37 ET · dev 8775335 · main da5c329 · re: check-off jump · prompt f4aa7ff
 
-# The header stays in view: on dev (c18d683). Close mode green; the event walks pass on the preview
+# A check-off keeps the List still: on dev (8775335). Reproduced in WebKit and Chrome, fixed, proved on prod's bundle and the fix
 
-## Commits (dev 82ce5ba → c18d683, pushed on Dan's yes; main da5c329 untouched)
+## Commits (dev c18d683 → 8775335, pushed on Dan's yes; main da5c329 untouched)
 
 | sha | what |
 |---|---|
-| b5f289e | Events: an event's own words in toasts and confirms (§3b) |
-| cc78f57 | Land at the top, plus the counted-lock fix (§1, §2) |
-| 42ac4bb | The "where am I" bar, behind REACT_APP_FEATURE_WHERE_BAR (§3) |
-| c18d683 | Harness: the new header-top walk, the events-walk delete-toast check, walkmap |
+| 3bbb712 | The fix (all users): the toast nudge only for a tray head the toast covers; `lib/keepPlace` for the store card |
+| 1fca329 | Harness: the checkoff-jump walk (Playwright WebKit iPhone 15, and the desktop view in Chrome), walkmap; Playwright added |
+| 8775335 | Harness: `others` pins the pair's active place to the walk's house (see Close mode) |
 
-- **Preview:** dpl_7PoMroC4EKb2fvtQ9z9P5nuUfuiK is READY.
-- **Served bundle:** dev.ourprovisions.velayo.ai serves `main.1e2c7081.js`. Its markers: `c18d683`, `op-where-bar:on`, `op-events:on`, `op-one-add:on`, "Event deleted".
-- **Prod:** not touched.
+- **Preview:** dpl_G66zyLcbJaFG6mMgsmXsD3kw4Fhr.
+- **Served bundle:** dev.ourprovisions.velayo.ai serves `main.6d38d04d.js`. It carries `8775335`, `op-one-add:on`, `op-events:on`, `op-where-bar:on`, and the new guard (minified `n.top>=r.bottom`).
+- **Prod:** not touched. This fix joins the next prod set together with cc78f57 (land at the top).
 
-## §1: what resets, and where
+## §1 Reproduced (the da5c329 prod bundle, built locally with prod's flags)
 
-`landTop()` resets both scroll roots to 0: the window (a phone upright) and the `.phone-scroll` column (desktop, or a phone sideways).
+**Setup:**
+- Playwright WebKit with the iPhone 15 profile (393×659), and Chrome.
+- About 42 rows on the List, scrolled to the middle.
+- `scrollY`, the row's top and the row above's top sampled every 50 ms for 5 s, with the poll landing and with it held back.
 
-It runs before paint on:
-- **A tab switch:** Home / Plan / List, and Browse when one add is off.
-- **A place or event switch:** any change of the active household.
-- **App open:** the first render. `history.scrollRestoration` is now `manual`, so a reload never brings back an old offset.
-- **Resume from the background, after 5 minutes or more away.** ⚠ **A departure from the prompt, for Dan to rule on.** A quick glance away (reading a text mid-shop) keeps your place in the List. Five minutes or more lands at the top. It never fires while a sheet holds the page lock. This is one constant, `RESUME_TOP_AFTER_MS`: 0 makes every resume land at the top.
-
-It never runs on:
-- a sheet or the picker closing;
-- the List's re-poll;
-- a check-off.
-
-The walk measures each of these (see Walks).
-
-## §2: what the lock check found
-
-27d2889's counted lock (useScrollLock) only saves and restores a position for the desktop column. On a phone upright, the body is held without a position, so the lock can't scroll the phone's page.
-
-Two real paths could scroll a new view back to the old offset:
-1. **A lock held across a switch** (the picker or an Ask screen open while the place changes). Its last release put the old view's column offset back onto the new view.
-   - Fix: `forgetHeldScroll()`. A navigation drops every held position, so the release then restores overflow only.
-   - Jest: 3 new tests (the release after a reset stays at 0; a lock taken after the reset keeps its own position; a no-op when nothing is held).
-2. **The picker's delayed close restore** (a frame plus 400 ms after it closes) could land after a quick switch.
-   - Fix: it carries a navigation sequence number and is skipped once a switch has happened.
-
-Places and Edit don't use the counted lock, so they can't restore anything.
-
-## §3b: event wording (Events on; homes unchanged)
-
-| Path | Was | Now |
+| engine | mode | jump on a check-off (px) |
 |---|---|---|
-| Delete | "Place deleted" / "Could not delete place" | **"Event deleted"** / "Could not delete event" (the noun is read before the delete, because the event leaves the list right after) |
-| Leave | "Leave this place?" / "You left the place" / "Could not leave place" | "Leave this **event**?" / "You left the **event**" / "Could not leave **event**" |
-| Remove a member | "Remove X from this place?" | "Remove X from this **event**?" |
-| Empty name | "Place needs a name" (toast with one add off, the inline line with it on) | "**Event** needs a name" |
+| WebKit | poll | 1,359 · 1,326 |
+| WebKit | no poll (poll responses held back) | 1,292 · 1,259 · 1,225 |
+| Chrome | both | about 1,065 – 1,166 |
 
-Already right, so unchanged:
-- "Couldn't save the dates. Try again."
-- "Couldn't change the host. Try again."
-- the host-change line, which names the event;
-- "Saved" (one add off; with it on, the sheet closing is the confirmation).
+- The jump is a smooth glide to the bottom of the page, beginning within about 250 ms of the tap.
+- It carries the checked row off the top of the screen mid-hold. That is the "row vanished" Dan saw.
+- It happens on every check-off once the In cart tray exists. It never happens on the trip's first check-off, when no tray exists yet. That is why the earlier header-top walk, which only checks one off, passed.
 
-The rename save has no toast of its own.
+## §2 Suspects, with numbers
 
-**events-walk** now deletes the second event through the sheet (Delete event → Yes, delete event). It checks that the toast says "Event deleted", never "Place deleted", and that the row is gone: 52/52.
+- **(a) Polls / refresh: OUT.** The same jump with the poll held back: 1,225–1,292 px with no poll versus 1,326–1,359 with one.
+- **(b) The held row dropped early: OUT.** The row held about 3.26 s, struck through, in every trial, before and after the fix. It only looked gone because it had scrolled off the top.
+- **(c) A layout shift above the List: IN, but the smaller cause.** The trip's first check-off brings "Where are you shopping?" (`.store-prompt`, 160 px) in above the List.
+  - A browser without scroll anchoring pushes everything down by 160 px.
+  - Playwright's WebKit and Chrome both anchor, so I forced `overflow-anchor:none` to measure it: 160 px of row drift on da5c329.
+  - Whether Dan's iOS Safari anchors this case wasn't measurable here, so the fix covers it either way.
+- **(d) The scroll lock / landTop(): OUT.** Neither runs on a check-off. With the fix, the drift is 0 with both untouched.
+- **The main cause (not on the list):** one add's toast clearance. The effect that stops the Undo toast from covering the In cart tray's head scrolled by `head.bottom + 8 − toast.top`. It ran even when the head was off screen below the toast, so the List scrolled about 1,100–1,360 px down to the tray.
 
-## §3: the "where am I" bar (a trial for Dan to keep or drop)
+## §3 The fix (3bbb712, all users, no landTop)
 
-**Toggle: `REACT_APP_FEATURE_WHERE_BAR`.** Only the exact string `"on"` turns it on. The bundle marker is `op-where-bar:on|off`, on `.app-root[data-op-where-bar]`.
+- **Toast clearance:** it now nudges only a head the toast actually covers (`if (headR.top >= toastR.bottom) return;`). A head below the screen is left alone.
+- **Store card:** `keepPlaceAbove()` runs in a layout effect, before paint, when the card mounts.
+  - If the card landed above the viewport and the browser didn't anchor, it scrolls the window (or the desktop column) by the exact push.
+  - It measures the next sibling's top with and without the card, which covers collapsed margins (the first version overcounted by 6 px).
+  - It does nothing if the browser already moved.
+- The row keeps its full hold under the toast and then moves into In cart. The only movement left is the rows below closing the gap.
+- **Jest:** 1570/1570 on all six flag mixes. New tests: `keepPlace.test.js` (6); the `oneAdd.test.js` source pin now includes the new guard.
 
-| Environment | Setting |
-|---|---|
-| Development + Preview | `on`: Vercel entry `lqGfxm8CwfFoxtyT`, created 2026-12-09, a new entry with no existing entry edited |
-| Production | unset, so off |
+**Measured on the fix:**
+- WebKit 20/20 trials, 0 px.
+- The first check-off without anchoring: 0 px of row drift in WebKit (anchoring on and off) and in Chrome.
 
-What it does:
-- It shows only once the header has scrolled wholly away. An IntersectionObserver watches the header band, which also covers the column's clipping on desktop.
-- It's a 32 px bar fixed at the top: an anchor plus the place name, and "· at <host>" on a household event.
-- A tap scrolls smoothly back to the top, and the bar goes.
-- No shadow: a hairline under it instead. It sits at z-index 940, below every scrim and the status-bar band.
-- In the installed app it pads by the safe-area inset, the same rule as the header.
-- Browse's sticky search moves down under it while it shows (`--op-where-bar-h`).
-- Off, nothing observes and nothing renders.
+## §4 The proof: the checkoff-jump walk
 
-## Walks
+Each trial checks off a row in the middle of the List. A trial passes only if:
+- the checked row stays within 8 px on screen through its whole hold (all 5 s in undo mode);
+- the row above stays within 8 px for 5 s;
+- the hold lasts at least 2.8 s;
+- in undo mode, the row comes back unchecked.
 
-**New: `header-top` (local/header-top.js).**
-- **Coverage:** both views, all three builds. It is mapped in every full set and in the SHEETS group (useScrollLock's rule).
-- **Lands with the header in view after:**
-  - a reload;
-  - List → Home → Plan → List;
-  - List ↔ Browse (one add off);
-  - a 6-minute resume (Date.now simulated);
-  - on the events build, home → event → home → event → home through Places, with ~30 rows on both Lists.
-- **Stays scrolled after:**
-  - a check-off plus a 3 s poll;
-  - + Add opened and Done;
-  - Places opened and closed;
-  - a 10 s trip to the background.
-- **Toggle on:** at the top there's no bar. Scrolled down, the bar names the place ("at Harness X" on the event), is 32 px with no shadow, and sits inside the column on desktop. A tap brings the header back and removes the bar.
-- **Toggle off:** the bar never shows.
+Modes: poll, no poll, and Undo at 1 s. The first trial is the trip's first check-off, with anchoring off.
 
-**Proof that it catches the old behaviour.** I ran it on 82ce5ba bundles, built without this change:
-- **flag-off:** 10/13 FAIL. List → Browse kept the 1733 px offset (the header was off the top), Browse → List the same, and the long resume kept 900 px.
-- **events:** 17/18 FAIL (the resume).
+| bundle | WebKit phone | Chrome desktop (the column) |
+|---|---|---|
+| da5c329 (prod) | **0/6 FAIL** | **0/6 FAIL** |
+| fix | 6/6 PASS | 6/6 PASS |
+| fix, Undo mode | 3/3 | 3/3 |
+| **dev preview 8775335** | **15/15 PASS** | **15/15 PASS** |
 
-⚠ **Not a false pass, but worth knowing:** in headless Chrome the place switches already landed at the top on the old build. The List empties while the new place loads, the page gets short, and the browser clamps the offset to 0. In the reset houses, Home and Plan also fit the screen. So the List ↔ Browse and resume steps are the ones that tell old from new. The place-switch steps stay as guards. The phone check below covers the real iOS place switch.
+- Mapped in walkmap.json: every full set, the SHEETS group and the CHECK group, all three builds, both views (phone = WebKit, desktop = Chrome).
+- **Once per machine:** `node node_modules/playwright/cli.js install webkit` (in the README).
+- **The nightly clone was missing Playwright, now fixed (local to this machine, nothing pushed).**
+  - What was wrong: `tools/harness/package-lock.json` is gitignored, so the nightly's "lockfiles changed → npm ci" step can never see a new harness dependency, and tonight's full set would have failed checkoff-jump with a missing module.
+  - What I did: installed playwright@1.65.2 in `op-nightly/tools/harness` (`--ignore-scripts`, the nightly's convention) and confirmed WebKit launches from there.
+  - **Follow-up:** while that lock stays ignored, every new harness dependency needs the same hand install. Tracking the lock would close the gap. That's Dan's call.
 
-**Close mode on c18d683** (local bundles at the exact head):
+## Close mode (1fca329; local builds; both views; the house lock held)
 
-| Run | Result |
-|---|---|
-| Jest | 1564/1564 on Ask off, Ask on, Events off, Events on |
-| Flag-off full set, both views, toggle off | 28 walks: 24 PASS, 4 FAIL in one 90-second dev network blip (04:49:55–04:51:26) |
-| Labelled rerun of those 4 | rotation 105/105, undo-loop desktop, sheet-frame desktop 64/64, header-top desktop 14/14: all PASS |
-| Events build (Ask + one add + Events + the toggle), both views | events-walk 52/52 ×2, household-events-walk 68/68 ×2, list-scroll 18/18, header-top 23/23 + 24/24: 7/7 |
+| build | walks | Jest |
+|---|---|---|
+| flag-off | 30/30 PASS | 1570/1570 (Ask off and on) |
+| events | 9/9 PASS | 1570/1570 (events off and on) |
+| one-add | 41/42 at first; **42/42 with the labelled `others` rerun** | 1570/1570 (one add off and on) |
 
-- **The blip:** `fetch failed` and navigation timeouts on three workers, and the rotation reset's Clerk wait. qty-burst and top-band also passed on runwalk's own one infra retry.
-- **The flag-off header-top:** 13/13 on the phone; the desktop's first attempt was in the blip (it is the rerun above).
+- checkoff-jump passed 15/15 in both views on every build.
+- **`others`, labelled rerun, a harness fault and not the fix:** it failed 9/20 on one add (twice, the second time a pair sign-in rerun).
+  - The cause: harness user A2 is a member of Harness A and has also owned "My Household" since 2026-12-07. household-events-walk removes and re-adds A2, so A2's app kept My Household as its active place, and A2's edits never reached Harness A.
+  - Fix 8775335: `openPair` sets the pair's remembered place to the walk's house and reloads when it differs. The rerun on the same 1fca329 one-add bundle passed 20/20, and its log shows the reset fired.
+  - Jest after the change: 1570/1570.
 
-**On the preview:** events-walk 52/52 (phone and desktop) and household-events-walk 68/68 (phone and desktop): 4/4.
+## Migration 092: a correction
 
-**Final read-back:** all four houses clean on dev. Harness C and D's phone profiles had no dev Clerk session, so I signed them in and read them back (both PASS). The house lock is free.
+- **092 has been on prod since 2026-12-06** (the security fix).
+- The c18d683 report's "prod is at 091, next 092" was **wrong**.
+- **The next prod set must not re-apply 092.** Prod lacks only **093–097**.
+- **How this was checked:** prod's read-only role can't see the migrations ledger (`list_migrations` returns []), so I checked by objects on prod:
+  - the list_item_contributors SELECT policy is household-scoped (092 present);
+  - create_event / can_host_event / set_event_combined_view / get_contributor_names are absent;
+  - get_household_member_profiles is the old version without `via_host` (094 absent).
 
-## Can §1 and §2 join the next prod set?
+## For Dan's phone (only what needs real iOS)
 
-**Yes.** cc78f57 is client-only, for all users, with no migration, and the flag-off full set (prod's code path) is green.
-- **b5f289e can ride along:** on prod (Events off) every line reads "place", as today.
-- **42ac4bb is inert on prod while Production leaves the toggle unset.** It can go along, or be left out with a cherry-pick. Dan's call after the trial.
-- **What else is on dev now:** the next prod set is whatever is on dev at the time. That includes Events (flag off on prod) and its dev-only migration 097 (prod is at 091, next 092). Choosing that set is a separate step.
+On dev, in a shop, scroll part way down a long List and check items off one after another:
+- the List should stay still;
+- each row should stay struck through under the Undo toast for its hold, then move into In cart, with the rows below closing the gap.
 
-## Dan's phone checks (dev, the home-screen app; hard-refresh or reopen first)
+Check the first item of a fresh trip too, when "Where are you shopping?" appears: the List shouldn't jump.
 
-1. **Switch tabs and places.** Scroll the List down, tap Home, Plan, then List. Then Places → an event → back home. Each time, the header (the place's name) shows at the top.
-2. **Scroll the List in a shop and check things off.** It stays where you are: no jump to the top after a check, after + Add → Done, or after a quick glance at another app. Leave it 5+ minutes and come back: it opens at the top (or tell me to drop the 5-minute grace).
-3. **The slim bar.** Scroll the List until the header goes; a 32 px bar names the place ("· at <host>" on a household event). Tap it to go back to the top. Check the status bar and notch area in the installed app. **Keep it or drop it?**
-4. **Delete an event:** the toast says "Event deleted".
-
-Stopped here: no SESSION END, nothing to main.
+Stopped here: nothing to main or prod, no SESSION END.
