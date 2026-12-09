@@ -24,3 +24,12 @@ export const ONE_ADD_ENABLED = askFlagOn(process.env.REACT_APP_FEATURE_ONE_ADD);
 // Same marker rule as Ask: "op-one-add:on" can appear only in a bundle built with the variable set,
 // so a dev or prod bundle must NOT contain it; an exp/one-add preview bundle must.
 export const ONE_ADD_FLAG_MARKER = "op-one-add:" + (process.env.REACT_APP_FEATURE_ONE_ADD || "off");
+
+// WHERE_BAR_ENABLED (2026-12-08, a TRIAL for Dan to judge, design chat 2026-12-07). When the header has scrolled away, a
+// slim sticky bar shows the anchor and the place or event name; a tap scrolls
+// to the top. ON only when REACT_APP_FEATURE_WHERE_BAR is exactly "on": Vercel sets it as its own entry per environment
+// (Development + Preview; Production since 2026-12-09). Off, the app is today's app (no bar, no observer).
+export const WHERE_BAR_ENABLED = askFlagOn(process.env.REACT_APP_FEATURE_WHERE_BAR);
+
+// Same marker rule as Ask: "op-where-bar:on" can appear only in a bundle built with the variable set.
+export const WHERE_BAR_FLAG_MARKER = "op-where-bar:" + (process.env.REACT_APP_FEATURE_WHERE_BAR || "off");

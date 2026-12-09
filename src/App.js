@@ -73,7 +73,7 @@ import { CategoryHeader, CATEGORY_HEADER_ACTION } from './components/CategoryHea
 import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
-import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER } from './lib/featureFlags';
+import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER } from './lib/featureFlags';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -8124,6 +8124,36 @@ function ProvisionsApp({ scrollRootRef }) {
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [landTop]);
+  // THE "WHERE AM I" BAR (2026-12-08, prompt 6c07180 §3; a TRIAL behind REACT_APP_FEATURE_WHERE_BAR, dev + preview
+  // only). The List keeps the whole screen as it scrolls; once the header has scrolled wholly out of view, a slim
+  // fixed bar names the place (anchor + name) and a tap scrolls back to the top.
+  // An IntersectionObserver on the header band (it sees the column's clipping on desktop too); off, nothing observes.
+  // --op-where-bar-h is the bar's height while it shows (0 otherwise), so a sticky bar at the top of a view (Browse's
+  // search) sits under it instead of behind it.
+  const headerBandRef = useRef(null);
+  const whereBarRef = useRef(null);
+  const [headerAway, setHeaderAway] = useState(false);
+  const whereBarOn = WHERE_BAR_ENABLED && isSignedIn && !!household?.name;
+  useEffect(() => {
+    if (!whereBarOn) { setHeaderAway(false); return undefined; }
+    const el = headerBandRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(([e]) => setHeaderAway(!e.isIntersecting), { threshold: 0 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [whereBarOn, view]);
+  const whereBarShown = whereBarOn && headerAway;
+  useLayoutEffect(() => {
+    if (!WHERE_BAR_ENABLED) return undefined;
+    const h = whereBarShown && whereBarRef.current ? whereBarRef.current.offsetHeight : 0;
+    document.documentElement.style.setProperty("--op-where-bar-h", `${h}px`);
+    return () => document.documentElement.style.setProperty("--op-where-bar-h", "0px");
+  }, [whereBarShown]);
+  const whereBarToTop = () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    const root = scrollRootRef.current;
+    if (root && root.scrollTo) root.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const goToDoor = useCallback((door) => {
     const v = routeView(door);   // one add (SPEC_results_feeder_standard R1): Browse is not a door, its routes land on List
     // D4 (SPEC_auth_state_ui_gating): without a live session, every door but Home
@@ -10615,7 +10645,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const WORDMARK_SHADOW = bannerHasPhoto ? "0 2px 14px rgba(0,0,0,0.85), 0 1px 3px rgba(0,0,0,0.7)" : "none";
 
   return (
-      <div className="app-root" data-op-ask={ASK_FLAG_MARKER} data-op-one-add={ONE_ADD_FLAG_MARKER} style={{ fontFamily: "'Georgia', serif", background: "#FAF4EC", color: "#2C1A0E" }}>
+      <div className="app-root" data-op-ask={ASK_FLAG_MARKER} data-op-one-add={ONE_ADD_FLAG_MARKER} data-op-where-bar={WHERE_BAR_ENABLED ? WHERE_BAR_FLAG_MARKER : undefined} style={{ fontFamily: "'Georgia', serif", background: "#FAF4EC", color: "#2C1A0E" }}>
       {/* ready (§5): Clerk auth resolved, and — if signed in — household/provisions
           loaded. Signed-out has nothing to load, so it's ready once auth resolves. */}
       {/* Gated on householdReady for the same reason as the landing effect — the list must have actually arrived, not merely stopped loading — so the landing tab is settled before the splash dissolves and there is no flash of Browse before Shop; the 5s failsafe still bounds it. */}
@@ -10831,6 +10861,15 @@ function ProvisionsApp({ scrollRootRef }) {
         body { background: #FAF4EC; }
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
         .header { background: #2C1A0E; color: #FAF4EC; position: relative; }
+        /* The "where am I" bar (prompt 6c07180 §3, behind REACT_APP_FEATURE_WHERE_BAR). 32px, the header's espresso and
+           gold, a hairline under it instead of a shadow. */
+        .op-where-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 940; height: 32px; box-sizing: content-box;
+          display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 16px; margin: 0; border: 0;
+          border-bottom: 1px solid rgba(201,169,122,0.25); background: var(--op-header-dark, #2C1A0E); color: #C9A97A;
+          font-family: 'Lato', sans-serif; font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; cursor: pointer;
+          white-space: nowrap; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+        .op-where-bar .op-where-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+        @media (display-mode: standalone) { .op-where-bar { padding-top: env(safe-area-inset-top, 0px); } }
         /* If the page ever runs BEHIND the status bar (an install whose icon carries a translucent bar style),
            env(safe-area-inset-top) is the bar's height and the header pads by it, so its content can never sit
            under the clock. 0 when the page starts below the bar - prod's measured state, style "default" -
@@ -12466,6 +12505,22 @@ function ProvisionsApp({ scrollRootRef }) {
           header keeps its solid espresso — Row 1 alone off Home. The layer spans
           the wrapper's flow height = the header (the modals in between are
           position:fixed and add no height). */}
+      {/* THE "WHERE AM I" BAR (prompt 6c07180 §3, a trial behind REACT_APP_FEATURE_WHERE_BAR): only while the header has
+          scrolled wholly away. Fixed at the top of the viewport (inside the desktop frame, its containing block), below
+          every scrim (1000) and the status-bar band (950), no shadow onto the first row; the installed app's
+          safe-area rule is the header's. A tap scrolls back to the top. */}
+      {whereBarShown && (
+        <button type="button" ref={whereBarRef} className="op-where-bar" data-name={household.name} onClick={whereBarToTop}
+          aria-label={`${household.name} — back to the top`}>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0, opacity: 0.6 }}>
+            <circle cx="12" cy="5" r="2.4" stroke="#C9A97A" strokeWidth="1.6"/>
+            <path d="M12 7.4V21" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
+            <path d="M6 11h12" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
+            <path d="M3 13c0 5 4 7 9 7s9-2 9-7" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
+          </svg>
+          <span className="op-where-name">{household.name}</span>
+        </button>
+      )}
       {/* 8px of page cream above the header in the installed app, upright (--op-header-gap; 0 elsewhere). */}
       <div className="header-gap" aria-hidden="true" />
       <div style={{ position: "relative" }}>
@@ -12484,7 +12539,7 @@ function ProvisionsApp({ scrollRootRef }) {
           </>
         )}
       <div className="safe-top" aria-hidden="true" />
-      <div className="header" style={{ position: "relative", zIndex: bannerHasPhoto ? 1 : undefined, background: bannerHasPhoto ? "transparent" : undefined }}>
+      <div className="header" ref={headerBandRef} style={{ position: "relative", zIndex: bannerHasPhoto ? 1 : undefined, background: bannerHasPhoto ? "transparent" : undefined }}>
         {/* Row 1: Velayo bar — avatar left, three dots right, household centered */}
         <div style={{ position: "relative", zIndex: 1, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "calc(10px + var(--op-header-nudge)) 16px 10px", minHeight: "calc(44px + var(--op-header-nudge))", boxSizing: "border-box", background: bannerHasPhoto ? "transparent" : "var(--op-header-dark)" }}>
           {isSignedIn && household?.name && (
@@ -13732,7 +13787,7 @@ function ProvisionsApp({ scrollRootRef }) {
               padding: "8px 0 16px",
               background: "#FAF4EC",
               position: "sticky",
-              top: 0,
+              top: "var(--op-where-bar-h, 0px)",   // under the "where am I" bar while it shows (0 without it)
               zIndex: 10,
               borderBottom: "1px solid #E8D5B7",
               marginBottom: "12px",
