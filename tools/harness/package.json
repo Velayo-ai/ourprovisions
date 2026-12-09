@@ -3,6 +3,7 @@
   "private": true,
   "description": "Signed-in headless walks on dev as the test account (see README.md). Dev only.",
   "dependencies": {
+    "playwright": "^1.65.2",
     "puppeteer-core": "^23.11.1"
   }
 }

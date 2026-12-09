@@ -29,8 +29,10 @@ Bitwarden; copy it in from there. Check by name only: `grep -c '^OP_USER_' .env.
 The harness was Windows-first; on a Mac:
 
 1. **`.env.test.local`** from Bitwarden into the repo root (above); `git check-ignore -v .env.test.local` first.
-2. **`cd tools/harness && npm install --ignore-scripts`**: puppeteer-core only (no bundled Chrome). The lockfile and
-   `node_modules` are git-ignored.
+2. **`cd tools/harness && npm install --ignore-scripts`**: puppeteer-core and Playwright (no browser download). The
+   lockfile and `node_modules` are git-ignored. **WebKit, once per machine** (2026-12-09, the Safari pass:
+   `local/checkoff-jump.js`): `node node_modules/playwright/cli.js install webkit` (into the user's ms-playwright
+   cache, shared by every clone — the nightly's included). Its Chrome views use the installed Chrome (`channel: "chrome"`).
 3. **Chrome:** `/Applications/Google Chrome.app` by default; `CHROME_PATH` (or `OP_CHROME`) for another. Linux falls
    back to `google-chrome` on PATH. `node chrome.js stop` kills only processes carrying this harness's exact
    `--user-data-dir` and only when one has its debugging port, so the everyday Chrome is never touched.
@@ -186,7 +188,8 @@ first and FAIL outright in a Chrome that can't act as the view they claim.
 
 ```
 cd tools/harness
-npm install                      # puppeteer-core only; no browser download
+npm install                      # puppeteer-core + Playwright; no browser download
+node node_modules/playwright/cli.js install webkit   # once per machine: WebKit for the Safari walks (checkoff-jump)
 node chrome.js start             # the local Chrome (OP_CHROME=<path> if it isn't in Program Files), headless, remote debugging on :9333
 node signin.js                   # sign in (+ name the first place if the welcome sheet shows)
 node ask-run.js                  # Browse → + New shelf (Ask Test) → Hand it over → out/ask-run.png
