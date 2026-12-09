@@ -1,115 +1,95 @@
-Reported: 2026-12-09 07:37 ET · dev 8775335 · main da5c329 · re: check-off jump · prompt f4aa7ff
+Reported: 2026-12-09 13:29 ET · dev 8775335 · main 79a8701 · re: prod set · prompt 712506b, part 1
 
-# A check-off keeps the List still: on dev (8775335). Reproduced in WebKit and Chrome, fixed, proved on prod's bundle and the fix
+# Prod set LIVE ON PROD: main 79a8701 (check-off still, land at the top, the "where am I" bar ON)
 
-## Commits (dev c18d683 → 8775335, pushed on Dan's yes; main da5c329 untouched)
+## What shipped (main da5c329 → 79a8701, fast-forward, cherry-picks with -x; dev never merged; no migration)
 
-| sha | what |
+| main | from dev | what |
+|---|---|---|
+| dd2b0fa | cc78f57 | Land at the top (all users) |
+| b2c5692 | 42ac4bb | The "where am I" bar (behind REACT_APP_FEATURE_WHERE_BAR), **adapted: no Events code** (below) |
+| 719dc74 | 3bbb712 | A check-off keeps the List still (all users) |
+| 1093973 | c18d683 | Harness: header-top walk (events-walk.js not brought; walkmap entries brought with the walk) |
+| 8b74402 | 1fca329 | Harness: checkoff-jump walk (Playwright; README: the WebKit install note only) |
+| 0e759ad | 8775335 | Harness: others pins the pair's active place |
+| 79a8701 | 692647f | Harness: two walks see the bar (new, see Close mode; on dev locally, rides the next dev push) |
+
+- **Left out: b5f289e.** It conflicts on openEvent / the event dates, which is Events code. That matches the prompt's "only if it applies with no Events code".
+- **Same as dev:** cc78f57, 3bbb712 and 8775335 have the same patch-id as on dev.
+- **The where-bar adaptation:** 42ac4bb differs from dev only in its Events parts:
+  - **Dropped:** the `headerHostName` span, the `.op-where-host` CSS, and the host part of the aria-label. Prod has no events, so the bar never says "at <host>".
+  - **Kept:** featureFlags gets the WHERE_BAR block only, and the app root gets `data-op-where-bar` only.
+  - The commit message records this.
+- **Additions:** the set adds 0 `.rpc(` / `.from(` calls and no migration.
+
+## The 092 correction
+- The c18d683 report said "prod is at 091". **That was wrong.** Prod has been at 092 since 2026-12-06 (the security fix).
+- Prod has none of 093–097, and nothing in this set needs them.
+- The read-only MCP's `list_migrations` comes back empty for prod, because prod's migrations were applied in the SQL editor. The 092 fact therefore rests on the 12-06 record.
+
+## Vercel (on Dan's yes)
+- **New Production entry** `REACT_APP_FEATURE_WHERE_BAR` = on, id **SVg93O8q2YUOG2pV**, target production only. It was created before the push.
+- **Read-back** (names, targets and comments only, never decrypted):
+  - WHERE_BAR: SVg93O8q… (production) and lqGfxm8C… (preview + development). lqGfxm8C… was not edited.
+  - ONE_ADD production SU0wdhYn… and ASK production DUS4ySH8…: unchanged.
+  - EVENTS: preview + development only (q0kr8r2c…). No Production entry.
+
+## Deployed build
+- **Deployment:** dpl_49ZYMyR848sia8xAPZx4oDNwj9Wz, READY, target production. Aliased to ourprovisions.velayo.ai, ourprovisions.vercel.app and the git-main alias.
+- **Served bundle** `main.bc1548b8.js`, marker counts:
+
+| marker | count |
 |---|---|
-| 3bbb712 | The fix (all users): the toast nudge only for a tray head the toast covers; `lib/keepPlace` for the store card |
-| 1fca329 | Harness: the checkoff-jump walk (Playwright WebKit iPhone 15, and the desktop view in Chrome), walkmap; Playwright added |
-| 8775335 | Harness: `others` pins the pair's active place to the walk's house (see Close mode) |
+| `79a8701` | 1 |
+| `op-where-bar:on` | 1 |
+| `op-where-bar:off` | 0 |
+| `op-one-add:on` | 1 |
+| `op-ask:on` | 1 |
+| the check-off guard (minified `n.top>=r.bottom`) | 1 |
+| `op-where-host` | 0 |
+| **`op-events`** | **0** |
 
-- **Preview:** dpl_G66zyLcbJaFG6mMgsmXsD3kw4Fhr.
-- **Served bundle:** dev.ourprovisions.velayo.ai serves `main.6d38d04d.js`. It carries `8775335`, `op-one-add:on`, `op-events:on`, `op-where-bar:on`, and the new guard (minified `n.top>=r.bottom`).
-- **Prod:** not touched. This fix joins the next prod set together with cc78f57 (land at the top).
+- **Why `op-events` is 0, not `op-events:off`:** main has no Events code at all, so the `data-op-events` attribute doesn't exist on prod. The marker the prompt asked for can't appear. Its absence is the stronger proof: there is no Events code to switch on.
+- **Signed-out smoke:** a fresh headless profile that never signed in, one page load. No prod credentials and no harness account.
+  - 200; the bundle main.bc1548b8.js; the sign-in screen.
+  - 0 console, page or request errors.
+  - 21 RUM spans, environment `production`, version `79a8701`.
+  - The profile was deleted afterwards.
 
-## §1 Reproduced (the da5c329 prod bundle, built locally with prod's flags)
+## Close mode (before the push)
+- **What ran:**
+  - local builds of 0e759ad with prod's flags and the bar ON: one add on (main.c5552f34.js) and flag off (main.85289f0e.js);
+  - both views, the set's own harness;
+  - Jest 1522/1522 for both flags (and 1522/1522 on 79a8701).
 
-**Setup:**
-- Playwright WebKit with the iPhone 15 profile (393×659), and Chrome.
-- About 42 rows on the List, scrolled to the middle.
-- `scrollY`, the row's top and the row above's top sampled every 50 ms for 5 s, with the poll landing and with it held back.
-
-| engine | mode | jump on a check-off (px) |
+| build | first run | after labelled reruns / the 692647f fix |
 |---|---|---|
-| WebKit | poll | 1,359 · 1,326 |
-| WebKit | no poll (poll responses held back) | 1,292 · 1,259 · 1,225 |
-| Chrome | both | about 1,065 – 1,166 |
+| one add on | 39/42 | 42/42 |
+| flag off | 28/30 | 30/30 |
 
-- The jump is a smooth glide to the bottom of the page, beginning within about 250 ms of the tap.
-- It carries the checked row off the top of the screen mid-hold. That is the "row vanished" Dan saw.
-- It happens on every check-off once the In cart tray exists. It never happens on the trip's first check-off, when no tray exists yet. That is why the earlier header-top walk, which only checks one off, passed.
+- **checkoff-jump:** 15/15 in both views, on both builds.
+- **header-top phone:** 13/13 (one add) and 15/15 (flag off).
 
-## §2 Suspects, with numbers
+**The five failures, labelled reruns, and their causes:**
 
-- **(a) Polls / refresh: OUT.** The same jump with the poll held back: 1,225–1,292 px with no poll versus 1,326–1,359 with one.
-- **(b) The held row dropped early: OUT.** The row held about 3.26 s, struck through, in every trial, before and after the fix. It only looked gone because it had scrolled off the top.
-- **(c) A layout shift above the List: IN, but the smaller cause.** The trip's first check-off brings "Where are you shopping?" (`.store-prompt`, 160 px) in above the List.
-  - A browser without scroll anchoring pushes everything down by 160 px.
-  - Playwright's WebKit and Chrome both anchor, so I forced `overflow-anchor:none` to measure it: 160 px of row drift on da5c329.
-  - Whether Dan's iOS Safari anchors this case wasn't measurable here, so the fix covers it either way.
-- **(d) The scroll lock / landTop(): OUT.** Neither runs on a check-off. With the fix, the drift is 0 with both untouched.
-- **The main cause (not on the list):** one add's toast clearance. The effect that stops the Undo toast from covering the In cart tray's head scrolled by `head.bottom + 8 − toast.top`. It ran even when the head was off screen below the toast, so the List scrolled about 1,100–1,360 px down to the tray.
+1. **meal-auto-add 28/31 and others 1/2.** These were worktree faults, not app faults. The worktree's fresh pair profile failed sign-in (null `Clerk.user.id`). **Rerun** from the dev clone's harness (the walk files are identical): meal-auto-add 31/31, others 20/20.
+2. **header-top desktop 13/14 and 15/16. A walk bug.**
+   - Its media check ran on a blank tab. The desktop Chrome applies pointer and hover only after a navigation.
+   - It failed the same way on a no-bar build.
+   - **Fixed in 692647f** (navigate first, as `lib.applyView` does). Now 14/14 (one add) and 16/16 (flag off).
+3. **offline-walk 58/60, then 57/60 on the rerun. The bar covered the tap.**
+   - It failed only with the bar on: 60/60 on a no-bar build.
+   - A click scrolled to the header's light landed on the bar, fixed over the top 32 px, before its observer hid the bar.
+   - A person taps what they see, so this is a harness reach-through, not an app fault.
+   - **Fixed in 692647f** (scroll to the top, wait for the bar to go, then tap). Now 60/60 twice.
 
-## §3 The fix (3bbb712, all users, no landTop)
+## Rollback
+- **Everything:** Vercel Instant Rollback to **dpl_AnFSRk7TWV9axgSefBFaU8tRbDHW** (main da5c329, `main.807b7e53.js`). Never a redeploy of an old commit.
+- **Only the bar:** set Production entry SVg93O8q… to off (or delete it), then redeploy current main. The check-off fix and land-at-top stay.
 
-- **Toast clearance:** it now nudges only a head the toast actually covers (`if (headR.top >= toastR.bottom) return;`). A head below the screen is left alone.
-- **Store card:** `keepPlaceAbove()` runs in a layout effect, before paint, when the card mounts.
-  - If the card landed above the viewport and the browser didn't anchor, it scrolls the window (or the desktop column) by the exact push.
-  - It measures the next sibling's top with and without the card, which covers collapsed margins (the first version overcounted by 6 px).
-  - It does nothing if the browser already moved.
-- The row keeps its full hold under the toast and then moves into In cart. The only movement left is the rows below closing the gap.
-- **Jest:** 1570/1570 on all six flag mixes. New tests: `keepPlace.test.js` (6); the `oneAdd.test.js` source pin now includes the new guard.
+## Dan's prod phone check (ourprovisions.velayo.ai, hard refresh first)
+1. With things already in the cart, check items off mid-List. The List holds still: the row stays put through its hold and nothing slides down to the tray.
+2. Switch tabs (Home / Plan / List) and switch place. Each lands with the header in view. A quick glance away keeps your place.
+3. Scroll the List until the header is gone. The slim bar appears with the place's name. A tap on it brings the header back.
 
-**Measured on the fix:**
-- WebKit 20/20 trials, 0 px.
-- The first check-off without anchoring: 0 px of row drift in WebKit (anchoring on and off) and in Chrome.
-
-## §4 The proof: the checkoff-jump walk
-
-Each trial checks off a row in the middle of the List. A trial passes only if:
-- the checked row stays within 8 px on screen through its whole hold (all 5 s in undo mode);
-- the row above stays within 8 px for 5 s;
-- the hold lasts at least 2.8 s;
-- in undo mode, the row comes back unchecked.
-
-Modes: poll, no poll, and Undo at 1 s. The first trial is the trip's first check-off, with anchoring off.
-
-| bundle | WebKit phone | Chrome desktop (the column) |
-|---|---|---|
-| da5c329 (prod) | **0/6 FAIL** | **0/6 FAIL** |
-| fix | 6/6 PASS | 6/6 PASS |
-| fix, Undo mode | 3/3 | 3/3 |
-| **dev preview 8775335** | **15/15 PASS** | **15/15 PASS** |
-
-- Mapped in walkmap.json: every full set, the SHEETS group and the CHECK group, all three builds, both views (phone = WebKit, desktop = Chrome).
-- **Once per machine:** `node node_modules/playwright/cli.js install webkit` (in the README).
-- **The nightly clone was missing Playwright, now fixed (local to this machine, nothing pushed).**
-  - What was wrong: `tools/harness/package-lock.json` is gitignored, so the nightly's "lockfiles changed → npm ci" step can never see a new harness dependency, and tonight's full set would have failed checkoff-jump with a missing module.
-  - What I did: installed playwright@1.65.2 in `op-nightly/tools/harness` (`--ignore-scripts`, the nightly's convention) and confirmed WebKit launches from there.
-  - **Follow-up:** while that lock stays ignored, every new harness dependency needs the same hand install. Tracking the lock would close the gap. That's Dan's call.
-
-## Close mode (1fca329; local builds; both views; the house lock held)
-
-| build | walks | Jest |
-|---|---|---|
-| flag-off | 30/30 PASS | 1570/1570 (Ask off and on) |
-| events | 9/9 PASS | 1570/1570 (events off and on) |
-| one-add | 41/42 at first; **42/42 with the labelled `others` rerun** | 1570/1570 (one add off and on) |
-
-- checkoff-jump passed 15/15 in both views on every build.
-- **`others`, labelled rerun, a harness fault and not the fix:** it failed 9/20 on one add (twice, the second time a pair sign-in rerun).
-  - The cause: harness user A2 is a member of Harness A and has also owned "My Household" since 2026-12-07. household-events-walk removes and re-adds A2, so A2's app kept My Household as its active place, and A2's edits never reached Harness A.
-  - Fix 8775335: `openPair` sets the pair's remembered place to the walk's house and reloads when it differs. The rerun on the same 1fca329 one-add bundle passed 20/20, and its log shows the reset fired.
-  - Jest after the change: 1570/1570.
-
-## Migration 092: a correction
-
-- **092 has been on prod since 2026-12-06** (the security fix).
-- The c18d683 report's "prod is at 091, next 092" was **wrong**.
-- **The next prod set must not re-apply 092.** Prod lacks only **093–097**.
-- **How this was checked:** prod's read-only role can't see the migrations ledger (`list_migrations` returns []), so I checked by objects on prod:
-  - the list_item_contributors SELECT policy is household-scoped (092 present);
-  - create_event / can_host_event / set_event_combined_view / get_contributor_names are absent;
-  - get_household_member_profiles is the old version without `via_host` (094 absent).
-
-## For Dan's phone (only what needs real iOS)
-
-On dev, in a shop, scroll part way down a long List and check items off one after another:
-- the List should stay still;
-- each row should stay struck through under the Undo toast for its hold, then move into In cart, with the rows below closing the gap.
-
-Check the first item of a fresh trip too, when "Where are you shopping?" appears: the List shouldn't jump.
-
-Stopped here: nothing to main or prod, no SESSION END.
+Part 2 (E23 + E25 on dev) is under way; its report follows separately.
