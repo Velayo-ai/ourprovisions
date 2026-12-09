@@ -76,6 +76,15 @@ export function scrollLockCount() {
   return total();
 }
 
+// A NAVIGATION RESET (2026-12-08, prompt 6c07180: land with the header showing after a tab or place switch). A lock
+// saved the column's scrollTop for the view it opened over; once the app has moved to another view or place, putting
+// that position back would scroll the NEW view to an old view's offset. Forget the saved positions of every lock held
+// now: their releases still restore overflow (the lock's real job), but leave the scroll where the reset put it.
+// Locks taken after this call save their own fresh position as usual.
+export function forgetHeldScroll() {
+  held.forEach((h) => { h.top = null; });
+}
+
 export function useScrollLock(active, rootRef) {
   useEffect(() => {
     if (!active || typeof document === "undefined") return undefined;

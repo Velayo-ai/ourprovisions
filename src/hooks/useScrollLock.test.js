@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import { useScrollLock, lockScroll, scrollLockCount } from "./useScrollLock";
+import { useScrollLock, lockScroll, scrollLockCount, forgetHeldScroll } from "./useScrollLock";
 
 // The Add sheet's scroll lock (2026-11-05): the .phone-scroll column (by ref) and the body.
 // jsdom does not lay out, so scrollTop is a plain writable property on the element.
@@ -118,5 +118,38 @@ describe("overlapping locks", () => {
     expect(el.scrollTop).toBe(0);
     rerenderB({ on: false });
     expect(el.scrollTop).toBe(500);
+  });
+});
+
+// A navigation reset (2026-12-08, prompt 6c07180): after a tab or place switch the app lands at the top; a lock held
+// across the switch must not scroll the NEW view back to the old view's offset when it releases.
+describe("a navigation reset while a lock is held", () => {
+  test("the release restores overflow but leaves the reset's scroll (0), not the old view's 500", () => {
+    const { el, ref } = column({ scrollTop: 500 });
+    const release = lockScroll(ref.current);
+    el.scrollTop = 0;          // the switch lands at the top
+    forgetHeldScroll();
+    release();
+    expect(el.scrollTop).toBe(0);
+    expect(el.style.overflow).toBe("");
+    expect(document.body.style.overflow).toBe("");
+    expect(scrollLockCount()).toBe(0);
+  });
+  test("overlapping locks: forgotten for both; a lock taken AFTER the reset keeps its own position", () => {
+    const { el, ref } = column({ scrollTop: 400 });
+    const a = lockScroll(ref.current);
+    forgetHeldScroll();
+    el.scrollTop = 0;
+    a();
+    expect(el.scrollTop).toBe(0);
+    el.scrollTop = 120;        // scrolled on the new view, then a sheet opens and closes
+    const b = lockScroll(ref.current);
+    el.scrollTop = 0;
+    b();
+    expect(el.scrollTop).toBe(120);
+  });
+  test("with nothing held it is a no-op", () => {
+    expect(() => forgetHeldScroll()).not.toThrow();
+    expect(scrollLockCount()).toBe(0);
   });
 });
