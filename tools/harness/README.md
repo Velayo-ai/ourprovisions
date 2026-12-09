@@ -20,6 +20,10 @@ The scripts read the file themselves and type the values into Clerk's fields onl
 prints, logs, screenshots or commits them. Dev Device Trust is on: the first sign-in from a new
 browser profile shows "Check your email"; on dev, `+clerk_test` accepts code `424242`.
 
+**Playwright (2026-12-09, the Safari pass: `local/checkoff-jump.js`):** `cd tools/harness && npm install --ignore-scripts`
+brings Playwright (no browser download). **WebKit, once per machine:** `node node_modules/playwright/cli.js install webkit`
+(into the user's ms-playwright cache, shared by every clone). Its Chrome views use the installed Chrome (`channel: "chrome"`).
+
 ## Run
 
 **Every walk starts from a clean reset** (2026-11-29): run walks through `runwalk.sh` with `OP_RESET=remote` (or
@@ -143,7 +147,8 @@ first and FAIL outright in a Chrome that can't act as the view they claim.
 
 ```
 cd tools/harness
-npm install                      # puppeteer-core only; no browser download
+npm install                      # puppeteer-core + Playwright; no browser download
+node node_modules/playwright/cli.js install webkit   # once per machine: WebKit for the Safari walks (checkoff-jump)
 node chrome.js start             # the local Chrome (OP_CHROME=<path> if it isn't in Program Files), headless, remote debugging on :9333
 node signin.js                   # sign in (+ name the first place if the welcome sheet shows)
 node ask-run.js                  # Browse → + New shelf (Ask Test) → Hand it over → out/ask-run.png
