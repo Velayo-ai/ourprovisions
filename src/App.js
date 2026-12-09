@@ -2,7 +2,7 @@ import { SignInButton, SignUpButton, useUser, useAuth, useClerk } from '@clerk/c
 import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useProvisions, isPendingCatalogId, normalizeOccasion } from './hooks/useProvisions';
-import { useScrollLock } from './hooks/useScrollLock';
+import { useScrollLock, forgetHeldScroll, scrollLockCount } from './hooks/useScrollLock';
 import { useKeyboardLift } from './hooks/useKeyboardLift';
 import { NAV_DOORS, COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH, useScrollCompact, WRAP_UP_HASH, hashForView, viewForHash } from './nav';
 import { ActiveHouseholdProvider, useActiveHousehold } from './contexts/ActiveHouseholdContext';
@@ -83,6 +83,9 @@ import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
+// LAND AT THE TOP on resume (2026-12-08, prompt 6c07180): away this long counts as opening the app (the header shows
+// again); a shorter trip away — the phone locked between aisles — leaves the List where it was.
+const RESUME_TOP_AFTER_MS = 5 * 60 * 1000;
 
 // Same proxy pattern as ActiveHouseholdContext: binds to the provider rum.js
 // registers; a no-op provider stands in with no RUM token.
@@ -8444,6 +8447,40 @@ function ProvisionsApp({ scrollRootRef }) {
     const col = document.querySelector(".phone-scroll");
     if (col) col.scrollTop = 0;
   };
+  // LAND AT THE TOP (2026-12-08, prompt 6c07180; all users, flag on and off). Dan's iPhone: after a tab switch, a place
+  // or event switch, or opening the app, the header (the place / event band) was sometimes scrolled out of view — the
+  // window kept the previous view's offset, since nothing reset it. So every one of those lands at the top, both scroll
+  // roots, before paint. NOT on a sheet or the picker closing, a list poll or a check-off: none of those changes the
+  // view or the place, so scrolling down a List in the store stays put. navSeqRef counts the resets, so a scroll
+  // restore queued before one (the picker's, 400 ms after it closes) knows it is stale; forgetHeldScroll stops a lock
+  // held across the switch from putting the old view's column offset back on its release.
+  const navSeqRef = useRef(0);
+  const landTop = useCallback(() => {
+    navSeqRef.current += 1;
+    forgetHeldScroll();
+    window.scrollTo(0, 0);
+    const root = scrollRootRef.current;
+    if (root) root.scrollTop = 0;
+  }, [scrollRootRef]);
+  useLayoutEffect(() => { landTop(); }, [view, activeHouseholdId, landTop]);
+  // App open: the browser must not put back a scroll position of its own on a reload.
+  useEffect(() => {
+    try { if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual"; } catch { /* not settable */ }
+  }, []);
+  // Resume from the background: after RESUME_TOP_AFTER_MS away it lands at the top, like an app open. A shorter trip
+  // away (a phone locked between aisles, a glance at a message) keeps the List where it was, and nothing resets
+  // under an open sheet or the picker (a lock is held).
+  useEffect(() => {
+    let hiddenAt = null;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+      const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+      hiddenAt = null;
+      if (away >= RESUME_TOP_AFTER_MS && scrollLockCount() === 0) landTop();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [landTop]);
   const goToDoor = useCallback((door) => {
     const v = routeView(door);   // one add (SPEC_results_feeder_standard R1): Browse is not a door, its routes land on List
     // D4 (SPEC_auth_state_ui_gating): without a live session, every door but Home
@@ -10021,7 +10058,9 @@ function ProvisionsApp({ scrollRootRef }) {
     if (ONE_ADD_ENABLED) glowArrivals(ids);   // the rows added this visit glow on the list Done lands on
     const at = pickerScrollRef.current;
     if (!at) return;
+    const seq = navSeqRef.current;
     const back = () => {
+      if (navSeqRef.current !== seq) return;   // a tab or place switch landed at the top since: not this view's offset
       if (Math.abs(window.scrollY - at.y) > 1) window.scrollTo(0, at.y);
       const root = scrollRootRef.current;
       if (root && Math.abs(root.scrollTop - at.root) > 1) root.scrollTop = at.root;
