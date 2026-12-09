@@ -3,6 +3,7 @@ import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } fr
 import { createPortal } from "react-dom";
 import { useProvisions, isPendingCatalogId, normalizeOccasion } from './hooks/useProvisions';
 import { useScrollLock, forgetHeldScroll, scrollLockCount } from './hooks/useScrollLock';
+import { keepPlaceAbove, startScrollNote } from './lib/keepPlace';
 import { useKeyboardLift } from './hooks/useKeyboardLift';
 import { NAV_DOORS, COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH, useScrollCompact, WRAP_UP_HASH, hashForView, viewForHash } from './nav';
 import { ActiveHouseholdProvider, useActiveHousehold } from './contexts/ActiveHouseholdContext';
@@ -1751,8 +1752,12 @@ function StorePrompt({ chips, onPick, onSkip, busy }) {
   const [other, setOther] = useState("");
   const submitOther = () => { if (other.trim()) onPick(other.trim()); };
   const fieldOpen = !hasChips || otherOpen;
+  // It appears on a trip's first check-off, above the List: scrolled down, the reader keeps their place (lib/keepPlace;
+  // prompt f4aa7ff — without scroll anchoring the checked row was pushed down by the card's height).
+  const boxRef = useRef(null);
+  useLayoutEffect(() => { keepPlaceAbove(boxRef.current); }, []);
   return (
-    <div className="store-prompt">
+    <div className="store-prompt" ref={boxRef}>
       <div className="store-prompt-q">Where are you shopping?</div>
       {hasChips && (
         <div className="store-chips">
@@ -8454,6 +8459,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // view or the place, so scrolling down a List in the store stays put. navSeqRef counts the resets, so a scroll
   // restore queued before one (the picker's, 400 ms after it closes) knows it is stale; forgetHeldScroll stops a lock
   // held across the switch from putting the old view's column offset back on its release.
+  useEffect(() => startScrollNote(), []);   // lib/keepPlace: the scroll offset before an insertion above the reader
   const navSeqRef = useRef(0);
   const landTop = useCallback(() => {
     navSeqRef.current += 1;
@@ -9979,8 +9985,13 @@ function ProvisionsApp({ scrollRootRef }) {
       const toast = document.querySelector(".bottom-stack .check-undo");
       const head = document.querySelector(".in-cart-tray .tray-head");
       if (!toast || !head) return;
-      const overlap = head.getBoundingClientRect().bottom + 8 - toast.getBoundingClientRect().top;
-      if (overlap <= 0 || head.getBoundingClientRect().top - overlap < 0) return;
+      const headR = head.getBoundingClientRect(), toastR = toast.getBoundingClientRect();
+      // Only a head the toast actually covers (2026-12-09, prompt f4aa7ff; Dan's iPhone: checking a row off mid-list
+      // jumped the List ~1300 px). A head wholly below the toast's bottom (off screen, or under the helm) isn't under
+      // it: nudging then scrolled the whole list down to the tray, carrying the checked row off the top mid-hold.
+      if (headR.top >= toastR.bottom) return;
+      const overlap = headR.bottom + 8 - toastR.top;
+      if (overlap <= 0 || headR.top - overlap < 0) return;
       const root = scrollRootRef.current;
       if (root && root.scrollHeight > root.clientHeight + 1 && getComputedStyle(root).overflowY !== "visible") root.scrollBy({ top: overlap, behavior: "smooth" });
       else window.scrollBy({ top: overlap, behavior: "smooth" });
