@@ -128,6 +128,16 @@ async function openPair(HH, rpc) {
   const clerk = await q.evaluate(() => window.Clerk.user.id);
   const me = (await rpc("get_household_member_profiles", { p_household_id: HH })).find((x) => x.clerk_id === clerk);
   if (!me) throw new Error(`the pair (${process.env.OP_PAIR_USER}) is not a member of ${HOUSE}`);
+  // The pair's active place must be the walk's house: a pair who also belongs to another place (e.g. after
+  // household-events-walk removed and re-added them) keeps that one active, and its edits never reach ${HOUSE}.
+  const key = "activeHouseholdId:" + clerk;
+  if ((await q.evaluate((k) => localStorage.getItem(k), key)) !== HH) {
+    await q.evaluate((k, v) => localStorage.setItem(k, v), key, HH);
+    await q.goto(`${BASE}?pair=${Date.now()}#/shop`, { waitUntil: "networkidle2" });
+    await q.waitForFunction(() => window.Clerk && window.Clerk.loaded && window.Clerk.user, { timeout: 30000 });
+    await sleep(2000);
+    log(`the pair's active place was another household: set to ${HOUSE}`);
+  }
   return { pb, q, NAME: (me.full_name || "").trim().split(/\s+/)[0] || "Someone" };
 }
 const waitFor = async (p, fn, arg, ms = 8000) => { const name = ms < lib.FUNC_MS ? lib.site() : null; ms = lib.funcMs(ms); const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await p.evaluate(fn, arg); if (v && v.ok) { if (name) lib.speed(name, Date.now() - t0); return { ...v, at: Date.now() - t0 }; } await sleep(150); } return v; };
