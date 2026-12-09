@@ -514,8 +514,9 @@
           "OP_VIEW": "desktop"
         }
       },
-      "mins": 5,
-      "note": "flag-on only, worker 1 (the pair A2), 094 on the database: a household event hosted by the pool house (A2 aboard with no invite), Places Hosting + the member groups, a fresh guest (first name + place only, no host email anywhere, 0 house rows), the combined view (filters, one poll, check-offs on their own list, one session, Wrap up closes both), Staples follow the selection, E19 attach / detach, a host member removed from the house; it deletes its events and puts A2 back in the house."
+      "mins": 8,
+      "note": "flag-on only, worker 1 (the pair A2), 094 on the database: a household event hosted by the pool house (A2 aboard with no invite), Places Hosting + the member groups, a fresh guest (first name + place only, no host email anywhere, 0 house rows), the combined view (filters, one poll, check-offs on their own list, one session, Wrap up closes both), Staples follow the selection, E19 attach / detach, a host member removed from the house; it deletes its events and puts A2 back in the house; E23 + E25 (prompt 712506b): one merged row in All (the name rule, Apple ≠ Apples, the same catalog item), a check and an uncheck on both rows' own household_id, the split steppers, the event pill with no tag, \"Added by <first name> · <event>\" in the details, the event's own list read by a host member and the guest, an offline merged check replayed once per row.",
+      "timeout": 1100
     },
     "header-top": {
       "cmd": "local/header-top.js",
@@ -806,6 +807,15 @@
       ],
       "files": [
         "src/lib/events.js"
+      ]
+    },
+    {
+      "why": "E23 merged rows in All + E25 who added it (SPEC_events rev 10)",
+      "walks": [
+        "household-events-walk"
+      ],
+      "files": [
+        "src/lib/mergedRows.js"
       ]
     },
     {

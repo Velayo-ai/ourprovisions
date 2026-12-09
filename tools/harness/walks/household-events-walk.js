@@ -120,6 +120,45 @@ const tapRow = (p, name, tag) => p.evaluate((name, tag) => {
   if (b) { b.scrollIntoView({ block: "center" }); b.click(); }
   return !!b;
 }, name, tag);
+// E23 / E25: the List's rows in full — the name, every event flag, the ×n, E25's second line, the row's whole text
+const rowsFull = (p) => p.evaluate(() => {
+  const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
+  return [...document.querySelectorAll(".list-item")].filter((r) => !r.closest(".tray-body") && r.offsetParent).map((r) => {
+    const n = r.querySelector(".li-name");
+    const q = [...r.querySelectorAll(".li-qty")].map(t).find((x) => /^×\d+$/.test(x));
+    return { name: n ? (n.childNodes[0]?.textContent || "").trim() : "", tags: [...r.querySelectorAll(".op-event-tag")].map((x) => x.textContent.trim()),
+      qty: q || "×1", line: t(r.querySelector(".op-list-line")) || null, text: t(r), details: r.querySelector("[data-row-details]")?.getAttribute("data-row-details") || null };
+  });
+});
+const trayTap = (p, name) => p.evaluate((name) => new Promise((res) => {
+  const head = document.querySelector(".tray-head");
+  if (head && head.getAttribute("aria-expanded") !== "true") head.click();
+  setTimeout(() => {
+    const row = [...document.querySelectorAll(".tray-body .list-item")].find((r) => (r.querySelector(".li-name")?.childNodes[0]?.textContent || "").trim() === name);
+    const b = row && row.querySelector("button.shop-check");
+    if (b) b.click();
+    res(!!b);
+  }, 500);
+}), name);
+const openDetails = (p, name) => p.evaluate((name) => {
+  const row = [...document.querySelectorAll(".list-item")].find((r) => !r.closest(".tray-body") && r.offsetParent && (r.querySelector(".li-name")?.childNodes[0]?.textContent || "").trim() === name);
+  const tap = row && row.querySelector("[data-row-details]");
+  if (tap) { tap.scrollIntoView({ block: "center" }); tap.click(); }
+  return !!tap;
+}, name);
+const detailsState = (p) => p.evaluate(() => {
+  const d = document.querySelector('[role="dialog"][aria-label="Item details"]');
+  if (!d) return null;
+  const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
+  return { title: t(d.querySelector("h2")), parts: [...d.querySelectorAll(".op-split")].map((x) => ({ list: t(x.querySelector(".op-split-list")), by: t(x.querySelector(".op-split-by")),
+    kind: x.getAttribute("data-list"), minus: x.querySelector(".op-split-minus") ? !x.querySelector(".op-split-minus").disabled : null, plus: !!x.querySelector(".op-split-plus") })) };
+});
+const stepDetails = (p, kind, cls) => p.evaluate((kind, cls) => {
+  const b = document.querySelector(`[role="dialog"][aria-label="Item details"] .op-split[data-list="${kind}"] .${cls}`);
+  if (b && !b.disabled) b.click();
+  return !!b && !b.disabled;
+}, kind, cls);
+const closeDetails = (p) => p.evaluate(() => { document.querySelector('[role="dialog"][aria-label="Item details"] button[aria-label="Close"]')?.click(); });
 const staplesShown = (p) => p.evaluate(() => [...document.querySelectorAll(".ls-root .ls-name")].map((e) => e.textContent.trim()));
 // Edit event: Hosted by
 const hostedBy = (p) => p.evaluate(() => {
@@ -326,7 +365,11 @@ const a2Places = async (p) => {
         su = await su.attemptEmailAddressVerification({ code: "424242" });
         if (su.status !== "complete") return { ok: false, status: su.status };
         await window.Clerk.setActive({ session: su.createdSessionId });
-        return { ok: true };
+        // A person signs up with a name; dev Clerk doesn't require one, so give the guest "Gwen Guest" (E25 names it).
+        // The app writes users.full_name from Clerk's name each session (useProvisions Effect 1b).
+        let named = !!(window.Clerk.user && window.Clerk.user.firstName);
+        if (!named) { try { await window.Clerk.user.update({ firstName: "Gwen", lastName: "Guest" }); named = true; } catch (e) { named = false; } }
+        return { ok: true, named };
       } catch (e) { return { ok: false, err: (e.errors && e.errors[0] && e.errors[0].code) || e.message }; }
     }, email, password)]);
     check("guest: a fresh account signs up through the invite", signed.ok, JSON.stringify(signed));
@@ -336,6 +379,11 @@ const a2Places = async (p) => {
     const clerkG = await G.evaluate(() => window.Clerk.user && window.Clerk.user.id);
     const meG = clerkG ? (await gr.rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerkG)}`))[0]?.id : null;
     guest = { ctx, page: G, rest: gr.rest, rpc: gr.rpc, me: meG };
+    // The guest's name reaches users.full_name (the app's reconcile from Clerk; else the Account name editor's write).
+    const nameOf = async () => meG ? ((await gr.rest("GET", `users?select=full_name&id=eq.${meG}`))[0] || {}).full_name || "" : "";
+    let gName = await waitFor(async () => (await nameOf()) || null, signed.named ? 10000 : 1, 500);
+    if (!gName && meG) { await gr.rest("PATCH", `users?id=eq.${meG}`, { full_name: "Gwen Guest" }).catch((e) => log(`NOTE  guest name write: ${e.message}`)); gName = await nameOf(); }
+    log(`NOTE  the guest's name: ${gName ? `"${gName.split(/\s+/)[0]} …"` : "none"} (${signed.named ? "from Clerk" : "written directly"})`);
     await sleep(2500);
     await openPlaces(G);
     const gps = await waitFor(async () => { const s = await placesState(G); return s.fromRows.length ? s : null; }, 12000);
@@ -386,7 +434,7 @@ const a2Places = async (p) => {
     const l0 = await waitFor(async () => { const s = await listState(A); return s.pills.length && s.rows.length ? s : null; }, 15000);
     const names = (s) => s.rows.map((r) => `${r.name}${r.tag ? "@" + r.tag : ""}`).sort().join(" | ");
     const ALL = [hItem.name, `${eItem1.name}@${name1}`, `${eItem2.name}@${name1}`].sort().join(" | ");
-    const EV = [`${eItem1.name}@${name1}`, `${eItem2.name}@${name1}`].sort().join(" | ");
+    const EV = [eItem1.name, eItem2.name].sort().join(" | ");   // E25 (2026-12-09): no teal tag on the event's own pill
     const onPill = (s) => (s.pills.find((x) => x.on) || {}).text || null;
     check(`combined (E24): pills All · Home · ${name1}, All chosen by default`, !!l0 && l0.pills.map((x) => x.text).join(" · ") === `All · Home · ${name1}` && onPill(l0) === "All", JSON.stringify(l0 && l0.pills));
     check("combined: All (the default) shows both lists, the event's rows tagged with the event", !!l0 && names(l0) === ALL, l0 && names(l0));
@@ -395,7 +443,7 @@ const a2Places = async (p) => {
     check("combined: Home shows the house's rows only (today's list exactly)", onPill(lHome) === "Home" && names(lHome) === hItem.name, names(lHome));
     await pick(A, name1); await sleep(600);
     const lEv = await listState(A);
-    check("combined: the event's pill shows the event's rows only", names(lEv) === EV, names(lEv));
+    check("combined: the event's pill shows the event's rows only, with no teal tag (E25: every row is the event's)", names(lEv) === EV, names(lEv));
     // a tapped pill holds across a tab switch (Plan ↔ List, no reload)
     await A.evaluate(() => { window.location.hash = "#/plan"; }); await sleep(1200);
     await A.evaluate(() => { window.location.hash = "#/shop"; }); await sleep(1200);
@@ -576,6 +624,133 @@ const a2Places = async (p) => {
     }
     await setCv("auto");
     await rpc("update_event_dates", { p_household_id: id1, p_starts_on: s1, p_ends_on: e1 });
+
+    // ── E23 + E25 (SPEC_events rev 10, Dan 2026-12-09; prompt 712506b): merged rows in All, and who added it ──
+    // A (a host member) adds "<tag> Apples" ×1 at the house; the guest (Gwen, its own session) adds Apples ×2 on the
+    // event from the event's own catalog (another catalog row, its name in another case: the name rule) and "<tag>
+    // Apple" ×1 (never merges); A2 (a host member aboard via the house, a third session) adds a global item on the
+    // event that A has at the house too (the same catalog item).
+    if (guest) {
+      const clearList = async (hid) => {
+        for (const r of await rest("GET", `list_items?select=catalog_item_id,quantity&household_id=eq.${hid}&deleted_at=is.null&quantity=gt.0`)) {
+          await rpc("adjust_list_item_quantity", { p_household_id: hid, p_catalog_item_id: r.catalog_item_id, p_delta: -r.quantity });
+        }
+      };
+      await clearList(h.id); await clearList(id1);
+      const apH = (await rest("POST", "catalog_items", { name: `${tag} Apples`, category: "Produce", is_global: false, household_id: h.id, created_by: meA }))[0];
+      const apE = (await guest.rest("POST", "catalog_items", { name: `${tag.toLowerCase()} apples`, category: "Produce", is_global: false, household_id: id1, created_by: guest.me }))[0];
+      const apS = (await guest.rest("POST", "catalog_items", { name: `${tag} Apple`, category: "Produce", is_global: false, household_id: id1, created_by: guest.me }))[0];
+      await rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: apH.id, p_delta: 1 });
+      await guest.rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: apE.id, p_delta: 2 });
+      await guest.rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: apS.id, p_delta: 1 });
+      await rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: hItem.id, p_delta: 1 });
+      await A2.rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });
+      const both = async (hc, ec) => ({
+        h: (await rest("GET", `list_items?select=id,status,household_id,quantity&household_id=eq.${h.id}&catalog_item_id=eq.${hc}&deleted_at=is.null`))[0] || null,
+        e: (await rest("GET", `list_items?select=id,status,household_id,quantity&household_id=eq.${id1}&catalog_item_id=eq.${ec}&deleted_at=is.null`))[0] || null,
+      });
+      await go(A, "#/shop");
+      await pick(A, "All");
+      const L = await waitFor(async () => { const r = await rowsFull(A); return r.some((x) => x.name === apH.name && x.qty === "×3") ? r : null; }, 20000, 500);
+      const all = L || await rowsFull(A);
+      const mAp = all.find((x) => x.name === apH.name);
+      check(`E23: All shows ONE Apples row "${apH.name}" ×3 (house 1 + the guest's 2, another catalog row, another case), flagged ${name1}, "${h.name} + ${name1}" under it`,
+        !!mAp && all.filter((x) => x.name.toLowerCase() === apH.name.toLowerCase()).length === 1 && mAp.qty === "×3" && mAp.tags.join() === name1 && mAp.line === `${h.name} + ${name1}` && mAp.details === "merged",
+        JSON.stringify(all.map((x) => ({ n: x.name, q: x.qty, t: x.tags, l: x.line }))));
+      const mG = all.find((x) => x.name === hItem.name);
+      check(`E23: the same catalog item on both lists (${hItem.name}, A at the house, A2 on the event) is one row ×2`,
+        !!mG && all.filter((x) => x.name === hItem.name).length === 1 && mG.qty === "×2" && mG.tags.join() === name1, JSON.stringify(mG));
+      const sAp = all.find((x) => x.name === apS.name);
+      check(`E23: "Apple" never merges with "Apples" — its own row, flagged ${name1}; E25: its second line names the event`,
+        !!sAp && sAp.tags.join() === name1 && sAp.qty === "×1" && sAp.line === name1 && !/Added by/.test(sAp.text), JSON.stringify(sAp));
+      await pick(A, "Home"); await sleep(700);
+      const lh = await rowsFull(A);
+      check("E23: Home keeps its own rows, unchanged (Apples ×1, no flag, no list line)",
+        lh.some((x) => x.name === apH.name && x.qty === "×1" && !x.tags.length && !x.line) && !lh.some((x) => x.name === apS.name), JSON.stringify(lh.map((x) => [x.name, x.qty, x.tags, x.line])));
+      await pick(A, name1); await sleep(700);
+      const le = await rowsFull(A);
+      check(`E23/E25: ${name1}'s pill keeps its own rows (Apples ×2, Apple, ${hItem.name}), no teal tag on any, each second line "${name1}"`,
+        le.length === 3 && le.every((x) => !x.tags.length && x.line === name1) && le.some((x) => x.name === apE.name && x.qty === "×2"), JSON.stringify(le.map((x) => [x.name, x.qty, x.tags, x.line])));
+      await pick(A, "All"); await sleep(700);
+      // the check: one tap, both rows, each on its own household_id
+      const tapM = await tapRow(A, apH.name, name1);
+      const sc = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.h?.status === "bought" && s.e?.status === "bought" ? s : null; }, 12000, 500);
+      check("E23: one tap on the merged row checks both lists' rows, each on its own household_id", tapM && !!sc && sc.h.household_id === h.id && sc.e.household_id === id1, JSON.stringify(sc || await both(apH.id, apE.id)));
+      await sleep(4200);   // the hold, then In cart
+      const inTray = await A.evaluate((n) => [...document.querySelectorAll(".tray-body .list-item, .list-item")].filter((r) => (r.querySelector(".li-name")?.childNodes[0]?.textContent || "").trim() === n).length, apH.name);
+      const untapped = await trayTap(A, apH.name);
+      const su = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.h?.status === "pending" && s.e?.status === "pending" ? s : null; }, 12000, 500);
+      await sleep(1500);
+      const back = await rowsFull(A);
+      const bAp = back.filter((x) => x.name.toLowerCase() === apH.name.toLowerCase());
+      check("E23: unchecking it in In cart unchecks both, and it returns as the one merged row, Apples ×3 (never half-checked)",
+        untapped && !!su && bAp.length === 1 && bAp[0].qty === "×3" && bAp[0].tags.join() === name1, JSON.stringify({ untapped, inTray, su, rows: bAp }));
+      // the details: each list's line, E25's "Added by <first name> · <event>", one stepper per list
+      const opened = await openDetails(A, apH.name);
+      const d0 = await waitFor(() => detailsState(A), 6000, 300);
+      const home0 = d0 && d0.parts.find((x) => x.kind === "home"), ev0 = d0 && d0.parts.find((x) => x.kind === "event");
+      check(`E23/E25: the merged row's details — "${h.name} ×1" and "${name1} ×2", one stepper per list; the event's line reads "Added by Gwen · ${name1}"`,
+        opened && !!d0 && d0.parts.length === 2 && home0.list === `${h.name} ×1` && ev0.list === `${name1} ×2` && ev0.by === `Added by Gwen · ${name1}` && home0.plus && ev0.plus && home0.minus === false && ev0.minus === true,
+        JSON.stringify(d0));
+      log(`NOTE  the house part's line: "${home0 ? home0.by : ""}"`);
+      await stepDetails(A, "event", "op-split-plus");
+      const sp1 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.e?.quantity === 3 ? s : null; }, 10000, 400);
+      const d1 = await waitFor(async () => { const d = await detailsState(A); return d && /×4$/.test(d.title) ? d : null; }, 6000, 300);
+      check("E23: the event's + changes only the event's row (2 → 3; the house's stays 1); the merged row shows ×4", !!sp1 && sp1.h.quantity === 1 && !!d1, JSON.stringify({ sp1, d1: d1 && d1.title }));
+      await stepDetails(A, "home", "op-split-plus");
+      const sp2 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.h?.quantity === 2 ? s : null; }, 10000, 400);
+      await sleep(800);
+      await stepDetails(A, "home", "op-split-minus");
+      const sp3 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.h?.quantity === 1 ? s : null; }, 10000, 400);
+      check("E23: the house's + then − change only the house's row (1 → 2 → 1; the event's stays 3)", !!sp2 && sp2.e.quantity === 3 && !!sp3 && sp3.e.quantity === 3, JSON.stringify({ sp2, sp3 }));
+      await closeDetails(A); await sleep(500);
+      const afterSteps = (await rowsFull(A)).find((x) => x.name === apH.name);
+      check("E23: back on the List, the merged row reads ×4", !!afterSteps && afterSteps.qty === "×4", JSON.stringify(afterSteps));
+      const openedS = await openDetails(A, apS.name);
+      const dS = await waitFor(() => detailsState(A), 6000, 300);
+      check(`E25: a tap on an event row shows "Added by Gwen · ${name1}" (no steppers on a lone row)`,
+        openedS && !!dS && dS.parts.length === 1 && dS.parts[0].by === `Added by Gwen · ${name1}` && !dS.parts[0].plus, JSON.stringify(dS));
+      await closeDetails(A); await sleep(400);
+      // the event's own list: every row "Added by <first name>", for a host member (A) and the guest alike
+      const a2First = firstOf(A2.me);
+      const a2FullName = ((hostProfiles.find((x) => x.user_id === A2.me) || {}).full_name || "").trim();
+      const firstOnly = (t) => !(a2FullName.includes(" ") && t.includes(`Added by ${a2FullName}`));   // never "Harness A2"
+      await openPlaces(A); await clickButton(A, new RegExp(`^${name1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+      await waitFor(async () => has(await headerLabel(A), name1) || null, 15000); await closePlaces(A);
+      await go(A, "#/shop");
+      const evA = await waitFor(async () => { const r = await rowsFull(A); return r.length >= 3 ? r : null; }, 12000, 500) || [];
+      const byOf = (rows, n) => ((rows.find((x) => x.name === n) || {}).text || "");
+      // Apples has two adders by now (Gwen's 2, and A's + in the details): "Added by you and Gwen" — Gwen among them.
+      check(`E25: the event's own list, seen by a host member (A): "Added by Gwen" on the guest's rows (on Apples among its adders), "Added by ${a2First}" on A2's`,
+        // A row's text runs into its "NEW" badge ("Added by GwenNEW"): a name ends at anything but a lowercase letter.
+        /Added by [^·]*\bGwen(?![a-z])/.test(byOf(evA, apE.name)) && /Added by Gwen(?![a-z])/.test(byOf(evA, apS.name)) && new RegExp(`Added by ${a2First}(?![a-z0-9])`).test(byOf(evA, hItem.name)) && firstOnly(byOf(evA, hItem.name)),
+        JSON.stringify({ apples: byOf(evA, apE.name), apple: byOf(evA, apS.name), a2: byOf(evA, hItem.name), rows: evA.length }));
+      await go(guest.page, "#/shop");
+      const evG = await waitFor(async () => { const r = await rowsFull(guest.page); return r.length >= 3 ? r : null; }, 12000, 500) || [];
+      check(`E25: the same list, seen by the guest: "Added by ${a2First}" on A2's row (first name only), "Added by you" on its own`,
+        new RegExp(`Added by ${a2First}(?![a-z0-9])`).test(byOf(evG, hItem.name)) && firstOnly(byOf(evG, hItem.name)) && /Added by [^·]*\byou(?![a-z])/.test(byOf(evG, apE.name)), JSON.stringify(evG.map((x) => x.text)));
+      await openPlaces(A); await clickButton(A, new RegExp(`^${h.name}`, "i"));
+      await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000); await closePlaces(A);
+      // OFFLINE: a merged check is two queue entries (the house's check queue, the event queue), each replayed once
+      await go(A, "#/shop"); await pick(A, "All"); await sleep(1200);
+      const offFrom = new Date(Date.now() - 2000).toISOString();
+      await A.setOfflineMode(true); await sleep(800);
+      const tapOff = await tapRow(A, apH.name, name1);
+      await sleep(4800);
+      const qd = await A.evaluate(() => Object.keys(localStorage).filter((k) => /^op_(check_queue|event_checks):/.test(k)).map((k) => [k.split(":")[0], Object.keys(JSON.parse(localStorage.getItem(k) || "{}")).length]));
+      const so = await both(apH.id, apE.id);
+      check("E23 offline: the merged check waits as two entries — one in the house's check queue, one in the event queue — and neither is on the server yet",
+        tapOff && qd.some(([k, n]) => k === "op_check_queue" && n === 1) && qd.some(([k, n]) => k === "op_event_checks" && n === 1) && so.h.status === "pending" && so.e.status === "pending",
+        JSON.stringify({ tapOff, qd, so: [so.h && so.h.status, so.e && so.e.status] }));
+      await A.setOfflineMode(false);
+      const sb = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.h?.status === "bought" && s.e?.status === "bought" ? s : null; }, 30000, 1000);
+      await sleep(3000);
+      const evs2 = sb ? await rest("GET", `list_item_events?select=list_item_id,household_id,event_type&list_item_id=in.(${sb.h.id},${sb.e.id})&event_type=eq.checked&created_at=gte.${encodeURIComponent(offFrom)}`) : [];
+      check("E23 offline: back online, both rows land bought on their own household_id, each replayed exactly once (one checked event per row)",
+        !!sb && sb.h.household_id === h.id && sb.e.household_id === id1 && evs2.filter((x) => x.list_item_id === sb.h.id).length === 1 && evs2.filter((x) => x.list_item_id === sb.e.id).length === 1,
+        JSON.stringify({ sb, evs: evs2.map((x) => x.household_id === id1 ? "event" : "house") }));
+      await clearList(h.id); await clearList(id1);
+    }
 
     // ── Staples follow the Places selection (E16) ──
     await rest("POST", "household_staples", { household_id: h.id, catalog_item_id: hStaple.id });
