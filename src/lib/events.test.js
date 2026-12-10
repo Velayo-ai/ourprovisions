@@ -28,6 +28,68 @@ describe("dates", () => {
   });
 });
 
+describe("the event header's dates (prompt 81d72ec): years only outside this year and the next", () => {
+  test.each([
+    ["2026-12-31", "2027-01-02", "2026-12-09", "Dec 31 – Jan 2"],
+    ["2027-06-11", "2027-06-13", "2026-12-09", "Jun 11–13"],
+    ["2027-12-30", "2028-01-02", "2026-12-09", "Dec 30, 2027 – Jan 2, 2028"],
+    ["2028-06-11", "2028-06-13", "2026-12-09", "Jun 11–13, 2028"],
+    ["2028-06-30", "2028-07-02", "2026-12-09", "Jun 30 – Jul 2, 2028"],
+    ["2028-11-26", "2028-11-26", "2026-12-09", "Nov 26, 2028"],
+    ["2025-12-30", "2026-01-02", "2026-12-09", "Dec 30, 2025 – Jan 2, 2026"],
+  ])("%s → %s, today %s → %s", (a, b, today, want) => {
+    expect(ev.formatEventDates(a, b, { today })).toBe(want);
+  });
+  test("an invite (no today) keeps the years across a new year", () => {
+    expect(ev.formatEventDates("2026-12-31", "2027-01-02")).toBe("Dec 31, 2026 – Jan 2, 2027");
+  });
+});
+
+describe("E26: the countdown card (device's local day)", () => {
+  const xmas = { id: "x", kind: "event", hostHouseholdId: "h1", startsOn: "2026-12-24", endsOn: "2026-12-26", name: "Christmas" };
+  const oneDay = { id: "o", kind: "event", hostHouseholdId: "h1", startsOn: "2026-12-31", endsOn: "2026-12-31", name: "NYE" };
+  test.each([
+    ["2026-12-09", null],            // 15 days out: not yet
+    ["2026-12-10", "In 2 weeks"],    // 14 days out
+    ["2026-12-11", "In 13 days"],
+    ["2026-12-14", "In 10 days"],
+    ["2026-12-18", "In 6 days"],
+    ["2026-12-23", "Tomorrow"],
+    ["2026-12-24", "Today"],
+    ["2026-12-25", "Day 2 of 3"],    // mid-event
+    ["2026-12-26", "Day 3 of 3"],
+    ["2026-12-27", null],            // the day after the end: gone
+  ])("today %s → %s", (today, want) => {
+    expect(ev.eventCountdown(xmas, today)).toBe(want);
+  });
+  test("a one-day event: Tomorrow, Today, then gone", () => {
+    expect(ev.eventCountdown(oneDay, "2026-12-30")).toBe("Tomorrow");
+    expect(ev.eventCountdown(oneDay, "2026-12-31")).toBe("Today");
+    expect(ev.eventCountdown(oneDay, "2027-01-01")).toBe(null);
+  });
+  test("the date with its weekday", () => {
+    expect(ev.formatCardDay("2026-12-24")).toBe("Thu Dec 24");
+    expect(ev.formatCardDay("2027-01-02")).toBe("Sat Jan 2");
+  });
+  test("only events this place hosts, in the window, nearest first; standalone never; any Show-on-list setting", () => {
+    const standalone = { ...xmas, id: "s", hostHouseholdId: null };
+    const other = { ...xmas, id: "y", hostHouseholdId: "h2" };
+    const never = { ...oneDay, id: "n", combinedView: "never" };
+    const far = { ...xmas, id: "f", startsOn: "2027-02-01", endsOn: "2027-02-02" };
+    const home = { id: "h1", kind: "home", name: "Madbury" };
+    const list = [home, never, standalone, other, far, xmas];
+    expect(ev.countdownEvents(list, "h1", "2026-12-20", true).map((e) => e.id)).toEqual(["x", "n"]);
+    expect(ev.countdownEvents(list, "h1", "2026-12-20", false)).toEqual([]);
+    expect(ev.countdownEvents(list, null, "2026-12-20", true)).toEqual([]);
+  });
+  test("<n> on its list", () => {
+    expect(ev.onItsListLine(5)).toBe("5 on its list");
+    expect(ev.onItsListLine(1)).toBe("1 on its list");
+    expect(ev.onItsListLine(0)).toBe("Nothing on its list yet");
+    expect(ev.onItsListLine(undefined)).toBe(null);
+  });
+});
+
 describe("ended (E11): ends_on + 2 days of grace", () => {
   test.each([
     ["2027-06-13", false], ["2027-06-15", false], ["2027-06-16", true], ["2027-09-01", true], ["2027-06-01", false],
@@ -210,8 +272,10 @@ describe("the header is one place's (Dan 2026-12-06: no mixed header on a home �
     expect(APP).toContain("const headerEvent = household?.id ? activeEvent(myHouseholds, household.id) : null;");
     expect(APP).toContain("const headerEnded = isEventEnded(headerEvent);");
     expect(APP).toContain("{headerEvent ? (\n                // Events: the event's name");
-    expect(APP).toContain("{headerEnded ? endedLabel(headerEvent) : formatEventDates(headerEvent.startsOn, headerEvent.endsOn)}");
-    expect(APP).toContain("{membersLoaded && householdMembers.length > 0 ? ` · ${householdMembers.length} aboard` : \"\"}");
+    expect(APP).toContain("{headerEnded ? endedLabel(headerEvent) : formatEventDates(headerEvent.startsOn, headerEvent.endsOn, { today: localToday() })}");
+    // prompt 81d72ec: the header drops "· N aboard"; an event's members sheet heading carries it.
+    expect(APP).not.toContain("` · ${householdMembers.length} aboard`");
+    expect(APP).toContain("{(household?.name || \"This place\")} · {openEvent && membersLoaded ? `${householdMembers.length} aboard` : \"Members\"}");
   });
 });
 

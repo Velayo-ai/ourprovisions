@@ -65,7 +65,7 @@ import { shelfCatalog } from './lib/askCreate';
 import { MoreAsksSheet } from './components/MoreAsksSheet';
 import ShopCheckbox from './components/ShopCheckbox';
 import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD, motionTap } from './lib/shopCheck';
-import { mergeGroups, mergedChecked, listsLine } from './lib/mergedRows';
+import { mergeGroups, mergedChecked } from './lib/mergedRows';
 import { stepLine, shownQty, closePlan, removeAllPlan, shownTotal, removedToast } from './lib/itemDetails';
 import { useCheckUndos } from './hooks/useCheckUndos';
 import { listDiff, sinceRead, sinceWrite, slimRows, firstName, othersRemovals, removedLine, ghostRemover, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
@@ -78,8 +78,8 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES } from './lib/events';
-import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, STAPLES_HINT, guessAisle, AISLE_PILL_MIN, railCategoryTap,
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, formatCardDay, countdownEvents, onItsListLine } from './lib/events';
+import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
   onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved, ARRIVE_MS } from './lib/oneAdd';
@@ -234,6 +234,9 @@ const ts = (px, k = 1) =>
     ? `calc(${px}px * var(--op-text-scale))`
     : `calc(${px}px * (1 + (var(--op-text-scale) - 1) * ${k}))`;
 
+// A touch screen (a phone, a tablet): matchMedia "(pointer: coarse)", false where it can't be read. The staples hint
+// names a swipe there and a mouse drag elsewhere (prompt 81d72ec).
+const coarsePointer = () => { try { return !!window.matchMedia && window.matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } };
 function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", style: outerStyle, children }) {
   // Reveal width scales with the number of actions the caller actually wired,
   // at a constant 80px per action. Counting HANDLERS (not rendered buttons) is
@@ -1357,7 +1360,7 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 // ONE ADD (flag on; Dan's household test with Helen and Elly): `listCard` puts the list's results card near the
 // top, in the meal card's style, in place of the list line: empty → "Let's build our list." + "+ Add items" (the
 // List feeder); with items → "N things to get" + "Open list". Without it, Home is today's.
-function Home({ firstName, ready, deck, list, budget, listCard = null }) {
+function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard = null }) {
   const hour = new Date().getHours();
   const part = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
   const dateLine = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
@@ -1367,6 +1370,7 @@ function Home({ firstName, ready, deck, list, budget, listCard = null }) {
       <div className="home-date">{dateLine}</div>
       {ready && (
         <>
+          {eventCard && <EventCountdownCard {...eventCard} />}
           {listCard && <HomeListCard {...listCard} />}
           <OnDeckCard {...deck} />
           {!listCard && <HomeListLine {...list} />}
@@ -1613,6 +1617,27 @@ export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible 
           ? <button type="button" className="deck-primary hl-add" onClick={onAdd}>+ Add items</button>
           : <button type="button" className="deck-primary" onClick={onOpen}>Open list</button>}
         {empty && tip && <span className="home-list-tip" role="note"><RotatePhoneIcon /><span>· {LANDSCAPE_TIP_HOME}</span></span>}
+      </div>
+    </section>
+  );
+}
+
+// E26 (SPEC_events rev 10, Dan 2026-12-09; prompt 81d72ec): the countdown card on a place's Home, for the nearest
+// event this place hosts, from 14 days out until it ends — the meal card's style, its eyebrow the countdown in the
+// events' teal. The event's name, "<Thu Dec 24> · at <host> · <n> on its list"; a tap opens the event's list. More
+// than one: "+N more" opens Places (rare inside 14 days).
+export function EventCountdownCard({ ev, countdown, hostName, count, more = 0, onOpen, onMore }) {
+  const line = [formatCardDay(ev.startsOn), hostName ? `at ${hostName}` : null, onItsListLine(count)].filter(Boolean).join(" · ");
+  return (
+    <section className="deck op-event-card" aria-label="Event" data-event-id={ev.id} onClick={onOpen} style={{ cursor: "pointer" }}>
+      <div className="deck-eyebrow op-event-countdown">{countdown}</div>
+      <div className="deck-body">
+        <h3 className="deck-title op-name">{ev.name}</h3>
+        <p className="deck-status op-name">{line}</p>
+      </div>
+      <div className="deck-actions">
+        <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>Open its list</button>
+        {more > 0 && <button type="button" className="home-line-link op-event-more" onClick={(e) => { e.stopPropagation(); onMore(); }}>+{more} more</button>}
       </div>
     </section>
   );
@@ -6148,11 +6173,6 @@ export function EventTags({ item }) {
   const names = item.eventTags || (item.eventTag ? [item.eventTag] : []);
   return names.map((n) => <EventTag key={n} name={n} />);
 }
-// E25 (Dan 2026-12-09): on the host's list an event row's second line names the list it is on ("Christmas Eve"), a
-// merged row its lists ("Madbury + Christmas Eve"), instead of "Added by"; the adder is one tap away (the details).
-export function ListLine({ text }) {
-  return <div className="op-list-line op-name" style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), letterSpacing: "0.3px", marginTop: "3px", color: "#0A776D" }}>{text}</div>;
-}
 export function ListFilterPills({ events, value, onChange }) {
   const pill = (on, ev) => ({
     border: "none", borderRadius: "999px", padding: "8px 14px", minHeight: "36px", cursor: "pointer", whiteSpace: "nowrap",
@@ -6641,8 +6661,12 @@ function ProvisionsApp({ scrollRootRef }) {
   // Each line's number when the sheet opened: what an Undo puts back for a line taken to 0 (its steps down to 1 saved
   // on the way; the removal's Undo restores the row as it was before them).
   const detailsOpenQtyRef = useRef({});
-  const openRowDetails = (item) => {
+  // Prompt 81d72ec §2b (Dan 2026-12-09): a tap opens the details with the pickers and no Remove; a swipe (the remove
+  // gesture — a touch swipe, or a mouse drag on desktop) opens the same sheet with Remove as its main action.
+  const [detailsWithRemove, setDetailsWithRemove] = useState(false);
+  const openRowDetails = (item, withRemove = false) => {
     detailsOpenQtyRef.current = Object.fromEntries((item.parts || [item]).map((p) => [p.listItemId, p.qty || 1]));
+    setDetailsWithRemove(!!withRemove);
     setRowDetails(item.listItemId);
   };
 
@@ -6944,6 +6968,29 @@ function ProvisionsApp({ scrollRootRef }) {
   // spoken (SPEC_auth_state_ui_gating D4/D4a, §Landing — the effect sits below
   // the list counts it reads).
   const [view, setView] = useState(() => routeView(viewForHash(window.location.hash)) || "home");
+  // E26 (prompt 81d72ec): the countdown card on a place's Home — the events this place hosts, from 14 days out until
+  // they end (lib/events countdownEvents; any "Show on <host>'s list" setting). "<n> on its list": an event the poll
+  // already reads (its combined window) counts from eventRows; one it doesn't ("Never") gets one plural read
+  // (get_list_items_for_households, host members are members) each time Home opens. [] with the flag off or on an event.
+  const cardEvents = useMemo(() => (EVENTS_ENABLED && household?.id && !openEvent ? countdownEvents(myHouseholds, household.id) : []),
+    [myHouseholds, household?.id, openEvent]);
+  const [cardCounts, setCardCounts] = useState({});
+  const cardUnpolled = cardEvents.filter((e) => !hostedEvents.some((h) => h.id === e.id)).map((e) => e.id).slice(0, 10).join(",");
+  useEffect(() => {
+    if (view !== "home" || !cardUnpolled || !supabase) return undefined;
+    let live = true;
+    const ids = cardUnpolled.split(",");
+    supabase.rpc("get_list_items_for_households", { p_household_ids: ids }).then(({ data, error: cardErr }) => {
+      if (!live || cardErr || !Array.isArray(data)) return;
+      const n = Object.fromEntries(ids.map((id) => [id, 0]));
+      data.forEach((r) => { if (n[r.household_id] != null && (r.quantity || 0) > 0) n[r.household_id] += 1; });
+      setCardCounts((prev) => ({ ...prev, ...n }));
+    });
+    return () => { live = false; };
+  }, [view, cardUnpolled, supabase]);
+  const cardCountOf = (id) => (hostedEvents.some((h) => h.id === id)
+    ? (eventRows || []).filter((r) => r.householdId === id && (r.quantity || 0) > 0).length
+    : cardCounts[id]);
   // §Landing — has THIS load decided where it lands? True from the start when the
   // URL named a door (deep link, invite, bookmark: that hash wins, and while signed
   // out the kept `view` IS the pendingRoute — the Home welcome renders over it and
@@ -7145,8 +7192,8 @@ function ProvisionsApp({ scrollRootRef }) {
   // Shared item (anyone else contributed) → confirm first. A row picked through
   // an Ask always confirms (R3, 2026-11-03) — the rule lives in lib/askPicks.
   const handleSwipeRemove = (item) => {
-    // E23 / E25 (prompt c52f7c3): an event row or a merged row opens its details — each list's picker, and Remove.
-    if (item.eventHouseholdId || item.merged) { openRowDetails(item); return; }
+    // E23 / E25 (prompt c52f7c3; §2b of 81d72ec): an event row or a merged row opens its details with Remove.
+    if (item.eventHouseholdId || item.merged) { openRowDetails(item, true); return; }
     const confirm = swipeRemoveConfirm(item, user?.id);
     if (confirm) {
       setRemoveConfirmItem({
@@ -10370,7 +10417,7 @@ function ProvisionsApp({ scrollRootRef }) {
       ...(categories.some((cat) => cat.rawName === "Other") ? [] : [{ rawName: "Other", label: "Other", glyph: categoryGlyph("Other") }]),
     ],
     rail: feederRail,
-    hint: feederHint && !hasStaples ? <div className="feeder-hint" role="note"><span aria-hidden="true">★</span> {STAPLES_HINT}</div> : null,
+    hint: feederHint && !hasStaples ? <div className="feeder-hint" role="note"><span aria-hidden="true">★</span> {staplesHintFor(coarsePointer())}</div> : null,
     sheetButton: (
       <button type="button" className={`pick-tool${stapleFilter || selectedCategories.size > 0 || browseOrganize === "alpha" ? " on" : ""}`}
         aria-label="View and filter" aria-haspopup="dialog" onClick={() => setBrowseFilterOpen(true)}>
@@ -10781,9 +10828,10 @@ function ProvisionsApp({ scrollRootRef }) {
         pickedByLabels: row.pickedByLabels || null,
       });
     }
-    // E5: the events' rows in All / <event>, keyed apart from a same-named home row. E25 (Dan 2026-12-09): on the
-    // host's list an event row's second line names its event (listLine) instead of "Added by"; the adder is one tap
-    // away (the row's details). The teal tag shows in All only: on the event's own pill every row is the event's.
+    // E5: the events' rows in All / <event>, keyed apart from a same-named home row. E25 revised (Dan 2026-12-09,
+    // prompt 81d72ec): on the host's list the teal tag says which list, and a lone event row has no second line; who
+    // added the event's share is one tap away (the row's details). The tag shows in All only: on the event's own pill
+    // every row is the event's.
     for (const row of shownEventRows) {
       const rawCat = row.category || "Household";
       const price = row.pricePerUnit != null ? row.pricePerUnit : (localPrices[row.name] || 0);
@@ -10792,11 +10840,12 @@ function ProvisionsApp({ scrollRootRef }) {
         price, subtotal: (row.quantity || 0) * price, category: CATEGORY_DISPLAY[rawCat] || rawCat,
         isOwnItem: true, contributors: [], pickedByLabels: null,
         eventHouseholdId: row.householdId, eventName: row.eventName, addedBy: row.addedBy || null,
-        eventTag: listFilter === "all" ? row.eventName : null, listLine: row.eventName,
+        eventTag: listFilter === "all" ? row.eventName : null,
         rowKey: `${row.name}@${row.householdId}`,
       });
     }
-    // E23: one row per merged group — the name, ×<total>, the event flag(s), "Madbury + Christmas Eve" under it.
+    // E23: one row per merged group — the name, ×<total>, the event flag(s), and (E25 revised) the home part's own
+    // "Added by" under it (provenanceOf), as on any home row; a group with no home part has no second line.
     // listItemId is the group's own id ("m:…", never a real row): the hold, the Undo and `checked` key on it.
     for (const g of mergedGroups) {
       // A home part reads the hook's live number (quantities[row id], as qtyFor does), so a stepper in the details moves
@@ -10807,12 +10856,12 @@ function ProvisionsApp({ scrollRootRef }) {
       const lead = parts[0];
       const qty = parts.reduce((s, p) => s + (p.qty || 0), 0);
       const evNames = parts.filter((p) => p.eventHouseholdId).map((p) => p.eventName);
-      const homeIn = parts.some((p) => !p.eventHouseholdId);
+      const homePart = parts.find((p) => !p.eventHouseholdId) || null;
       put(lead.rawCat, {
         ...lead, rawCat: undefined, listItemId: g.id, qty,
         subtotal: parts.reduce((s, p) => s + (p.qty || 0) * (p.price || 0), 0),
         parts, merged: true, eventHouseholdId: null, eventTag: null, eventTags: evNames,
-        listLine: listsLine([homeIn ? household?.name : null, ...evNames]),
+        provenanceOf: homePart ? { ...homePart, rawCat: undefined } : null,
         rowKey: g.id,
       });
     }
@@ -10827,7 +10876,7 @@ function ProvisionsApp({ scrollRootRef }) {
       rawCategory: rawCat,
       items: groups[rawCat].sort((a, b) => a.name.localeCompare(b.name)),
     }));
-  }, [listRows, prices, supabasePrices, localPrices, contributorsMap, user?.id, listFilter, shownEventRows, mergedGroups, household?.name, quantities]);
+  }, [listRows, prices, supabasePrices, localPrices, contributorsMap, user?.id, listFilter, shownEventRows, mergedGroups, quantities]);
   // "See" after an Ask (2026-11-15, revised): the landed rows get the soft teal tint; once the scroll to
   // the first one settles it holds, then fades over the last ~1.2s of ~5.2s. Leaving Shop clears it; a
   // check drops its own row. The rules are in hooks/useLandedHighlight.
@@ -11634,6 +11683,7 @@ function ProvisionsApp({ scrollRootRef }) {
            padding 2px less, so the card keeps its size. */
         .deck.home-list-card.hl { background: #E3F1EE; border: 2px solid #13877C; padding: 16px 18px 14px; }
         .deck.home-list-card.hl .deck-eyebrow { color: #0A5049; }
+        .deck.op-event-card .deck-eyebrow { color: #0A5049; }
         .deck-primary.hl-add { border-color: #13877C; background: #13877C; color: #fff; }
         .board-mark-tick { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #13877C; color: #fff; font-size: 12px; }
         .board-actions { display: flex; align-items: center; gap: 2px; margin-top: 3px; }
@@ -13215,13 +13265,16 @@ function ProvisionsApp({ scrollRootRef }) {
                 <path d="M3 13c0 5 4 7 9 7s9-2 9-7" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
               </svg>
               {headerEvent ? (
-                // Events: the event's name, and under it its dates (or "Ended Jun 13") and who's aboard.
-                <span style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: 0, lineHeight: 1.2 }}>
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{household.name}</span>
-                  <span className="op-event-header-dates" style={{ fontSize: "11px", textTransform: "none", letterSpacing: 0, fontWeight: 400, opacity: 0.9 }}>
-                    {headerEnded ? endedLabel(headerEvent) : formatEventDates(headerEvent.startsOn, headerEvent.endsOn)}
+                // Events: the event's name, and under it ONE line: its dates (or "Ended Jun 13") and "at <host>" (prompt
+                // 81d72ec, Dan's screenshot: "c 31, 2026 – Jan 2, 2027 · at Madbury_Dev · 3 abo", clipped at both ends).
+                // The years only when a date isn't in this year or the next; who's aboard is in the members sheet. Too
+                // long still: one "…" on the right, inside the anchors (the column is a shrinking flex item, its lines
+                // block-level and clipped, so nothing centres past either edge).
+                <span style={{ display: "flex", flexDirection: "column", alignItems: "stretch", flex: "0 1 auto", minWidth: 0, overflow: "hidden", lineHeight: 1.2, textAlign: "center" }}>
+                  <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{household.name}</span>
+                  <span className="op-event-header-dates" style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "11px", textTransform: "none", letterSpacing: 0, fontWeight: 400, opacity: 0.9 }}>
+                    {headerEnded ? endedLabel(headerEvent) : formatEventDates(headerEvent.startsOn, headerEvent.endsOn, { today: localToday() })}
                     {headerHostName ? ` · at ${headerHostName}` : ""}
-                    {membersLoaded && householdMembers.length > 0 ? ` · ${householdMembers.length} aboard` : ""}
                   </span>
                 </span>
               ) : (
@@ -13573,7 +13626,8 @@ function ProvisionsApp({ scrollRootRef }) {
               <div style={{
                 fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "2.5px",
                 textTransform: "uppercase", color: "#8A5F3A", marginBottom: "14px",
-              }}>{(household?.name || "This place")} · Members</div>
+              }} className="op-members-head">{(household?.name || "This place")} · {openEvent && membersLoaded ? `${householdMembers.length} aboard` : "Members"}</div>
+              {/* An event's count lives here since the header dropped "· N aboard" (prompt 81d72ec); a home reads "Members". */}
 
               {/* Member list. A5 (Amendment 2026-09-27): until this place's members
                   have been read, the zone is the existing quiet placeholder (the
@@ -14382,6 +14436,12 @@ function ProvisionsApp({ scrollRootRef }) {
             }}
             // One add: the list's card near the top. + Add items opens the List feeder inside the tap (its keyboard
             // rule), on List, so Done lands on Our list.
+            eventCard={cardEvents.length ? {
+              ev: cardEvents[0], countdown: eventCountdown(cardEvents[0]), hostName: household?.name || null,
+              count: cardCountOf(cardEvents[0].id), more: cardEvents.length - 1,
+              onOpen: () => { switchHousehold(cardEvents[0].id); goToDoor("list"); },
+              onMore: () => setShowHouseholdModal(true),
+            } : null}
             listCard={ONE_ADD_ENABLED ? {
               total: totalItems, open: totalItems - checkedCount, checked: checkedCount, tipEligible, isEvent: !!openEvent,
               onAdd: () => { goToDoor("list"); openPicker("home"); },
@@ -14999,7 +15059,11 @@ function ProvisionsApp({ scrollRootRef }) {
                                 {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
                                 {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
                               </div>
-                              {item.listLine && <ListLine text={item.listLine} />}{!item.listLine && <>{provenanceLines(item, othersFx.arrivals[item.catalogItemId] && (item.contributors || []).length ? <span className="op-new">New</span> : null)}</>}
+                              {(() => {
+                                // E25 revised: a lone event row has no second line; a merged row shows its home part's own lines.
+                                const src = item.merged ? item.provenanceOf : item.eventHouseholdId ? null : item;
+                                return src ? provenanceLines(src, othersFx.arrivals[src.catalogItemId] && (src.contributors || []).length ? <span className="op-new">New</span> : null) : null;
+                              })()}
                             </div>
                             {item.qty > 1 && (
                               <span className="li-qty">×{item.qty}</span>
@@ -15680,9 +15744,10 @@ function ProvisionsApp({ scrollRootRef }) {
       )}
 
       {rowDetailsItem && (() => {
-        /* E23 / E25 (SPEC_events rev 10, Dan 2026-12-09; prompt c52f7c3): an event row's or a merged row's details on
-           the host's list. Each list's own line: its name, "Added by <first name> · <event>" (an event row; first names
-           only, 095) or "Added by …" (the home row), and + Add's quantity picker (QtyPicker). A step saves at once on
+        /* E23 / E25 (SPEC_events rev 10, Dan 2026-12-09; prompts c52f7c3, 81d72ec): an event row's or a merged row's
+           details on the host's list. Each list's own line: its name, then "Added by <first name>" (an event row: first
+           names only, 095; the line's heading already names the event) or "Added by …" (the home row), and + Add's
+           quantity picker (QtyPicker). Remove shows only when a swipe opened the sheet (§2b). A step saves at once on
            that list's own row; a line taken to 0 only marks its row (dimmed, struck through) — nothing is deleted while
            the sheet is open, and a 0 raised again is as if it never was. On close (✕, the scrim, a swipe down) each 0
            line's row goes through its own list's remove; Remove takes the item off every list. Then the Undo toast. */
@@ -15693,7 +15758,7 @@ function ProvisionsApp({ scrollRootRef }) {
         const byLine = (p) => {
           if (p.eventHouseholdId) {
             const nm = p.addedBy && p.addedBy === me ? "you" : (eventAdderNames[p.eventHouseholdId] || {})[p.addedBy];
-            return `Added by ${nm || "someone"} · ${p.eventName}`;
+            return `Added by ${nm || "someone"}`;
           }
           const names = (p.contributors || []).map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : firstName(c.fullName))).filter(Boolean);
           return names.length ? `Added by ${joinNames(names)}` : null;
@@ -15736,11 +15801,13 @@ function ProvisionsApp({ scrollRootRef }) {
                   </div>
                 );
               })}
-              <button type="button" className="op-details-remove" onClick={removeAll}
-                style={{ display: "block", width: "100%", marginTop: "16px", padding: "12px", borderRadius: "12px", border: "1.5px solid #E8D5B7",
-                  background: "#fff", color: "#A3392B", font: "700 15px 'Lato', sans-serif", cursor: "pointer" }}>
-                Remove
-              </button>
+              {detailsWithRemove && (
+                <button type="button" className="op-details-remove" onClick={removeAll}
+                  style={{ display: "block", width: "100%", marginTop: "16px", padding: "12px", borderRadius: "12px", border: "none",
+                    background: "#A3392B", color: "#fff", font: "700 15px 'Lato', sans-serif", cursor: "pointer" }}>
+                  Remove
+                </button>
+              )}
             </SheetPanel>
           </div>
         );

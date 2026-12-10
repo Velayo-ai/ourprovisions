@@ -76,7 +76,8 @@ describe("the app (flag on): in place, never a toast per change", () => {
   test("arrivals glow with \"Added by {name}\" + \"New\"; someone else's removal leaves a ghost naming them; the arrival line", () => {
     expect(APP).toContain("glowArrivals(added.map((r) => r.catalogItemId));");
     expect(APP).toContain('<span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span>');
-    expect(APP).toContain('{provenanceLines(item, othersFx.arrivals[item.catalogItemId] && (item.contributors || []).length ? <span className="op-new">New</span> : null)}');
+    // E25 revised (prompt 81d72ec): the row's own lines, or a merged row's home part's (src); the same New rule.
+    expect(APP).toContain('provenanceLines(src, othersFx.arrivals[src.catalogItemId] && (src.contributors || []).length ? <span className="op-new">New</span> : null)');
     // 090: the ghost names the remover (deleted_by), and only someone else's removal gets one
     expect(APP).toContain('<span className="op-ghost-by op-name">{firstNameOf(g.by) || "Someone"} removed this</span>');
     expect(APP).not.toContain('<span className="op-ghost-by">Removed</span>');

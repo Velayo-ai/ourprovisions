@@ -200,8 +200,15 @@ describe("the landscape tip gate", () => {
     expect(T.landscapeTipShown(bad)).toBe(false);
     const junk = { getItem: () => "{not json", setItem: () => {} };
     expect(T.landscapeTipDue(T.landscapeTipRead(junk))).toBe(false);
-    expect(T.LANDSCAPE_TIP).toBe("Tip: turn your phone sideways to add our staples.");
-    expect(T.LANDSCAPE_TIP_HOME).toBe("or turn your phone sideways for our staples");
+    expect(T.LANDSCAPE_TIP).toBe("Tip: turn your phone sideways to add your staples.");
+    expect(T.LANDSCAPE_TIP_HOME).toBe("or turn your phone sideways for your staples");
+  });
+  test("the staples hint names the screen's way to star (prompt 81d72ec): a swipe on a phone, a mouse drag on a computer", () => {
+    expect(T.STAPLES_HINT).toBe("Swipe an item to star what you always buy. We'll keep them up front.");
+    expect(T.STAPLES_HINT_DESK).toBe("Drag an item left to star what you always buy. We'll keep them up front.");
+    expect(T.staplesHintFor(true)).toBe(T.STAPLES_HINT);
+    expect(T.staplesHintFor(false)).toBe(T.STAPLES_HINT_DESK);
+    expect(APP).toContain("{staplesHintFor(coarsePointer())}");
   });
 });
 

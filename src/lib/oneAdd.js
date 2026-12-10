@@ -33,12 +33,15 @@ export function askPill(asks) {
   return { kind: "many", asks: list };
 }
 
-// R3: the staples hint, "Star what you always buy. We'll keep them up front.", while the household has
-// no staples, on the first 3 feeder visits on this device (like the landscape hint). The count is this
-// device's; storage that can't be read shows nothing rather than nagging forever.
+// R3: the staples hint while the household has no staples, on the first 3 feeder visits on this device (like the
+// landscape hint). The count is this device's; storage that can't be read shows nothing rather than nagging forever.
+// Prompt 81d72ec (Dan 2026-12-09): it names the screen's real way to star — a phone swipes a row (its ★ Staple); a
+// computer drags a row left with the mouse (the same SwipeToRemove, the only star there is). staplesHintFor picks.
 export const STAPLES_HINT_KEY = "op_one_add_staples_hint";
 export const STAPLES_HINT_VISITS = 3;
-export const STAPLES_HINT = "Star what you always buy. We'll keep them up front.";
+export const STAPLES_HINT = "Swipe an item to star what you always buy. We'll keep them up front.";
+export const STAPLES_HINT_DESK = "Drag an item left to star what you always buy. We'll keep them up front.";
+export const staplesHintFor = (coarse) => (coarse ? STAPLES_HINT : STAPLES_HINT_DESK);
 export function staplesHintVisit(storage) {
   try {
     const seen = parseInt(storage.getItem(STAPLES_HINT_KEY) || "0", 10) || 0;
@@ -200,11 +203,11 @@ export function railCategoryTap(selected, raw) {
 export const LANDSCAPE_TIP_KEY = "op_one_add_landscape_tip";
 export const LANDSCAPE_TIP_SHOWS = 3;
 export const LANDSCAPE_TIP_MIN_STAPLES = 8;
-export const LANDSCAPE_TIP = "Tip: turn your phone sideways to add our staples.";
+export const LANDSCAPE_TIP = "Tip: turn your phone sideways to add your staples.";
 export const HOME_LIST_EMPTY_SUB = "Everyone in the house can add to it.";
 // Events slice 1: the same line when the open place is an event (an event has people aboard, not a house).
 export const HOME_LIST_EMPTY_SUB_EVENT = "Everyone aboard can add to it.";
-export const LANDSCAPE_TIP_HOME = "or turn your phone sideways for our staples";
+export const LANDSCAPE_TIP_HOME = "or turn your phone sideways for your staples";
 export function landscapeTipRead(storage) {
   try {
     const v = JSON.parse(storage.getItem(LANDSCAPE_TIP_KEY) || "{}") || {};

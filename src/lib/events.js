@@ -31,10 +31,17 @@ export function localToday(now = new Date()) {
 }
 
 // "Jun 11–13" · "Jun 30 – Jul 2" · "Jun 11" · "Dec 30, 2026 – Jan 2, 2027" (E8 / E14). Empty when unknown.
-export function formatEventDates(startsOn, endsOn) {
+// With { today } (the event header, prompt 81d72ec): the years show only when a date isn't in this year or the next,
+// so "Dec 31 – Jan 2" fits one line; an invite (no today) keeps them.
+export function formatEventDates(startsOn, endsOn, { today = null } = {}) {
   const a = parseDay(startsOn), b = parseDay(endsOn);
   if (!a || !b) return "";
-  if (a.y !== b.y) return `${MONTHS[a.m - 1]} ${a.d}, ${a.y} – ${MONTHS[b.m - 1]} ${b.d}, ${b.y}`;
+  const t = today ? parseDay(today) : null;
+  const near = (p) => !!t && (p.y === t.y || p.y === t.y + 1);
+  if (a.y !== b.y && !(near(a) && near(b))) return `${MONTHS[a.m - 1]} ${a.d}, ${a.y} – ${MONTHS[b.m - 1]} ${b.d}, ${b.y}`;
+  if (a.y !== b.y) return `${MONTHS[a.m - 1]} ${a.d} – ${MONTHS[b.m - 1]} ${b.d}`;
+  if (t && !near(a)) return a.m === b.m && a.d === b.d ? `${MONTHS[a.m - 1]} ${a.d}, ${a.y}`
+    : a.m === b.m ? `${MONTHS[a.m - 1]} ${a.d}–${b.d}, ${a.y}` : `${MONTHS[a.m - 1]} ${a.d} – ${MONTHS[b.m - 1]} ${b.d}, ${a.y}`;
   if (a.m !== b.m) return `${MONTHS[a.m - 1]} ${a.d} – ${MONTHS[b.m - 1]} ${b.d}`;
   if (a.d === b.d) return `${MONTHS[a.m - 1]} ${a.d}`;
   return `${MONTHS[a.m - 1]} ${a.d}–${b.d}`;
@@ -240,4 +247,45 @@ export function hostNameFor(ev, households, members) {
   if (mine) return mine.name;
   const via = (members || []).find((m) => m.viaHost && m.placeName);
   return via ? via.placeName : null;
+}
+
+// E26 (SPEC_events rev 10; prompt 81d72ec): the countdown card on a place's Home. One card per event THAT PLACE hosts,
+// from starts_on − 14 days until the event ends; standalone events never show. Whatever "Show on <host>'s list" says
+// (Home is a reminder, not the list). Day math in this phone's calendar day (localToday), never an instant.
+export const COUNTDOWN_LEAD_DAYS = 14;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+// "In 2 weeks" (14 days out) · "In 10 days" · "Tomorrow" · "Today" (its first day) · "Day 2 of 3"; null outside the
+// card's window (more than 14 days out, or after its last day). A one-day event reads "Today" on its day.
+export function eventCountdown(ev, today = localToday()) {
+  const s = parseDay(ev && ev.startsOn), t = parseDay(today);
+  if (!s || !t) return null;
+  const e = parseDay(ev.endsOn) || s;
+  const until = serial(s) - serial(t);
+  if (until > COUNTDOWN_LEAD_DAYS || serial(t) > serial(e)) return null;
+  if (until === COUNTDOWN_LEAD_DAYS) return "In 2 weeks";
+  if (until > 1) return `In ${until} days`;
+  if (until === 1) return "Tomorrow";
+  if (until === 0) return "Today";
+  return `Day ${1 - until} of ${serial(e) - serial(s) + 1}`;
+}
+
+// "Thu Dec 24" — the event's first day, with its weekday.
+export function formatCardDay(s) {
+  const p = parseDay(s);
+  return p ? `${WEEKDAYS[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()]} ${MONTHS[p.m - 1]} ${p.d}` : "";
+}
+
+// The events a place's Home shows a card for, nearest first (then by name). [] with the flag off or no place.
+export function countdownEvents(households, hostId, today = localToday(), eventsOn = EVENTS_ENABLED) {
+  if (!eventsOn || !hostId) return [];
+  return (households || [])
+    .filter((h) => isHouseholdEvent(h) && h.hostHouseholdId === hostId && eventCountdown(h, today))
+    .sort((x, y) => (x.startsOn || "").localeCompare(y.startsOn || "") || (x.name || "").localeCompare(y.name || ""));
+}
+
+// "<n> on its list" — "Nothing on its list yet" at 0; null while unknown.
+export function onItsListLine(n) {
+  if (typeof n !== "number") return null;
+  return n > 0 ? `${n} on its list` : "Nothing on its list yet";
 }
