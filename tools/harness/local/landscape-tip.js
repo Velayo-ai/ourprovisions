@@ -1,8 +1,8 @@
 // One add: the landscape tip's gate (flag on). Read-only; this browser's own localStorage record is reset at the
 // start and removed at the end. Needs an EMPTY list in the test house (8+ staples there: Cody Test House has 38).
-//   - a phone (coarse pointer, short side ≤ 500): the empty List shows "Tip: turn your phone sideways to add our
+//   - a phone (coarse pointer, short side ≤ 500): the empty List shows "Tip: turn your phone sideways to add your
 //     staples." (rotating-phone icon); Home's empty list card shows "+ Add items · or turn your phone sideways
-//     for our staples"
+//     for your staples"
 //   - one shared record: List, Home, List = 3 shows, then neither shows
 //   - the first landscape use ends it at once (and after a reload)
 //   - a desktop (fine pointer) never sees it; fewer than 8 staples never (this tab's staples read faked empty)
@@ -45,10 +45,10 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     await load("#/shop"); await reset(); await load("#/shop");
     let t = await tips();
     check("the test house's list is empty (the guide shows)", t.emptyList, JSON.stringify(t));
-    check("phone, empty List: \"Tip: turn your phone sideways to add our staples.\" with the rotating-phone icon", t.list === "Tip: turn your phone sideways to add our staples." && t.listIcon, JSON.stringify(t));
+    check("phone, empty List: \"Tip: turn your phone sideways to add your staples.\" with the rotating-phone icon", t.list === "Tip: turn your phone sideways to add your staples." && t.listIcon, JSON.stringify(t));
     check("… one show counted", (await record())?.shows === 1, JSON.stringify(await record()));
     await go("#/home"); t = await tips();
-    check("Home's empty list card: \"+ Add items · or turn your phone sideways for our staples\"", t.emptyHome && t.homeLine === "+ Add items · or turn your phone sideways for our staples", JSON.stringify(t));
+    check("Home's empty list card: \"+ Add items · or turn your phone sideways for your staples\"", t.emptyHome && t.homeLine === "+ Add items · or turn your phone sideways for your staples", JSON.stringify(t));
     check("… and the tip takes the subtitle's place (no \"Everyone in the house can add to it.\")", !t.homeSub, JSON.stringify(t.homeSub));
     check("… the same record: two shows", (await record())?.shows === 2, JSON.stringify(await record()));
     await go("#/shop"); t = await tips();
