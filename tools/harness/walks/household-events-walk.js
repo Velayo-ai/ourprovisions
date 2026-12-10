@@ -150,15 +150,25 @@ const detailsState = (p) => p.evaluate(() => {
   const d = document.querySelector('[role="dialog"][aria-label="Item details"]');
   if (!d) return null;
   const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
-  return { title: t(d.querySelector("h2")), parts: [...d.querySelectorAll(".op-split")].map((x) => ({ list: t(x.querySelector(".op-split-list")), by: t(x.querySelector(".op-split-by")),
-    kind: x.getAttribute("data-list"), minus: x.querySelector(".op-split-minus") ? !x.querySelector(".op-split-minus").disabled : null, plus: !!x.querySelector(".op-split-plus") })) };
+  const pk = (x) => x.querySelector("[data-op-qty-picker]");
+  return { title: t(d.querySelector("h2")), remove: !!d.querySelector(".op-details-remove"),
+    parts: [...d.querySelectorAll(".op-split")].map((x) => ({ list: t(x.querySelector(".op-split-list")), by: t(x.querySelector(".op-split-by")),
+      kind: x.getAttribute("data-list"), zero: x.getAttribute("data-zero") === "1", picker: !!pk(x),
+      qty: pk(x) ? Number(t(pk(x).querySelector(".pick-qty"))) : null,
+      shape: pk(x) ? [pk(x).className, ...[...pk(x).children].map((c) => `${c.tagName}.${c.className}${c.getAttribute("aria-label") ? "[" + c.getAttribute("aria-label") + "]" : ""}`)].join(" ") : null })) };
 });
-const stepDetails = (p, kind, cls) => p.evaluate((kind, cls) => {
-  const b = document.querySelector(`[role="dialog"][aria-label="Item details"] .op-split[data-list="${kind}"] .${cls}`);
+// A line's picker: "One more" / "One fewer" (the + Add picker's own labels).
+const stepDetails = (p, kind, label) => p.evaluate((kind, label) => {
+  const b = document.querySelector(`[role="dialog"][aria-label="Item details"] .op-split[data-list="${kind}"] [data-op-qty-picker] button[aria-label="${label}"]`);
   if (b && !b.disabled) b.click();
   return !!b && !b.disabled;
-}, kind, cls);
+}, kind, label);
 const closeDetails = (p) => p.evaluate(() => { document.querySelector('[role="dialog"][aria-label="Item details"] button[aria-label="Close"]')?.click(); });
+const scrimCloseDetails = (p) => p.evaluate(() => { const d = document.querySelector('[role="dialog"][aria-label="Item details"]'); const scrim = d && d.parentElement; if (scrim) scrim.click(); return !!scrim; });
+const removeInDetails = (p) => p.evaluate(() => { const b = document.querySelector('[role="dialog"][aria-label="Item details"] .op-details-remove'); if (b) b.click(); return !!b; });
+// The toast's Undo (showToast's action button), within its window.
+const toastUndo = (p) => p.evaluate(() => { const b = [...document.querySelectorAll("button")].find((x) => x.offsetParent && x.textContent.trim() === "Undo" && !x.closest(".check-undo")); if (b) b.click(); return !!b; });
+const toastText = (p) => p.evaluate(() => { const b = [...document.querySelectorAll("button")].find((x) => x.offsetParent && x.textContent.trim() === "Undo" && !x.closest(".check-undo")); return b ? b.parentElement.innerText.replace(/\s+/g, " ").replace(/\s*undo$/i, "").trim() : ""; });
 const staplesShown = (p) => p.evaluate(() => [...document.querySelectorAll(".ls-root .ls-name")].map((e) => e.textContent.trim()));
 // Edit event: Hosted by
 const hostedBy = (p) => p.evaluate(() => {
@@ -685,31 +695,107 @@ const a2Places = async (p) => {
       const bAp = back.filter((x) => x.name.toLowerCase() === apH.name.toLowerCase());
       check("E23: unchecking it in In cart unchecks both, and it returns as the one merged row, Apples ×3 (never half-checked)",
         untapped && !!su && bAp.length === 1 && bAp[0].qty === "×3" && bAp[0].tags.join() === name1, JSON.stringify({ untapped, inTray, su, rows: bAp }));
-      // the details: each list's line, E25's "Added by <first name> · <event>", one stepper per list
+      // the details: each list's line (its name, E25's "Added by <first name> · <event>") and + Add's picker (prompt c52f7c3)
       const opened = await openDetails(A, apH.name);
       const d0 = await waitFor(() => detailsState(A), 6000, 300);
       const home0 = d0 && d0.parts.find((x) => x.kind === "home"), ev0 = d0 && d0.parts.find((x) => x.kind === "event");
-      check(`E23/E25: the merged row's details — "${h.name} ×1" and "${name1} ×2", one stepper per list; the event's line reads "Added by Gwen · ${name1}"`,
-        opened && !!d0 && d0.parts.length === 2 && home0.list === `${h.name} ×1` && ev0.list === `${name1} ×2` && ev0.by === `Added by Gwen · ${name1}` && home0.plus && ev0.plus && home0.minus === false && ev0.minus === true,
-        JSON.stringify(d0));
+      check(`E23/E25: the merged row's details — "${h.name}" 1 and "${name1}" 2 on + Add's picker (no "×N" label), the event's line "Added by Gwen · ${name1}", and Remove`,
+        opened && !!d0 && d0.parts.length === 2 && home0.list === h.name && ev0.list === name1 && home0.qty === 1 && ev0.qty === 2 && home0.picker && ev0.picker
+        && ev0.by === `Added by Gwen · ${name1}` && d0.remove, JSON.stringify(d0));
       log(`NOTE  the house part's line: "${home0 ? home0.by : ""}"`);
-      await stepDetails(A, "event", "op-split-plus");
+      await stepDetails(A, "event", "One more");
       const sp1 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.e?.quantity === 3 ? s : null; }, 10000, 400);
       const d1 = await waitFor(async () => { const d = await detailsState(A); return d && /×4$/.test(d.title) ? d : null; }, 6000, 300);
       check("E23: the event's + changes only the event's row (2 → 3; the house's stays 1); the merged row shows ×4", !!sp1 && sp1.h.quantity === 1 && !!d1, JSON.stringify({ sp1, d1: d1 && d1.title }));
-      await stepDetails(A, "home", "op-split-plus");
+      await stepDetails(A, "home", "One more");
       const sp2 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.h?.quantity === 2 ? s : null; }, 10000, 400);
       await sleep(800);
-      await stepDetails(A, "home", "op-split-minus");
+      await stepDetails(A, "home", "One fewer");
       const sp3 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.h?.quantity === 1 ? s : null; }, 10000, 400);
       check("E23: the house's + then − change only the house's row (1 → 2 → 1; the event's stays 3)", !!sp2 && sp2.e.quantity === 3 && !!sp3 && sp3.e.quantity === 3, JSON.stringify({ sp2, sp3 }));
       await closeDetails(A); await sleep(500);
       const afterSteps = (await rowsFull(A)).find((x) => x.name === apH.name);
       check("E23: back on the List, the merged row reads ×4", !!afterSteps && afterSteps.qty === "×4", JSON.stringify(afterSteps));
+      // the picker IS + Add's: the same component (data-op-qty-picker), the same shape, on an on-list row of + Add
+      const sheetShape = d0 && ev0 ? ev0.shape : null;
+      const opener = (await A.$(".list-header .hdr-action")) ? ".list-header .hdr-action" : ".list-guide-row.teal";
+      await A.click(opener).catch(() => {}); await sleep(1200);
+      let addShape = await A.evaluate(() => { const k = document.querySelector(".item-picker.open [data-op-qty-picker]"); return k ? [k.className, ...[...k.children].map((c) => `${c.tagName}.${c.className}${c.getAttribute("aria-label") ? "[" + c.getAttribute("aria-label") + "]" : ""}`)].join(" ") : null; });
+      if (!addShape) {
+        await A.type('.item-picker.open input[name="list-pick-search"]', apH.name).catch(() => {}); await sleep(1200);
+        addShape = await A.evaluate(() => { const k = document.querySelector(".item-picker.open [data-op-qty-picker]"); return k ? [k.className, ...[...k.children].map((c) => `${c.tagName}.${c.className}${c.getAttribute("aria-label") ? "[" + c.getAttribute("aria-label") + "]" : ""}`)].join(" ") : null; });
+      }
+      await A.evaluate(() => document.querySelector(".item-picker.open .item-search-done")?.click()); await sleep(900);
+      check("E23: the details' picker is + Add's — the same component (data-op-qty-picker), the same buttons and number",
+        !!sheetShape && sheetShape === addShape, JSON.stringify({ sheetShape, addShape }));
+      await go(A, "#/shop"); await pick(A, "All"); await sleep(900);
+      // a 0 only marks the line: raised again, then closed, nothing is removed (3 → 2 → 1 saved, 0 marked, 1, 2 saved)
+      await openDetails(A, apH.name); await waitFor(() => detailsState(A), 6000, 300);
+      await stepDetails(A, "event", "One fewer"); await waitFor(async () => { const s = await both(apH.id, apE.id); return s.e?.quantity === 2 ? s : null; }, 10000, 400);
+      await stepDetails(A, "event", "One fewer"); await waitFor(async () => { const s = await both(apH.id, apE.id); return s.e?.quantity === 1 ? s : null; }, 10000, 400);
+      await stepDetails(A, "event", "One fewer"); await sleep(600);
+      const z1 = await detailsState(A);
+      const zs = await both(apH.id, apE.id);
+      const zEv = z1 && z1.parts.find((x) => x.kind === "event");
+      check("E23: the event's line taken to 0 reads 0, struck (data-zero), the merged row's total drops, and nothing is deleted while the sheet is open",
+        !!zEv && zEv.zero && zEv.qty === 0 && z1.title === apH.name && !!zs.e && zs.e.quantity === 1 && !!zs.h, JSON.stringify({ z1, e: zs.e && zs.e.quantity }));
+      await stepDetails(A, "event", "One more"); await sleep(500);
+      const z2 = await detailsState(A);
+      await stepDetails(A, "event", "One more");
+      await waitFor(async () => { const s = await both(apH.id, apE.id); return s.e?.quantity === 2 ? s : null; }, 10000, 400);
+      await closeDetails(A); await sleep(2500);
+      const zr = await both(apH.id, apE.id);
+      check("E23: raised from 0 before close (back to 1, then 2) and closed: both rows still on the server (house 1, event 2)",
+        !!z2 && !z2.parts.find((x) => x.kind === "event").zero && !!zr.h && !!zr.e && zr.h.quantity === 1 && zr.e.quantity === 2, JSON.stringify({ z2: z2 && z2.parts, zr }));
+      // 0 on the event's line, closed on the scrim: only the event's row goes; the guest sees it gone; Undo brings it back ×2
+      // (the guest's List is up first, so its next poll shows the removal inside A's Undo window)
+      await go(guest.page, "#/shop");
+      await waitFor(async () => { const r = await rowsFull(guest.page); return r.some((x) => x.name === apE.name) ? r : null; }, 12000, 500);
+      await openDetails(A, apH.name); await waitFor(() => detailsState(A), 6000, 300);
+      await stepDetails(A, "event", "One fewer"); await waitFor(async () => { const s = await both(apH.id, apE.id); return s.e?.quantity === 1 ? s : null; }, 10000, 400);
+      await stepDetails(A, "event", "One fewer"); await sleep(500);
+      const scrimmed = await scrimCloseDetails(A);
+      const r1 = await waitFor(async () => { const s = await both(apH.id, apE.id); return !s.e && s.h ? s : null; }, 10000, 400);
+      const t1 = await toastText(A);
+      check(`E23: the event's line at 0, closed on the scrim: only the event's row is removed (its own household_id), the house's stays; the toast "${apH.name} removed from ${name1}"`,
+        scrimmed && !!r1 && r1.h.quantity === 1 && t1 === `${apH.name} removed from ${name1}`, JSON.stringify({ r1, t1 }));
+      const gGone = await waitFor(async () => { const r = await rowsFull(guest.page); return r.length && !r.some((x) => x.name === apE.name) ? r : null; }, 4000, 300);
+      const undone1 = await toastUndo(A);
+      const u1 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.e && s.e.quantity === 2 ? s : null; }, 10000, 400);
+      check("E23: the guest sees the event's row gone; Undo restores it on the event's list with ×2 (the same row)",
+        !!gGone && undone1 && !!u1 && u1.e.id === zr.e.id && u1.e.household_id === id1, JSON.stringify({ gone: !!gGone, undone1, u1 }));
+      await sleep(2500);
+      // 0 on both lines, closed: both rows go; Undo brings both back
+      await openDetails(A, apH.name); await waitFor(() => detailsState(A), 6000, 300);
+      await stepDetails(A, "home", "One fewer");
+      await stepDetails(A, "event", "One fewer"); await waitFor(async () => { const s = await both(apH.id, apE.id); return s.e?.quantity === 1 ? s : null; }, 10000, 400);
+      await stepDetails(A, "event", "One fewer"); await sleep(500);
+      await closeDetails(A);
+      const r2 = await waitFor(async () => { const s = await both(apH.id, apE.id); return !s.e && !s.h ? true : null; }, 10000, 400);
+      const t2 = await toastText(A);
+      const rowsAfter2 = await rowsFull(A);
+      check(`E23: both lines at 0, closed: both rows are removed and the merged row goes; the toast "${apH.name} removed"`,
+        r2 === true && t2 === `${apH.name} removed` && !rowsAfter2.some((x) => x.name.toLowerCase() === apH.name.toLowerCase()), JSON.stringify({ t2, left: rowsAfter2.map((x) => x.name) }));
+      await toastUndo(A);
+      const u2 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.h && s.e && s.h.quantity === 1 && s.e.quantity === 2 ? s : null; }, 10000, 400);
+      check("E23: Undo brings both back (house 1, event 2)", !!u2, JSON.stringify(await both(apH.id, apE.id)));
+      await sleep(2500);
+      // Remove: both lists in one tap; Undo puts both back
+      await openDetails(A, apH.name); await waitFor(() => detailsState(A), 6000, 300);
+      const removed = await removeInDetails(A);
+      const r3 = await waitFor(async () => { const s = await both(apH.id, apE.id); return !s.e && !s.h ? true : null; }, 10000, 400);
+      const sheetGone = !(await detailsState(A));
+      const t3 = await toastText(A);
+      check(`E23: Remove takes the item off both lists in one tap, closes the sheet, and offers Undo ("${apH.name} removed")`, removed && r3 === true && sheetGone && t3 === `${apH.name} removed`, JSON.stringify({ removed, r3, sheetGone, t3 }));
+      await toastUndo(A);
+      const u3 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.h && s.e && s.h.quantity === 1 && s.e.quantity === 2 ? s : null; }, 10000, 400);
+      check("E23: Undo after Remove puts both back with their numbers", !!u3, JSON.stringify(await both(apH.id, apE.id)));
+      await sleep(2500);
+      // a lone event row opens the same sheet: one line, the picker, Remove
       const openedS = await openDetails(A, apS.name);
       const dS = await waitFor(() => detailsState(A), 6000, 300);
-      check(`E25: a tap on an event row shows "Added by Gwen · ${name1}" (no steppers on a lone row)`,
-        openedS && !!dS && dS.parts.length === 1 && dS.parts[0].by === `Added by Gwen · ${name1}` && !dS.parts[0].plus, JSON.stringify(dS));
+      check(`E25: a tap on a lone event row opens the same sheet — one line "${name1}", "Added by Gwen · ${name1}", + Add's picker at 1, and Remove`,
+        openedS && !!dS && dS.parts.length === 1 && dS.parts[0].list === name1 && dS.parts[0].by === `Added by Gwen · ${name1}` && dS.parts[0].picker && dS.parts[0].qty === 1 && dS.remove, JSON.stringify(dS));
       await closeDetails(A); await sleep(400);
       // the event's own list: every row "Added by <first name>", for a host member (A) and the guest alike
       const a2First = firstOf(A2.me);
@@ -731,6 +817,27 @@ const a2Places = async (p) => {
         new RegExp(`Added by ${a2First}(?![a-z0-9])`).test(byOf(evG, hItem.name)) && firstOnly(byOf(evG, hItem.name)) && /Added by [^·]*\byou(?![a-z])/.test(byOf(evG, apE.name)), JSON.stringify(evG.map((x) => x.text)));
       await openPlaces(A); await clickButton(A, new RegExp(`^${h.name}`, "i"));
       await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000); await closePlaces(A);
+      // OFFLINE: a line's removal waits in the removal queue and replays once, on its own list (prompt c52f7c3)
+      await go(A, "#/shop"); await pick(A, "All"); await sleep(1200);
+      const apSrow = async () => (await rest("GET", `list_items?select=id,deleted_at,quantity&household_id=eq.${id1}&catalog_item_id=eq.${apS.id}`))[0] || null;
+      await A.setOfflineMode(true); await sleep(800);
+      await openDetails(A, apS.name); await waitFor(() => detailsState(A), 6000, 300);
+      await stepDetails(A, "event", "One fewer"); await sleep(300);
+      await closeDetails(A); await sleep(1500);
+      const rq = await A.evaluate(() => Object.keys(localStorage).filter((k) => /^op_list_removals:/.test(k)).map((k) => Object.keys(JSON.parse(localStorage.getItem(k) || "{}")).length));
+      const offRow = await apSrow();
+      const offList = await rowsFull(A);
+      check("E23 offline: a line's removal waits on this phone — one entry in the removal queue, the row off the List, still live on the server",
+        rq.length === 1 && rq[0] === 1 && !!offRow && !offRow.deleted_at && !offList.some((x) => x.name === apS.name), JSON.stringify({ rq, offRow, onList: offList.some((x) => x.name === apS.name) }));
+      await A.setOfflineMode(false);
+      const landed = await waitFor(async () => { const r = await apSrow(); return r && r.deleted_at ? r : null; }, 30000, 1000);
+      const rqAfter = await waitFor(async () => { const n = await A.evaluate(() => Object.keys(localStorage).filter((k) => /^op_list_removals:/.test(k)).length); return n === 0 ? true : null; }, 10000, 500);
+      // replayed once: the guest puts it back, and it stays (no second replay takes it off again)
+      await guest.rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: apS.id, p_delta: 1 });
+      await sleep(6000);
+      const stays = await apSrow();
+      check("E23 offline: back online, the removal lands once on the event's own list (its household_id); the queue empties; re-added by the guest, it stays",
+        !!landed && rqAfter === true && !!stays && !stays.deleted_at, JSON.stringify({ landed: !!landed, rqAfter, stays }));
       // OFFLINE: a merged check is two queue entries (the house's check queue, the event queue), each replayed once
       await go(A, "#/shop"); await pick(A, "All"); await sleep(1200);
       const offFrom = new Date(Date.now() - 2000).toISOString();

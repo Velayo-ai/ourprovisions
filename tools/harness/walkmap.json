@@ -810,12 +810,23 @@
       ]
     },
     {
-      "why": "E23 merged rows in All + E25 who added it (SPEC_events rev 10)",
+      "why": "E23 merged rows in All + E25 who added it (SPEC_events rev 10); the item details: + Add's picker, 0 removes on close, Remove (prompt c52f7c3)",
       "walks": [
         "household-events-walk"
       ],
       "files": [
-        "src/lib/mergedRows.js"
+        "src/lib/mergedRows.js",
+        "src/lib/itemDetails.js"
+      ]
+    },
+    {
+      "why": "+ Add's quantity picker, shared by the + Add picker (one add) and the item details (prompt c52f7c3)",
+      "walks": [
+        "household-events-walk",
+        "one-add"
+      ],
+      "files": [
+        "src/components/QtyPicker.js"
       ]
     },
     {
