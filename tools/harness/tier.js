@@ -9,6 +9,11 @@
 //     the diff, and the report says "Quick — full set pending". It ESCALATES to close mode, and says why, when the diff
 //     touches shared code (policy.shared: sync / polling, useProvisions.js, connectivity, auth, the DB layer, migrations,
 //     shopCheck, othersChanges …), a file walkmap.json doesn't map, or a branch that isn't exp/*.
+//   EVENTS ROUND (--events-round, 2026-12-09; dev work gated by EVENTS_ENABLED, nothing bound for main): Jest (events off
+//     and on) + the mapped walks + the Events build set, both views; the report says "Events round: flag-off / one-add
+//     sets pending" (those run once per round). ESCALATES to close mode, and says why, on shared code, an app change
+//     outside the Events flag (a src/ hunk with no policy.eventsRound.gate match in it or around it, or a build / config
+//     file), a file walkmap.json doesn't map, or a branch that isn't dev.
 // When several pushes land close together, ONE run tests the newest head (--branch: from the last head tested), and
 // the report lists every sha it covers.
 //
@@ -17,6 +22,7 @@
 //   node tier.js --base <rev> --head <rev> [--build …] [--target remote|local] [--run] [--out report.md]
 //   node tier.js --full [--build …] --run                    the full set, no diff (a promotion, the nightly run)
 //   node tier.js --quick --base <rev> --head <rev> --run     QUICK: Jest + mapped walks (escalates as above)
+//   node tier.js --events-round --base <rev> --head <rev> [--base-url <preview>] --run   EVENTS ROUND (escalates as above)
 //                                                            (--tier, the old name, is the same plus smoke)
 //   node tier.js --baseline --only wagon,… [--repeat 3] --run  speed baselines, each walk alone (timings-baseline.json)
 // Options: --workers N (default: 4 for the full set, 1 otherwise; worker w = houses.json's house + user, phone Chrome
@@ -47,7 +53,9 @@ const sleepS = (s) => spawnSync("bash", ["-c", `sleep ${Number(s)}`]);
 
 const branch = opt("--branch");
 let base = opt("--base"), head = opt("--head", branch ? null : "HEAD");
-const build = opt("--build", "one-add");
+const EVENTS_ROUND = flag("--events-round");
+const build = opt("--build", EVENTS_ROUND ? "events" : "one-add");
+if (EVENTS_ROUND && build !== "events") { console.error(`--events-round runs the events build (got --build ${build})`); process.exit(2); }
 const target = opt("--target", "remote");
 const baseUrl = opt("--base-url");
 const out = opt("--out");
@@ -99,11 +107,70 @@ const files = base ? git("diff", "--name-only", `${base}..${head}`).split("\n").
 const plan = new Map();   // ref → Set(reasons)
 const add = (refs, why) => { for (const r of expand(refs)) { if (!plan.has(r)) plan.set(r, new Set()); plan.get(r).add(why); } };
 const fileNotes = [];
-let tier, why = [];
+let tier, why = [], roundNote = null;
 
 if (BASELINE) {
   tier = "BASELINE (each walk alone)";
   add(only ? [...only] : MAP.full[build], "speed baseline");
+} else if (EVENTS_ROUND) {
+  // ── EVENTS ROUND (Dan 2026-12-09, prompt 07be480): dev work gated by EVENTS_ENABLED, nothing bound for main ──
+  // Jest (events off and on) + the walks walkmap.json maps to the diff + the Events build set, both views. The flag-off
+  // and one-add sets wait for the end of the round. Escalates to close mode, saying why, on shared code, an app change
+  // outside the Events flag, a file walkmap.json doesn't map, or a branch that isn't dev.
+  const P = MAP.policy, ER = P.eventsRound;
+  const gateRe = new RegExp(ER.gate), notRe = new RegExp(ER.notGate, "g");
+  const gated = (text) => gateRe.test(text.replace(notRe, " "));
+  const rawIds = (refs) => (typeof refs === "string" ? [refs] : refs).flatMap((r) => r.startsWith("@") ? rawIds(MAP.groups[r.slice(1)]) : [r.split(":")[0]]);
+  const esc = [];
+  let app = 0;
+  if (flag("--full")) esc.push("requested (--full)");
+  if (!base) esc.push("no diff given (the events round reads the diff)");
+  if (branch && branch !== "dev") esc.push(`the events round is for dev; ${branch} runs close mode`);
+  if (JSON.stringify(ER.walks) !== JSON.stringify(MAP.full.events)) fileNotes.push("policy.eventsRound.walks differs from full.events — keep them in step");
+  for (const f of files) {
+    if (matches(f, P.tests)) { fileNotes.push(`${f}: tests (Jest)`); continue; }
+    if (matches(f, P.harness) || matches(f, P.docs)) { fileNotes.push(`${f}: harness / docs (Jest)`); continue; }
+    if (matches(f, P.shared)) { esc.push(`${f} — shared code (policy.shared)`); continue; }
+    if (!/^src\//.test(f)) { esc.push(matches(f, P.full) ? `${f} — an app change outside the Events flag (build / config)` : `${f} — not named by the policy (fail safe)`); continue; }
+    app++;
+    if (matches(f, ER.files)) fileNotes.push(`${f}: an Events-only file`);
+    else {
+      const diff = git("diff", "-U6", `${base}..${head}`, "--", f);
+      const hunks = diff.split(/^@@/m).slice(1).map((h) => {
+        const body = h.split("\n").slice(1);
+        return { at: (h.match(/\+(\d+)/) || [])[1], text: body.join("\n"), changed: body.filter((l) => /^[+-]/.test(l)).map((l) => l.slice(1)) };
+      });
+      let byCode = 0, byContext = 0, imports = 0;
+      for (const h of hunks) {
+        if (h.changed.length && h.changed.every((l) => /^\s*(import\b|$)|^\s*\} from ['"]/.test(l) || /^\s*[A-Za-z_$][\w$]*,\s*$/.test(l))) { imports++; continue; }
+        if (gated(h.changed.join("\n"))) { byCode++; continue; }
+        if (gated(h.text)) { byContext++; continue; }
+        esc.push(`${f}:${h.at} — a hunk with no Events code in it or around it: an app change outside the Events flag`);
+      }
+      fileNotes.push(`${f}: ${hunks.length} hunk(s) — ${byCode} Events by their code, ${byContext} by their context${imports ? `, ${imports} imports only` : ""}`);
+    }
+    if (MAP.lineRules.files.includes(f)) continue;   // App.js: the Events build set covers its Events hunks
+    const rules = MAP.rules.filter((r) => matches(f, r.files));
+    if (!rules.length) { esc.push(`${f} — not in walkmap.json (fail safe; map it this round)`); continue; }
+    for (const r of rules) {
+      if (r.walks === "FULL") { esc.push(`${f} — ${r.why}`); continue; }
+      if (!Array.isArray(r.walks) && typeof r.walks !== "string") continue;
+      add(r.walks, `${f} — ${r.why}`);
+      const off = [...new Set(rawIds(r.walks).filter((id) => MAP.walks[id] && !MAP.walks[id].builds.includes("events")))];
+      if (off.length) fileNotes.push(`${f}: ${off.join(", ")} not on the events build — runs with the round's ${ER.later.join(" / ")} sets`);
+    }
+  }
+  if (esc.length) {
+    tier = "FULL SET (Events round escalated to close mode)"; why = esc; plan.clear(); add(MAP.full[build], "the full set");
+    roundNote = `Close mode: also the full sets of ${ER.later.map((b) => `--build ${b}`).join(" and ")} (tier.js --full …), both views.`;
+  } else if (!app) {
+    tier = "JEST ONLY (Events round)"; why = ["docs, tests or harness only"];
+  } else {
+    tier = "EVENTS ROUND — Jest (events off and on) + mapped walks + the Events build set, both views";
+    why = [`every app change is Events-gated (${app} src file${app > 1 ? "s" : ""})`];
+    add(ER.walks, "the Events build set (events round)");
+    roundNote = `Events round: ${ER.later.join(" / ")} sets pending — once per round: before Dan's phone walk of the round or at the end of the day (a green nightly on the same dev head counts).`;
+  }
 } else if (MANUAL_TIER) {
   // ── the manual per-push tier (Phase 1): smoke + the walks walkmap.json maps to the diff ──
   let full = flag("--full") ? ["requested (--full)"] : [];
@@ -168,16 +235,17 @@ if (BASELINE) {
   } else { tier = "JEST ONLY"; why = [`docs, tests or harness only: ${[...byKind.docs, ...byKind.tests, ...byKind.harness].join(", ") || "(no files)"}`]; }
   if (tier === "FULL SET") add(MAP.full[build], "the full set");
 }
-const runJest = !flag("--no-jest") && !BASELINE && (/^FULL SET/.test(tier) || tier === "JEST ONLY" || /^QUICK/.test(tier));
-const WORKERS = Number(opt("--workers", BASELINE ? 1 : /^FULL SET/.test(tier) ? 4 : 1));
+const runJest = !flag("--no-jest") && !BASELINE && (/^FULL SET/.test(tier) || /^JEST ONLY/.test(tier) || /^QUICK/.test(tier) || /^EVENTS ROUND/.test(tier));
+const WORKERS = Number(opt("--workers", BASELINE ? 1 : /^(FULL SET|EVENTS ROUND)/.test(tier) ? 4 : 1));
 const entries = [...plan.entries()].filter(([r]) => !only || BASELINE || only.has(r.split(":")[0]) || only.has(r));
 
 // ── the plan ──
 const lines = [];
 lines.push(`**Tier: ${tier}** · build ${build} · target ${target}${baseUrl ? ` (${baseUrl})` : ""} · ${base ? `${sh(base)}..${sh(head)}` : "no diff"}${entries.length ? ` · ${WORKERS} worker${WORKERS > 1 ? "s" : ""}` : ""}${runJest ? " · Jest" : ""}`);
-if (why.length) lines.push(`Why: ${why.join("; ")}`);
+if (why.length) lines.push(`${/escalated/.test(tier) ? "Escalated because" : "Why"}: ${why.join("; ")}`);
+if (roundNote) lines.push(roundNote);
 if (covers.length) lines.push(`Covers ${covers.length} commit${covers.length > 1 ? "s" : ""} (${branch ? `origin/${branch}, ` : ""}${sh(base)}..${sh(head)}): ${covers.map((c) => c.split(" ")[0]).join(", ")}`);
-if (MANUAL_TIER && files.length) lines.push(`Changed files (${files.length}): ${files.join(", ")}`);
+if ((MANUAL_TIER || EVENTS_ROUND) && files.length) lines.push(`Changed files (${files.length}): ${files.join(", ")}`);
 if (fileNotes.length) lines.push(`Notes: ${fileNotes.join("; ")}`);
 if (entries.length) {
   lines.push("", "| # | walk | view | Chrome | why chosen |", "|---|---|---|---|---|");

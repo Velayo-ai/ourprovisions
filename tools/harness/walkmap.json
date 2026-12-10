@@ -2,7 +2,7 @@
   "about": "Which walks a push runs (SPEC_parallel_testing; policy ruled by Dan 2026-11-30). THE POLICY: a push changing src/, migrations/, supabase/, public/, the package files, the Vercel config or tools/harness/ runs Jest + the FULL SET (every walk of the build, both views, 4 workers); a docs- and tests-only push runs Jest only; a file the policy names nowhere runs the full set (fail safe) and gets named here in the same round. Several close pushes: one run of the newest head (tier.js --branch), the report lists the shas it covers. The smoke / rules / lineRules below are the MANUAL tier only (tier.js --tier). Keep it current: a new walk goes in walks and full.",
   "updated": "2026-12-09",
   "policy": {
-    "about": "Run policy (2026-12-01, quick and close modes; SPEC_parallel_testing). CLOSE MODE, the default (the end of every build prompt, any push to dev, any promotion on the exact commit, nightly, \"full test\"): each changed file is classified in order: tests -> Jest only; harness -> Jest only; full -> the full set, both views; docs -> Jest only; anything else -> the full set (fail safe). QUICK (tier.js --quick; design iteration on exp/* only): Jest + the mapped walks, reported as \"Quick — full set pending\"; it escalates to close mode for any file in \"shared\", any file the rules do not map, or a branch that is not exp/*. Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
+    "about": "Run policy (2026-12-01, quick and close modes; SPEC_parallel_testing). CLOSE MODE, the default (the end of every build prompt, any push to dev, any promotion on the exact commit, nightly, \"full test\"): each changed file is classified in order: tests -> Jest only; harness -> Jest only; full -> the full set, both views; docs -> Jest only; anything else -> the full set (fail safe). QUICK (tier.js --quick; design iteration on exp/* only): Jest + the mapped walks, reported as \"Quick — full set pending\"; it escalates to close mode for any file in \"shared\", any file the rules do not map, or a branch that is not exp/*. EVENTS ROUND (tier.js --events-round; dev work gated by EVENTS_ENABLED, nothing bound for main; 2026-12-09): Jest (events off and on) + the mapped walks + eventsRound.walks (the Events build set, both views), reported as \"Events round: flag-off / one-add sets pending\"; those two sets run once per round. It escalates to close mode for any file in \"shared\", an app change outside the Events flag (a src/ hunk with no eventsRound.gate match in it or its context, or a build / config file), a file the rules do not map, or a branch that is not dev. Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
     "tests": [
       "src/**/*.test.js",
       "src/setupTests.js",
@@ -47,7 +47,32 @@
       "src/lib/featureFlags.js",
       "migrations/**",
       "supabase/**"
-    ]
+    ],
+    "eventsRound": {
+      "about": "The Events round (Dan 2026-12-09, prompt 07be480). files: Events-only source files (taken as gated whole). Any other src/ file is read hunk by hunk: a hunk is Events-gated when its changed lines, or the 6 lines around them, match gate once the notGate tokens (DOM events, list_item_events logging, Ask telemetry) are taken out. walks: the Events build's full set (keep in step with full.events). Once per round: tier.js --full --build flag-off and --build one-add (a green nightly on the same dev head counts); the round closes when Dan walks it or types \"full test\".",
+      "files": [
+        "src/lib/events.js",
+        "src/lib/mergedRows.js",
+        "src/lib/itemDetails.js"
+      ],
+      "gate": "EVENTS_ENABLED|[a-z]Events?(?![a-z])|\\bevents?[A-Z_]|\\bEvents?(?![a-z])|_events?(?:\\b|_)|[Mm]ergeGroups|mergedRows|[Rr]owDetails|row-details|itemDetails|detailsZero|op-details-|op-date-|combinedPick|listFilter|combined_view|willHost|hostId|\\bhost(?:ed|ing)\\b|\\bE\\d{1,2}\\b|get_contributor_names",
+      "notGate": "(?:add|remove|dispatch)EventListener|recordListEvent|emitAsk\\w*Event|list_item_events|event_type|pointerEvents|pointer-events|SPEC_checked_event\\w*|\\w*(?:Custom|Keyboard|Mouse|Touch|Pointer|Focus|Input|Wheel|Drag|Clipboard|Synthetic|Storage|Message|Animation|Transition|PopState|Popstate|Hash|Page|UI|Ui)Event\\b|new Event\\(",
+      "walks": [
+        "events-walk:phone",
+        "events-walk:desktop",
+        "household-events-walk:phone",
+        "household-events-walk:desktop",
+        "list-scroll:phone",
+        "header-top:phone",
+        "header-top:desktop",
+        "checkoff-jump:phone",
+        "checkoff-jump:desktop"
+      ],
+      "later": [
+        "flag-off",
+        "one-add"
+      ]
+    }
   },
   "walks": {
     "one-add": {

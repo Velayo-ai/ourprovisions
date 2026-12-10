@@ -151,11 +151,18 @@ Local edits don't reach the deployed domain. Report what you verified.
 - While building, after each change: Jest + the walks `walkmap.json` maps to it.
 - **Close mode (the default):** at the end of every build prompt, before reporting —
   the FULL SET, both views (`node tier.js --branch <b> --base-url <preview> --run`, or
-  `--full`). Also always required: on any push to dev, on any promotion (on the exact
+  `--full`). Also always required: on any push to dev (an Events round excepted, below), on any promotion (on the exact
   commit, plus the deployed-build checks), nightly, and on "full test".
 - **"Quick" prompts** (design iteration on `exp/*` only: copy, spacing, colour, layout):
   Jest + mapped walks (`tier.js --quick`), then report, with "Quick — full set pending"
   in the report. The close of a quick round runs the full set.
+- **"Events round"** (dev work gated by EVENTS_ENABLED or in Events-only files, nothing bound for main;
+  `tier.js --events-round`; Dan 2026-12-09): per prompt, Jest (events off and on), the mapped walks and the full
+  Events build set, both views; then push dev on my yes, run the event walks on the preview, and report with
+  "Events round: flag-off / one-add sets pending". Those two full sets run once per round: before my phone walk of
+  the round or at the end of the day (a green nightly on the same dev head counts). A round closes when I walk it or
+  type "full test". It escalates to close mode, and the report says why, on `policy.shared` code, an app change
+  outside the Events flag (tier.js reads each hunk), a file not in `walkmap.json`, or anything bound for main or prod.
 - **Auto-escalation:** a Quick change that touches shared code (sync / polling,
   `useProvisions.js`, connectivity, auth, the DB layer, migrations, `lib/shopCheck.js`,
   `lib/othersChanges.js` — `policy.shared`) or any file not in `walkmap.json` runs close
