@@ -15802,9 +15802,8 @@ function ProvisionsApp({ scrollRootRef }) {
                 );
               })}
               {detailsWithRemove && (
-                <button type="button" className="op-details-remove" onClick={removeAll}
-                  style={{ display: "block", width: "100%", marginTop: "16px", padding: "12px", borderRadius: "12px", border: "none",
-                    background: "#A3392B", color: "#fff", font: "700 15px 'Lato', sans-serif", cursor: "pointer" }}>
+                <button type="button" className="modal-remove op-details-remove" onClick={removeAll}
+                  style={{ display: "block", width: "100%", marginTop: "16px" }}>
                   Remove
                 </button>
               )}
