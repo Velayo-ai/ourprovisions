@@ -46,6 +46,13 @@ const fmtDates = (a, b) => {
   return `${MONTHS[x.m - 1]} ${x.d}–${y.d}`;
 };
 const fmtDay = (s) => { const x = day(s); return `${MONTHS[x.m - 1]} ${x.d}`; };
+// The header's dates (prompt 81d72ec): the years only when a date isn't in this year or the next (the invite keeps them).
+const hdrDates = (a, b) => {
+  const x = day(a), y = day(b), ty = new Date().getFullYear(), near = (v) => v.y === ty || v.y === ty + 1;
+  if (near(x) && near(y)) return x.y !== y.y ? `${MONTHS[x.m - 1]} ${x.d} – ${MONTHS[y.m - 1]} ${y.d}` : fmtDates(a, b);
+  if (x.y !== y.y) return fmtDates(a, b);
+  return `${fmtDates(a, b)}, ${x.y}`;
+};
 const iso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 const plus = (n) => { const t = new Date(); t.setHours(12, 0, 0, 0); t.setDate(t.getDate() + n); return iso(t); };
 
@@ -446,7 +453,7 @@ async function existingUser(browser, h) {
     check("Home's List card in an event: \"Everyone aboard can add to it.\"", evLine === "Everyone aboard can add to it.", evLine);
 
     // ── the header: name and dates ──
-    check(`header: the event's name and dates ("${fmtDates(s1, e1)}")`, has(await headerLabel(A), name1) && (await headerDates(A)).startsWith(fmtDates(s1, e1)), `${await headerLabel(A)} | ${await headerDates(A)}`);
+    check(`header: the event's name and dates ("${hdrDates(s1, e1)}"), no "aboard" (prompt 81d72ec)`, has(await headerLabel(A), name1) && (await headerDates(A)).startsWith(hdrDates(s1, e1)) && !/aboard/i.test(await headerDates(A)), `${await headerLabel(A)} | ${await headerDates(A)}`);
 
     // ── the invite: share text names the occasion and dates; the link carries until = ends_on + 2 ──
     await openPlaces(A);   // the Home check reloaded the page: Places (the event selected) holds Invite aboard
@@ -479,7 +486,7 @@ async function existingUser(browser, h) {
     const row1 = (await rest("GET", `households?select=starts_on,ends_on&id=eq.${createdId}`))[0];
     check(`Edit event: Save moves the end (update_event_dates): ${e1}`, !!closed && row1 && row1.starts_on === s1 && row1.ends_on === e1, JSON.stringify(row1));
     await home(A);
-    check(`Edit event: the header reads the new dates ("${fmtDates(s1, e1)}")`, (await headerDates(A)).startsWith(fmtDates(s1, e1)), await headerDates(A));
+    check(`Edit event: the header reads the new dates ("${hdrDates(s1, e1)}")`, (await headerDates(A)).startsWith(hdrDates(s1, e1)), await headerDates(A));
     if (code) {
       const inv2 = (await rest("GET", `household_invites?select=expires_at&household_id=eq.${createdId}&code=eq.${encodeURIComponent(code)}`))[0];
       check(`Edit event: the open invite follows the new end ((ends_on + 3) 00:00 UTC = ${plus(36)})`, !!inv2 && new Date(inv2.expires_at).toISOString() === `${plus(36)}T00:00:00.000Z`, inv2 && inv2.expires_at);
@@ -608,7 +615,7 @@ async function existingUser(browser, h) {
       const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const evCount = (await rest("GET", `household_members?select=user_id&household_id=eq.${createdId}&deleted_at=is.null`)).length;
       await home(A);   // the members list as it is now (the existing user joined after this page loaded it)
-      await waitFor(async () => (await headerDates(A)).endsWith(`· ${evCount} aboard`) || null, 15000);
+      await waitFor(async () => (await headerDates(A)).startsWith(hdrDates(s1, e1)) || null, 15000);   // the header no longer counts aboard (81d72ec)
       const hdr = [];
       const sampleHeader = async (ms) => {
         const t0 = Date.now();
@@ -622,7 +629,7 @@ async function existingUser(browser, h) {
           await sleep(80);
         }
       };
-      const evDates = fmtDates(s1, e1);
+      const evDates = hdrDates(s1, e1);
       const kindOf = (v) => {
         const name = v.dates ? v.label.slice(0, v.label.length - v.dates.length).trim() : v.label;
         if (!v.label) return "none";

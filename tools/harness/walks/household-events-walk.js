@@ -120,14 +120,15 @@ const tapRow = (p, name, tag) => p.evaluate((name, tag) => {
   if (b) { b.scrollIntoView({ block: "center" }); b.click(); }
   return !!b;
 }, name, tag);
-// E23 / E25: the List's rows in full — the name, every event flag, the ×n, E25's second line, the row's whole text
+// E23 / E25: the List's rows in full — the name, every event flag, the ×n, the line(s) under the name (E25 revised,
+// prompt 81d72ec: "Added by …" from the house's part, or none on a lone event row), the row's whole text
 const rowsFull = (p) => p.evaluate(() => {
   const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
   return [...document.querySelectorAll(".list-item")].filter((r) => !r.closest(".tray-body") && r.offsetParent).map((r) => {
     const n = r.querySelector(".li-name");
     const q = [...r.querySelectorAll(".li-qty")].map(t).find((x) => /^×\d+$/.test(x));
     return { name: n ? (n.childNodes[0]?.textContent || "").trim() : "", tags: [...r.querySelectorAll(".op-event-tag")].map((x) => x.textContent.trim()),
-      qty: q || "×1", line: t(r.querySelector(".op-list-line")) || null, text: t(r), details: r.querySelector("[data-row-details]")?.getAttribute("data-row-details") || null };
+      qty: q || "×1", line: (n && n.parentElement !== r ? [...n.parentElement.children].filter((c) => c !== n).map(t).filter(Boolean).join(" | ") : "") || null, text: t(r), details: r.querySelector("[data-row-details]")?.getAttribute("data-row-details") || null };
   });
 });
 const trayTap = (p, name) => p.evaluate((name) => new Promise((res) => {
@@ -146,6 +147,27 @@ const openDetails = (p, name) => p.evaluate((name) => {
   if (tap) { tap.scrollIntoView({ block: "center" }); tap.click(); }
   return !!tap;
 }, name);
+// The remove gesture on a List row: a drag left past SwipeToRemove's threshold (a mouse drag, desktop's swipe; the
+// phone view takes the same events). §2b of prompt 81d72ec: on a merged / event row it opens the details WITH Remove.
+const swipeRow = async (p, name) => {
+  const at = await p.evaluate((name) => {
+    const row = [...document.querySelectorAll(".list-item")].find((r) => !r.closest(".tray-body") && r.offsetParent && (r.querySelector(".li-name")?.childNodes[0]?.textContent || "").trim() === name);
+    if (!row) return null;
+    row.scrollIntoView({ block: "center" });
+    return true;
+  }, name);
+  if (!at) return false;
+  await sleep(400);
+  const box = await p.evaluate((name) => {
+    const row = [...document.querySelectorAll(".list-item")].find((r) => !r.closest(".tray-body") && r.offsetParent && (r.querySelector(".li-name")?.childNodes[0]?.textContent || "").trim() === name);
+    const r = row && row.getBoundingClientRect();
+    return r ? { x: r.left + r.width * 0.7, y: r.top + r.height / 2 } : null;
+  }, name);
+  if (!box) return false;
+  await p.mouse.move(box.x, box.y); await p.mouse.down();
+  await p.mouse.move(box.x - 160, box.y, { steps: 12 }); await p.mouse.up();
+  return true;
+};
 const detailsState = (p) => p.evaluate(() => {
   const d = document.querySelector('[role="dialog"][aria-label="Item details"]');
   if (!d) return null;
@@ -333,9 +355,36 @@ const a2Places = async (p) => {
     check(`Places: "From ${h.name} · aboard automatically" lists A and A2 with no remove; "Guests" none yet`,
       !!ps && ps.from === `From ${h.name} · aboard automatically` && ps.fromRows.length === 2 && ps.fromRows.every((r) => !r.remove) && ps.guests === "Guests" && ps.guestRows.length === 0, JSON.stringify(ps));
     check(`Places: Invite aboard reads "Add a guest to ${name1} only"`, !!ps && (ps.invite || "").endsWith(`Add a guest to ${name1} only`), ps && ps.invite);
+    const membersHead = await A.evaluate(() => (document.querySelector(".op-members-head")?.innerText || "").replace(/\s+/g, " ").trim());
+    check(`Places: the members heading carries the count — "${name1} · 2 aboard" (prompt 81d72ec: the header dropped it)`, /· 2 aboard$/i.test(membersHead) && has(membersHead, name1), membersHead);
     await closePlaces(A);
     const hd = await headerDates(A);
-    check(`header: dates · at ${h.name} · 2 aboard`, hd.includes(`at ${h.name}`) && /2 aboard$/.test(hd), hd);
+    check(`header: one line, "<dates> · at ${h.name}" — no "aboard", no year (this year or the next)`, hd.endsWith(` · at ${h.name}`) && !/aboard/i.test(hd) && !/\b20\d\d\b/.test(hd), hd);
+    // §3 of prompt 81d72ec (Dan's screenshot: "c 31, 2026 – Jan 2, 2027 · at Madbury_Dev · 3 abo"): across New Year the
+    // line reads "Dec 31 – Jan 2 · at <house>"; on the narrowest phone (375 px) and in the desktop column it sits inside
+    // the anchors, and a line too long ends in one "…" on the right, never clipped at its start
+    const headerFit = (p) => p.evaluate(() => {
+      const el = document.querySelector(".op-event-header-dates");
+      if (!el) return null;
+      const btn = el.closest("button"); const svgs = btn ? [...btn.children].filter((c) => c.tagName.toLowerCase() === "svg") : [];
+      const r = el.getBoundingClientRect(), l = svgs[0] && svgs[0].getBoundingClientRect(), rr = svgs[1] && svgs[1].getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return { text: el.innerText.replace(/\s+/g, " ").trim(), w: Math.round(innerWidth), inside: !!l && !!rr && r.left >= l.right - 1 && r.right <= rr.left + 1,
+        oneLine: r.height < parseFloat(cs.fontSize) * 2, ellipsis: cs.textOverflow === "ellipsis" && cs.whiteSpace === "nowrap", overflows: el.scrollWidth > el.clientWidth + 1 };
+    });
+    const Y = new Date().getFullYear();
+    const fitCases = [[`${Y}-12-31`, `${Y + 1}-01-02`, `Dec 31 – Jan 2 · at ${h.name}`], [`${Y + 3}-12-30`, `${Y + 4}-01-02`, `Dec 30, ${Y + 3} – Jan 2, ${Y + 4} · at ${h.name}`]];
+    if (!lib.DESKTOP) await A.setViewport({ ...lib.VIEWPORT, width: 375 });
+    for (const [fs1, fe1, want] of fitCases) {
+      await rpc("update_event_dates", { p_household_id: id1, p_starts_on: fs1, p_ends_on: fe1 });
+      await go(A, "#/home");
+      const fit = await waitFor(async () => { const f = await headerFit(A); return f && f.text === want ? f : null; }, 12000, 500) || await headerFit(A);
+      check(`header (${lib.DESKTOP ? "desktop column" : "375 px"}): "${want}" on one line, inside the anchors${fit && fit.overflows ? ", ending in one … on the right" : ""}`,
+        !!fit && fit.text === want && fit.oneLine && fit.inside && fit.ellipsis, JSON.stringify(fit));
+    }
+    if (!lib.DESKTOP) await A.setViewport(lib.VIEWPORT);
+    await rpc("update_event_dates", { p_household_id: id1, p_starts_on: s1, p_ends_on: e1 });
+    await go(A, "#/home");
     await shot(A, "hev-places");
 
     // ── the guest: a fresh account through the event's invite ──
@@ -408,7 +457,9 @@ const a2Places = async (p) => {
     const leaked = hostEmails.filter((e) => gDom.includes(e) || bodies.some((b) => b.includes(e)));
     check(`guest (E17): no host email in the DOM or in any of the ${bodies.length} responses the page received`, leaked.length === 0 && bodies.length > 0, `${leaked.length} leaked`);
     const hostHeader = await headerDates(G);
-    check(`guest: the header reads "at ${h.name}" and counts 3 aboard (2 host members + the guest)`, hostHeader.includes(`at ${h.name}`) && /3 aboard$/.test(hostHeader), hostHeader);
+    const gHead = await G.evaluate(() => (document.querySelector(".op-members-head")?.innerText || "").replace(/\s+/g, " ").trim());
+    check(`guest: the header reads "at ${h.name}" (no "aboard"), and the members heading counts 3 aboard (2 host members + the guest)`,
+      hostHeader.endsWith(`at ${h.name}`) && !/aboard/i.test(hostHeader) && /· 3 aboard$/i.test(gHead), JSON.stringify({ hostHeader, gHead }));
     await closePlaces(G);
     // 0 rows of the house by query (the creator's own counts are the control)
     await rpc("adjust_list_item_quantity", { p_household_id: h.id, p_catalog_item_id: (await rest("GET", "catalog_items?select=id&is_global=eq.true&deleted_at=is.null&order=name&limit=1"))[0].id, p_delta: 1 });
@@ -664,23 +715,23 @@ const a2Places = async (p) => {
       const L = await waitFor(async () => { const r = await rowsFull(A); return r.some((x) => x.name === apH.name && x.qty === "×3") ? r : null; }, 20000, 500);
       const all = L || await rowsFull(A);
       const mAp = all.find((x) => x.name === apH.name);
-      check(`E23: All shows ONE Apples row "${apH.name}" ×3 (house 1 + the guest's 2, another catalog row, another case), flagged ${name1}, "${h.name} + ${name1}" under it`,
-        !!mAp && all.filter((x) => x.name.toLowerCase() === apH.name.toLowerCase()).length === 1 && mAp.qty === "×3" && mAp.tags.join() === name1 && mAp.line === `${h.name} + ${name1}` && mAp.details === "merged",
+      check(`E23/E25: All shows ONE Apples row "${apH.name}" ×3 (house 1 + the guest's 2, another catalog row, another case), flagged ${name1}, the house's own "Added by you" under it (no lists line)`,
+        !!mAp && all.filter((x) => x.name.toLowerCase() === apH.name.toLowerCase()).length === 1 && mAp.qty === "×3" && mAp.tags.join() === name1 && mAp.line === "Added by you" && !mAp.text.includes(" + ") && mAp.details === "merged",
         JSON.stringify(all.map((x) => ({ n: x.name, q: x.qty, t: x.tags, l: x.line }))));
       const mG = all.find((x) => x.name === hItem.name);
       check(`E23: the same catalog item on both lists (${hItem.name}, A at the house, A2 on the event) is one row ×2`,
         !!mG && all.filter((x) => x.name === hItem.name).length === 1 && mG.qty === "×2" && mG.tags.join() === name1, JSON.stringify(mG));
       const sAp = all.find((x) => x.name === apS.name);
-      check(`E23: "Apple" never merges with "Apples" — its own row, flagged ${name1}; E25: its second line names the event`,
-        !!sAp && sAp.tags.join() === name1 && sAp.qty === "×1" && sAp.line === name1 && !/Added by/.test(sAp.text), JSON.stringify(sAp));
+      check(`E23: "Apple" never merges with "Apples" — its own row, flagged ${name1}; E25 revised: a lone event row has no second line`,
+        !!sAp && sAp.tags.join() === name1 && sAp.qty === "×1" && !sAp.line && !/Added by/.test(sAp.text), JSON.stringify(sAp));
       await pick(A, "Home"); await sleep(700);
       const lh = await rowsFull(A);
-      check("E23: Home keeps its own rows, unchanged (Apples ×1, no flag, no list line)",
-        lh.some((x) => x.name === apH.name && x.qty === "×1" && !x.tags.length && !x.line) && !lh.some((x) => x.name === apS.name), JSON.stringify(lh.map((x) => [x.name, x.qty, x.tags, x.line])));
+      check("E23: Home keeps its own rows, unchanged (Apples ×1, no flag, its own \"Added by you\")",
+        lh.some((x) => x.name === apH.name && x.qty === "×1" && !x.tags.length && x.line === "Added by you") && !lh.some((x) => x.name === apS.name), JSON.stringify(lh.map((x) => [x.name, x.qty, x.tags, x.line])));
       await pick(A, name1); await sleep(700);
       const le = await rowsFull(A);
-      check(`E23/E25: ${name1}'s pill keeps its own rows (Apples ×2, Apple, ${hItem.name}), no teal tag on any, each second line "${name1}"`,
-        le.length === 3 && le.every((x) => !x.tags.length && x.line === name1) && le.some((x) => x.name === apE.name && x.qty === "×2"), JSON.stringify(le.map((x) => [x.name, x.qty, x.tags, x.line])));
+      check(`E23/E25: ${name1}'s pill keeps its own rows (Apples ×2, Apple, ${hItem.name}), no teal tag and no second line on any`,
+        le.length === 3 && le.every((x) => !x.tags.length && !x.line) && le.some((x) => x.name === apE.name && x.qty === "×2"), JSON.stringify(le.map((x) => [x.name, x.qty, x.tags, x.line])));
       await pick(A, "All"); await sleep(700);
       // the check: one tap, both rows, each on its own household_id
       const tapM = await tapRow(A, apH.name, name1);
@@ -695,13 +746,14 @@ const a2Places = async (p) => {
       const bAp = back.filter((x) => x.name.toLowerCase() === apH.name.toLowerCase());
       check("E23: unchecking it in In cart unchecks both, and it returns as the one merged row, Apples ×3 (never half-checked)",
         untapped && !!su && bAp.length === 1 && bAp[0].qty === "×3" && bAp[0].tags.join() === name1, JSON.stringify({ untapped, inTray, su, rows: bAp }));
-      // the details: each list's line (its name, E25's "Added by <first name> · <event>") and + Add's picker (prompt c52f7c3)
+      // the details: each list's line (its name, then "Added by <first name>": §2 of prompt 81d72ec drops the repeated
+      // event name) and + Add's picker (prompt c52f7c3); a TAP shows no Remove (§2b)
       const opened = await openDetails(A, apH.name);
       const d0 = await waitFor(() => detailsState(A), 6000, 300);
       const home0 = d0 && d0.parts.find((x) => x.kind === "home"), ev0 = d0 && d0.parts.find((x) => x.kind === "event");
-      check(`E23/E25: the merged row's details — "${h.name}" 1 and "${name1}" 2 on + Add's picker (no "×N" label), the event's line "Added by Gwen · ${name1}", and Remove`,
+      check(`E23/E25: a tap opens the merged row's details — "${h.name}" 1 and "${name1}" 2 on + Add's picker (no "×N" label), the event's line "Added by Gwen" (no event name), and NO Remove`,
         opened && !!d0 && d0.parts.length === 2 && home0.list === h.name && ev0.list === name1 && home0.qty === 1 && ev0.qty === 2 && home0.picker && ev0.picker
-        && ev0.by === `Added by Gwen · ${name1}` && d0.remove, JSON.stringify(d0));
+        && ev0.by === "Added by Gwen" && !d0.remove, JSON.stringify(d0));
       log(`NOTE  the house part's line: "${home0 ? home0.by : ""}"`);
       await stepDetails(A, "event", "One more");
       const sp1 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.e?.quantity === 3 ? s : null; }, 10000, 400);
@@ -780,12 +832,17 @@ const a2Places = async (p) => {
       const u2 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.h && s.e && s.h.quantity === 1 && s.e.quantity === 2 ? s : null; }, 10000, 400);
       check("E23: Undo brings both back (house 1, event 2)", !!u2, JSON.stringify(await both(apH.id, apE.id)));
       await sleep(2500);
-      // Remove: both lists in one tap; Undo puts both back
-      await openDetails(A, apH.name); await waitFor(() => detailsState(A), 6000, 300);
+      // §2b: a SWIPE opens the same sheet with Remove; Remove: both lists in one tap; Undo puts both back
+      const swiped = await swipeRow(A, apH.name);
+      const dSw = await waitFor(async () => { const d = await detailsState(A); return d && d.remove ? d : null; }, 6000, 300);
+      check("E23 (§2b): a swipe on the merged row opens the same sheet — both lines on their pickers — WITH Remove",
+        swiped && !!dSw && dSw.parts.length === 2 && dSw.parts.every((x) => x.picker), JSON.stringify(dSw || await detailsState(A)));
       const removed = await removeInDetails(A);
-      const r3 = await waitFor(async () => { const s = await both(apH.id, apE.id); return !s.e && !s.h ? true : null; }, 10000, 400);
+      const t3 = await waitFor(() => toastText(A), 3000, 150) || ""; // the toast first: it lasts 6 s
       const sheetGone = !(await detailsState(A));
-      const t3 = await toastText(A);
+      const rT0 = Date.now();
+      const r3 = await waitFor(async () => { const s = await both(apH.id, apE.id); return !s.e && !s.h ? true : null; }, 10000, 400);
+      if (r3 !== true) log(`E23 Remove: rows still on the server after ${Date.now() - rT0} ms: ${JSON.stringify(await both(apH.id, apE.id))}`);
       check(`E23: Remove takes the item off both lists in one tap, closes the sheet, and offers Undo ("${apH.name} removed")`, removed && r3 === true && sheetGone && t3 === `${apH.name} removed`, JSON.stringify({ removed, r3, sheetGone, t3 }));
       await toastUndo(A);
       const u3 = await waitFor(async () => { const s = await both(apH.id, apE.id); return s.h && s.e && s.h.quantity === 1 && s.e.quantity === 2 ? s : null; }, 10000, 400);
@@ -794,9 +851,15 @@ const a2Places = async (p) => {
       // a lone event row opens the same sheet: one line, the picker, Remove
       const openedS = await openDetails(A, apS.name);
       const dS = await waitFor(() => detailsState(A), 6000, 300);
-      check(`E25: a tap on a lone event row opens the same sheet — one line "${name1}", "Added by Gwen · ${name1}", + Add's picker at 1, and Remove`,
-        openedS && !!dS && dS.parts.length === 1 && dS.parts[0].list === name1 && dS.parts[0].by === `Added by Gwen · ${name1}` && dS.parts[0].picker && dS.parts[0].qty === 1 && dS.remove, JSON.stringify(dS));
-      await closeDetails(A); await sleep(400);
+      check(`E25: a tap on a lone event row opens the same sheet — one line "${name1}", "Added by Gwen", + Add's picker at 1, no Remove`,
+        openedS && !!dS && dS.parts.length === 1 && dS.parts[0].list === name1 && dS.parts[0].by === "Added by Gwen" && dS.parts[0].picker && dS.parts[0].qty === 1 && !dS.remove, JSON.stringify(dS));
+      await closeDetails(A); await sleep(600);
+      const swipedS = await swipeRow(A, apS.name);
+      const dSs = await waitFor(async () => { const d = await detailsState(A); return d && d.remove ? d : null; }, 6000, 300);
+      check("E25 (§2b): a swipe on the lone event row opens it with Remove", swipedS && !!dSs && dSs.parts.length === 1, JSON.stringify(dSs || await detailsState(A)));
+      await closeDetails(A); await sleep(600);
+      const stillS = await rest("GET", `list_items?select=id&household_id=eq.${id1}&catalog_item_id=eq.${apS.id}&deleted_at=is.null`);
+      check("E25 (§2b): closed without Remove (its line not at 0), the lone row stays", stillS.length === 1, JSON.stringify(stillS));
       // the event's own list: every row "Added by <first name>", for a host member (A) and the guest alike
       const a2First = firstOf(A2.me);
       const a2FullName = ((hostProfiles.find((x) => x.user_id === A2.me) || {}).full_name || "").trim();
@@ -857,6 +920,54 @@ const a2Places = async (p) => {
         !!sb && sb.h.household_id === h.id && sb.e.household_id === id1 && evs2.filter((x) => x.list_item_id === sb.h.id).length === 1 && evs2.filter((x) => x.list_item_id === sb.e.id).length === 1,
         JSON.stringify({ sb, evs: evs2.map((x) => x.household_id === id1 ? "event" : "house") }));
       await clearList(h.id); await clearList(id1);
+    }
+
+    // ── E26 (prompt 81d72ec): the countdown card on the house's Home. The days are simulated by moving the event's dates
+    // on the server (update_event_dates); the card reads this phone's calendar day. ──
+    {
+      const WK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const cardDay = (s) => { const [y, m, d] = s.split("-").map(Number); return `${WK[new Date(y, m - 1, d).getDay()]} ${MO[m - 1]} ${d}`; };
+      const cardState = (p) => p.evaluate(() => {
+        const c = document.querySelector(".op-event-card"); if (!c) return null;
+        const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
+        return { id: c.getAttribute("data-event-id"), countdown: t(c.querySelector(".op-event-countdown")), name: t(c.querySelector(".deck-title")), line: t(c.querySelector(".deck-status")), more: t(c.querySelector(".op-event-more")) || null };
+      });
+      if ((await headerLabel(A)).toLowerCase() !== h.name.toLowerCase()) {
+        await openPlaces(A); await clickButton(A, new RegExp(`^${h.name}`, "i"));
+        await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000); await closePlaces(A);
+      }
+      await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });
+      const onList = (await rest("GET", `list_items?select=id&household_id=eq.${id1}&deleted_at=is.null&quantity=gt.0`)).length;
+      const nLine = onList > 0 ? `${onList} on its list` : "Nothing on its list yet";
+      const cases = [[15, 16, null], [14, 15, "In 2 weeks"], [5, 6, "In 5 days"], [1, 2, "Tomorrow"], [0, 2, "Today"], [-1, 1, "Day 2 of 3"]];
+      const seen = [];
+      for (const [a, b, want] of cases) {
+        const sA = plus(a), sB = plus(b);
+        const res = await rpc("update_event_dates", { p_household_id: id1, p_starts_on: sA, p_ends_on: sB }).catch((e) => `refused: ${String(e.message || e).slice(0, 80)}`);
+        await go(A, "#/home");
+        const c = want ? await waitFor(async () => { const s = await cardState(A); return s && s.countdown.toLowerCase() === want.toLowerCase() ? s : null; }, 12000, 500) || await cardState(A)
+          : (await sleep(2500), await cardState(A));
+        const lineWant = `${cardDay(sA)} · at ${h.name} · ${nLine}`;
+        const ok = want ? !!c && c.id === id1 && c.name === name1 && c.countdown.toLowerCase() === want.toLowerCase() && c.line === lineWant && !c.more : !c;
+        seen.push(ok);
+        check(`E26: ${a} day${Math.abs(a) === 1 ? "" : "s"} to go (${sA} – ${sB}) → ${want ? `the card "${want}" · ${name1} · "${lineWant}"` : "no card yet (more than 14 days out)"}`, ok,
+          JSON.stringify({ c, res: typeof res === "string" ? res : undefined }));
+      }
+      // whatever "Show on <host>'s list" says: Never still shows the card, its count read on its own
+      await setCv("never");
+      await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(5), p_ends_on: plus(6) });
+      await go(A, "#/home");
+      const cN = await waitFor(async () => { const s = await cardState(A); return s && s.line.endsWith(nLine) ? s : null; }, 12000, 500) || await cardState(A);
+      check(`E26: with "Show on ${h.name}'s list" set to Never the card still shows, "${nLine}"`, !!cN && cN.countdown.toLowerCase() === "in 5 days" && cN.line.endsWith(nLine), JSON.stringify(cN));
+      await setCv("auto");
+      // the card's tap opens the event's list
+      await A.evaluate(() => document.querySelector(".op-event-card .deck-primary")?.click());
+      const opened = await waitFor(async () => (has(await headerLabel(A), name1) && /#\/(list|shop)/.test(await A.evaluate(() => location.hash))) || null, 15000, 500);
+      check(`E26: a tap on the card opens ${name1}'s list`, !!opened, JSON.stringify({ header: await headerLabel(A), hash: await A.evaluate(() => location.hash) }));
+      await openPlaces(A); await clickButton(A, new RegExp(`^${h.name}`, "i"));
+      await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000); await closePlaces(A);
+      await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: -1 });
+      await rpc("update_event_dates", { p_household_id: id1, p_starts_on: s1, p_ends_on: e1 });
     }
 
     // ── Staples follow the Places selection (E16) ──
@@ -987,7 +1098,11 @@ const a2Places = async (p) => {
     if (!a2lost) { const t = await a2Places(A2.page).catch(() => ""); const i = t.toLowerCase().indexOf(name1.toLowerCase()); lostCtx = `${await headerLabel(A2.page)} || ${t.slice(Math.max(0, i - 120), i + 60)} || ${A2.net.slice(-8).join(" · ")}`; }
     check("removed from the house: the household event leaves A2's app with it, and its list reads answer again (no hold)", !!a2lost && listOk, `${lostCtx} list 200s in 6 s: ${listOks}`);
     // ── Part 2 (prompt d02c541): the member list catches up, with no switch or reload ──
-    const aboardN = (p) => p.evaluate(() => { const m = /(\d+) aboard/.exec(document.body.innerText); return m ? Number(m[1]) : null; });
+    // the count is the members sheet's heading since the header dropped it (prompt 81d72ec): Places opened when it isn't
+    const aboardN = async (p) => {
+      if (!(await p.$(".op-members-head"))) await openPlaces(p).catch(() => {});
+      return p.evaluate(() => { const m = /(\d+) aboard/i.exec(document.querySelector(".op-members-head")?.innerText || ""); return m ? Number(m[1]) : null; });
+    };
     const addedByOf = (p, itemName) => p.evaluate((n) => {
       const r = [...document.querySelectorAll(".list-item")].find((x) => (x.querySelector(".li-name")?.childNodes[0]?.textContent || "").trim() === n);
       if (!r) return null;
