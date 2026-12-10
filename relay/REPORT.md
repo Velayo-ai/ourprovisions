@@ -1,96 +1,100 @@
-Reported: 2026-12-09 22:49 ET · dev 0e8788e · main 79a8701 · re: details picker + remove · prompt c52f7c3
+Reported: 2026-12-09 23:07 ET · dev a9b2b96 · main 79a8701 · re: events round policy · prompt 07be480
 
-# Item details: + Add's picker, 0 removes on close, and Remove. On dev (0e8788e), Events flag only
+# The Events round: on dev (a9b2b96)
 
-## Commits (dev 37b2f55 → 0e8788e, pushed on Dan's yes; main and prod untouched)
+The guard held: the last relay report (16238a7) carries `prompt c52f7c3`.
 
-| sha | what |
-|---|---|
-| fd449d8 | The app: the details sheet with + Add's picker, pending zeros, Remove, the Undo toast, and the offline removal queue (`components/QtyPicker`, `lib/itemDetails` + Jest, `lib/checkQueue` + Jest, useProvisions, App.js). No migration |
-| 0e8788e | Harness: household-events-walk proves the picker and the removals; walkmap |
+## Commit (dev 0e8788e → a9b2b96, pushed on Dan's yes; main and prod untouched)
+- **a9b2b96:** CLAUDE.md, `tools/harness/tier.js`, `tools/harness/walkmap.json`. Harness and docs only, so Jest only: **1595/1595**.
 
-- **Preview:** dpl_B1DBTvKk2MZxj4KmzebWHdZxxvC9, READY. dev.ourprovisions.velayo.ai serves `main.322620a9.js`.
-- **Markers:** `0e8788e`, `op-events:on`, `op-one-add:on`, `op-ask:on`, `op-where-bar:on`, and the new code (`data-op-qty-picker`, `op-details-remove`, `op_list_removals:`).
-- **Flag off is today's app.** The details sheet only opens on a merged row or an event row, and both exist only with EVENTS_ENABLED. The full flag-off and one-add sets (below) prove it.
-  - The one shared change outside the sheet: + Add's on-list stepper is now the `QtyPicker` component. It has the same markup, classes and labels as before; one-add walks it in both views.
+## The new CLAUDE.md lines, verbatim
+In Run policy, close mode's bullet now reads "Also always required: on any push to dev (an Events round excepted, below), on any promotion …". The new bullet, after Quick:
 
-## What it does
-- **The picker.** Each line of the sheet (a merged row in All, or a lone event row) uses + Add's quantity control, `components/QtyPicker`.
-  - It is now one component, used by + Add's picker and by the sheet; nothing is copied.
-  - The "×N" label is gone. Each line keeps its list name and "Added by <first name> · <event>".
-  - A step other than to 0 saves at once, optimistically, on that list's own row (home: `adjustQty`; event: `adjustEventQty` on the event's household_id).
-- **0 is only marked while the sheet is open.** A line taken to 0 reads 0, dimmed and struck through. Nothing is sent, so a 0 raised again is as if it never happened (`lib/itemDetails.stepLine`).
-- **On close** (✕, a scrim tap, or a swipe down; the sheet is a `SheetPanel` now), each 0 line's row is removed on its own household_id.
-  - It uses the same soft delete the home list and an event's own list use (`deleted_at` by row id), so the row's contributors are kept.
-  - Every line at 0 means the item leaves every list.
-- **Remove** takes the item off every list in one tap and closes the sheet.
-- **The Undo toast** (6 s): "Apples removed" when every list lost it, else "Apples removed from Christmas Eve".
-  - Undo un-deletes the same rows (same ids, "Added by" intact), and only while they're still removed.
-  - A line zeroed in the sheet comes back at its number from when the sheet opened, so Undo after "2 → 0" restores ×2.
-- **A swipe on an event row** opens its details, as a merged row's swipe already did.
-- **Unchanged:** Home, the event pill, wrap up, and every list's own remove.
+```
+- **"Events round"** (dev work gated by EVENTS_ENABLED or in Events-only files, nothing bound for main;
+  `tier.js --events-round`; Dan 2026-12-09): per prompt, Jest (events off and on), the mapped walks and the full
+  Events build set, both views; then push dev on my yes, run the event walks on the preview, and report with
+  "Events round: flag-off / one-add sets pending". Those two full sets run once per round: before my phone walk of
+  the round or at the end of the day (a green nightly on the same dev head counts). A round closes when I walk it or
+  type "full test". It escalates to close mode, and the report says why, on `policy.shared` code, an app change
+  outside the Events flag (tier.js reads each hunk), a file not in `walkmap.json`, or anything bound for main or prod.
+```
 
-## Offline
-- **The prompt's premise didn't hold.** A single row's remove has never queued offline (the known gap), and that is still open for the home list's own remove.
-  - So the details got their own **removal queue**: `op_list_removals:<user>:<host>`. It has one entry per removed row (`{hh, cid, qty, at}`) and is cleared with the other queues on sign-out and on a foreign session.
-  - A removed row stays hidden while it waits.
-  - Back online, each entry replays once on its own household_id, ahead of the check replays.
-- **The stale guard.** A queued removal is dropped if the row changed after it was queued (`updated_at > at`), for example a guest re-added or stepped it meanwhile. It is settled without a write if the row is already gone.
-- **Undo while offline** cancels the queued entries and shows the rows again. Nothing is sent.
+Quick, the house lock and "Pre-walk with the harness" are unchanged.
 
-## Proved
-- **Jest:** 1595/1595. The new tests:
-  - 9 in `lib/itemDetails`: mark, unmark, raise from 0, steps that can't go below 0, the close plan, Remove, the total, and the toast wording;
-  - 3 in `lib/checkQueue`: the removal queue's key, validation and clearing.
-- **Close mode** (local builds of 0e8788e, the bar on as on dev Preview, both views, 4 workers): **events 9/9** walks, **flag off 30/30**, **one add 41/42 + a labelled rerun**.
-  - The miss was meal-confirm-timing, 12/13: on the slow network (+400 ms RTT), "Add to list" → the toast took 604 ms against a 600 ms ceiling, under four workers' load.
-  - Rerun alone (labelled): 13/13, 460 ms. That walk doesn't touch this change; it is one of the known load-sensitive ceilings.
+## How tier.js decides
+`node tier.js --events-round --base <rev> --head <rev>` (or `--branch dev`). It runs the events build only; any other `--build` is refused. Each changed file, in order:
+1. **Tests:** Jest.
+2. **Harness or docs:** Jest.
+3. **`policy.shared`:** escalate.
+4. **Outside `src/`:** a build or config file, or a file the policy doesn't name. Escalate.
+5. **An Events-only file** (`policy.eventsRound.files`: `lib/events`, `lib/mergedRows`, `lib/itemDetails`): taken as gated whole.
+6. **Any other `src/` file is read hunk by hunk.** A hunk is Events-gated when `policy.eventsRound.gate` matches its changed lines, or the 6 lines around them.
+   - The gate matches EVENTS_ENABLED and the Events names: `openEvent`, `hostedEvents`, `eventRows`, `adjustEventQty`, `EventDateField`, "Events (…)" comments, E-numbers, `combinedPick`, `hostId`, `row-details`, and so on.
+   - First, `notGate` strips names that only look like Events: `addEventListener`, `pointerEvents`, `recordListEvent` / `list_item_events`, Ask's `emitAskEvent`, and DOM event types.
+   - A hunk with no match escalates as "an app change outside the Events flag", with its file and line.
+7. **Unmapped:** a file walkmap.json doesn't map also escalates. Mapped walks join the plan. A mapped walk that isn't on the events build is noted as running with the round's flag-off / one-add sets.
+8. **Not dev:** a `--branch` other than dev escalates.
 
-| events build walk | result |
-|---|---|
-| household-events-walk (both views) | 95/95 |
-| events-walk (both views) | 52/52 |
-| header-top | 23/23 phone, 24/24 desktop |
-| checkoff-jump (both views) | 15/15 |
-| list-scroll | 18/18 |
+What it prints:
+- **No escalation:** the mode line `EVENTS ROUND — Jest (events off and on) + mapped walks + the Events build set, both views`, then "Events round: flag-off / one-add sets pending — once per round …".
+- **Escalated:** `FULL SET (Events round escalated to close mode)`, then "Escalated because: …", then a reminder to run the flag-off and one-add full sets too.
 
-- **On the preview (0e8788e):** events-walk 52/52 in both views.
-  - household-events-walk passed 95/95 in each view, but never both views in the same run. **Every miss was a network error from this machine to Vercel,** not a failed check of the app.
+**Close and Quick modes plan exactly as before.** The only visible change: an escalation's reason line now reads "Escalated because:" instead of "Why:".
 
-  | run | phone | desktop |
-  |---|---|---|
-  | 1 | 1/2: `net::ERR_SSL_PROTOCOL_ERROR` on its first page load; the walk never started | **95/95** |
-  | rerun 1 (labelled) | **95/95** | 32/33: TLS error at the reset, then `fetch failed` on the harness's infra retry |
-  | rerun 2 (labelled) | **95/95** | 91/92: `ERR_SSL_PROTOCOL_ERROR` loading `#/shop` mid-walk |
+## Dry run against a0c8b45 (no walks run)
+```
+**Tier: FULL SET (Events round escalated to close mode)** · build events · target remote (https://dev.ourprovisions.velayo.ai) · 692647f..a0c8b45 · 4 workers · Jest
+Escalated because: src/hooks/useProvisions.js — shared code (policy.shared)
+Close mode: also the full sets of --build flag-off and --build one-add (tier.js --full …), both views.
+Covers 1 commit (692647f..a0c8b45): a0c8b45
+Changed files (4): src/App.js, src/hooks/useProvisions.js, src/lib/mergedRows.js, src/lib/mergedRows.test.js
+Notes: src/App.js: 18 hunk(s) — 17 Events by their code, 0 by their context, 1 imports only; src/lib/mergedRows.js: an Events-only file; src/lib/mergedRows.test.js: tests (Jest)
+```
+- **What would run:** Jest (events off and on) and the 9 Events-build walks: events-walk, household-events-walk, header-top and checkoff-jump in both views, plus list-scroll on phone.
+- **Then, because it escalated:** the one-add (42) and flag-off (30) full sets.
+- **App.js on its own would not have escalated:** all 17 of its non-import hunks are Events code. useProvisions.js alone escalates it.
 
-  - After rerun 2, all four closing house resets failed the same way (TLS / `fetch failed`). The harness houses are left as the walk left them; every walk starts from a reset, so the next run cleans up. The house lock is released.
-  - Between runs, `curl` to the dev URL answered 200 every time (14/14, 0.2–0.6 s). The drops hit Chrome's and Node's connections intermittently.
-  - I stopped at two reruns rather than retry the failures away. A clean both-views preview run is still owed and is worth redoing once the network is steady. The same walk passed 95/95 in both views in close mode on the local build.
-- **household-events-walk's new checks** (three sessions: A at the house, A2 a host member, Gwen a fresh guest):
-  - the merged row's sheet shows a picker on each line, matching + Add's by `data-op-qty-picker` and by shape (the same buttons, labels and number), plus Remove;
-  - the event line taken to 0 reads 0, struck, with nothing deleted; raised back to 2 and closed, both rows stay;
-  - taken to 0 and closed on the scrim, only the event's row goes (its own household_id). The guest sees it gone, the toast names the event, and Undo brings back the same row ×2;
-  - both lines at 0 and closed: both go, and Undo brings both back;
-  - Remove: both lists in one tap, then Undo;
-  - a lone event row opens the same sheet;
-  - offline, a line's removal waits as one entry in the removal queue with the row still live on the server. It lands once when back online, the queue empties, and a re-add by the guest afterwards stays.
+By contrast, b17d041 (Wrap up from All closes only the shopped lists) plans as an Events round:
+```
+**Tier: EVENTS ROUND — Jest (events off and on) + mapped walks + the Events build set, both views** · build events · target remote · efd1319..b17d041 · 4 workers · Jest
+Why: every app change is Events-gated (1 src file)
+Events round: flag-off / one-add sets pending — once per round: before Dan's phone walk of the round or at the end of the day (a green nightly on the same dev head counts).
+```
 
-**Labelled reruns while building, before the commits (household-events-walk on the events build):**
-1. **92/95** in both views. **Walk:** the toast's button reads "UNDO" in `innerText` (CSS upper case), so the walk's toast text kept it. It now strips "undo" in any case.
-2. **95/95** in both views. The same in close mode.
+**Checked against 23 recent commits:**
+- **Events rounds (5):** the Events commits that change only App.js: b5f289e, b17d041, 8df2420, 286b697, 33441b0.
+- **Escalated, every all-users fix (13):** 3bbb712, 42ac4bb, cc78f57, efd1319, a09d861, 18ac23c, 27d2889, 4a42cdb, 360d7f7, 9021d56, 1c9e548, bc0c7fd, and fd449d8's + Add stepper hunk (App.js:1037). Each points at its hunks.
+- **Escalated, Events commits on shared code or migrations (5):** a0c8b45, fd449d8, 43dfcd6, 7e3d760 and 7d58a6d (096).
+- **Jest only (1):** the harness-only 692647f.
+- **The gate was tuned on this set.** Two false escalations on Events code were fixed: `[data-row-details]` CSS, and 7e3d760's `hostId` / `hosting` / "(E14)". No all-users commit gets through.
+- **The gate is a heuristic.** A miss in the safe direction escalates. A miss in the other direction (an all-users hunk near Events names) is caught by the round's closing flag-off / one-add run, before anything reaches main.
 
-## Decisions I made (say if any should change)
-1. **Undo un-deletes the same rows,** rather than re-adding them. Re-adding would re-attribute the row to whoever pressed Undo; un-deleting keeps "Added by Gwen".
-   - The un-delete runs the existing resurrect trigger, as any re-add of a removed row does, so meal links and pick labels on that row are cleared.
-2. **Undo restores a zeroed line at its number from when the sheet opened.** Steps are saved at once, so the last saved number before 0 could be a mid-way one.
-3. **The toast lasts 6 s,** longer than the app's usual 4 s for a toast with an action, since it can undo removals from two lists.
-4. **A queued removal loses to a later change.** If someone else touched the row while you were offline, their change stands.
-5. **The details' removal queue covers only the sheet.** The home list's own single-row remove still doesn't queue offline (the known gap, unchanged here).
+## The proposed narrowing (not applied; your call)
+"A `useProvisions.js` change that only adds a function called solely from Events-gated code is treated as Events-only."
+- **It would not have saved a0c8b45.** Its useProvisions.js change also edited the event poll's read: the hunk at line 759 lays a pending quantity over the polled event rows. That is a poll change, which `policy.shared` exists to catch.
+- **Across the 10 Events commits above,** none of the four that touch useProvisions.js only adds a function: they also change the poll, the queues, or `checkQueue.js`.
+- **If you want it anyway,** I'd build it narrowly: every useProvisions.js hunk is an added `const X = useCallback(…)` block (plus its export line), and X is called only in Events-gated App.js hunks. Anything else still escalates.
+- **My read: low payoff as Events work stands.** Worth it only if a run of "add one Events RPC wrapper" prompts comes up.
 
-## Dan's phone check (dev.ourprovisions.velayo.ai, hard-refresh first)
-1. In All, tap Apples ×3 and use the + Add-style pickers on each line.
-2. Take Christmas Eve to 0, then back to 2, and close: nothing is removed.
-3. Take Christmas Eve to 0 and close: it's gone from the guest's list. Undo brings it back.
-4. Tap Remove: it's off both lists.
+## Time: a typical Events round prompt vs today
+Measured on c52f7c3 (close mode on local builds, 4 workers):
 
-Nothing to main or prod. Report and stop; no SESSION END.
+| step | today (close mode) | Events round |
+|---|---|---|
+| Jest, two modes per build | ~5 min × 3 builds | ~5 min (events off and on) |
+| local builds | 3 (~3 min each) | 1 (~3 min) |
+| Events set (9 walks) | 13.5 min | 13.5 min |
+| one-add set (42) | 19.5 min | — (once per round) |
+| flag-off set (30) | 14.5 min | — (once per round) |
+| labelled reruns | often (meal-confirm-timing and other load-sensitive ceilings are in one-add) | rarer |
+| preview event walks | ~12 min | ~12 min |
+| **test wall time per prompt** | **~75–90 min** | **~30–35 min** |
+
+- **Saving:** roughly 45–55 min per Events round prompt.
+- **Cost:** the flag-off and one-add sets (~40 min with builds) are paid once per round instead of every prompt.
+- **For a round of three prompts:** about 3 × 33 + 40 ≈ 2.3 h, against 3 × 85 ≈ 4.3 h today.
+- **Coding and preview waits are unchanged,** so an end-to-end prompt like 712506b (~7 h, two parts plus a promotion) shrinks less. A small Events-only change should land in about an hour instead of two.
+- **Today's history:** 5 of the 10 Events commits above would have run as Events rounds. The other 5 touched shared code or migrations and would still escalate.
+
+Report and stop; no SESSION END.
