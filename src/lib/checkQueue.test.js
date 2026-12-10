@@ -3,6 +3,7 @@ import {
   earliestCheckTap, writeListCache, readListCache, listCacheSignature, OFFLINE_SKIP, isOfflineSkip, cachedHouseholdFor,
   wrapKey, makeQueuedWrap, readWrap, writeWrap, wrapKeepIds, hideForWrap, splitAroundWrap,
   eventQueueKey, readEventQueue, writeEventQueue, putEventEntry,
+  removeQueueKey, readRemoveQueue, writeRemoveQueue,
 } from "./checkQueue";
 
 const memStore = () => {
@@ -229,5 +230,33 @@ describe("checkQueue — event rows checked in the host's combined view (E5 offl
     expect(readWrap("u1", "host1", store)).toEqual({ tapAt: T1, dropIds: [], hideIds: ["h1"], eventIds: ["ev1"], eventHideIds: ["r1"] });
     writeWrap("u1", "host1", { tapAt: T1, dropIds: [], hideIds: [] }, store);
     expect(readWrap("u1", "host1", store)).toEqual({ tapAt: T1, dropIds: [], hideIds: [] });
+  });
+});
+
+describe("the details removal queue (E23 / E25, prompt c52f7c3)", () => {
+  const e = { hh: "ev1", cid: "c1", qty: 2, at: "2026-12-09T20:00:00.000Z" };
+  test("written and read back under the host, per person; empty removes the key", () => {
+    const s = memStore();
+    writeRemoveQueue("k1", "host", { r1: e }, s);
+    expect(s.getItem(removeQueueKey("k1", "host"))).toBeTruthy();
+    expect(readRemoveQueue("k1", "host", s)).toEqual({ r1: e });
+    expect(readRemoveQueue("k2", "host", s)).toEqual({});
+    writeRemoveQueue("k1", "host", {}, s);
+    expect(s.getItem(removeQueueKey("k1", "host"))).toBe(null);
+  });
+  test("a malformed entry is dropped on read", () => {
+    const s = memStore();
+    s.setItem(removeQueueKey("k1", "host"), JSON.stringify({ ok: e, noHh: { ...e, hh: "" }, badQty: { ...e, qty: 0 }, badAt: { ...e, at: "x" } }));
+    expect(Object.keys(readRemoveQueue("k1", "host", s))).toEqual(["ok"]);
+  });
+  test("discardForeign keeps this person's removals at this place and drops another place's; sign-out clears it", () => {
+    const s = memStore();
+    writeRemoveQueue("k1", "host", { r1: e }, s);
+    writeRemoveQueue("k1", "other", { r2: e }, s);
+    discardForeign("k1", "host", s);
+    expect(readRemoveQueue("k1", "host", s)).toEqual({ r1: e });
+    expect(readRemoveQueue("k1", "other", s)).toEqual({});
+    clearCheckStorage(s);
+    expect(readRemoveQueue("k1", "host", s)).toEqual({});
   });
 });

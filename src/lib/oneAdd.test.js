@@ -596,7 +596,10 @@ describe("R5 — one add control, one ✓ mark (this build's flag)", () => {
     const rowSrc = APP.slice(APP.indexOf("const feederRow = (item) => {"), APP.indexOf("  const row = (item) => {"));
     expect(rowSrc).not.toContain('pick-mark on');
     expect(APP).toContain('subtitle={feeder ? <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" /> : null}');
-    expect(APP).toContain('aria-label="One fewer"');
+    // The stepper is + Add's QtyPicker (components/QtyPicker, shared with the item details since prompt c52f7c3).
+    expect(rowSrc).toContain('{on && <QtyPicker value={feeder.qtyOf(item)} onMouseDown={keepFocus} onMinus={() => step(item, -1)} onPlus={() => step(item, 1)} />}');
+    const PICKER = fs.readFileSync(path.join(__dirname, "..", "components", "QtyPicker.js"), "utf8");
+    expect(PICKER).toContain('minusLabel = "One fewer"');
     expect(APP).toContain('if (status === "on" && fresh.has(item.id) && !feeder) {');
   });
   test("plan, then add: planning only places the meal (flag on, AUTO_ADD_INGREDIENTS off); the add-on-plan path kept behind it; flag off: planMeal + the toast", () => {

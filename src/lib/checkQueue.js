@@ -33,6 +33,7 @@ export const CACHE_PREFIX = "op_list_cache:";
 export const WRAP_PREFIX = "op_wrap_queue:";
 export const ASK_PREFIX = "op_ask_queue:";
 export const EVENT_PREFIX = "op_event_checks:";
+export const REMOVE_PREFIX = "op_list_removals:";
 const CACHE_VERSION = 1;
 
 export const queueKey = (clerkId, householdId) => `${QUEUE_PREFIX}${clerkId}:${householdId}`;
@@ -42,6 +43,9 @@ export const askKey = (clerkId, householdId) => `${ASK_PREFIX}${clerkId}:${house
 // The event rows checked in the HOST's combined view (Events slice 2, E5) wait under the host: they are shown, and
 // replayed, only while the host is the open place.
 export const eventQueueKey = (clerkId, hostId) => `${EVENT_PREFIX}${clerkId}:${hostId}`;
+// E23 / E25 (the item details on the host's list): a row removed while it can't reach the server waits here, under
+// the host, keyed by the row's id — { hh: its own household_id, cid, qty, at } — and replays once on that household.
+export const removeQueueKey = (clerkId, hostId) => `${REMOVE_PREFIX}${clerkId}:${hostId}`;
 
 export const defaultStorage = () => {
   try { return typeof window !== "undefined" ? window.localStorage : null; } catch (e) { return null; }
@@ -52,7 +56,7 @@ const ownKeys = (store) => {
   try {
     for (let i = 0; i < store.length; i++) {
       const k = store.key(i);
-      if (k && (k.startsWith(QUEUE_PREFIX) || k.startsWith(CACHE_PREFIX) || k.startsWith(WRAP_PREFIX) || k.startsWith(ASK_PREFIX) || k.startsWith(EVENT_PREFIX))) out.push(k);
+      if (k && (k.startsWith(QUEUE_PREFIX) || k.startsWith(CACHE_PREFIX) || k.startsWith(WRAP_PREFIX) || k.startsWith(ASK_PREFIX) || k.startsWith(EVENT_PREFIX) || k.startsWith(REMOVE_PREFIX))) out.push(k);
     }
   } catch (e) { /* storage unavailable */ }
   return out;
@@ -61,7 +65,7 @@ const ownKeys = (store) => {
 // Removes every queue and cache key that isn't this person's at this place. Returns the keys removed.
 export function discardForeign(clerkId, householdId, store = defaultStorage()) {
   if (!store) return [];
-  const keep = new Set([queueKey(clerkId, householdId), cacheKey(clerkId, householdId), wrapKey(clerkId, householdId), askKey(clerkId, householdId), eventQueueKey(clerkId, householdId)]);
+  const keep = new Set([queueKey(clerkId, householdId), cacheKey(clerkId, householdId), wrapKey(clerkId, householdId), askKey(clerkId, householdId), eventQueueKey(clerkId, householdId), removeQueueKey(clerkId, householdId)]);
   const gone = ownKeys(store).filter((k) => !keep.has(k));
   gone.forEach((k) => { try { store.removeItem(k); } catch (e) { /* storage unavailable */ } });
   return gone;
@@ -108,6 +112,24 @@ export function writeEventQueue(clerkId, hostId, entries, store = defaultStorage
   try {
     if (Object.keys(entries).length === 0) store.removeItem(eventQueueKey(clerkId, hostId));
     else store.setItem(eventQueueKey(clerkId, hostId), JSON.stringify(entries));
+  } catch (e) { /* storage unavailable: the queue lives in memory for this session */ }
+}
+const validRemoval = (e) => !!e && typeof e.hh === "string" && !!e.hh && typeof e.cid === "string" && !!e.cid
+  && typeof e.at === "string" && !Number.isNaN(Date.parse(e.at)) && Number.isInteger(e.qty) && e.qty > 0;
+export function readRemoveQueue(clerkId, hostId, store = defaultStorage()) {
+  if (!store || !clerkId || !hostId) return {};
+  try {
+    const parsed = JSON.parse(store.getItem(removeQueueKey(clerkId, hostId)) || "{}");
+    const out = {};
+    Object.keys(parsed || {}).forEach((id) => { const e = parsed[id]; if (validRemoval(e)) out[id] = { hh: e.hh, cid: e.cid, qty: e.qty, at: e.at }; });
+    return out;
+  } catch (e) { return {}; }
+}
+export function writeRemoveQueue(clerkId, hostId, entries, store = defaultStorage()) {
+  if (!store || !clerkId || !hostId) return;
+  try {
+    if (Object.keys(entries).length === 0) store.removeItem(removeQueueKey(clerkId, hostId));
+    else store.setItem(removeQueueKey(clerkId, hostId), JSON.stringify(entries));
   } catch (e) { /* storage unavailable: the queue lives in memory for this session */ }
 }
 // putEntry for an event row: a tap back to the synced state cancels out; otherwise the newest intent, keeping the

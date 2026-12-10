@@ -13,6 +13,7 @@ import { NOTE_MS, noteDue, readNoteShownAt, writeNoteShownAt, clearNoteShownAt, 
 import { HeaderAction } from './components/HeaderAction';
 import { WrapUpBar } from './components/WrapUpBar';
 import { SheetPanel } from './components/SheetPanel';
+import { QtyPicker } from './components/QtyPicker';
 import { ItemSearchView, useItemSearch, keepFocus } from './components/ItemSearchView';
 import { pickerItems, pickerSections, filterItems, letterGroups, itemStatus, hiddenMatchFor, PICKER_COPY } from './lib/listPicker';
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded } from './lib/listTelemetry';
@@ -65,6 +66,7 @@ import { MoreAsksSheet } from './components/MoreAsksSheet';
 import ShopCheckbox from './components/ShopCheckbox';
 import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD, motionTap } from './lib/shopCheck';
 import { mergeGroups, mergedChecked, listsLine } from './lib/mergedRows';
+import { stepLine, shownQty, closePlan, removeAllPlan, shownTotal, removedToast } from './lib/itemDetails';
 import { useCheckUndos } from './hooks/useCheckUndos';
 import { listDiff, sinceRead, sinceWrite, slimRows, firstName, othersRemovals, removedLine, ghostRemover, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
@@ -1038,13 +1040,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
           </span>
           {!on && <span className="pick-mark" aria-hidden="true">+</span>}
         </button>
-        {on && (
-          <span className="pick-step">
-            <button type="button" className="pick-step-btn" aria-label="One fewer" onMouseDown={keepFocus} onClick={() => step(item, -1)}>−</button>
-            <span className="pick-qty">{feeder.qtyOf(item)}</span>
-            <button type="button" className="pick-step-btn" aria-label="One more" onMouseDown={keepFocus} onClick={() => step(item, 1)}>+</button>
-          </span>
-        )}
+        {on && <QtyPicker value={feeder.qtyOf(item)} onMouseDown={keepFocus} onMinus={() => step(item, -1)} onPlus={() => step(item, 1)} />}
       </div>
     );
     return feeder.wrapRow ? feeder.wrapRow(item, node) : node;
@@ -6533,7 +6529,7 @@ function ProvisionsApp({ scrollRootRef }) {
     refreshSessions,
     setSessionStore,
     recordListEvent,
-    eventRows, toggleEventChecked, wrapUpEvents, adjustEventQty,
+    eventRows, toggleEventChecked, wrapUpEvents, adjustEventQty, removeListRows, undoListRemoval,
     wrapUpTrip,
     fetchTripReality, answerTripReality,
     createHousehold,
@@ -6639,11 +6635,21 @@ function ProvisionsApp({ scrollRootRef }) {
   // E23 / E25: the row's details — a tap on an event row or a merged row in the host's list. The listItemId of the
   // row open (a merged row's "m:…"); the sheet reads the row live, so a poll or a stepper shows at once.
   const [rowDetails, setRowDetails] = useState(null);
+  // prompt c52f7c3: the lines taken to 0 while the details are open ({ [list_items id]: true }); only a close removes.
+  const [detailsZero, setDetailsZero] = useState({});
+  useEffect(() => { setDetailsZero({}); }, [rowDetails]);
+  // Each line's number when the sheet opened: what an Undo puts back for a line taken to 0 (its steps down to 1 saved
+  // on the way; the removal's Undo restores the row as it was before them).
+  const detailsOpenQtyRef = useRef({});
+  const openRowDetails = (item) => {
+    detailsOpenQtyRef.current = Object.fromEntries((item.parts || [item]).map((p) => [p.listItemId, p.qty || 1]));
+    setRowDetails(item.listItemId);
+  };
 
   const rowDetailsProps = (item) => (item.merged || item.eventHouseholdId ? {
     "data-row-details": item.merged ? "merged" : "event", role: "button", tabIndex: 0,
-    onClick: () => setRowDetails(item.listItemId),
-    onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setRowDetails(item.listItemId); } },
+    onClick: () => openRowDetails(item),
+    onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRowDetails(item); } },
   } : {});
   // E14: the Places sheet's split (places, events, ended) — null with the flag off, so the sheet is today's.
   const placesSplit = EVENTS_ENABLED ? splitPlaces(myHouseholds) : null;
@@ -7139,8 +7145,8 @@ function ProvisionsApp({ scrollRootRef }) {
   // Shared item (anyone else contributed) → confirm first. A row picked through
   // an Ask always confirms (R3, 2026-11-03) — the rule lives in lib/askPicks.
   const handleSwipeRemove = (item) => {
-    if (item.eventHouseholdId) { showToast(`Remove it from ${item.eventName || "the event"}'s list`); return; }   // E5: a view, never a merge
-    if (item.merged) { setRowDetails(item.listItemId); return; }   // E23: each list's own stepper, in the row's details
+    // E23 / E25 (prompt c52f7c3): an event row or a merged row opens its details — each list's picker, and Remove.
+    if (item.eventHouseholdId || item.merged) { openRowDetails(item); return; }
     const confirm = swipeRemoveConfirm(item, user?.id);
     if (confirm) {
       setRemoveConfirmItem({
@@ -15674,13 +15680,14 @@ function ProvisionsApp({ scrollRootRef }) {
       )}
 
       {rowDetailsItem && (() => {
-        /* E23 / E25 (SPEC_events rev 10, Dan 2026-12-09): an event row's or a merged row's details. Each list's own
-           line: "<list> ×n" and "Added by <first name> · <event>" (an event row; first names only, 095), "Added by …"
-           (the home row, its contributors). A merged row adds one stepper per list; each changes only its own list's
-           row (never below 1: taking it off a list is that list's own remove), and the merged row shows the new total. */
+        /* E23 / E25 (SPEC_events rev 10, Dan 2026-12-09; prompt c52f7c3): an event row's or a merged row's details on
+           the host's list. Each list's own line: its name, "Added by <first name> · <event>" (an event row; first names
+           only, 095) or "Added by …" (the home row), and + Add's quantity picker (QtyPicker). A step saves at once on
+           that list's own row; a line taken to 0 only marks its row (dimmed, struck through) — nothing is deleted while
+           the sheet is open, and a 0 raised again is as if it never was. On close (✕, the scrim, a swipe down) each 0
+           line's row goes through its own list's remove; Remove takes the item off every list. Then the Undo toast. */
         const it = rowDetailsItem;
         const parts = it.parts || [it];
-        const close = () => setRowDetails(null);
         const me = _internalUserId?.current || null;
         const homeName = household?.name || "Home";
         const byLine = (p) => {
@@ -15691,36 +15698,50 @@ function ProvisionsApp({ scrollRootRef }) {
           const names = (p.contributors || []).map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : firstName(c.fullName))).filter(Boolean);
           return names.length ? `Added by ${joinNames(names)}` : null;
         };
-        const step = (p, d) => (p.eventHouseholdId ? adjustEventQty(p.listItemId, d) : adjustQty(p.name, d));
+        const save = (p, d) => (p.eventHouseholdId ? adjustEventQty(p.listItemId, d) : adjustQty(p.name, d));
+        const onStep = (p, d) => {
+          const r = stepLine(detailsZero, p, d);
+          if (r.zero !== detailsZero) setDetailsZero(r.zero);
+          if (r.send) save(p, r.send);
+        };
+        // Each removed row through its own list's path, on its own household_id; one toast, one Undo for them all.
+        const removeLines = async (lines) => {
+          if (!lines.length) return;
+          lines.forEach((p) => { if (!p.eventHouseholdId && p.catalogItemId) mineRef.current.set(p.catalogItemId, Date.now()); });
+          const openQty = detailsOpenQtyRef.current;
+          const recs = await removeListRows(lines.map((p) => ({ listItemId: p.listItemId, householdId: p.eventHouseholdId || null, catalogItemId: p.catalogItemId,
+            qty: detailsZero[p.listItemId] ? (openQty[p.listItemId] || p.qty) : p.qty })));
+          showToast(removedToast(it.name, lines, parts, homeName), { label: "Undo", onClick: () => { undoListRemoval(recs); } }, { ms: 6000 });
+        };
+        const close = () => { const gone = closePlan(parts, detailsZero); setRowDetails(null); setDetailsZero({}); removeLines(gone); };
+        const removeAll = () => { setRowDetails(null); setDetailsZero({}); removeLines(removeAllPlan(parts)); };
+        const total = shownTotal(parts, detailsZero);
         return (
           <div className="modal-overlay" onClick={close}>
-            <div className="modal op-row-details" role="dialog" aria-modal="true" aria-label="Item details" onClick={(e) => e.stopPropagation()}>
+            <SheetPanel onClose={close} label="Item details" className="modal op-row-details">
               <SheetClose onClose={close} />
-              <h2 className="op-name">{it.name}{it.qty > 1 ? ` ×${it.qty}` : ""}</h2>
-              {parts.map((p) => (
-                <div key={p.listItemId} className="op-split" data-list={p.eventHouseholdId ? "event" : "home"}
-                  style={{ display: "flex", alignItems: "center", gap: "12px", padding: "12px 0", borderTop: "1px solid rgba(44,26,14,0.08)" }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div className="op-split-list op-name" style={{ fontFamily: "'Lato', sans-serif", fontWeight: 700, fontSize: ts(15), color: "#2C1A0E" }}>
-                      {p.eventHouseholdId ? p.eventName : homeName} ×{p.qty}
+              <h2 className="op-name">{it.name}{total > 1 ? ` ×${total}` : ""}</h2>
+              {parts.map((p) => {
+                const zeroed = !!detailsZero[p.listItemId];
+                return (
+                  <div key={p.listItemId} className="op-split" data-list={p.eventHouseholdId ? "event" : "home"} data-zero={zeroed ? "1" : undefined}
+                    style={{ display: "flex", alignItems: "center", gap: "12px", padding: "12px 0", borderTop: "1px solid rgba(44,26,14,0.08)", opacity: zeroed ? 0.45 : 1 }}>
+                    <div style={{ flex: 1, minWidth: 0, textDecoration: zeroed ? "line-through" : "none" }}>
+                      <div className="op-split-list op-name" style={{ fontFamily: "'Lato', sans-serif", fontWeight: 700, fontSize: ts(15), color: "#2C1A0E" }}>
+                        {p.eventHouseholdId ? p.eventName : homeName}
+                      </div>
+                      {byLine(p) && <div className="op-split-by op-name" style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#8A5F3A", marginTop: "3px" }}>{byLine(p)}</div>}
                     </div>
-                    {byLine(p) && <div className="op-split-by op-name" style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#8A5F3A", marginTop: "3px" }}>{byLine(p)}</div>}
+                    <QtyPicker value={shownQty(detailsZero, p)} minusDisabled={zeroed} onMinus={() => onStep(p, -1)} onPlus={() => onStep(p, 1)} />
                   </div>
-                  {it.merged && (
-                    <div className="op-split-step" style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
-                      {[-1, 1].map((d) => (
-                        <button key={d} type="button" className={d < 0 ? "op-split-minus" : "op-split-plus"} aria-label={d < 0 ? "One fewer" : "One more"}
-                          disabled={d < 0 && (p.qty || 0) <= 1} onClick={() => step(p, d)}
-                          style={{ width: "40px", height: "40px", borderRadius: "999px", border: "1.5px solid #E8D5B7", background: "#FBF7F0",
-                            color: "#2C1A0E", fontSize: "20px", lineHeight: 1, cursor: "pointer", opacity: d < 0 && (p.qty || 0) <= 1 ? 0.35 : 1 }}>
-                          {d < 0 ? "−" : "+"}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+                );
+              })}
+              <button type="button" className="op-details-remove" onClick={removeAll}
+                style={{ display: "block", width: "100%", marginTop: "16px", padding: "12px", borderRadius: "12px", border: "1.5px solid #E8D5B7",
+                  background: "#fff", color: "#A3392B", font: "700 15px 'Lato', sans-serif", cursor: "pointer" }}>
+                Remove
+              </button>
+            </SheetPanel>
           </div>
         );
       })()}
