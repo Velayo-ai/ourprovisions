@@ -173,7 +173,12 @@ const detailsState = (p) => p.evaluate(() => {
   if (!d) return null;
   const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
   const pk = (x) => x.querySelector("[data-op-qty-picker]");
-  return { title: t(d.querySelector("h2")), remove: !!d.querySelector(".op-details-remove"),
+  const rm = d.querySelector(".op-details-remove");
+  const rmCs = rm && getComputedStyle(rm);
+  return { title: t(d.querySelector("h2")), remove: !!rm,
+    // The app's standard remove style (.modal-remove: red text, light-red outline, no fill), full width
+    removeStyle: rm ? { std: rm.classList.contains("modal-remove"), bg: rmCs.backgroundColor, color: rmCs.color, border: rmCs.borderTopColor,
+      full: Math.round(rm.getBoundingClientRect().width) >= Math.round(rm.parentElement.clientWidth - parseFloat(getComputedStyle(rm.parentElement).paddingLeft) - parseFloat(getComputedStyle(rm.parentElement).paddingRight)) - 1 } : null,
     parts: [...d.querySelectorAll(".op-split")].map((x) => ({ list: t(x.querySelector(".op-split-list")), by: t(x.querySelector(".op-split-by")),
       kind: x.getAttribute("data-list"), zero: x.getAttribute("data-zero") === "1", picker: !!pk(x),
       qty: pk(x) ? Number(t(pk(x).querySelector(".pick-qty"))) : null,
@@ -837,6 +842,9 @@ const a2Places = async (p) => {
       const dSw = await waitFor(async () => { const d = await detailsState(A); return d && d.remove ? d : null; }, 6000, 300);
       check("E23 (§2b): a swipe on the merged row opens the same sheet — both lines on their pickers — WITH Remove",
         swiped && !!dSw && dSw.parts.length === 2 && dSw.parts.every((x) => x.picker), JSON.stringify(dSw || await detailsState(A)));
+      const rs = dSw && dSw.removeStyle;
+      check("E23: the sheet's Remove wears the standard remove style — .modal-remove, red text, light-red outline, no fill, full width",
+        !!rs && rs.std && rs.bg === "rgba(0, 0, 0, 0)" && rs.color === "rgb(224, 92, 92)" && rs.border === "rgb(232, 213, 213)" && rs.full, JSON.stringify(rs));
       const removed = await removeInDetails(A);
       const t3 = await waitFor(() => toastText(A), 3000, 150) || ""; // the toast first: it lasts 6 s
       const sheetGone = !(await detailsState(A));
