@@ -1,100 +1,140 @@
-Reported: 2026-12-09 23:07 ET · dev a9b2b96 · main 79a8701 · re: events round policy · prompt 07be480
+Reported: 2026-12-10 12:31 ET · dev 0d40299 · main 79a8701 · re: E25 revised + header + countdown + staples hint · prompt 81d72ec
 
-# The Events round: on dev (a9b2b96)
+# E25 revised, the event header trimmed, the details' lines, Remove on swipe only, the E26 countdown card, and the staples hint. On dev (0d40299)
 
-The guard held: the last relay report (16238a7) carries `prompt c52f7c3`.
+Items 1–4 are Events flag only. Item 5 (the staples hint) changes One add for all users, so this ran in **close mode**: the full set, both views, all three builds.
 
-## Commit (dev 0e8788e → a9b2b96, pushed on Dan's yes; main and prod untouched)
-- **a9b2b96:** CLAUDE.md, `tools/harness/tier.js`, `tools/harness/walkmap.json`. Harness and docs only, so Jest only: **1595/1595**.
+## Commits (dev a9b2b96 → 0d40299, pushed on Dan's yes; main and prod untouched)
 
-## The new CLAUDE.md lines, verbatim
-In Run policy, close mode's bullet now reads "Also always required: on any push to dev (an Events round excepted, below), on any promotion …". The new bullet, after Quick:
+| sha | what |
+|---|---|
+| b532853 | The app: E25 revised, the details' lines, Remove on swipe only, the header, the E26 card (`lib/events` + Jest), the staples hint (`lib/oneAdd` + Jest). No migration |
+| 3e3357f | Harness: household-events-walk proves items 1–4; events-walk reads the new header |
+| 0d40299 | Harness: landscape-tip reads the tips' new wording ("your staples") |
 
-```
-- **"Events round"** (dev work gated by EVENTS_ENABLED or in Events-only files, nothing bound for main;
-  `tier.js --events-round`; Dan 2026-12-09): per prompt, Jest (events off and on), the mapped walks and the full
-  Events build set, both views; then push dev on my yes, run the event walks on the preview, and report with
-  "Events round: flag-off / one-add sets pending". Those two full sets run once per round: before my phone walk of
-  the round or at the end of the day (a green nightly on the same dev head counts). A round closes when I walk it or
-  type "full test". It escalates to close mode, and the report says why, on `policy.shared` code, an app change
-  outside the Events flag (tier.js reads each hunk), a file not in `walkmap.json`, or anything bound for main or prod.
-```
+- **Preview:** dpl_C4vL2pD1sLhR3tDYGZ3xwnP7YbLV. dev.ourprovisions.velayo.ai serves `main.e52ff1f8.js`. Before the push it served `main.00336648.js` (a9b2b96).
+- **Markers in the new bundle:** "Drag an item left to star", "Swipe an item to star", "Nothing on its list yet", `op-event-card`, "add your staples". None of these is in a9b2b96's source. The old hint ("Star what you always buy") is gone.
 
-Quick, the house lock and "Pre-walk with the harness" are unchanged.
+## What it does
 
-## How tier.js decides
-`node tier.js --events-round --base <rev> --head <rev>` (or `--branch dev`). It runs the events build only; any other `--build` is refused. Each changed file, in order:
-1. **Tests:** Jest.
-2. **Harness or docs:** Jest.
-3. **`policy.shared`:** escalate.
-4. **Outside `src/`:** a build or config file, or a file the policy doesn't name. Escalate.
-5. **An Events-only file** (`policy.eventsRound.files`: `lib/events`, `lib/mergedRows`, `lib/itemDetails`): taken as gated whole.
-6. **Any other `src/` file is read hunk by hunk.** A hunk is Events-gated when `policy.eventsRound.gate` matches its changed lines, or the 6 lines around them.
-   - The gate matches EVENTS_ENABLED and the Events names: `openEvent`, `hostedEvents`, `eventRows`, `adjustEventQty`, `EventDateField`, "Events (…)" comments, E-numbers, `combinedPick`, `hostId`, `row-details`, and so on.
-   - First, `notGate` strips names that only look like Events: `addEventListener`, `pointerEvents`, `recordListEvent` / `list_item_events`, Ask's `emitAskEvent`, and DOM event types.
-   - A hunk with no match escalates as "an app change outside the Events flag", with its file and line.
-7. **Unmapped:** a file walkmap.json doesn't map also escalates. Mapped walks join the plan. A mapped walk that isn't on the events build is noted as running with the round's flag-off / one-add sets.
-8. **Not dev:** a `--branch` other than dev escalates.
+### §1 E25 revised: what the host's list shows (All)
+- **A merged row** (an item on both the home list and a live event's list) shows:
+  - its name;
+  - the teal event tag;
+  - "Added by <the home row's adders>", the same line a home row shows.
+  - The "Madbury + Christmas Eve" line is gone.
+- **A lone event row** shows its name and the tag, with no second line.
+- **Unchanged:**
+  - the Home pill;
+  - the event pill (no tag; its rows have no second line now that the list line is gone);
+  - the event's own list ("Added by <first name>").
 
-What it prints:
-- **No escalation:** the mode line `EVENTS ROUND — Jest (events off and on) + mapped walks + the Events build set, both views`, then "Events round: flag-off / one-add sets pending — once per round …".
-- **Escalated:** `FULL SET (Events round escalated to close mode)`, then "Escalated because: …", then a reminder to run the flag-off and one-add full sets too.
+### §2 The details' lines
+- An event's line reads **"Added by Gwen"** (or "Added by you"). The line's heading already names the event, so " · Christmas Eve 2026" is gone.
+- The home line still reads "Added by <names>".
 
-**Close and Quick modes plan exactly as before.** The only visible change: an escalation's reason line now reads "Escalated because:" instead of "Why:".
+### §2b Remove on swipe only
+- **A tap** opens the details with no Remove button. A line taken to 0 still removes that row on close.
+- **A swipe** opens the same sheet, with Remove as its main action, filled red (#A3392B, white text).
+  - On desktop, the row's existing mouse drag (SwipeToRemove's left drag) does the same.
+- The walk proves both, on a merged row and on a lone event row: a tap shows no Remove, and a swipe or drag does.
 
-## Dry run against a0c8b45 (no walks run)
-```
-**Tier: FULL SET (Events round escalated to close mode)** · build events · target remote (https://dev.ourprovisions.velayo.ai) · 692647f..a0c8b45 · 4 workers · Jest
-Escalated because: src/hooks/useProvisions.js — shared code (policy.shared)
-Close mode: also the full sets of --build flag-off and --build one-add (tier.js --full …), both views.
-Covers 1 commit (692647f..a0c8b45): a0c8b45
-Changed files (4): src/App.js, src/hooks/useProvisions.js, src/lib/mergedRows.js, src/lib/mergedRows.test.js
-Notes: src/App.js: 18 hunk(s) — 17 Events by their code, 0 by their context, 1 imports only; src/lib/mergedRows.js: an Events-only file; src/lib/mergedRows.test.js: tests (Jest)
-```
-- **What would run:** Jest (events off and on) and the 9 Events-build walks: events-walk, household-events-walk, header-top and checkoff-jump in both views, plus list-scroll on phone.
-- **Then, because it escalated:** the one-add (42) and flag-off (30) full sets.
-- **App.js on its own would not have escalated:** all 17 of its non-import hunks are Events code. useProvisions.js alone escalates it.
+### §3 The event header, on the event's own list
+- **One line:** "Dec 31 – Jan 2 · at Madbury_Dev".
+  - Years show only when a date isn't in this year or the next: "Dec 30, 2029 – Jan 2, 2030 · at …".
+  - A standalone event has no "at …".
+  - Invites keep their years; only the header drops them.
+- **"· 3 aboard" is gone from the header.** The members sheet's heading carries it now: "<event> · 3 aboard".
+- **Overflow:** the line ends in a single "…" on the right, inside the two anchors.
+- Proved at 375 px on the phone and in the desktop column. A far-year range overflowed and ended in one "…" on the right, never under the anchors.
 
-By contrast, b17d041 (Wrap up from All closes only the shopped lists) plans as an Events round:
-```
-**Tier: EVENTS ROUND — Jest (events off and on) + mapped walks + the Events build set, both views** · build events · target remote · efd1319..b17d041 · 4 workers · Jest
-Why: every app change is Events-gated (1 src file)
-Events round: flag-off / one-add sets pending — once per round: before Dan's phone walk of the round or at the end of the day (a green nightly on the same dev head counts).
-```
+### §4 E26: the countdown card on a place's Home
+- **When it shows:** one card for each event the place hosts, from 14 days before it starts until it ends.
+  - It shows whatever "Show on <host>'s list" is set to; the walk proves "Never".
+  - Standalone events never show.
+- **What it holds:**
+  - the countdown as the eyebrow;
+  - the event's name as the title;
+  - "Thu Dec 24 · at Harness A · 1 on its list";
+  - an "Open its list" button. A tap anywhere on the card opens the event's list.
+- **Countdown wording:**
 
-**Checked against 23 recent commits:**
-- **Events rounds (5):** the Events commits that change only App.js: b5f289e, b17d041, 8df2420, 286b697, 33441b0.
-- **Escalated, every all-users fix (13):** 3bbb712, 42ac4bb, cc78f57, efd1319, a09d861, 18ac23c, 27d2889, 4a42cdb, 360d7f7, 9021d56, 1c9e548, bc0c7fd, and fd449d8's + Add stepper hunk (App.js:1037). Each points at its hunks.
-- **Escalated, Events commits on shared code or migrations (5):** a0c8b45, fd449d8, 43dfcd6, 7e3d760 and 7d58a6d (096).
-- **Jest only (1):** the harness-only 692647f.
-- **The gate was tuned on this set.** Two false escalations on Events code were fixed: `[data-row-details]` CSS, and 7e3d760's `hostId` / `hosting` / "(E14)". No all-users commit gets through.
-- **The gate is a heuristic.** A miss in the safe direction escalates. A miss in the other direction (an all-users hunk near Events names) is caught by the round's closing flag-off / one-add run, before anything reaches main.
+  | Days to go | Card |
+  |---|---|
+  | 15 or more | none |
+  | 14 | "In 2 weeks" |
+  | 2–13 | "In N days" |
+  | 1 | "Tomorrow" |
+  | 0 (its first day) | "Today" |
+  | during the event | "Day k of n" |
+  | after the end | none |
 
-## The proposed narrowing (not applied; your call)
-"A `useProvisions.js` change that only adds a function called solely from Events-gated code is treated as Events-only."
-- **It would not have saved a0c8b45.** Its useProvisions.js change also edited the event poll's read: the hunk at line 759 lays a pending quantity over the polled event rows. That is a poll change, which `policy.shared` exists to catch.
-- **Across the 10 Events commits above,** none of the four that touch useProvisions.js only adds a function: they also change the poll, the queues, or `checkQueue.js`.
-- **If you want it anyway,** I'd build it narrowly: every useProvisions.js hunk is an added `const X = useCallback(…)` block (plus its export line), and X is called only in Events-gated App.js hunks. Anything else still escalates.
-- **My read: low payoff as Events work stands.** Worth it only if a run of "add one Events RPC wrapper" prompts comes up.
+- **More than one event:** the nearest shows, with "+N more" opening Places.
+- **Day math** uses the device's local date. Jest covers 15, 14, 13, 10 and 6 days out, tomorrow, today, day 2 and day 3 of 3, the day after the end, and a one-day event, as well as the weekday format, the host filter, standalone events, Never, and the flag off.
+- **Counts:** for an event the poll already reads, the count comes from those rows. For one it doesn't read (Never), the count is read once each time Home opens (`get_list_items_for_households`).
 
-## Time: a typical Events round prompt vs today
-Measured on c52f7c3 (close mode on local builds, 4 workers):
+### §5 The staples hint (One add, all users)
+- **Phone (touch screen):** "★ Swipe an item to star what you always buy. We'll keep them up front."
+- **Desktop (mouse):** "★ Drag an item left to star what you always buy. We'll keep them up front."
+  - On desktop the only way to star is a row's drag: dragging a row left shows ⭐ Staple. So the line names the drag.
+  - Which line shows is picked by `(pointer: coarse)`.
+- **The landscape tip:** "Tip: turn your phone sideways to add your staples."
+  - Home's empty-list line changed the same way: "or turn your phone sideways for your staples".
 
-| step | today (close mode) | Events round |
-|---|---|---|
-| Jest, two modes per build | ~5 min × 3 builds | ~5 min (events off and on) |
-| local builds | 3 (~3 min each) | 1 (~3 min) |
-| Events set (9 walks) | 13.5 min | 13.5 min |
-| one-add set (42) | 19.5 min | — (once per round) |
-| flag-off set (30) | 14.5 min | — (once per round) |
-| labelled reruns | often (meal-confirm-timing and other load-sensitive ceilings are in one-add) | rarer |
-| preview event walks | ~12 min | ~12 min |
-| **test wall time per prompt** | **~75–90 min** | **~30–35 min** |
+## Decisions I made (say if any should change)
+1. The event pill's rows have no second line. The old line was the event's name, which the pill already says.
+2. The card says "Nothing on its list yet" when the event's list is empty.
+3. The card's date is the event's **start** day, also during the event (e.g. "Day 2 of 3 · Wed Dec 9").
+4. The card sits at the top of Home, under the date and above the list card and the on-deck card.
+5. Home's empty-list line also changed "our" → "your".
+6. Remove in the swipe sheet is filled red as the main action.
+7. "+N more" isn't walked; Jest covers the order and the count.
 
-- **Saving:** roughly 45–55 min per Events round prompt.
-- **Cost:** the flag-off and one-add sets (~40 min with builds) are paid once per round instead of every prompt.
-- **For a round of three prompts:** about 3 × 33 + 40 ≈ 2.3 h, against 3 × 85 ≈ 4.3 h today.
-- **Coding and preview waits are unchanged,** so an end-to-end prompt like 712506b (~7 h, two parts plus a promotion) shrinks less. A small Events-only change should land in about an hour instead of two.
-- **Today's history:** 5 of the 10 Events commits above would have run as Events rounds. The other 5 touched shared code or migrations and would still escalate.
+## Tests
+- **Jest:** 1618/1618 with events off and with events on, run on the committed tree (tier's own Jest step, close mode).
+- **Close mode on 3e3357f, local builds, both views:**
 
-Report and stop; no SESSION END.
+  | Build | Result |
+  |---|---|
+  | Events | 9/9 walks |
+  | Flag-off | 30/30 |
+  | One-add | 37/42 on the first run; all 5 then passed on a labelled rerun (below) |
+
+  - Events walks: household-events-walk 109/109 and events-walk 52/52, each in both views, plus header-top, checkoff-jump and list-scroll.
+- **The one-add set's first-run failures, and the rerun (labelled rerun 1, same build):**
+  - **landscape-tip (phone): my miss.** The walk still expected "our staples", the wording this prompt changed. I fixed the walk in 0d40299. Rerun: 12/12, and 3/3 on desktop.
+  - **checkoff-jump (phone and desktop)** failed "undo #3", with the page moving 112–128 px during the hold. **header-top (desktop)** failed its precondition, "the List has room to scroll" (the seeded list didn't scroll). **sync-order** failed its late-Undo case.
+  - All four passed on the rerun (15/15 in both views, 14/14, 9/9), and in all three earlier close runs.
+  - With Events off, these walks run the same code as a9b2b96 except the two hint strings: row rendering is identical, and the card is behind `EVENTS_ENABLED`.
+  - The network was steady during that first run, so I can't name a cause. Treat them as first-run failures to watch, not as explained.
+- **Desktop household-events-walk, first local run (103/109): not an app bug.**
+  - Remove made both soft deletes at the tap (the client stamp is 04:52:08.068).
+  - Then every request from that desktop browser, background refreshes included, stopped for 20.5 s (04:52:04.995 → 04:52:25.564 in Supabase's edge logs). Everything then arrived at once, after the walk's 10 s wait.
+  - The walk had also read the toast late, after its 6 s window.
+  - The fix is order only: the walk now reads the toast first, then waits for the server, and logs the time if a removal is ever slow. No check was loosened.
+  - It has since passed 109/109 in both views, four runs in a row (one local, the close set, two on the preview).
+- **On the preview (0d40299), the event walks in both views:**
+  - events-walk: 52/52 phone and 52/52 desktop.
+  - household-events-walk: 109/109 phone and 109/109 desktop, **in the same run**. This is the both-views run owed from c52f7c3.
+  - The phone run passed after tier's automatic infra retry (`net::ERR_SSL_PROTOCOL_ERROR` on the first try; the same network errors as on c52f7c3). Desktop passed first time.
+
+## Dan's phone check
+1. **The host's list, All:**
+   - A merged row reads the name, the teal tag, and "Added by …" under it, with no "Madbury + Christmas Eve".
+   - A lone event row reads the tag and no second line.
+2. **Tap a merged row:**
+   - The details show "Added by <first name>" on the event's line, with no " · Christmas Eve 2026", and **no Remove**.
+   - Swipe the same row: the same sheet opens with the red **Remove**.
+3. **The event's own list:**
+   - The header is one line, "Dec 24 – 26 · at Madbury_Dev" (your event's dates), with no "aboard" and no year.
+   - Check that it sits clear of the anchors; a longer name or dates should end in one "…" on the right.
+   - Open the members sheet: the heading reads "<event> · N aboard".
+4. **Home (Madbury_Dev), with an event 14 days out or less:**
+   - The card sits at the top: the countdown ("In 2 weeks", "In N days", "Tomorrow" or "Today"), the name, "Thu Dec 24 · at Madbury_Dev · N on its list".
+   - A tap opens the event's list.
+5. **+ Add, in a place with no staples:**
+   - The hint reads "★ Swipe an item to star what you always buy. We'll keep them up front."
+   - On desktop it reads "Drag an item left…".
+   - The landscape tip reads "…add your staples."
+
+Pending: none of this is on main or prod.
