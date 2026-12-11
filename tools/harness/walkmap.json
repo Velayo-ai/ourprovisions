@@ -1,7 +1,37 @@
 {
   "about": "Which walks a push runs (SPEC_parallel_testing; policy ruled by Dan 2026-11-30). THE POLICY: a push changing src/, migrations/, supabase/, public/, the package files, the Vercel config or tools/harness/ runs Jest + the FULL SET (every walk of the build, both views, 4 workers); a docs- and tests-only push runs Jest only; a file the policy names nowhere runs the full set (fail safe) and gets named here in the same round. Several close pushes: one run of the newest head (tier.js --branch), the report lists the shas it covers. The smoke / rules / lineRules below are the MANUAL tier only (tier.js --tier). Keep it current: a new walk goes in walks and full.",
-  "updated": "2026-12-09",
+  "updated": "2026-12-10",
   "policy": {
+    "mode": "incubate",
+    "modeAbout": "Dan 2026-12-10: \"incubate\" until the App Store launch, then \"scale\". incubate = tier.js --incubate is the default for a diff (per prompt: Jest + the mapped walks on policy.incubate.build, one view unless layout; the full set nightly, before any promotion and on \"full test\"). scale = close mode is the default, as before. --full, --quick, --events-round and --close plan as before in either mode.",
+    "incubate": {
+      "about": "Incubate mode (prompt b4b0b5d). build: the build that matters (Events while it has a flag, else one-add); a mapped walk not on it is listed with the command that runs it on its own build. Views: phone only, unless the change is layout (a layout file, or a changed line matching layoutLines; --both-views forces both). A file the rules don't map, a lineRules hunk no rule matches, or a rule's \"FULL\" (global code) runs the build's smoke set and says so (map it this round); it never escalates by itself.",
+      "build": "events",
+      "layout": [
+        "src/**/*.css"
+      ],
+      "layoutLines": "@media|\\b(?:margin|padding|width|height|min-?[Ww]idth|max-?[Ww]idth|min-?[Hh]eight|max-?[Hh]eight|position|display|flex|grid|gap|inset|z-?[Ii]ndex|overflow|font-?[Ss]ize|line-?[Hh]eight|text-?[Oo]verflow|white-?[Ss]pace|transform|align-?[Ii]tems|justify-?[Cc]ontent)\\w*\\s*:"
+    },
+    "incubateEscalate": {
+      "about": "What still runs the full set per prompt in incubate mode: data, RLS and grants (migrations, edge functions, a changed line that reads or writes the database), auth, and the sync / poll / offline queues (policy.shared's data paths). files escalate on any change; any other src/ file escalates only when a changed code line (comment lines skipped) matches lines: a write RPC (reads, get_ / preview_ / search_ / list_, don't), a table insert / upsert / update / delete, realtime, Clerk / tokens, the poll machinery (intervals, pollers, mergePolled …), a queue, navigator.onLine, or a localStorage write. Plain UI or copy in a shared file (App.js, useProvisions.js, shopCheck, othersChanges …) doesn't. Plus a branch other than dev / exp/* (bound for main), or --for-main.",
+      "files": [
+        "migrations/**",
+        "supabase/**",
+        "src/lib/supabaseClient.js",
+        "src/lib/supabaseAnon.js",
+        "src/lib/authHealth.js",
+        "src/lib/checkQueue.js",
+        "src/lib/checkWrites.js",
+        "src/lib/askQueue.js",
+        "src/lib/qtyWrites.js",
+        "src/lib/qtyRollback.js",
+        "src/lib/removeHolds.js",
+        "src/lib/offlineMode.js",
+        "src/lib/classifyFetchError.js",
+        "src/contexts/ConnectivityContext.js"
+      ],
+      "lines": "\\.rpc\\(\\s*['\"`](?!get_|preview_|search_|list_)|\\.(?:insert|upsert)\\(|\\.update\\(\\s*\\{|\\.delete\\(\\s*\\)|\\.channel\\(|getToken|useAuth\\b|useUser\\b|useSession\\b|@clerk|\\bClerk|\\bsignOut\\b|createClient\\(|setInterval\\(|clearInterval\\(|\\bpoll\\(|\\b(?:poll(?:Interval|er|ers|ActiveCycle)|\\w+PollInterval|isPollingOpen|mergePolled\\w*|cyclePollBusyRef|mealsPoll)\\b|[a-z]Queue\\b|\\benqueue|navigator\\.onLine|localStorage\\.(?:setItem|removeItem|clear)"
+    },
     "about": "Run policy (2026-12-01, quick and close modes; SPEC_parallel_testing). CLOSE MODE, the default (the end of every build prompt, any push to dev, any promotion on the exact commit, nightly, \"full test\"): each changed file is classified in order: tests -> Jest only; harness -> Jest only; full -> the full set, both views; docs -> Jest only; anything else -> the full set (fail safe). QUICK (tier.js --quick; design iteration on exp/* only): Jest + the mapped walks, reported as \"Quick — full set pending\"; it escalates to close mode for any file in \"shared\", any file the rules do not map, or a branch that is not exp/*. EVENTS ROUND (tier.js --events-round; dev work gated by EVENTS_ENABLED, nothing bound for main; 2026-12-09): Jest (events off and on) + the mapped walks + eventsRound.walks (the Events build set, both views), reported as \"Events round: flag-off / one-add sets pending\"; those two sets run once per round. It escalates to close mode for any file in \"shared\", an app change outside the Events flag (a src/ hunk with no eventsRound.gate match in it or its context, or a build / config file), a file the rules do not map, or a branch that is not dev. Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
     "tests": [
       "src/**/*.test.js",
@@ -881,6 +911,13 @@
         "CLAUDE.md"
       ],
       "walks": []
+    },
+    {
+      "why": "the landscape tip's and the staples hint's words (LANDSCAPE_TIP, STAPLES_HINT live in lib/oneAdd; 81d72ec's \"our\" → \"your\" failed landscape-tip, which @FEEDER doesn't hold)",
+      "walks": ["landscape-tip"],
+      "files": [
+        "src/lib/oneAdd.js"
+      ]
     },
     {
       "why": "the item search layer / feeder",

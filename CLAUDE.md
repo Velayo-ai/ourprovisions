@@ -146,8 +146,38 @@ commits — if the spec carves out follow-on work, do NOT bundle it. Respect the
 Commit + push dev, then verify on dev.ourprovisions.velayo.ai — NOT localhost.
 Local edits don't reach the deployed domain. Report what you verified.
 
-**Run policy — quick and close modes** (SPEC_parallel_testing, revised 2026-12-01;
-`tools/harness/tier.js`, `walkmap.json` "policy"):
+**Run policy — Incubate mode, in force until the App Store launch** (Dan 2026-12-10;
+`tools/harness/tier.js`, `walkmap.json` `policy.mode: "incubate"`). Prod users are my family and a few
+households: speed of learning beats catching every bug, as long as no one loses data or trust.
+- **Per prompt (dev):**
+  - Jest (both of the build's modes) + the walks `walkmap.json` maps to the change, on the build that matters
+    (Events while it has a flag, else One add). One view is enough unless the change is layout.
+    `node tier.js --base <rev> --head <rev> --run` plans it (incubate is the default) and prints any escalation.
+  - Push dev on my yes and report. Then my phone walk covers the look and feel.
+  - No preview reruns unless a mapped walk failed there.
+- **The full set** (every build, both views, then the preview) runs:
+  - nightly (a green nightly on the same dev head counts);
+  - before any promotion to main / prod, on the exact commit, plus the deployed-build checks;
+  - on "full test".
+  - The Events round's "once per round" sets fold into this.
+- **Escalate to the full set per prompt only for:** migrations or anything changing data, RLS or grants; auth;
+  the sync / poll / offline queues (`policy.shared`'s data paths, listed in `policy.incubateEscalate`); anything
+  bound for main. **Plain UI or copy changes in shared files don't escalate.**
+- **Reruns:** at most one labelled rerun. If it smells like the test machine (network stalls, TLS drops), note it
+  in the report and move on.
+- **Feature switches:** only for genuinely risky changes, not by default.
+- Docs-, tests- or harness-only changes: Jest only. Keep `walkmap.json` current: a new walk or a new file area is
+  mapped in the same round (an unmapped file runs the build's smoke set, and tier.js says to map it).
+- Every run that resets the harness houses holds the **house lock** first (a lease on dev,
+  `tools/harness/houselock.js`); a second runner waits, then refuses, naming the holder.
+
+**Always, in either mode:** migration read-backs and the grants rule; never a destructive data change without a
+backup path; ask before every push to main and every prod write; prod rollback = Vercel Instant Rollback; the
+relay report.
+
+**Scale mode — from the App Store launch** (not in force now). To switch: set `walkmap.json` `policy.mode` to
+`"scale"` and mark this block in force in place of Incubate mode. Quick and close modes, as written 2026-12-09
+(SPEC_parallel_testing, revised 2026-12-01; `tools/harness/tier.js`, `walkmap.json` "policy"):
 - While building, after each change: Jest + the walks `walkmap.json` maps to it.
 - **Close mode (the default):** at the end of every build prompt, before reporting —
   the FULL SET, both views (`node tier.js --branch <b> --base-url <preview> --run`, or
