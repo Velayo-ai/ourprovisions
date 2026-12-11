@@ -25,6 +25,65 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-12-10] — [Cross] — Two prod promotions (the today's-app fix set; then check-off still, land at the top and the "where am I" bar); Events E23–E26 designed and built on dev; the Events round run policy, then Incubate mode ruled; the E23 Remove restyled (design handoff `b4b0b5d` merged)
+**Goal:** Clear Dan's iPhone findings to prod, finish the Events list design (merged rows, who added it, the countdown card) on dev, and make Events-only prompts cheaper to test. Design chat 2026-12-07 → 12-10 (design handoff `b4b0b5d`, on `origin/handoff`); Claude Code took the design chat's prompts `6c07180` through `81d72ec` from `origin/handoff` (relays `61627bd` → `a4a72cc`), then Dan's direct Remove restyle (relay `dfa2700`).
+**Completed:**
+- **Promoted the today's-app fix set to prod** (2026-12-09 03:43 UTC, on Dan's go).
+  - main `da5c329`: a fast-forward of 9 commits from `5bbb4da`, carrying the keyboard lift `360d7f7` with the counted scroll locks `15d6e96`, the removal switch `9021d56`, the member catch-up port, the welcome card retired and the Account footer centred.
+  - Deployment `dpl_AnFSRk7T…`, bundle `main.807b7e53.js`. No migration.
+  - Checked by close mode on a local build with prod's flags: Jest 1513/1513, and `others` 20/20 after the pair signed in on localhost.
+  - Rollback was Instant Rollback to `dpl_8HL2z56z…` (`5bbb4da`).
+- **Promoted a cherry-picked set to prod after Dan's iPhone found the List jumping on a check-off** (prod too; 2026-12-09 ~13:20 ET).
+  - main `79a8701` = `da5c329` + `cc78f57` (land at the top after tab and place switches and on app open), `42ac4bb` (the "where am I" bar, without the Events host part) and `3bbb712` (check-off keeps the List still), plus four harness commits.
+  - Deployment `dpl_49ZYMyR8…`, bundle `main.bc1548b8.js`. Production `REACT_APP_FEATURE_WHERE_BAR=on` is its own Vercel entry (`SVg93O8q2YUOG2pV`).
+  - Cause of the jump: one add's toast-over-tray nudge scrolled for an In cart heading 1,100–1,360 px off screen below. A store-prompt card shifted rows too (160 px) where scroll anchoring is missing; `lib/keepPlace` handles that.
+  - The new `checkoff-jump` walk runs a Safari pass (Playwright WebKit).
+  - `b5f289e` (event wording) was left out: it conflicts with Events code, so it ships with Events.
+  - Rollback: Instant Rollback to `dpl_AnFSRk7T…` (`da5c329`).
+  - **Dan walked prod: "works good — slim bar works as planned".** No Events code and no migration reached prod; prod's migrations stop at 092.
+- **Ruled:** keep the bar ("i like it"); keep the 5-minute resume rule as a trial (`RESUME_TOP_AFTER_MS`).
+- **Designed and built E23 (merged rows in All) and E25 (who added it) on dev, Events flag only** (app `a0c8b45` and `fd449d8`; walks `37b2f55` and `0e8788e`).
+  - Matching is exact: same catalog item, or the same name ignoring case and spaces (Apple ≠ Apples).
+  - A merged row is one item both ways for check and uncheck.
+  - The details sheet uses + Add's quantity picker (`components/QtyPicker`, now shared), one per list. A line taken to 0 is removed only when the sheet closes. Remove takes the item off every list; Undo brings back the same rows.
+  - Offline, a merged check is two queue entries, and the details' removals have their own queue.
+  - Close mode was green on all three builds.
+- **Revised E25 and built E26, the header and the staples hint (prompt `81d72ec`, dev `b532853` + `3e3357f` + `0d40299`).**
+  - E25: on the host's list the teal tag says which list, and "Added by" stays the house's. Remove appears on a swipe (desktop: a mouse drag), never on a tap.
+  - The event header is one line, "Dec 31 – Jan 2 · at <host>".
+  - E26: a countdown card on the host's Home, from 14 days out until the end, with local-date day math pinned in Jest.
+  - The staples hint (One add, all users) names the gesture on phones and the real drag on desktop; the landscape tip says "your staples".
+  - Tests: close mode events 9/9, flag-off 30/30, one-add 37/42 (the five passed on a labelled rerun, cause unknown). On the preview, `household-events-walk` passed 109/109 in both views in one run, which cleared the both-views debt from `c52f7c3`.
+  - A desktop Remove failure was a 20.5 s browser-wide network stall on the harness machine, proven by Supabase edge logs. It was not an app bug, and no check was loosened.
+  - The design chat accepted Claude Code's seven choices except the filled-red Remove.
+- **Restyled the details sheet's Remove to the standard `modal-remove`** (red text, light-red outline, no fill, full width; app `78c92a5`, walk `d1b6926`).
+  - Jest 1618/1618 with Events off and on.
+  - `household-events-walk` 110/110 in both views, on a local Events build and on the preview (`main.983c3f64.js`). The new check reads the button's computed style.
+  - Ruled: Remove and Delete share one look across the app.
+- **Run policy (Velayo OS):**
+  - The Events round (`07be480` → dev `a9b2b96`, `tier.js --events-round`) cut Events-only test time from ~75–90 min to ~30–35.
+  - Then **Incubate mode until the App Store launch** (Dan, 12-10). Per prompt: Jest + mapped walks + Dan's phone walk. The full set runs nightly and before every promotion. Close mode becomes "Scale mode" at launch.
+  - **One add is permanent; retire its switch** after Events reaches prod (`SPEC_retire_one_add_flag.md` filed, not built).
+**Unfinished:**
+- Incubate mode isn't in force in the repo yet: its prompt (`PROMPT.md` at `b4b0b5d`, "Run policy: Incubate mode until the App Store launch (CLAUDE.md + tier.js)") hasn't been taken. CLAUDE.md still says close mode and the Events round. Today's Remove restyle ran the tests Dan named, which match Incubate mode.
+- Dan's dev phone walk of Events with a second phone: merged rows, the details sheet (tap vs swipe, the outlined Remove), the countdown card, an invite join, a guest's view, and Christmas Eve's Always / Automatically / Never. He walked `81d72ec` on localhost: "works really well".
+- The one-add first-run failures on `81d72ec` (`checkoff-jump` undo #3, `header-top` desktop precondition, `sync-order` late Undo) passed on rerun with no cause found. Watch the nightly; under Incubate mode a repeat gets chased.
+- Events pricing at launch (free, limited, or wait for billing): open.
+- The home list's own remove has never queued offline (found in `c52f7c3`); the details sheet has its own queue.
+- Harness follow-ups:
+  - `meal-auto-add` reads after a fixed 3.5 s; it should poll.
+  - `others` `openPair` signs the pair in on the dev URL for local targets.
+  - Ceilings that depend on load (`meal-confirm-timing`).
+  - The desktop harness machine's network stalls and TLS drops to Vercel.
+  - The nightly clone needs new harness dependencies installed by hand (`tools/harness/package-lock.json` is gitignored).
+**Next session:**
+SESSION START
+Goal: Take the Incubate mode prompt (`b4b0b5d`), then close the Events round: Dan walks Events on dev with a second phone, rules on launch pricing, then promote Events to prod. 093–097 go to prod first, then the code from dev with the Events flag off, then the Production flag on.
+State: Prod main `79a8701` (check-off still, land at the top, the bar on; no Events code); prod migrations through 092. Dev `d1b6926`: Events E1–E26 behind `REACT_APP_FEATURE_EVENTS` (Preview + Development only); 093–097 dev-only. Preview `main.983c3f64.js`. Nothing known broken.
+Done when: Events is live on prod behind its Production flag and walked by Dan on his iPhone. The rollback (flag off) is proven, and 093–097 are read back on prod by object.
+**Files updated:** `src/App.js`, `src/lib/events.js` (+ test), `src/lib/oneAdd.js` (+ test), `src/lib/mergedRows.js`, `src/lib/itemDetails.js`, `src/lib/keepPlace.js` (each + test), `src/lib/checkQueue.js`, `src/lib/featureFlags.js`, `src/lib/listWelcome.js` (removed), `src/components/QtyPicker.js`, `src/hooks/useProvisions.js`, `src/hooks/useScrollLock.js`, `src/hooks/useKeyboardLift.js`, `src/rum.js`, `tools/harness/` (walks `household-events-walk`, `events-walk`, `offline-walk`, `one-list-walk`; `local/` `checkoff-jump`, `header-top`, `others`, `landscape-tip`, `list-scroll`, `sheet-frame` and others; `tier.js` + `walkmap.json` for the Events round), `CLAUDE.md` (the Events round), `docs/specs/active/SPEC_events.md` (rev 10, replaces rev 8), `docs/specs/active/SPEC_retire_one_add_flag.md` (new), `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`
+**DB changes:** None on prod (stays at 092). None new on dev (093–097 from 12-05 → 07 stay dev-only). Vercel: Production `REACT_APP_FEATURE_WHERE_BAR=on` (`SVg93O8q2YUOG2pV`), added 12-09.
+
 ### [2026-12-07] — [Cross] — Events: designed (E1–E23), slices 1 + 2 built on dev behind the flag with 093 → 097, 092 on prod; Dan's walk fixes, the last one (scroll locks) local and in close mode; the Mac a full harness machine (design handoff `b3febcf` merged)
 **Goal:** Design Events (household and standalone), build them on dev behind `REACT_APP_FEATURE_EVENTS`, fix what Dan's iPhone walks found, and make the Mac a full test machine while Dan travels. Design chat 2026-12-04 → 12-07 (design handoff `b3febcf`, on `origin/handoff`); Claude Code took prompts `9ce3884`, `d02c541` and `ed35698` from `origin/handoff` this session.
 **Completed:**
