@@ -133,9 +133,11 @@ reset.
 
 **Nightly** (2026-12-01; `nightly/`). Dan's desktop only, from Windows Task Scheduler at 2:30 am, in its own clone
 (`nightly/setup-clone.sh` → `C:\Users\mr_dh\op-nightly`, marked `.op-nightly-clone`; never a working copy), no Claude
-session. Each night `nightly/nightly.sh` fetches, holds the house lock as "nightly", and runs (1) every `exp/*` preview's
-full one-add set (it says when the preview isn't on the branch head) and (2) dev's code built locally flag off on
-localhost. A target whose head was green on its last nightly is skipped, but each runs at least weekly. Dev DB only. It
+session. Each night `nightly/nightly.sh` fetches, holds the house lock as "nightly" (renewing its 90-min lease every 20
+min, `houselock.js renew`), and runs (1) every `exp/*` preview's full one-add set (it says when the preview isn't on the
+branch head) and (2) dev's code built locally three times on localhost, each with its full set, both views, and Jest:
+Events, One add, then flag-off (2026-12-11: Incubate mode counts on these). A dev build is green only when its walks
+and its Jest pass. A target whose head was green on its last nightly is skipped, but each runs at least weekly. Dev DB only. It
 reports to `relay/NIGHTLY.md` (heads, the per-walk tables, SLOW notes, a "Last run" line — stale means the desktop was
 off) through `relay-put.sh`. Register (once): `powershell -NoProfile -File tools\harness\nightly\register-task.ps1`;
 the task starts Git Bash directly with nightly.sh's path. **No cmd.exe anywhere in the run:** Norton's IDP.Generic

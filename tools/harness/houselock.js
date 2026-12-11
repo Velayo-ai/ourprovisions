@@ -6,6 +6,8 @@
 //   node houselock.js status                    who holds it
 //   node houselock.js acquire <runner> [waitS]  prints the token (exit 0), or "HELD by …" (exit 3)
 //   node houselock.js release <token>
+//   node houselock.js renew <token>             push the lease out another TTL from now, only for its holder (a run
+//                                               longer than one lease: the nightly renews every 20 min, 2026-12-11)
 //   node houselock.js clear-mine                  a lease THIS machine holds but no run is using (a killed run)
 // In code: const lock = require("./houselock"); const t = lock.acquire("nightly", { waitS: 120 }); … lock.release(t);
 // tier.js holds it for a whole run and hands the token to its walks (OP_HOUSE_LOCK); runwalk.sh run alone takes its own.
@@ -83,13 +85,20 @@ returning token;`;
     spawnSync("bash", ["-c", "sleep 15"]);
   }
 }
+// Extend OUR lease another TTL from now. False (nothing changed) when the token no longer holds it: it expired and another
+// runner took it over, or it was released.
+function renew(token) {
+  if (!token) return false;
+  const rows = query(`${guard} update harness.house_lock set expires_at = now() + interval '${TTL_MIN} minutes' where id = 1 and token = '${clean(token)}' returning expires_at;`);
+  return rows.length > 0;
+}
 function release(token) {
   if (!token) return false;
   const rows = query(`${guard} delete from harness.house_lock where id = 1 and token = '${clean(token)}' returning token;`);
   return rows.length > 0;
 }
 
-module.exports = { acquire, release, status, describe };
+module.exports = { acquire, release, renew, status, describe };
 
 if (require.main === module) {
   const [cmd, a, b] = process.argv.slice(2);
@@ -97,8 +106,9 @@ if (require.main === module) {
     if (cmd === "status") console.log(describe(status()));
     else if (cmd === "acquire") console.log(acquire(a || "manual", { waitS: Number(b || 90) }));
     else if (cmd === "release") console.log(release(a) ? "released" : "not held by that token");
+    else if (cmd === "renew") { if (renew(a)) console.log(`renewed (${TTL_MIN} min from now)`); else { console.error("not held by that token — not renewed"); process.exit(4); } }
     // a run on THIS machine that died without releasing (a killed tier.js): free it, only if this machine holds it
     else if (cmd === "clear-mine") console.log(query(`${guard} delete from harness.house_lock where id = 1 and machine = '${clean(os.hostname())}' returning runner;`).length ? "cleared (held by this machine)" : "not held by this machine — nothing cleared");
-    else { console.error("usage: node houselock.js status | acquire <runner> [waitS] | release <token>"); process.exit(2); }
+    else { console.error("usage: node houselock.js status | acquire <runner> [waitS] | release <token> | renew <token>"); process.exit(2); }
   } catch (e) { console.error(e.message); process.exit(/^HELD/.test(e.message) ? 3 : 1); }
 }
