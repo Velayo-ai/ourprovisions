@@ -1,44 +1,27 @@
-Prompt: Run policy: Incubate mode until the App Store launch (CLAUDE.md + tier.js)
+Prompt: Promote Events to prod: 093–097, then the code with Events off, then the Production flag on
 
-**Guard:** if your last relay report doesn't carry `prompt 81d72ec`, finish that round first (including its push and report), then do this.
+**Guard:** your last relay report should be `6589953` (re: the nightly gap, dev `256fe81`) or later. If dev has moved since, say so before starting.
 
-Dan, 2026-12-10: OurProvisions is in **incubation**, not scale. Prod users are Dan's family and a few households. Speed of learning beats catching every bug, as long as no one loses data or trust. **The App Store launch is the first step toward scale**, and it switches the policy back to today's close mode.
+Dan walked Events on dev 2026-12-11 with two phones. All of these passed: the countdown card, merged rows, the details sheet (tap / swipe / Remove / Undo), the guest view, invite join, and "Show on <host>'s list" Never → Always → Automatically with a date change. **Ruled 12-11: Events are free for everyone during the preview;** licensing (tiers + event allowances) arrives with the mobile app launch. No pricing code ships now.
 
-## The rule (replace the Run policy's defaults in CLAUDE.md; keep it short, in the existing style)
-**Incubate mode (until the App Store launch):**
-- **Per prompt (dev):**
-  - Jest (both of the build's modes) + the walks walkmap.json maps to the change, on the build that matters (Events while it has a flag, else One add). One view is enough unless the change is layout.
-  - Push dev on Dan's yes and report. Then Dan's phone walk covers the look and feel.
-  - No preview reruns unless a mapped walk failed there.
-- **The full set** (every build, both views, then the preview) runs:
-  - **nightly** (a green nightly on the same dev head counts);
-  - **before any promotion to main/prod**, on the exact commit, plus the deployed-build checks;
-  - on "full test".
-  - The Events round's "once per round" sets fold into this.
-- **Escalate to the full set per prompt only for:**
-  - migrations or anything changing data, RLS or grants;
-  - auth;
-  - the sync / poll / offline queues (`policy.shared`'s data paths);
-  - anything bound for main.
-  - **Plain UI or copy changes in shared files don't escalate.**
-- **Reruns:** at most one labelled rerun. If it smells like the test machine (network stalls, TLS drops), note it in the report and move on.
-- **Feature switches:** only for genuinely risky changes, not by default.
+Incubate mode applies: **the full set runs before any promotion**, on the exact commit, plus the deployed-build checks.
 
-**Always, in either mode (unchanged):**
-- migration read-backs and the grants rule;
-- never a destructive data change without a backup path;
-- ask before every push to main and every prod write;
-- prod rollback = Vercel Instant Rollback;
-- the relay report.
+## Order (stop and report if any step fails; ask Dan before every prod write)
+1. **The exact commit.** Main = dev's tree, with `b5f289e` riding with it. Show Dan the main..dev log and the tree diff. Say how main gets there: a fast-forward isn't possible after the 12-09 cherry-picks. Run the **full set** (every build, both views) on that commit.
+2. **093 → 097 on prod**, in order, through the CLI. Before each one, confirm the project ref is `parpauldmbetptkmdwbd`. Set up a backup path first.
+   - Read back each migration **by object**: tables, columns, functions by `pg_get_functiondef`, and RLS policies.
+   - **Grants must be exact:** no PUBLIC or anon execute that dev doesn't have.
+   - Prod has no Events code yet, so the migrations must be inert for today's app. Say how you proved that.
+3. **The code to prod with Events OFF.** Leave Production `REACT_APP_FEATURE_EVENTS` unset or off, and leave every other Production flag unchanged.
+   - Deployed-build checks: the bundle, no Events UI, and the flag-off walks against prod.
+   - Record this deployment id: **it's the rollback.**
+4. **The Production flag on** (its own Vercel entry). Redeploy, and confirm the served bundle carries Events.
+   - Run the event walks against prod with test households only, never Dan's family's real places.
+5. **Prove the rollback.** Instant Rollback to step 3's deployment, confirm Events is gone and today's app works, then go forward again. Ask Dan before each of the two moves.
+6. **Report** with:
+   - main's sha
+   - the deployment ids for steps 3 and 4, and their bundles
+   - each migration's read-back
+   - the rollback proof
 
-**Scale mode (from the App Store launch):** today's close-mode rules, as written now. Keep that text in CLAUDE.md under a "Scale mode" heading so switching back is one edit.
-
-## Implement
-- **tier.js:** an `--incubate` mode, the default while `walkmap.json` `policy.mode` is "incubate". It plans the per-prompt set above, prints the mode and any escalation reason, and leaves `--full` / close mode unchanged.
-- **walkmap.json:** `policy.mode: "incubate"` and `policy.incubateEscalate` (the data/auth/sync paths).
-- **Jest only** for this change (harness and docs). One commit. Ask Dan, push dev.
-- **Report:**
-  - the new CLAUDE.md lines verbatim;
-  - a dry run against b532853, showing what incubate would have run vs what close mode ran;
-  - your estimate of the per-prompt time.
-- Relay report: re: incubate mode · prompt <sha>. Report and stop. No SESSION END.
+   **Dan's iPhone walk on prod** closes it.
