@@ -25,6 +25,37 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-12-11] — [Cross] — Incubate mode in force and the nightly gap closed (Velayo OS); Events walked on dev with two phones; Events free during the preview, pricing tiers 1.0 drafted; E27 designed; the Events promotion prompt written (design handoff 2026-12-11, a local drop, merged)
+**Goal:** Close the Events round: put Incubate mode in force, walk Events on dev with two phones, rule on Events pricing at launch, and get Events ready to promote to prod.
+**Completed:**
+- **Put Incubate mode in force (Velayo OS)** (prompt `b4b0b5d` → dev `f634c64`, relay `b739fc9`).
+  - `tier.js` plans a diff as incubate by default while `walkmap.json` `policy.mode` is "incubate" (`--close` = close mode); `policy.incubate` + `policy.incubateEscalate`. CLAUDE.md: the Incubate block, "Always, in either mode", close mode kept verbatim under "Scale mode".
+  - Escalation reads changed code lines (comments skipped): writes escalate, reads don't. The first dry run escalated on a comment and on `81d72ec`'s read-only Home RPC; narrowed before the commit.
+  - Dry run on `b532853`: 81 walks (close) → 33 (incubate). Over 16 dev commits, `fd449d8` (offline removal queue) and `a0c8b45` (quantity-write RPC) escalate; copy / layout plans mapped walks; harness and docs are Jest only.
+  - `walkmap.json`: `lib/oneAdd.js` also maps to `landscape-tip` (its `LANDSCAPE_TIP` wording failed that walk on `81d72ec`, and `@FEEDER` doesn't hold it).
+- **Closed Incubate's nightly gap (Velayo OS)** (Dan, direct → dev `256fe81`, relay `6589953`). The nightly builds dev three times, Events → One add → flag-off, each with its full set (both views) and Jest; green = walks + Jest. The house lock renews every 20 min (`houselock.js renew`, holder only; proved on dev). Expected ~70–75 min a night when dev moved, ~90 with the weekly `exp/*` run.
+- **Walked Events on dev with two phones (Dan, 12-11): every item passed.** The E26 countdown card, E23 merged rows (one check checks both), the details sheet (tap: no Remove; swipe: the outlined Remove), Remove and Undo, an invite join, the guest's view, E22 Never → Always → Automatically with a date change.
+  - The card was missing at first: Christmas Eve on dev was dated Dec 31 (20 days out, outside the 14-day window). Re-dated to Dec 24, it appeared at once. Working as designed; it shows only on the **hosting** place's Home.
+- **Ruled: Events are free for everyone during the preview; licensing arrives with the mobile app launch** (with Scale mode). No pricing code ships, and no "free during preview" line in this promotion.
+- **Drafted pricing tiers 1.0 (direction, not built):** Free 1 household / Good ≤3 hosted / Better ≤5 + meal planning + hosting events / Best ≤10 + AI; 1 / 2 / 6 / 12 events a year, extras $1.99; events never count toward the household limit; invitees always free → `docs/strategy/PRICING_tiers_1.0.md`.
+- **Designed E27: the event list keeps what happened outside it** (events only): bought or removed from the host household's context stays on the event's list as "Got · <name> · <day>" or "Removed · <name>" with Restore → `docs/specs/active/SPEC_events_E27_event_list_memory.md`.
+- **Wrote the Events promotion prompt** (`PROMPT.md`, "Promote Events to prod"): delivered as a download (the design chat's push to `handoff` was refused); pushed to `origin/handoff` by Claude Code on Dan's OK as `bffaf4a`.
+**Unfinished:**
+- **The Events promotion to prod hasn't started.** Its prompt (`bffaf4a`) is written, not taken. Dan stopped at 01:07 rather than start a 75–90 min full set and five prod go-aheads.
+- **The new nightly hasn't run end to end:** syntax-checked and the lock proved on the Mac only. 2026-12-11 02:30 still runs the old script (flag-off only); the first full night is **2026-12-12 02:30**.
+- **E27 vs the promotion order isn't confirmed by Dan.** Recommended: promote first, then E27 (the promotion prompt assumes it).
+- **`SPEC_events.md` not yet folded to rev 11 with E27** (the manifest asks for it; CLAUDE.md Step 4 keeps spec content to the design chat or a BUILD). E27 lives in its own spec in `active/` until then.
+- Pricing open items: price points per tier; healthy-choice nudging per tier (recommended: light rule-based on every tier); Free's one event per year or one-time; customer-facing tier names. The design handoff says tiers 1.0 supersede `PRICING_direction_2026-11-23.md` where they conflict; that file isn't in the repo.
+- The design chat's push access to `handoff` is refused in its environment, so its specs and prompts arrive as downloads. Worth fixing so the airlock works as designed.
+- Carried from 12-10: the home list's remove has never queued offline; harness follow-ups (`meal-auto-add`'s fixed 3.5 s; `others` `openPair`; load-dependent ceilings; the desktop's network stalls; the nightly clone's harness dependencies installed by hand); watch the nightly for the `81d72ec` first-run failures.
+**Next session:**
+SESSION START
+Goal: Promote Events to prod: take `PROMPT.md` (`bffaf4a`, "Promote Events to prod"). The full set on the exact commit, then 093–097 on prod read back by object, then the code with Events off, then the Production flag on, then the rollback proven, then Dan's iPhone walk on prod.
+State: Prod is main `79a8701` (no Events code; migrations through 092). Dev `256fe81` + this docs commit: Events E1–E26 behind `REACT_APP_FEATURE_EVENTS` (Preview + Development), walked by Dan with two phones on 12-11; Incubate mode in force; the nightly covers all three dev builds from 12-12. 093–097 dev-only. Nothing known broken.
+Done when: Events is live on prod behind its Production flag and walked by Dan on his iPhone, the flag-off rollback is proven, and 093–097 are read back on prod by object with exact grants. Also: `relay/NIGHTLY.md` from 2026-12-12 02:30 shows one section per dev build and no "lease renewal FAILED".
+**Files updated:** `CLAUDE.md`, `tools/harness/tier.js`, `tools/harness/walkmap.json` (`f634c64`); `tools/harness/nightly/nightly.sh`, `tools/harness/houselock.js`, `tools/harness/README.md` (`256fe81`); `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`; new `docs/specs/active/SPEC_events_E27_event_list_memory.md`, `docs/strategy/PRICING_tiers_1.0.md`. `origin/handoff`: `handoff/PROMPT.md` (`bffaf4a`).
+**DB changes:** None (prod stays at 092; 093–097 dev-only). Dev data only: Christmas Eve on dev re-dated to Dec 24 during the walk. Dev harness: `harness.house_lock` exercised (acquire / renew / release), left free.
+
 ### [2026-12-10] — [Cross] — Two prod promotions (the today's-app fix set; then check-off still, land at the top and the "where am I" bar); Events E23–E26 designed and built on dev; the Events round run policy, then Incubate mode ruled; the E23 Remove restyled (design handoff `b4b0b5d` merged)
 **Goal:** Clear Dan's iPhone findings to prod, finish the Events list design (merged rows, who added it, the countdown card) on dev, and make Events-only prompts cheaper to test. Design chat 2026-12-07 → 12-10 (design handoff `b4b0b5d`, on `origin/handoff`); Claude Code took the design chat's prompts `6c07180` through `81d72ec` from `origin/handoff` (relays `61627bd` → `a4a72cc`), then Dan's direct Remove restyle (relay `dfa2700`).
 **Completed:**
