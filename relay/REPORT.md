@@ -1,29 +1,23 @@
-Reported: 2026-12-12 09:46 ET · dev 8cfdb32 (local 7d252d8, 4 harness/docs commits unpushed) · main 79a8701 · re: Promote Events to prod, step 1 rerun after the harness fixes · prompt bffaf4a
+Reported: 2026-12-12 10:14 ET · dev 7d252d8 · main 79a8701 · re: Promote Events to prod, step 2: 093 on prod · prompt bffaf4a
 
-## Step 1: the full set on 3edb12f is GREEN, all three builds in one run. No prod step taken.
+## 093 is on prod (parpauldmbetptkmdwbd), applied 2026-12-12 15:13:28 UTC on Dan's go. 094 not started.
 
-**The exact commit:** `3edb12f` (local branch `promote/events`, not pushed) = dev `8cfdb32`'s tree on main `79a8701` (commit-tree; no fast-forward past the 12-09 cherry-picks). The app tree (src, public, package files, migrations, supabase) is identical to 3edb12f; the harness ran at dev `7d252d8`.
+**Dev push first (Dan's yes):** 8cfdb32..7d252d8, four harness/docs commits (240edd7 one server per build, 7cb0f55 the nightly's leftover-server sweep, 7d252d8 the events walks' leftover-event sweep, 8bc9daa DEV_SETUP). App tree still 3edb12f's. Tonight's Windows nightly is the proof of the stale-server explanation.
 
-**One run, three local builds on this Mac, both views, 2026-12-12 09:00 → 09:46 ET, no retries, every final house reset PASS:**
+**Target:** a scratch CLI folder linked only to prod (the repo's link stays dev). Read back: project ourprovisions, parpauldmbetptkmdwbd, production, system_identifier 7606130613603586966. The CLI refuses a prod write without --yes.
 
-| build | Jest | walks |
-|---|---|---|
-| Events | 1618/1618 events off and on | **9/9**: events-walk 52/52 both views, household-events-walk 110/110 both views, list-scroll 18/18, header-top 18/18 + 19/19, checkoff-jump 15/15 both views |
-| One add | 1618/1618 one add off and on | **42/42** |
-| Flag-off | 1618/1618 Ask off and on | **30/30** |
+**Backup path:** (1) 093's rollback as a prod copy, its get_my_households the exact pre-093 prod body (hash f562729f… checked); 093 changes no existing data beyond the added columns, so this is a complete undo, and it refuses while a live event exists. (2) a snapshot of prod's pre-093 households columns, policies, grants, triggers and get_my_households. (3) the Supabase daily physical backup, 2026-12-12 11:51 UTC (PITR off). No fresh pg_dump: this Mac has no pg_dump or Docker.
 
-**Why the events walks failed before their checks (the 12-12 nightly, 60f29fb):**
-- Not dates: the walks date their events from today; the real dev events (Christmas Eve's re-date included) aren't in any Harness house.
-- Not reproducible on the Mac: alone on the 3edb12f events build, events-walk desktop 52/52, household-events-walk 110/110 both views.
-- Likely (inferred; the Windows walk logs aren't readable from here): leftover build servers on the Windows desktop. 12-12 was its first night with the events build. :3000 was taken (the 12-11 flag-off server, left by the old kill), so it used :3005; with an older leftover there too, the events server died on the taken port and the walks loaded a non-events build. Both walks open with a "not an events build" check: 0/1 in < 0.5 min. The one-add 20/42 (.item-picker.open waits) is the same pattern. Tonight's nightly is the proof.
-- Confirmed, separate: a crashed run's event ("EV mxjwitcn Weekend") stayed in Harness B, and every later events-walk there failed its clean-up check.
+**The prod copy:** 093 without its fixture block, and one preflight change: prod's pre-093 get_my_households was the same query formatted differently (the select list on one line, stored with CRLF), hash f562729f…, not dev's e5262f77…, so the file's preflight would have refused. Added f562729f… to the accepted list. No other difference from the file.
 
-**Harness fixes, harness-only commits on dev (local, not pushed; the app tree unchanged):**
-- `240edd7` one server per build: serve.js writes its own pid once listening and exits on a taken port; nightly.sh walks a build only on a server it started and stops that exact pid. (Before this, the fix was only in the scratchpad runner.)
-- `7cb0f55` the nightly sweeps leftover build servers first (node processes serving out/nightly/build-* only). Tested on macOS; the Windows branch is untested until the nightly runs it.
-- `7d252d8` both events walks delete their own leftover events (owned, with an events walk's tag) before they start; it swept Harness B's and passed.
-- `8bc9daa` DEV_SETUP: Playwright + WebKit, and reinstall the harness deps after its package.json changes.
+**Read-back, by object (= dev's recorded 093 read-back exactly):**
+- households columns: kind text NOT NULL default 'home' · host_household_id uuid · starts_on date · ends_on date · brought_back_from uuid. Checks households_kind_valid, households_event_dates, households_event_links. Rows: 54, all kind home, no dates, no host.
+- policies on households: households_select (unchanged), households_update (unchanged); households_insert dropped.
+- grants on households: authenticated DELETE,SELECT,UPDATE (INSERT revoked); anon none; postgres / service_role unchanged.
+- triggers: trg_households_lock_event_columns, trg_household_invites_event_expiry.
+- functions (md5 without CR; ACL beyond the owner): can_host_event f9f5f433… authenticated EXECUTE, definer · create_event b4eb4dcd… authenticated, definer · update_event_dates 1a364688… authenticated, definer · get_my_households b522dd39… authenticated + service_role, definer, returns household_id, name, role, kind, starts_on, ends_on, host_household_id · households_lock_event_columns e1e4b656… nobody, invoker · household_invites_event_expiry 755e48c4… nobody, definer. No PUBLIC or anon execute anywhere.
+- fixture rows 0.
 
-The Windows nightly gets these only once dev is pushed (Dan's call).
+**Inert for today's app (main 79a8701), proved:** the code never inserts into households (only reads by named column and updates name / photo / learning); new households come from create_household and bootstrap_new_user, both SECURITY DEFINER owned by postgres. Live call in a BEGIN READ ONLY … ROLLBACK transaction as authenticated with a real member's claims: get_my_households returns that member's 5 households, all home, the original three columns first; RLS shows the same 5; authenticated can no longer INSERT into households.
 
-Next: step 2, 093 on prod (project parpauldmbetptkmdwbd), on Dan's go, with a backup path first.
+Next: 094 on prod, on Dan's go: what it replaces on prod is compared with dev's pre-094 bodies first.
