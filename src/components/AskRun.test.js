@@ -1323,4 +1323,11 @@ describe("the wagon's drag on desktop: a mouse is captured once it really drags"
     expect(SRC.indexOf("setPointerCapture")).toBeGreaterThan(SRC.indexOf("const onWagonMove = (e) => {"));
     expect(SRC.slice(SRC.indexOf("const onWagonDown = (e) => {"), SRC.indexOf("const onWagonMove = (e) => {"))).not.toContain("setPointerCapture");
   });
+  // 2026-12-12 (touch): a finger is captured by the wagon's inner SVG; when the wagon takes the capture, the SVG's
+  // lostpointercapture bubbles to the wagon. That hand-over is not a release: only the wagon losing its own ends it.
+  test("onWagonLost ignores a capture lost by a child (the hand-over), and ends the drag only on the wagon's own", () => {
+    const lost = SRC.slice(SRC.indexOf("const onWagonLost = (e) => {"), SRC.indexOf("const wagonUpRef"));
+    expect(lost).toMatch(/if \(e && e\.target !== e\.currentTarget\) return;\s*if \(drag\.current\) onWagonUp\(\);/);
+    expect(SRC).not.toContain("const onWagonLost = () =>");
+  });
 });

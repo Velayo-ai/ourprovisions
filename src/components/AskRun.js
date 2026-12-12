@@ -587,7 +587,10 @@ export function AskRun({ ask, tiles: allTiles, onLand, onExit, resume = null, pa
   };
   const onWagonCancel = () => { drag.current = null; setDragging(false); springBack(); };
   // Capture lost before the release (the element re-rendered, the window lost focus): end the drag as a release.
-  const onWagonLost = () => { if (drag.current) onWagonUp(); };
+  // Only the WAGON's own capture counts (2026-12-12, touch): a finger is already captured by the element it pressed
+  // (the wagon's inner SVG), so when the wagon takes the capture past TAP_PX, that child's lostpointercapture bubbles
+  // here. It is the hand-over, not a release: ending the drag on it killed every real swipe on a phone since 11-29.
+  const onWagonLost = (e) => { if (e && e.target !== e.currentTarget) return; if (drag.current) onWagonUp(); };
   // The net under it: while a drag runs, a release anywhere ends it (a browser that refused the capture).
   const wagonUpRef = useRef(null);
   wagonUpRef.current = onWagonUp;

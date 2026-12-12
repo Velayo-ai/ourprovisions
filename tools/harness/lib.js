@@ -147,5 +147,28 @@ process.on("exit", () => {
     fs.writeSync(1, `TIMINGS ${JSON.stringify({ walk: `${WALK_ID}:${WALK_VIEW}`, ms: Object.fromEntries(SPEED) })}\n`);
   } catch (e) { /* stdout gone: nothing to say */ }
 });
+// A REAL touch (2026-12-12): Chrome's own touch pipeline over CDP (Input.dispatchTouchEvent), so the page gets
+// genuine touch pointer events with the browser's implicit capture: what a finger does. p.mouse has no implicit
+// capture, and synthetic PointerEvents skip the browser, so neither can find a lost-pointer-capture bug (the Ask
+// wagon's swipe, 12-12). Playwright WebKit has only a tap. Needs a viewport with hasTouch.
+//   const t = await touch(p); await t.start(x, y); await t.move(x2, y2, 4); …; await t.end();
+async function touch(page) {
+  const c = await page.target().createCDPSession();
+  let at = null;
+  const send = (type, pts) => c.send("Input.dispatchTouchEvent", { type, touchPoints: pts });
+  return {
+    async start(x, y) { at = { x, y }; await send("touchStart", [{ x, y }]); },
+    async move(x, y, steps = 1) {
+      const from = at;
+      for (let i = 1; i <= steps; i++) { await send("touchMove", [{ x: from.x + (x - from.x) * i / steps, y: from.y + (y - from.y) * i / steps }]); await sleep(16); }
+      at = { x, y };
+    },
+    async end() { await send("touchEnd", []); await c.detach().catch(() => {}); },
+  };
+}
+// One touch drag from (x0, y0) to (x1, y1) in `steps` moves, then the finger lifts.
+async function touchDrag(page, x0, y0, x1, y1, steps = 8) {
+  const t = await touch(page); await t.start(x0, y0); await t.move(x1, y1, steps); await t.end();
+}
 module.exports = { placeholderFit, ROOT, ENV_FILE, OUT, PROFILE, PORT, CHROME, UA, DEV_URL, VIEWPORT, DESKTOP, DESKTOP_VIEW, applyView, env, sleep, log, connect, firstPage, bodyText, clickText, shot,
-  FUNC_MS, SLOW_FLOOR_MS, speed, site, waitSel, funcMs };
+  FUNC_MS, SLOW_FLOOR_MS, speed, site, waitSel, funcMs, touch, touchDrag };

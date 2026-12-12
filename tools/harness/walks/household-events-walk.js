@@ -292,6 +292,15 @@ const a2Places = async (p) => {
   const meA = (await rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerkA)}`))[0].id;
   if ((await headerLabel(A)).toLowerCase() !== h.name.toLowerCase()) throw new Error(`the app is on "${await headerLabel(A)}", not ${h.name}`);
 
+  // leftovers from a crashed run (2026-12-12: "EV mxjwitcn Weekend" outlived a walk whose Chrome went away mid-run, and
+  // every later run failed its clean-up check on that house): events this user owns, named by an events walk's tag
+  // ("EV <base36> …" / "HEV <base36> …"), are deleted before the walk starts. Never anything else.
+  const leftovers = ((await rpc("get_my_households", {})) || []).filter((x) => x.kind === "event" && x.role === "owner" && /^H?EV [0-9a-z]{6,} /.test(x.name || ""));
+  for (const x of leftovers) {
+    await rpc("delete_household", { p_household_id: x.household_id }).then(() => log(`NOTE  a leftover walk event deleted before the walk: ${x.name}`), (e) => log(`NOTE  leftover ${x.name} not deleted: ${e.message.split("\n")[0]}`));
+  }
+  if (leftovers.length) await go(A);   // the Places list as it is now
+
   const events = [];
   let A2 = null, guest = null, a2RemovedFromHouse = false;
   try {

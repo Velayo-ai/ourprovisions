@@ -80,6 +80,18 @@ const mash = (p, sel, n = 6) => p.evaluate(async (sel, n) => {
   }
   return n;
 }, sel, n);
+// the wagon after a swipe: gone (Great pick is up) or rolling off (translateX(130vw)) means it was sent
+const rollState = (p) => p.evaluate(() => { const w = document.querySelector(".ask-wagonwrap"); return w ? { t: w.style.transform, rolling: w.classList.contains("rolling") } : "gone"; });
+const sentBy = (r) => r === "gone" || /translateX\(130vw\)/.test(r.t);
+// H9: hold Done (full: "Hold to send") — the way a grown-up sends a wagon that won't swipe
+const holdDone = (p) => p.evaluate(async () => {
+  const b = document.querySelector(".ask-top .ask-done"); if (!b) return false;
+  b.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 9 }));
+  await new Promise((r) => setTimeout(r, 1400));
+  const btn = document.querySelector(".ask-top .ask-done");
+  if (btn) btn.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 9 }));
+  return true;
+});
 const giveText = (p) => p.evaluate(() => document.querySelector(".ask-give-back .ask-give-text")?.innerText.replace(/\s+/g, " ").trim() || null);
 
 const geom = (p) => p.evaluate(() => {
@@ -186,33 +198,51 @@ const geom = (p) => p.evaluate(() => {
   const tug = await p.evaluate(() => ({ tug: document.querySelector(".ask-wagonwrap").classList.contains("tug"), arrow: getComputedStyle(document.querySelector(".ask-send-hint")).animationName }));
   await shot(p, "wagon-7b-kid-tug");
   check("H8: after the fireworks the full wagon tugs, with the → animating beside it; no adult text", tug.tug && tug.arrow === "ask-arrow" && !(await p.evaluate(() => /grown-up|swipe/i.test(document.querySelector(".ask-shelf").innerText))), JSON.stringify(tug));
-  // H6: a real drag with the mouse — short first (springs back), then past 60px (sent).
+  // H6: a real drag, short first (springs back), then past SEND_PX (sent). The phone view drags with a REAL finger
+  // (CDP touch, lib.touch; 2026-12-12): a finger is implicitly captured by the element it pressed, and the mouse
+  // drags this walk used never saw the capture hand-over that broke the swipe on touch (prod since 640b49c, 11-29).
+  // The desktop view keeps the mouse, and its released-OFF-the-wagon check.
   const box = await p.evaluate(() => { const r = document.querySelector(".ask-wagonwrap").getBoundingClientRect(); return { x: r.left + r.width * 0.4, y: r.top + r.height * 0.85 }; });
-  await p.mouse.move(box.x, box.y); await p.mouse.down();
-  await p.mouse.move(box.x + 20, box.y, { steps: 4 });
-  const mid = await p.evaluate(() => document.querySelector(".ask-wagonwrap").style.transform);
-  await p.mouse.move(box.x + 40, box.y, { steps: 4 }); await p.mouse.up(); await sleep(500);
-  const back = await p.evaluate(() => ({ t: document.querySelector(".ask-wagonwrap")?.style.transform, shelf: !!document.querySelector(".ask-shelf"), picks: document.querySelectorAll(".ask-shelf .ask-wagon-pick").length }));
-  check("H6: the wagon follows the finger; a 40px drag springs back (still on the shelf, still full)", /translateX\(\d+(\.\d+)?px\)/.test(mid) && back.shelf && back.picks === 1 && (back.t === "" || back.t === "none"), JSON.stringify({ mid, back }));
-  // 2026-11-29 (desktop Chrome): a mouse drag that slips OFF the wagon and is released there must still end — it
-  // stuck part-way ("dragging", translateX(30px)) for good, because a mouse isn't captured like a finger.
-  await p.mouse.move(box.x, box.y); await p.mouse.down();
-  await p.mouse.move(box.x + 30, box.y - 10, { steps: 2 });
-  await p.mouse.move(box.x + 40, box.y - 260, { steps: 1 });
-  await p.mouse.up(); await sleep(600);
-  const off = await p.evaluate(() => { const w = document.querySelector(".ask-wagonwrap"); return w && { dragging: w.classList.contains("dragging"), t: w.style.transform, shelf: !!document.querySelector(".ask-shelf") }; });
-  check("a mouse drag released OFF the wagon ends: it springs back, not stuck mid-way", !!off && off.shelf && !off.dragging && (off.t === "" || off.t === "none"), JSON.stringify(off));
-  await p.mouse.move(box.x, box.y); await p.mouse.down();
-  await p.mouse.move(box.x + 120, box.y, { steps: 8 }); await p.mouse.up();
+  const wagonNow = () => p.evaluate(() => ({ t: document.querySelector(".ask-wagonwrap")?.style.transform, shelf: !!document.querySelector(".ask-shelf"), picks: document.querySelectorAll(".ask-shelf .ask-wagon-pick").length }));
+  let mid, back;
+  if (!lib.DESKTOP) {
+    const t = await lib.touch(p);
+    await t.start(box.x, box.y); await t.move(box.x + 20, box.y, 4);
+    mid = await p.evaluate(() => document.querySelector(".ask-wagonwrap").style.transform);
+    await t.move(box.x + 40, box.y, 4); await t.end(); await sleep(500);
+    back = await wagonNow();
+    check("H6 (touch): the wagon follows a real finger; a 40px touch drag springs back (still on the shelf, still full)", /translateX\(\d+(\.\d+)?px\)/.test(mid) && back.shelf && back.picks === 1 && (back.t === "" || back.t === "none"), JSON.stringify({ mid, back }));
+    await lib.touchDrag(p, box.x, box.y, box.x + 120, box.y, 8);
+  } else {
+    await p.mouse.move(box.x, box.y); await p.mouse.down();
+    await p.mouse.move(box.x + 20, box.y, { steps: 4 });
+    mid = await p.evaluate(() => document.querySelector(".ask-wagonwrap").style.transform);
+    await p.mouse.move(box.x + 40, box.y, { steps: 4 }); await p.mouse.up(); await sleep(500);
+    back = await wagonNow();
+    check("H6: the wagon follows the finger; a 40px drag springs back (still on the shelf, still full)", /translateX\(\d+(\.\d+)?px\)/.test(mid) && back.shelf && back.picks === 1 && (back.t === "" || back.t === "none"), JSON.stringify({ mid, back }));
+    // 2026-11-29 (desktop Chrome): a mouse drag that slips OFF the wagon and is released there must still end — it
+    // stuck part-way ("dragging", translateX(30px)) for good, because a mouse isn't captured like a finger.
+    await p.mouse.move(box.x, box.y); await p.mouse.down();
+    await p.mouse.move(box.x + 30, box.y - 10, { steps: 2 });
+    await p.mouse.move(box.x + 40, box.y - 260, { steps: 1 });
+    await p.mouse.up(); await sleep(600);
+    const off = await p.evaluate(() => { const w = document.querySelector(".ask-wagonwrap"); return w && { dragging: w.classList.contains("dragging"), t: w.style.transform, shelf: !!document.querySelector(".ask-shelf") }; });
+    check("a mouse drag released OFF the wagon ends: it springs back, not stuck mid-way", !!off && off.shelf && !off.dragging && (off.t === "" || off.t === "none"), JSON.stringify(off));
+    await p.mouse.move(box.x, box.y); await p.mouse.down();
+    await p.mouse.move(box.x + 120, box.y, { steps: 8 }); await p.mouse.up();
+  }
   await sleep(250);
-  const rolling = await p.evaluate(() => { const w = document.querySelector(".ask-wagonwrap"); return w ? { t: w.style.transform, rolling: w.classList.contains("rolling") } : "gone"; });
+  const rolling = await rollState(p);
+  const swiped = sentBy(rolling);
+  // a swipe that didn't send is the FAIL below; the run goes on the way a stuck child's grown-up would: hold Done
+  if (!swiped) { log("NOTE  the swipe didn't send: holding Done instead, so the rest of the walk still runs"); await holdDone(p); }
   // H2 + the real bug: the same mash keeps going as Great pick arrives — it must stay up.
   await lib.waitSel(p, ".ask-finale");
   const mashed = await mash(p, ".ask-give-back", 6);
   await sleep(600);
   const stay = await p.evaluate(() => ({ h: document.querySelector(".ask-finale h1")?.innerText.replace(/\s+/g, " "), line: document.querySelector(".ask-finale .ask-line")?.innerText }));
   await shot(p, "wagon-8-kid-great-pick");
-  check("H6: a 120px drag sends it — it rolls off (wheels spinning), then Great pick", rolling === "gone" || /translateX\(130vw\)/.test(rolling.t), JSON.stringify(rolling));
+  check(`H6${lib.DESKTOP ? "" : " (touch)"}: a 120px ${lib.DESKTOP ? "drag" : "touch swipe"} sends it — it rolls off (wheels spinning), then Great pick`, swiped, JSON.stringify(rolling));
   check("H2: a mash on the footer as Great pick arrives leaves it up ('Great pick, Kid! / Your pick is on our list!')", mashed === 6 && stay.h === "Great pick, Kid!" && stay.line === "Your pick is on our list!", JSON.stringify({ mashed, stay }));
   check("H2: no hint while unarmed (the label stayed 'Give it back to …')", /^Give it back to \S+$/.test((await giveText(p)) || ""), JSON.stringify(await giveText(p)));
   // H3: his taps get an answer — the wagon hops.
@@ -223,6 +253,27 @@ const geom = (p) => p.evaluate(() => {
   await pressGiveBack(p, 1250); await sleep(900);
   const kidBack = await p.evaluate(() => ({ run: !!document.querySelector(".ask-run"), toast: document.body.textContent.match(/Kid added \d+/)?.[0] || null }));
   check("H1: held, Give it back closes the run with 'Kid added 1 · See'", !kidBack.run && kidBack.toast === "Kid added 1", JSON.stringify(kidBack));
+
+  // ── H6 for Shopper (phone, 2026-12-12): a real finger swipes the full wagon past SEND_PX and it sends ──
+  // (alongside the tub tap above: the swipe is the other way a full Shopper wagon goes, and it broke on touch)
+  if (!lib.DESKTOP) {
+    await openRun(p, "Wagon"); await sleep(3200);
+    await clickText(p, /^Let's pick$/); await sleep(800);
+    for (let k = 0; k < 4; k++) { await p.evaluate(() => [...document.querySelectorAll(".ask-tile")].find((t) => t.getAttribute("aria-pressed") === "false").click()); await sleep(600); }
+    const full = await p.evaluate(() => ({ full: document.querySelector(".ask-wagonwrap")?.classList.contains("full"), picks: document.querySelectorAll(".ask-shelf .ask-wagon-pick").length }));
+    const wb = await p.evaluate(() => { const r = document.querySelector(".ask-wagonwrap").getBoundingClientRect(); return { x: r.left + r.width * 0.4, y: r.top + r.height * 0.5 }; });
+    await lib.touchDrag(p, wb.x, wb.y, wb.x + 120, wb.y, 8); await sleep(250);
+    const sr = await rollState(p);
+    const shopSwiped = sentBy(sr);
+    check("H6 (touch, Shopper): a 120px touch swipe of the full wagon sends it — it rolls off, then Great picks", full.full && full.picks === 4 && shopSwiped, JSON.stringify({ full, rolling: sr }));
+    if (!shopSwiped) { log("NOTE  the Shopper swipe didn't send: holding Done instead"); await holdDone(p); }
+    await lib.waitSel(p, ".ask-finale");
+    const sh = await p.evaluate(() => document.querySelector(".ask-finale h1")?.innerText.replace(/\s+/g, " "));
+    check("Shopper, sent: Great picks, Wagon!", /^Great picks, Wagon!$/.test(sh || ""), JSON.stringify(sh));
+    await sleep(1700);
+    await pressGiveBack(p, 1250); await sleep(900);
+    check("Shopper, held: Give it back closes the run", !(await p.$(".ask-run")));
+  }
 
   // ── 6: reduced motion ──
   await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
