@@ -3,10 +3,13 @@
 # Dan's Windows desktop ONLY, from Windows Task Scheduler at 2:30 am (register-task.ps1), no Claude session, in its OWN
 # clone (setup-clone.sh: C:\Users\mr_dh\op-nightly), never a working copy anyone edits. Each night:
 #   1. every exp/* branch's Vercel preview: the full one-add set, both views (tier.js --full --build one-add);
-#   2. dev's code built locally with the one-add flag OFF (Ask on), served on localhost: the full flag-off set.
+#   2. dev's code built locally three times, each served on localhost with its full set, both views, and Jest (its two
+#      modes): Events (Preview's flags + Events), One add (Ask + one add on), and flag-off (one add OFF, Ask on).
+#      (2026-12-11: Incubate mode leans on the nightly for dev's full set, which had run flag-off only.)
 # A target whose head hasn't changed since its last GREEN nightly is skipped — but each runs at least weekly.
 # Dev DB only, never prod (the harness refuses anything else). Credentials: the clone's gitignored .env.test.local.
-# Holds the house lock (runner "nightly") for the whole run. Reports to relay/NIGHTLY.md (relay-put.sh): heads tested,
+# Holds the house lock (runner "nightly") for the whole run, renewing its 90-min lease every 20 min while it runs (a night
+# of all three dev sets runs past one lease); a crashed night still frees the houses within 90 min. Reports to relay/NIGHTLY.md (relay-put.sh): heads tested,
 # the per-walk tables, SLOW notes, and a "Last run" line — a missing or stale "Last run" means the desktop was off.
 #   bash tools/harness/nightly/nightly.sh            what the task runs
 #   OP_NIGHTLY_FORCE=1 bash …/nightly.sh             ignore the skip rule (a manual proof run)
@@ -73,7 +76,13 @@ cd "$CLONE"
 SECTIONS=()
 if [ -n "$TOKEN" ]; then
   export OP_HOUSE_LOCK="$TOKEN"
-  trap 'cd "$H" && node houselock.js release "$TOKEN" >/dev/null 2>&1' EXIT
+  # keep the lease ours for the whole night: renew every 20 min (a 90-min lease); a failed renewal is said in the report
+  RENEW_LOG="$OUT/$STAMP-renew.log"; : > "$RENEW_LOG"
+  # (a 1-min tick that stops when the nightly does, so no 20-min sleep outlives the run and holds the task open)
+  NIGHTLY_PID=$$
+  ( n=0; while kill -0 "$NIGHTLY_PID" 2>/dev/null; do sleep 60; n=$((n + 1)); [ $((n % 20)) -eq 0 ] || continue
+      (cd "$H" && node houselock.js renew "$TOKEN" >> "$RENEW_LOG" 2>&1) || echo "[$(date -u +%H:%M:%S)Z] renew FAILED" >> "$RENEW_LOG"; done ) & RENEWER=$!
+  trap 'kill $RENEWER 2>/dev/null; cd "$H" && node houselock.js release "$TOKEN" >/dev/null 2>&1' EXIT
 
   # 1. exp/* previews
   for b in $(git for-each-ref --format='%(refname:strip=3)' 'refs/remotes/origin/exp/'); do
@@ -92,25 +101,31 @@ if [ -n "$TOKEN" ]; then
     [ "$fail" = 0 ] && [ "$pass" -gt 0 ] && [ "$onhead" = yes ] && state_set "$key" "{greenHead:'$head',greenAt:'$ET'}"
   done
 
-  # 2. dev, built locally with the one-add flag off
-  key="dev:flag-off"
-  if due "$key" "$DEV"; then
-    say "dev ${DEV:0:7}: building flag off"
-    rm -rf "$OUT/build-off"
-    if CI=true REACT_APP_FEATURE_ASK=on REACT_APP_GIT_SHA="$DEV" REACT_APP_DEPLOY_ENV=harness-local REACT_APP_RUM_TOKEN=harness-local-not-a-token \
-       BUILD_PATH="$(nw "$OUT/build-off")" node node_modules/react-scripts/bin/react-scripts.js build > "$OUT/$STAMP-build-off.log" 2>&1; then
+  # 2. dev, built locally, once per build: dev_build <build> <label> <flags (VAR=on …)>
+  dev_build() {
+    local b="$1" label="$2"; shift 2
+    local key="dev:$b" dir="$OUT/build-$b" rep="$OUT/$STAMP-dev-$b.md"
+    if ! due "$key" "$DEV"; then SECTIONS+=("## dev $b — skipped: ${DEV:0:7} was green on $(state_get "$key" greenAt)"); return; fi
+    say "dev ${DEV:0:7}: building $b"
+    rm -rf "$dir"
+    if env CI=true "$@" REACT_APP_GIT_SHA="$DEV" REACT_APP_DEPLOY_ENV=harness-local REACT_APP_RUM_TOKEN=harness-local-not-a-token \
+       BUILD_PATH="$(nw "$dir")" node node_modules/react-scripts/bin/react-scripts.js build > "$OUT/$STAMP-build-$b.log" 2>&1; then
       PORT=3000; curl -s -o /dev/null "http://localhost:$PORT/" && PORT=3005   # a local server already on 3000: use 3005
-      (cd "$H" && node local/serve.js "$(nw "$OUT/build-off")" "$PORT" > "$OUT/$STAMP-serve.log" 2>&1) & SRV=$!
+      (cd "$H" && node local/serve.js "$(nw "$dir")" "$PORT" > "$OUT/$STAMP-serve-$b.log" 2>&1) & SRV=$!
       sleep 3
-      rep="$OUT/$STAMP-dev-flag-off.md"
-      (cd "$H" && OP_LOCAL_PORT=$PORT node tier.js --full --build flag-off --target local --runner nightly --run --out "$(nw "$rep")" > "$OUT/$STAMP-dev-flag-off.log" 2>&1)
-      kill $SRV 2>/dev/null
-      pass=$(grep -c "| PASS |" "$rep" 2>/dev/null); fail=$(grep -c "| FAIL |" "$rep" 2>/dev/null); pass=${pass:-0}; fail=${fail:-0}
-      SECTIONS+=("## dev ${DEV:0:7}, built locally, one add OFF — $pass PASS, $fail FAIL"$'\n\n'"$(cat "$rep" 2>/dev/null || echo "(no report)")")
+      (cd "$H" && OP_LOCAL_PORT=$PORT node tier.js --full --build "$b" --target local --runner nightly --run --out "$(nw "$rep")" > "$OUT/$STAMP-dev-$b.log" 2>&1)
+      kill $SRV 2>/dev/null; wait $SRV 2>/dev/null
+      local pass fail; pass=$(grep -c "| PASS |" "$rep" 2>/dev/null); fail=$(grep -c "| FAIL |" "$rep" 2>/dev/null); pass=${pass:-0}; fail=${fail:-0}
+      SECTIONS+=("## dev ${DEV:0:7}, built locally, $label — $pass PASS, $fail FAIL"$'\n\n'"$(cat "$rep" 2>/dev/null || echo "(no report — see $OUT/$STAMP-dev-$b.log)")")
       state_set "$key" "{lastRun:$NOW}"
-      [ "$fail" = 0 ] && [ "$pass" -gt 0 ] && state_set "$key" "{greenHead:'$DEV',greenAt:'$ET'}"
-    else SECTIONS+=("## dev ${DEV:0:7}, one add OFF — the build FAILED (see $OUT/$STAMP-build-off.log)"); fi
-  else SECTIONS+=("## dev flag-off — skipped: ${DEV:0:7} was green on $(state_get "$key" greenAt)"); fi
+      [ "$fail" = 0 ] && [ "$pass" -gt 0 ] && grep -q "Jest on" "$rep" && ! grep -q "Jest on.*FAIL" "$rep" && state_set "$key" "{greenHead:'$DEV',greenAt:'$ET'}"
+    else SECTIONS+=("## dev ${DEV:0:7}, $label — the build FAILED (see $OUT/$STAMP-build-$b.log)"); fi
+  }
+  # Events first: it is the build Incubate mode tests per prompt, so it is the one a short night must not miss
+  dev_build events "Events (Ask + one add + Events on), both views" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on REACT_APP_FEATURE_EVENTS=on
+  dev_build one-add "One add (Ask + one add on), both views" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on
+  dev_build flag-off "one add OFF" REACT_APP_FEATURE_ASK=on
+  grep -q FAILED "$RENEW_LOG" && SECTIONS+=("## House lock — a lease renewal FAILED tonight (see $RENEW_LOG): another runner may have taken the houses mid-run")
 else
   SECTIONS+=("## Not run — $NOTRUN")
 fi

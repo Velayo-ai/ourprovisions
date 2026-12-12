@@ -200,8 +200,15 @@ describe("the landscape tip gate", () => {
     expect(T.landscapeTipShown(bad)).toBe(false);
     const junk = { getItem: () => "{not json", setItem: () => {} };
     expect(T.landscapeTipDue(T.landscapeTipRead(junk))).toBe(false);
-    expect(T.LANDSCAPE_TIP).toBe("Tip: turn your phone sideways to add our staples.");
-    expect(T.LANDSCAPE_TIP_HOME).toBe("or turn your phone sideways for our staples");
+    expect(T.LANDSCAPE_TIP).toBe("Tip: turn your phone sideways to add your staples.");
+    expect(T.LANDSCAPE_TIP_HOME).toBe("or turn your phone sideways for your staples");
+  });
+  test("the staples hint names the screen's way to star (prompt 81d72ec): a swipe on a phone, a mouse drag on a computer", () => {
+    expect(T.STAPLES_HINT).toBe("Swipe an item to star what you always buy. We'll keep them up front.");
+    expect(T.STAPLES_HINT_DESK).toBe("Drag an item left to star what you always buy. We'll keep them up front.");
+    expect(T.staplesHintFor(true)).toBe(T.STAPLES_HINT);
+    expect(T.staplesHintFor(false)).toBe(T.STAPLES_HINT_DESK);
+    expect(APP).toContain("{staplesHintFor(coarsePointer())}");
   });
 });
 
@@ -596,7 +603,10 @@ describe("R5 — one add control, one ✓ mark (this build's flag)", () => {
     const rowSrc = APP.slice(APP.indexOf("const feederRow = (item) => {"), APP.indexOf("  const row = (item) => {"));
     expect(rowSrc).not.toContain('pick-mark on');
     expect(APP).toContain('subtitle={feeder ? <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" /> : null}');
-    expect(APP).toContain('aria-label="One fewer"');
+    // The stepper is + Add's QtyPicker (components/QtyPicker, shared with the item details since prompt c52f7c3).
+    expect(rowSrc).toContain('{on && <QtyPicker value={feeder.qtyOf(item)} onMouseDown={keepFocus} onMinus={() => step(item, -1)} onPlus={() => step(item, 1)} />}');
+    const PICKER = fs.readFileSync(path.join(__dirname, "..", "components", "QtyPicker.js"), "utf8");
+    expect(PICKER).toContain('minusLabel = "One fewer"');
     expect(APP).toContain('if (status === "on" && fresh.has(item.id) && !feeder) {');
   });
   test("plan, then add: planning only places the meal (flag on, AUTO_ADD_INGREDIENTS off); the add-on-plan path kept behind it; flag off: planMeal + the toast", () => {
@@ -674,7 +684,8 @@ describe("Home: the greeting is the largest text; card headings one step below; 
   });
   test("the empty LIST card: \"Everyone in the house can add to it.\" in the deck's subtitle style, unless the tip shows", () => {
     expect(HOME_LIST_EMPTY_SUB).toBe("Everyone in the house can add to it.");
-    expect(APP).toContain('{empty && !tip && <p className="deck-status">{HOME_LIST_EMPTY_SUB}</p>}');
+    // Events slice 1: an event reads "Everyone aboard…"; a home (and every flag-off build: openEvent is null) is unchanged
+    expect(APP).toContain('{empty && !tip && <p className="deck-status">{isEvent ? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB}</p>}');
   });
 });
 
@@ -867,14 +878,14 @@ describe("what remains: three tones (flag on)", () => {
   test("heads-ups: needs signal, skipped items (Review), left the place, the Ask hand-back (See), the growth line", () => {
     expect(APP).toContain("showToast(PICKER_COPY.needsSignal, null, HEADSUP)");
     expect(APP).toContain('{ label: "Review", onClick: () => openOnHandReview([mealId]) }, HEADSUP);');
-    expect(APP).toContain('showToast("You left the place", null, HEADSUP);');
+    expect(APP).toContain('showToast(`You left the ${noun}`, null, HEADSUP);');   // "event" for an event (prompt 6c07180)
     expect(APP).toContain('}, { ms: 10000, tone: "headsup" });');
     expect(APP).toContain(': "Saved.", null, HEADSUP);');
   });
   test("confirmations only where the result isn't on screen: added to your meals, Buy it from a review, place deleted, staples from landscape", () => {
     expect(APP).toContain('showToast("Added to your meals.", null, CONFIRM);');
     expect(APP).toContain("showToast(`${chosen.length} added to your list`, null, CONFIRM);");
-    expect(APP).toContain('showToast("Place deleted", null, CONFIRM);');
+    expect(APP).toContain('showToast(noun === "event" ? "Event deleted" : "Place deleted", null, CONFIRM);');
     expect(APP).toContain("if (line) showToast(line, null, CONFIRM);");
   });
 });
@@ -888,8 +899,8 @@ describe("races go silent, validation goes inline (flag on)", () => {
   test("\"A meal needs a name.\" under the name field; \"Place needs a name.\" under the place's; no toast / error pill", () => {
     expect((HOOK.match(/if \(!trimmed\) \{ if \(!ONE_ADD_ENABLED\) setError\("A meal needs a name\."\);/g) || []).length).toBe(2);
     expect(APP).toContain('{ONE_ADD_ENABLED && nameTouched && !name.trim() && <div className="field-error" role="alert">A meal needs a name.</div>}');
-    expect(APP).toContain('if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast("Place needs a name"); return; }');
-    expect(APP).toContain('{edNameErr && <div className="field-error" role="alert">Place needs a name.</div>}');
+    expect(APP).toContain('if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast(openEvent ? "Event needs a name" : "Place needs a name"); return; }');
+    expect(APP).toContain('{edNameErr && <div className="field-error" role="alert">{openEvent ? "Event" : "Place"} needs a name.</div>}');
   });
 });
 

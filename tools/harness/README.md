@@ -20,9 +20,39 @@ The scripts read the file themselves and type the values into Clerk's fields onl
 prints, logs, screenshots or commits them. Dev Device Trust is on: the first sign-in from a new
 browser profile shows "Check your email"; on dev, `+clerk_test` accepts code `424242`.
 
-**Playwright (2026-12-09, the Safari pass: `local/checkoff-jump.js`):** `cd tools/harness && npm install --ignore-scripts`
-brings Playwright (no browser download). **WebKit, once per machine:** `node node_modules/playwright/cli.js install webkit`
-(into the user's ms-playwright cache, shared by every clone). Its Chrome views use the installed Chrome (`channel: "chrome"`).
+The walks sign in as the pool users, not the TEST account (its house, Cody Test House, is retired and `reset-state.js`
+refuses it): the file also needs `OP_USER_<A|B|C|D|A2>_EMAIL` / `_PASSWORD`, ten lines. The whole file lives in
+Bitwarden; copy it in from there. Check by name only: `grep -c '^OP_USER_' .env.test.local` is 10.
+
+## macOS (2026-12-05, the MacBook Pro)
+
+The harness was Windows-first; on a Mac:
+
+1. **`.env.test.local`** from Bitwarden into the repo root (above); `git check-ignore -v .env.test.local` first.
+2. **`cd tools/harness && npm install --ignore-scripts`**: puppeteer-core and Playwright (no browser download). The
+   lockfile and `node_modules` are git-ignored. **WebKit, once per machine** (2026-12-09, the Safari pass:
+   `local/checkoff-jump.js`): `node node_modules/playwright/cli.js install webkit` (into the user's ms-playwright
+   cache, shared by every clone — the nightly's included). Its Chrome views use the installed Chrome (`channel: "chrome"`).
+3. **Chrome:** `/Applications/Google Chrome.app` by default; `CHROME_PATH` (or `OP_CHROME`) for another. Linux falls
+   back to `google-chrome` on PATH. `node chrome.js stop` kills only processes carrying this harness's exact
+   `--user-data-dir` and only when one has its debugging port, so the everyday Chrome is never touched.
+4. **The Supabase CLI:** the house lock (`houselock.js`) runs `supabase` from PATH on macOS and Linux
+   (`OP_SUPABASE_CLI` overrides). Use Homebrew's (`brew install supabase/tap/supabase`, then `supabase login` and
+   `supabase link --project-ref zxwtxjjmssykhqrghouf`, dev). Not the npm package's: on this Mac its 2.x Go binary
+   was SIGKILLed for an invalid code signature. Windows keeps the repo's npm CLI. The 3.x CLI needs `--yes` to run SQL
+   in a non-interactive shell (and `--read-only` refuses the lock's DO block), so the lock passes `--yes`. It also
+   labels every linked project "production", the dev one included; the lock's guard checks the database's system id.
+5. **The keychain prompt:** `supabase login` keeps its token in the macOS keychain. The first CLI call from a new
+   program (node, the terminal) can raise "supabase wants to use your confidential information…". Click
+   **Always Allow**. Unanswered, a headless run waits on it and looks hung. Run `node houselock.js status` once by hand
+   after logging in.
+6. **`.env.local` comments start with `#`:** the CLI reads the repo root's `.env.local` (the lock runs it from there)
+   and stops on any other line: `failed to parse environment file: .env.local (unexpected character '/' in variable
+   name)` for a `//` comment. CRA ignores such a line, so the app runs fine and only the CLI fails.
+7. Shell tools: `runwalk.sh` and `tier.js` need bash, `timeout`, `curl` and `paste`, all present on macOS
+   (`/usr/bin/timeout`).
+
+Still Windows-only: `nightly/` (Task Scheduler, `C:\` paths, Git Bash). The nightly runs on the desktop.
 
 ## Run
 
@@ -90,11 +120,24 @@ REACT_APP_DEPLOY_ENV=harness-local REACT_APP_RUM_TOKEN=harness-local-not-a-token
 then `node local/serve.js <dir> 3000`. The tag reads "dev · <sha7>" (version-walk), and the dummy token makes the RUM
 agent send its spans so one-list-walk reads them off the wire; the RUM endpoint refuses them (403), nothing is recorded.
 
+**The events build** (2026-12-06; Preview's flags + Events): the same command with `REACT_APP_FEATURE_ASK=on
+REACT_APP_FEATURE_ONE_ADD=on REACT_APP_FEATURE_EVENTS=on`, served on :3000, then `node tier.js --full --build events
+--target local --run`. It runs `walks/events-walk.js` (phone + desktop) and Jest with Events off | on. The walk is
+flag-on only (it refuses a page without `data-op-events="op-events:on"`) and needs 093 on the database. Its guest is
+a fresh `+clerk_test` account made per run, in an isolated browser context of the same Chrome. Dev Clerk's bot protection (a CAPTCHA) never
+resolves headless, so the guest carries a Clerk **testing token**, minted per run from `CLERK_DEV_SECRET_KEY` in
+`.env.test.local` (the dev instance's `sk_test_` key, from Bitwarden; never printed; any other key is refused). Its
+client is marked `captchaBypass`, the `@clerk/testing` way. The walk removes the
+guest's membership, deletes both events and, where Clerk allows it, the account; the seeded home rows go with the next
+reset.
+
 **Nightly** (2026-12-01; `nightly/`). Dan's desktop only, from Windows Task Scheduler at 2:30 am, in its own clone
 (`nightly/setup-clone.sh` → `C:\Users\mr_dh\op-nightly`, marked `.op-nightly-clone`; never a working copy), no Claude
-session. Each night `nightly/nightly.sh` fetches, holds the house lock as "nightly", and runs (1) every `exp/*` preview's
-full one-add set (it says when the preview isn't on the branch head) and (2) dev's code built locally flag off on
-localhost. A target whose head was green on its last nightly is skipped, but each runs at least weekly. Dev DB only. It
+session. Each night `nightly/nightly.sh` fetches, holds the house lock as "nightly" (renewing its 90-min lease every 20
+min, `houselock.js renew`), and runs (1) every `exp/*` preview's full one-add set (it says when the preview isn't on the
+branch head) and (2) dev's code built locally three times on localhost, each with its full set, both views, and Jest:
+Events, One add, then flag-off (2026-12-11: Incubate mode counts on these). A dev build is green only when its walks
+and its Jest pass. A target whose head was green on its last nightly is skipped, but each runs at least weekly. Dev DB only. It
 reports to `relay/NIGHTLY.md` (heads, the per-walk tables, SLOW notes, a "Last run" line — stale means the desktop was
 off) through `relay-put.sh`. Register (once): `powershell -NoProfile -File tools\harness\nightly\register-task.ps1`;
 the task starts Git Bash directly with nightly.sh's path. **No cmd.exe anywhere in the run:** Norton's IDP.Generic

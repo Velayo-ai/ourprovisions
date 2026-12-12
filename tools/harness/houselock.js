@@ -6,6 +6,8 @@
 //   node houselock.js status                    who holds it
 //   node houselock.js acquire <runner> [waitS]  prints the token (exit 0), or "HELD by …" (exit 3)
 //   node houselock.js release <token>
+//   node houselock.js renew <token>             push the lease out another TTL from now, only for its holder (a run
+//                                               longer than one lease: the nightly renews every 20 min, 2026-12-11)
 //   node houselock.js clear-mine                  a lease THIS machine holds but no run is using (a killed run)
 // In code: const lock = require("./houselock"); const t = lock.acquire("nightly", { waitS: 120 }); … lock.release(t);
 // tier.js holds it for a whole run and hands the token to its walks (OP_HOUSE_LOCK); runwalk.sh run alone takes its own.
@@ -20,14 +22,28 @@ const DEV_SYSID = "7642734024280108049";
 const TTL_MIN = Number(process.env.OP_LOCK_TTL_MIN || 90);
 const clean = (s) => String(s || "").replace(/[^A-Za-z0-9 ._:@-]/g, "").slice(0, 80);
 
+// macOS / Linux (2026-12-05): the npm CLI's darwin binary ships with a broken signature that macOS kills at launch, so
+// off Windows the CLI is the one on PATH (Homebrew; OP_SUPABASE_CLI overrides), linked to dev in the repo
+// (supabase/.temp/project-ref). CLI 3.x asks before running SQL in a non-interactive ("agent") run, and its --read-only
+// refuses the DO-block guard, so every query passes --yes; the guard ahead of every statement refuses any database but
+// dev, and the only table written is harness.house_lock.
+// Windows: exactly as before.
+function cliArgs(f) {
+  if (process.platform === "win32") {
+    const cli = path.join(ROOT, "node_modules", "supabase", "dist", "supabase.js");
+    return [process.execPath, [cli, "db", "query", "--linked", "-o", "json", "-f", f]];
+  }
+  return [process.env.OP_SUPABASE_CLI || "supabase", ["db", "query", "--remote", "-o", "json", "--yes", "-f", f]];
+}
+
 function query(sql) {
   const f = path.join(os.tmpdir(), `houselock-${process.pid}-${Date.now()}.sql`);
   fs.writeFileSync(f, sql);
   try {
     // node + the CLI's own launcher (it execFile's the platform binary), no shell: `npx … shell: true` starts cmd.exe on
     // Windows, which Norton's command-line heuristic blocks when the nightly's scheduled task runs it (2026-12-02).
-    const cli = path.join(ROOT, "node_modules", "supabase", "dist", "supabase.js");
-    const r = spawnSync(process.execPath, [cli, "db", "query", "--linked", "-o", "json", "-f", f], { cwd: ROOT, encoding: "utf8", timeout: 120000 });
+    const [bin, args] = cliArgs(f);
+    const r = spawnSync(bin, args, { cwd: ROOT, encoding: "utf8", timeout: 120000 });
     const out = (r.stdout || "") + (r.stderr || "");
     // The rows: the CLI's JSON on stdout is a bare array (Task Scheduler, a plain shell) or { boundary, rows } (an agent's
     // shell) — both are read. (2026-12-02: only the second was, so the nightly saw no rows and its own claim as "nobody".)
@@ -69,13 +85,20 @@ returning token;`;
     spawnSync("bash", ["-c", "sleep 15"]);
   }
 }
+// Extend OUR lease another TTL from now. False (nothing changed) when the token no longer holds it: it expired and another
+// runner took it over, or it was released.
+function renew(token) {
+  if (!token) return false;
+  const rows = query(`${guard} update harness.house_lock set expires_at = now() + interval '${TTL_MIN} minutes' where id = 1 and token = '${clean(token)}' returning expires_at;`);
+  return rows.length > 0;
+}
 function release(token) {
   if (!token) return false;
   const rows = query(`${guard} delete from harness.house_lock where id = 1 and token = '${clean(token)}' returning token;`);
   return rows.length > 0;
 }
 
-module.exports = { acquire, release, status, describe };
+module.exports = { acquire, release, renew, status, describe };
 
 if (require.main === module) {
   const [cmd, a, b] = process.argv.slice(2);
@@ -83,8 +106,9 @@ if (require.main === module) {
     if (cmd === "status") console.log(describe(status()));
     else if (cmd === "acquire") console.log(acquire(a || "manual", { waitS: Number(b || 90) }));
     else if (cmd === "release") console.log(release(a) ? "released" : "not held by that token");
+    else if (cmd === "renew") { if (renew(a)) console.log(`renewed (${TTL_MIN} min from now)`); else { console.error("not held by that token — not renewed"); process.exit(4); } }
     // a run on THIS machine that died without releasing (a killed tier.js): free it, only if this machine holds it
     else if (cmd === "clear-mine") console.log(query(`${guard} delete from harness.house_lock where id = 1 and machine = '${clean(os.hostname())}' returning runner;`).length ? "cleared (held by this machine)" : "not held by this machine — nothing cleared");
-    else { console.error("usage: node houselock.js status | acquire <runner> [waitS] | release <token>"); process.exit(2); }
+    else { console.error("usage: node houselock.js status | acquire <runner> [waitS] | release <token> | renew <token>"); process.exit(2); }
   } catch (e) { console.error(e.message); process.exit(/^HELD/.test(e.message) ? 3 : 1); }
 }

@@ -11,7 +11,13 @@ const OUT = path.join(__dirname, "out");
 // OP_PORT=9334 OP_PROFILE=profile-idle node chrome.js start, then the same two on every command for it.
 const PROFILE = path.join(__dirname, process.env.OP_PROFILE || "profile");
 const PORT = Number(process.env.OP_PORT) || 9333;
-const CHROME = process.env.OP_CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
+// The harness Chrome binary. Windows: as it always was. macOS (2026-12-05, the travel Mac): the app bundle's binary, or
+// CHROME_PATH; Linux: google-chrome on PATH, or CHROME_PATH. OP_CHROME wins everywhere.
+const CHROME = process.env.OP_CHROME || (process.platform === "win32"
+  ? "C:/Program Files/Google/Chrome/Application/chrome.exe"
+  : process.env.CHROME_PATH || (process.platform === "darwin"
+    ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    : "google-chrome"));
 // Not "HeadlessChrome": Clerk refuses to load under it. A browser-level flag, never per session.
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 // OP_BASE_URL points a walk at another dev-database deployment (e.g. the exp/one-add branch alias).

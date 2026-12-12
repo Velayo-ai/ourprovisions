@@ -1,7 +1,7 @@
 # OurProvisions — Dev Setup
 
 *How to stand up a working development environment on any machine.*
-*Last updated: 2026-11-29 — macOS setup (MacBook Pro); global git identity in the checklist; Bitwarden is the only `.env.local` source.*
+*Last updated: 2026-12-05 — the test harness on macOS (Homebrew Supabase CLI, keychain prompt, `.env.local` `#` comments).*
 
 ---
 
@@ -72,6 +72,21 @@ In order; open a new terminal after each PATH change.
    ```
    echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
    ```
+7. **The test harness (optional; for close mode on this machine)** — verified
+   2026-12-05. The full steps are in `tools/harness/README.md` § macOS. In short:
+   - `.env.test.local` from Bitwarden into the repo root (the TEST pair plus the ten
+     `OP_USER_<A|B|C|D|A2>_*` lines). Check names only, never print values.
+   - `cd tools/harness && npm install --ignore-scripts`. Chrome comes from
+     `/Applications`; `CHROME_PATH` points it elsewhere.
+   - The Supabase CLI from Homebrew: `brew install supabase/tap/supabase`, then
+     `supabase login` and `supabase link --project-ref zxwtxjjmssykhqrghouf` (dev).
+     The npm package's binary is refused by macOS (bad signature).
+   - On the first CLI call from node, the keychain asks to share the CLI's token.
+     Click **Always Allow**, or headless runs hang. Run `node houselock.js status`
+     once by hand to get the prompt out of the way.
+   - Comments in `.env.local` must start with `#`: the CLI parses that file and stops on
+     a `//` line ("unexpected character '/' in variable name"), even though the app
+     runs fine.
 
 ### 2. Get Node onto the right version
 The repo pins Node via `.nvmrc` (currently major **24**, matching Vercel's
@@ -240,6 +255,9 @@ The laptop is the one machine where good internet isn't guaranteed.
 - [ ] `npm start` → localhost:3000 loads, **sign-in modal renders**, sign-in
       works — confirm by running the app, not by reading the file
 - [ ] Claude Code installed and authenticated
+- [ ] (Harness) `.env.test.local` from Bitwarden; `npm install --ignore-scripts` in
+      `tools/harness`; Homebrew `supabase` logged in + linked to dev; keychain
+      **Always Allow**; `node tools/harness/houselock.js status` answers
 - [ ] `git pull origin dev` confirms you're current
 
 ---

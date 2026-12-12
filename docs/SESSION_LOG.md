@@ -25,6 +25,305 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-12-11] — [Cross] — Incubate mode in force and the nightly gap closed (Velayo OS); Events walked on dev with two phones; Events free during the preview, pricing tiers 1.0 drafted; E27 designed; the Events promotion prompt written (design handoff 2026-12-11, a local drop, merged)
+**Goal:** Close the Events round: put Incubate mode in force, walk Events on dev with two phones, rule on Events pricing at launch, and get Events ready to promote to prod.
+**Completed:**
+- **Put Incubate mode in force (Velayo OS)** (prompt `b4b0b5d` → dev `f634c64`, relay `b739fc9`).
+  - `tier.js` plans a diff as incubate by default while `walkmap.json` `policy.mode` is "incubate" (`--close` = close mode); `policy.incubate` + `policy.incubateEscalate`. CLAUDE.md: the Incubate block, "Always, in either mode", close mode kept verbatim under "Scale mode".
+  - Escalation reads changed code lines (comments skipped): writes escalate, reads don't. The first dry run escalated on a comment and on `81d72ec`'s read-only Home RPC; narrowed before the commit.
+  - Dry run on `b532853`: 81 walks (close) → 33 (incubate). Over 16 dev commits, `fd449d8` (offline removal queue) and `a0c8b45` (quantity-write RPC) escalate; copy / layout plans mapped walks; harness and docs are Jest only.
+  - `walkmap.json`: `lib/oneAdd.js` also maps to `landscape-tip` (its `LANDSCAPE_TIP` wording failed that walk on `81d72ec`, and `@FEEDER` doesn't hold it).
+- **Closed Incubate's nightly gap (Velayo OS)** (Dan, direct → dev `256fe81`, relay `6589953`). The nightly builds dev three times, Events → One add → flag-off, each with its full set (both views) and Jest; green = walks + Jest. The house lock renews every 20 min (`houselock.js renew`, holder only; proved on dev). Expected ~70–75 min a night when dev moved, ~90 with the weekly `exp/*` run.
+- **Walked Events on dev with two phones (Dan, 12-11): every item passed.** The E26 countdown card, E23 merged rows (one check checks both), the details sheet (tap: no Remove; swipe: the outlined Remove), Remove and Undo, an invite join, the guest's view, E22 Never → Always → Automatically with a date change.
+  - The card was missing at first: Christmas Eve on dev was dated Dec 31 (20 days out, outside the 14-day window). Re-dated to Dec 24, it appeared at once. Working as designed; it shows only on the **hosting** place's Home.
+- **Ruled: Events are free for everyone during the preview; licensing arrives with the mobile app launch** (with Scale mode). No pricing code ships, and no "free during preview" line in this promotion.
+- **Drafted pricing tiers 1.0 (direction, not built):** Free 1 household / Good ≤3 hosted / Better ≤5 + meal planning + hosting events / Best ≤10 + AI; 1 / 2 / 6 / 12 events a year, extras $1.99; events never count toward the household limit; invitees always free → `docs/strategy/PRICING_tiers_1.0.md`.
+- **Designed E27: the event list keeps what happened outside it** (events only): bought or removed from the host household's context stays on the event's list as "Got · <name> · <day>" or "Removed · <name>" with Restore → `docs/specs/active/SPEC_events_E27_event_list_memory.md`.
+- **Wrote the Events promotion prompt** (`PROMPT.md`, "Promote Events to prod"): delivered as a download (the design chat's push to `handoff` was refused); pushed to `origin/handoff` by Claude Code on Dan's OK as `bffaf4a`.
+**Unfinished:**
+- **The Events promotion to prod hasn't started.** Its prompt (`bffaf4a`) is written, not taken. Dan stopped at 01:07 rather than start a 75–90 min full set and five prod go-aheads.
+- **The new nightly hasn't run end to end:** syntax-checked and the lock proved on the Mac only. 2026-12-11 02:30 still runs the old script (flag-off only); the first full night is **2026-12-12 02:30**.
+- **E27 vs the promotion order isn't confirmed by Dan.** Recommended: promote first, then E27 (the promotion prompt assumes it).
+- **`SPEC_events.md` not yet folded to rev 11 with E27** (the manifest asks for it; CLAUDE.md Step 4 keeps spec content to the design chat or a BUILD). E27 lives in its own spec in `active/` until then.
+- Pricing open items: price points per tier; healthy-choice nudging per tier (recommended: light rule-based on every tier); Free's one event per year or one-time; customer-facing tier names. The design handoff says tiers 1.0 supersede `PRICING_direction_2026-11-23.md` where they conflict; that file isn't in the repo.
+- The design chat's push access to `handoff` is refused in its environment, so its specs and prompts arrive as downloads. Worth fixing so the airlock works as designed.
+- Carried from 12-10: the home list's remove has never queued offline; harness follow-ups (`meal-auto-add`'s fixed 3.5 s; `others` `openPair`; load-dependent ceilings; the desktop's network stalls; the nightly clone's harness dependencies installed by hand); watch the nightly for the `81d72ec` first-run failures.
+**Next session:**
+SESSION START
+Goal: Promote Events to prod: take `PROMPT.md` (`bffaf4a`, "Promote Events to prod"). The full set on the exact commit, then 093–097 on prod read back by object, then the code with Events off, then the Production flag on, then the rollback proven, then Dan's iPhone walk on prod.
+State: Prod is main `79a8701` (no Events code; migrations through 092). Dev `256fe81` + this docs commit: Events E1–E26 behind `REACT_APP_FEATURE_EVENTS` (Preview + Development), walked by Dan with two phones on 12-11; Incubate mode in force; the nightly covers all three dev builds from 12-12. 093–097 dev-only. Nothing known broken.
+Done when: Events is live on prod behind its Production flag and walked by Dan on his iPhone, the flag-off rollback is proven, and 093–097 are read back on prod by object with exact grants. Also: `relay/NIGHTLY.md` from 2026-12-12 02:30 shows one section per dev build and no "lease renewal FAILED".
+**Files updated:** `CLAUDE.md`, `tools/harness/tier.js`, `tools/harness/walkmap.json` (`f634c64`); `tools/harness/nightly/nightly.sh`, `tools/harness/houselock.js`, `tools/harness/README.md` (`256fe81`); `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`; new `docs/specs/active/SPEC_events_E27_event_list_memory.md`, `docs/strategy/PRICING_tiers_1.0.md`. `origin/handoff`: `handoff/PROMPT.md` (`bffaf4a`).
+**DB changes:** None (prod stays at 092; 093–097 dev-only). Dev data only: Christmas Eve on dev re-dated to Dec 24 during the walk. Dev harness: `harness.house_lock` exercised (acquire / renew / release), left free.
+
+### [2026-12-10] — [Cross] — Two prod promotions (the today's-app fix set; then check-off still, land at the top and the "where am I" bar); Events E23–E26 designed and built on dev; the Events round run policy, then Incubate mode ruled; the E23 Remove restyled (design handoff `b4b0b5d` merged)
+**Goal:** Clear Dan's iPhone findings to prod, finish the Events list design (merged rows, who added it, the countdown card) on dev, and make Events-only prompts cheaper to test. Design chat 2026-12-07 → 12-10 (design handoff `b4b0b5d`, on `origin/handoff`); Claude Code took the design chat's prompts `6c07180` through `81d72ec` from `origin/handoff` (relays `61627bd` → `a4a72cc`), then Dan's direct Remove restyle (relay `dfa2700`).
+**Completed:**
+- **Promoted the today's-app fix set to prod** (2026-12-09 03:43 UTC, on Dan's go).
+  - main `da5c329`: a fast-forward of 9 commits from `5bbb4da`, carrying the keyboard lift `360d7f7` with the counted scroll locks `15d6e96`, the removal switch `9021d56`, the member catch-up port, the welcome card retired and the Account footer centred.
+  - Deployment `dpl_AnFSRk7T…`, bundle `main.807b7e53.js`. No migration.
+  - Checked by close mode on a local build with prod's flags: Jest 1513/1513, and `others` 20/20 after the pair signed in on localhost.
+  - Rollback was Instant Rollback to `dpl_8HL2z56z…` (`5bbb4da`).
+- **Promoted a cherry-picked set to prod after Dan's iPhone found the List jumping on a check-off** (prod too; 2026-12-09 ~13:20 ET).
+  - main `79a8701` = `da5c329` + `cc78f57` (land at the top after tab and place switches and on app open), `42ac4bb` (the "where am I" bar, without the Events host part) and `3bbb712` (check-off keeps the List still), plus four harness commits.
+  - Deployment `dpl_49ZYMyR8…`, bundle `main.bc1548b8.js`. Production `REACT_APP_FEATURE_WHERE_BAR=on` is its own Vercel entry (`SVg93O8q2YUOG2pV`).
+  - Cause of the jump: one add's toast-over-tray nudge scrolled for an In cart heading 1,100–1,360 px off screen below. A store-prompt card shifted rows too (160 px) where scroll anchoring is missing; `lib/keepPlace` handles that.
+  - The new `checkoff-jump` walk runs a Safari pass (Playwright WebKit).
+  - `b5f289e` (event wording) was left out: it conflicts with Events code, so it ships with Events.
+  - Rollback: Instant Rollback to `dpl_AnFSRk7T…` (`da5c329`).
+  - **Dan walked prod: "works good — slim bar works as planned".** No Events code and no migration reached prod; prod's migrations stop at 092.
+- **Ruled:** keep the bar ("i like it"); keep the 5-minute resume rule as a trial (`RESUME_TOP_AFTER_MS`).
+- **Designed and built E23 (merged rows in All) and E25 (who added it) on dev, Events flag only** (app `a0c8b45` and `fd449d8`; walks `37b2f55` and `0e8788e`).
+  - Matching is exact: same catalog item, or the same name ignoring case and spaces (Apple ≠ Apples).
+  - A merged row is one item both ways for check and uncheck.
+  - The details sheet uses + Add's quantity picker (`components/QtyPicker`, now shared), one per list. A line taken to 0 is removed only when the sheet closes. Remove takes the item off every list; Undo brings back the same rows.
+  - Offline, a merged check is two queue entries, and the details' removals have their own queue.
+  - Close mode was green on all three builds.
+- **Revised E25 and built E26, the header and the staples hint (prompt `81d72ec`, dev `b532853` + `3e3357f` + `0d40299`).**
+  - E25: on the host's list the teal tag says which list, and "Added by" stays the house's. Remove appears on a swipe (desktop: a mouse drag), never on a tap.
+  - The event header is one line, "Dec 31 – Jan 2 · at <host>".
+  - E26: a countdown card on the host's Home, from 14 days out until the end, with local-date day math pinned in Jest.
+  - The staples hint (One add, all users) names the gesture on phones and the real drag on desktop; the landscape tip says "your staples".
+  - Tests: close mode events 9/9, flag-off 30/30, one-add 37/42 (the five passed on a labelled rerun, cause unknown). On the preview, `household-events-walk` passed 109/109 in both views in one run, which cleared the both-views debt from `c52f7c3`.
+  - A desktop Remove failure was a 20.5 s browser-wide network stall on the harness machine, proven by Supabase edge logs. It was not an app bug, and no check was loosened.
+  - The design chat accepted Claude Code's seven choices except the filled-red Remove.
+- **Restyled the details sheet's Remove to the standard `modal-remove`** (red text, light-red outline, no fill, full width; app `78c92a5`, walk `d1b6926`).
+  - Jest 1618/1618 with Events off and on.
+  - `household-events-walk` 110/110 in both views, on a local Events build and on the preview (`main.983c3f64.js`). The new check reads the button's computed style.
+  - Ruled: Remove and Delete share one look across the app.
+- **Run policy (Velayo OS):**
+  - The Events round (`07be480` → dev `a9b2b96`, `tier.js --events-round`) cut Events-only test time from ~75–90 min to ~30–35.
+  - Then **Incubate mode until the App Store launch** (Dan, 12-10). Per prompt: Jest + mapped walks + Dan's phone walk. The full set runs nightly and before every promotion. Close mode becomes "Scale mode" at launch.
+  - **One add is permanent; retire its switch** after Events reaches prod (`SPEC_retire_one_add_flag.md` filed, not built).
+**Unfinished:**
+- Incubate mode isn't in force in the repo yet: its prompt (`PROMPT.md` at `b4b0b5d`, "Run policy: Incubate mode until the App Store launch (CLAUDE.md + tier.js)") hasn't been taken. CLAUDE.md still says close mode and the Events round. Today's Remove restyle ran the tests Dan named, which match Incubate mode.
+- Dan's dev phone walk of Events with a second phone: merged rows, the details sheet (tap vs swipe, the outlined Remove), the countdown card, an invite join, a guest's view, and Christmas Eve's Always / Automatically / Never. He walked `81d72ec` on localhost: "works really well".
+- The one-add first-run failures on `81d72ec` (`checkoff-jump` undo #3, `header-top` desktop precondition, `sync-order` late Undo) passed on rerun with no cause found. Watch the nightly; under Incubate mode a repeat gets chased.
+- Events pricing at launch (free, limited, or wait for billing): open.
+- The home list's own remove has never queued offline (found in `c52f7c3`); the details sheet has its own queue.
+- Harness follow-ups:
+  - `meal-auto-add` reads after a fixed 3.5 s; it should poll.
+  - `others` `openPair` signs the pair in on the dev URL for local targets.
+  - Ceilings that depend on load (`meal-confirm-timing`).
+  - The desktop harness machine's network stalls and TLS drops to Vercel.
+  - The nightly clone needs new harness dependencies installed by hand (`tools/harness/package-lock.json` is gitignored).
+**Next session:**
+SESSION START
+Goal: Take the Incubate mode prompt (`b4b0b5d`), then close the Events round: Dan walks Events on dev with a second phone, rules on launch pricing, then promote Events to prod. 093–097 go to prod first, then the code from dev with the Events flag off, then the Production flag on.
+State: Prod main `79a8701` (check-off still, land at the top, the bar on; no Events code); prod migrations through 092. Dev `d1b6926`: Events E1–E26 behind `REACT_APP_FEATURE_EVENTS` (Preview + Development only); 093–097 dev-only. Preview `main.983c3f64.js`. Nothing known broken.
+Done when: Events is live on prod behind its Production flag and walked by Dan on his iPhone. The rollback (flag off) is proven, and 093–097 are read back on prod by object.
+**Files updated:** `src/App.js`, `src/lib/events.js` (+ test), `src/lib/oneAdd.js` (+ test), `src/lib/mergedRows.js`, `src/lib/itemDetails.js`, `src/lib/keepPlace.js` (each + test), `src/lib/checkQueue.js`, `src/lib/featureFlags.js`, `src/lib/listWelcome.js` (removed), `src/components/QtyPicker.js`, `src/hooks/useProvisions.js`, `src/hooks/useScrollLock.js`, `src/hooks/useKeyboardLift.js`, `src/rum.js`, `tools/harness/` (walks `household-events-walk`, `events-walk`, `offline-walk`, `one-list-walk`; `local/` `checkoff-jump`, `header-top`, `others`, `landscape-tip`, `list-scroll`, `sheet-frame` and others; `tier.js` + `walkmap.json` for the Events round), `CLAUDE.md` (the Events round), `docs/specs/active/SPEC_events.md` (rev 10, replaces rev 8), `docs/specs/active/SPEC_retire_one_add_flag.md` (new), `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`
+**DB changes:** None on prod (stays at 092). None new on dev (093–097 from 12-05 → 07 stay dev-only). Vercel: Production `REACT_APP_FEATURE_WHERE_BAR=on` (`SVg93O8q2YUOG2pV`), added 12-09.
+
+### [2026-12-07] — [Cross] — Events: designed (E1–E23), slices 1 + 2 built on dev behind the flag with 093 → 097, 092 on prod; Dan's walk fixes, the last one (scroll locks) local and in close mode; the Mac a full harness machine (design handoff `b3febcf` merged)
+**Goal:** Design Events (household and standalone), build them on dev behind `REACT_APP_FEATURE_EVENTS`, fix what Dan's iPhone walks found, and make the Mac a full test machine while Dan travels. Design chat 2026-12-04 → 12-07 (design handoff `b3febcf`, on `origin/handoff`); Claude Code took prompts `9ce3884`, `d02c541` and `ed35698` from `origin/handoff` this session.
+**Completed:**
+- **Designed Events end to end and ruled E1–E23** (`SPEC_events.md` rev 8, filed to `docs/specs/active/`). An event is a household with a date window: a household event lets its host's members in automatically, a standalone event only the invited. Canvas: https://claude.ai/artifact/2bxQH2E4vU5kuLQwwTXrGn. Rulings:
+  - host pays, being invited is always free (fleet rule)
+  - Staples belong to their list and follow the place selected in Places
+  - events stay out of household learning, metrics and billing; store-location learning is shared
+  - first names only inside events
+  - the combined view is a per-event setting (E22)
+  - in All, the same item on both lists is one merged row (E23; details open)
+- **Shipped 092 to prod first** (2026-12-06 13:41 UTC), found by Events Step 0: "Added by" reads by membership, and list adds check catalog ownership. Step 0 also found that households inserts and updates had to be locked.
+- **Built Events on dev behind the flag** (on for Preview + Development only, Vercel `q0kr8r2cm0z1jWpe`):
+  - **093:** slice 1, standalone events, the front door for event-first newcomers
+  - **094:** slice 2, household events, Hosting, the combined All · Home · <event> view, attaching a host
+  - **095:** first names only in events (`069fd19a…`)
+  - **096:** E22 `combined_view`: auto / always / never, set by `set_event_combined_view` for host members only (lock `8ab09ffa…`, setter `bb5e40bb…`, fixtures 19/19), dev `7d58a6d`
+  - **097:** `get_contributor_names` and `member_count` (`44334771…` / `cdfd20e8…`, fixtures 15/15), dev `9d477e4`
+  - Each was applied through the CLI and read back by object, with grants read back exactly.
+- **Fixed what Dan's iPhone walks found** (all users, no flag, unless noted):
+  - the date fields overflowed (iOS Safari only)
+  - Edit opened "Edit place" on an event
+  - a join flashed the old place's content; now "Joining…", then "You're aboard"
+  - the header mixed two places' names and dates
+  - sheets sat under the keyboard (`360d7f7`, `useKeyboardLift`)
+  - event check-offs failed offline (`43dfcd6`, flag on)
+  - removal from the open place took minutes to switch (`9021d56`: a polled 42501 is a removal signal)
+  - the member list went stale (`4a42cdb`: refresh on an unknown contributor or a `member_count` change; no new poll)
+- **Found and fixed the List freezing after + Add and place switches (prompt `ed35698`; local `15d6e96`).** Cause: page scroll locks that didn't count each other.
+  - On a new event, the first adds open the new-member welcome over the + Add picker.
+  - Done released the picker; the place switch then closed the welcome, which put back the picker's "hidden".
+  - Body and column stayed locked until the app was reopened.
+  - Fix: the lock is counted (the first saves, the last restores, on any unmount path), and the splash goes through it. The keyboard lift also drops a sheet that unmounted with its field focused.
+  - Checks: Jest 1567/1567. New walk `list-scroll`: 20a995b 15/18, the fix 18/18. sheet-frame phone now closes every sheet and checks nothing is left locked.
+- **Made the Mac a full harness machine (Velayo OS):**
+  - the Homebrew Supabase CLI
+  - `.env.test.local` from Bitwarden (pool logins plus the Clerk dev testing key)
+  - macOS Chrome and house-lock support
+  - new walks: `events-walk` (48 checks), `household-events-walk` (62 checks, the pair) and `list-scroll`
+- **Ruled the fleet pricing principle: hosting is the paid act; being invited is always free.**
+**Unfinished:**
+- **`15d6e96` (scroll locks) is local, not pushed or reported.** At this SESSION END its flag-off full set was still running on the exact commit. The events walks (events-walk, household-events-walk, list-scroll on the events build, both views) haven't run on it. After that: Dan's OK, push dev, check the preview, the event walks there, and the relay report for `ed35698`.
+- **The main cherry-pick set is tried, not run.** In a throwaway worktree on `origin/main` `5bbb4da`, `360d7f7`, `15d6e96`, `9021d56` and `4a42cdb` apply with two resolutions:
+  - `15d6e96`: `walkmap.json` without the events build
+  - `4a42cdb`: ported without `events.js`; on prod it falls back to the contributor refresh alone, since 097 is dev-only
+  - Jest hasn't run there. Promote them together, never `360d7f7` without `15d6e96`.
+- **Phone walks open:**
+  - scroll after + Add, and after switching places and events
+  - Profile name editing (home-screen app, Safari, Chrome)
+  - Christmas Eve 2026: Always / Automatically / Never
+  - a second phone joining Golf Weekend while Dan's is open
+  - Thanksgiving 2027 attached to Madbury_Dev
+  - a household-event guest's view of the family
+- **The welcome card still opens over the + Add picker** when a new place's list becomes non-empty. The lock no longer breaks scrolling, but it shouldn't interrupt someone mid-add.
+- **E23 design open:** the matching rule (Apple vs Apples), unchecking or editing a quantity from a merged row, "Added by" on merged rows, offline replay. Event rows in All and the event pill show no "Added by", and in the event pill the teal tag repeats on every row.
+- **Housekeeping:**
+  - dev holds walk leftovers (soft-deleted events, guest `users` rows)
+  - the desktop's `.env.test.local` needs `CLERK_DEV_SECRET_KEY` for the events walks
+  - the harness can't see Safari-only bugs (a WebKit / safaridriver pass would)
+  - the dev query API threw intermittent Cloudflare errors on house-lock writes 2026-12-07; a retry cleared them
+- **Deferred:** NOW 0 (the Logbook build) for Events this weekend. Open for later: the hosting price ($1.99 one-off vs some free events with a paid plan); slice 3 (bring in, Bring back); slice 4 (the after-event offer); Events to prod.
+**Next session:**
+SESSION START
+Goal: Land `15d6e96` (close mode complete, pushed, preview checked, reported), get Dan's iPhone checks on the today's-app fixes, and promote `360d7f7` + `15d6e96` + `9021d56` + the `4a42cdb` port to prod together. Then design E23 with "Added by" on event rows.
+State: dev = Events slices 1 + 2 + fixes (origin/dev `20a995b` + this docs commit; `15d6e96` local), flag on for Preview + Development only. 093 → 097 are on dev. Prod = main `5bbb4da` + 092 on the database.
+Done when: `15d6e96` is on origin/dev and green (flag-off full set + the events walks, both views, on the exact commit). Dan has confirmed on the iPhone: scroll after + Add and after switching, sheets above the keyboard in the home-screen app, a stale member list catching up. The four fixes are on main and live, with close mode on the exact commit. E23 is designed and spec'd.
+**Files updated:** `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/specs/active/SPEC_events.md` (filed from `origin/handoff`). Code this session (dev): `7d58a6d`, `4a42cdb`, `9d477e4`, `20a995b` on origin/dev; `15d6e96` local.
+**DB changes:**
+- Prod: 092 (list ownership; 2026-12-06 13:41 UTC).
+- Dev: 092, 093, 094, 095, 096, 097, each with rolled-back proofs.
+
+### [2026-12-04] — [Cross] — First run as clips: SPEC_logbook.md written and approved; four clips prototyped against the real app (Family in the loop, Staples, Ask, Add to our list); the welcome modal retired (design handoff `1a9e149` merged)
+**Goal:** Write `SPEC_logbook.md` (the clips, unlock rules, placement, reduced motion, the welcome-change ruling) and prototype the Ask clip (ROADMAP NOW 0, item 1). Design chat 2026-12-03 22:23 → 12-04 00:28 ET (design handoff `1a9e149`, on `origin/handoff`).
+**Completed:**
+- **Wrote `SPEC_logbook.md` and Dan approved it** (on `origin/handoff`, also in the Project as `claude/SPEC_logbook.md`). Rulings: **the welcome modal goes** (`ListWelcome` retired; invitees get the Family in the loop clip, the same one founders get); **a tile on the List plays once**, then rests with ▶ replay and × close (× remembered per phone); **a lifebuoy help button** in the List, the landscape view, the + Add picker and the Ask screen plays that view's clip on demand; **Household → "Logbook"** lists every clip. Unlock and retire rules come from household data, with a truth table.
+  - **The Ask tile and the first-ask door:** the tile shows when the household has **no ask and has finished one trip**; member count plays no part (Dan: a single parent is no different from two). **No dashed "Ask someone…" pill returns** to the one-add rail: a button that isn't used shouldn't push the filters aside. A household with no asks starts its first one from **View and filter** (the funnel beside the search field) → Manage → Asks → **+ New ask**, and the clip teaches that path.
+- **Prototyped and approved the Ask clip** (28 s, use → where → build), checked against the code: "Hand your phone to anyone." → "Their picks land on your list." (rows read "Added by you · Picked by Mia") → "Find New ask in View & filter." → "Name it. Big pictures or more choices." → "Add what they can pick." → "Their voice on the list. / No account needed."
+  - **Inclusive (Dan):** Ask is for anyone who helps without an account (a child, a grandparent, a guest, a carer). The clips never say "kids" and never imply age, ability or reading; the Explorer / Shopper choice is described by the screen ("big pictures or more choices"), never as a skill level. The app's own Asks line ("…like a kids' snack shelf") stays: it's one example among "family and guests".
+- **Grew Family in the loop to 22 s** (payoff → where → how): in the store, Sam checks items off while Alex and Mia's adds land mid-trip ("Everyone on one list." → "Even while you shop."); then ⚓ household name → Household sheet → **Invite aboard** → the phone's share sheet with the app's real message → a new member's first add arrives. Rows use the List's real provenance line ("Added by Alex" + NEW). Claims stay true: changes show up **within seconds**, never "instantly".
+- **Prototyped Add to our list** (26 s; a trial, Logbook and help only, no tile): Produce on the rail narrows a long list to a few rows → "chi" narrows the full list letter by letter → **lemongrass typed one letter at a time until only + Add "lemongrass" (Produce ▾) is left**, then added ("3 items added") → next trip, "lem" finds it first. A one-idea cut was tried and reverted at Dan's call: only the "Not there?" section changed.
+- **Set two cross-cutting rules for clips:** **fidelity** (copy, labels, rows and paths come from the shipped components; the storyboard sets only story and timing, and a harness walk follows each clip's path in the live app) and **demo content only** ("The Harbour House": Sam, Alex, Mia; never the household's own names, photos or items).
+- **Velayo OS:** the session started without the repo attached, and the first attach was blocked because Dan hadn't asked for it yet. Once he asked, the attach was approved and every spec commit since went to `origin/handoff` (`313731a` → `f98885d`); `dev` and `main` never moved. Claude Code (this SESSION END) saw the nightly green on dev `95facd7`: 2026-12-03 02:30 ET ran the exp/one-add preview 37/37 and dev's flag-off build 25/25; 2026-12-04 02:30 skipped both heads by the skip rule (green the night before).
+**Unfinished:**
+- **The Logbook isn't built.** Step 0 for Claude Code (spec §10): can "this member has added nothing" and "the household has finished a trip" be read from data the List already loads (or name the one cheap read), and is the member count ready on first paint, so a tile never flashes?
+- **One add's first-week signals not read** (RUM / Splunk on `5bbb4da`, household feedback): still "later this week".
+- **`dd8fef3` still not on dev** (CSS selectors; dev's tree ≠ main's until it lands).
+- **Staples clip, beat 4 (learned staples)** waits for the learned-staples feature (NEXT); until then the clip runs without it.
+- **A canvas "blip"** (a lemongrass frame flashing before its section) couldn't be reproduced in a frame-by-frame render or in the real viewer; most likely the canvas's saved preview of the board. The section's end was retimed so it no longer looks like its start.
+- **Not finish quality for public posts:** native 9:16, real screens, eased motion, a branded open and close with ourprovisions.velayo.ai, music; Lee's review first.
+- **Canvas boards 1–5 (text nudges) and Chapter 2 (the 9 s v1)** stay on the canvas as a record, marked set aside / superseded.
+**Next session:**
+SESSION START
+Goal: BUILD `SPEC_logbook.md` in Claude Code behind `REACT_APP_FEATURE_LOGBOOK`, after bringing `dd8fef3` to dev: Step 0 first, then the slices in order (tile + player with Family in the loop and the welcome modal retired → Staples + the landscape help button → Ask + the clip-path walk → the Logbook row), each walked on dev before the next.
+State: One add is live on prod (main `5bbb4da`); dev `95facd7` + this docs commit (the nightly green on `95facd7`); `dd8fef3` still not on dev. `SPEC_logbook.md` is approved, with four clips prototyped on the canvas (https://claude.ai/artifact/LUqsBrMahd2Y15hAFuif8Q). The design chat's push to `origin/handoff` works once the repo is attached. Next migration 092 (none expected: the Logbook needs no DB change).
+Done when: Step 0 is answered and reported on the relay; `dd8fef3` is on dev; slice 1 (the tile and player with Family in the loop, the modal retired, flag off = today's app) is on dev, passing the full set with Jest covering `clipForList`'s truth table, and walked by Dan on the iPhone. Later this week, any session: one add's first signals triaged.
+**Files updated:** `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/specs/active/SPEC_logbook.md` (filed from `origin/handoff`). Project: `claude/SPEC_logbook.md`. Canvas: https://claude.ai/artifact/LUqsBrMahd2Y15hAFuif8Q (new boards: Ask clip, Family in the loop clip, Add to our list clip; Chapter 2 marked superseded).
+**DB changes:** None
+
+### [2026-12-03] — [Cross] — First run: text nudges designed and dropped; teach with short wordless clips; the Staples clip storyboarded and locked (design handoff `be5968f` merged)
+**Goal:** Design the first-run experience in Dan's demo order, together with the welcome change (ROADMAP NOW 0, part 2). Design chat 2026-12-02 16:49 → 12-03 01:05 ET (design handoff `be5968f`, on `origin/handoff`).
+**Completed:**
+- **Restored the design chat's push to `origin/handoff`** (Velayo OS). Test commit `995aa72` added `handoff/PUSH_TEST.md`; `dev` `863ec95` and `main` `5bbb4da` read unmoved before and after; the handoff's orphan commit removes the test file. Handoffs and specs return to the branch, with no more local drops. Claude Code removed CLAUDE.md's "local drop" note to match.
+- **Captured Dan's demo talk track as the source for first run:** list help saves money → build in one touch (type, filter, quantity, browse by aisle, + Add) → family in the loop (invite, live list, "Added by") → staples (turn the phone, learned) → Ask (Explorer / Shopper) → "I'm heading to the store" last-minute adds → learned store order → celebrate resisting impulse buys.
+- **Ruled meals an advanced topic:** first run doesn't introduce them (supersedes part of the 11-30 row).
+- **Designed four one-line text nudges, then dropped them** (Invite, Invitee welcome as the modal's replacement, Staples, Ask; at most one on screen, retired by household data). Dan: "a block of text is like a billboard for 'I know, not intuitive'." The boards stay on the canvas, marked set aside.
+- **Chose short, wordless in-app clips over a recorded video,** built from the app's real components (offline-safe, always current, exportable as the marketing video), each arriving at its moment.
+- **Cut the set to three clips with one rule:** a clip only for what the screen can't show (a hidden gesture, or other people): Family in the loop, Staples, and Ask (how it's used → where to find it → how to build one). One touch waits on RUM; Store and All done get none.
+- **Prototyped Family in the loop (9 s) and the Staples clip (30 s) on the canvas;** the Staples talk track and storyboard are locked (DECISIONS 2026-12-03). Canvas: https://claude.ai/artifact/LUqsBrMahd2Y15hAFuif8Q
+**Unfinished:**
+- **`SPEC_logbook.md` not written:** the three clips, unlock rules from household data, where clips play (an in-place tile) and where they collect (Household → a "Logbook" or plain list; name open), reduced-motion stills, the "screen can't show it" rule.
+- **Ask clip not prototyped** (three beats: use → where → build).
+- **The welcome change is open again.** The text line that was to replace the new-member modal is rejected. Does the Family in the loop clip (or an "aboard" variant) replace the modal for invitees, or does the modal simply go? Decide in the spec.
+- **The Staples clip's beat 4 shows learned staples (NEXT, unbuilt).** In the app it ships with that feature; a public post either drops beat 4 or waits for the launch.
+- **Not finish quality for Instagram:** needs native 9:16, real app screens (one visual style), eased motion, a branded open and close with a CTA (ourprovisions.velayo.ai), and music. Lee's review suggested before it goes public.
+- **Chapter 2 (Family in the loop) still uses short CSS class and keyframe names** that can collide with the canvas viewer; apply the Staples clip's `op-` / `opk-` prefix fix before it's reviewed again.
+- **One add's first signals not read** (RUM / Splunk on `5bbb4da`, household feedback): deferred to later in the week, since the feature had been live only hours. **`dd8fef3` onto dev:** still pending (build session).
+**Next session:**
+SESSION START
+Goal: Write `SPEC_logbook.md` (three clips, unlock rules, placement, reduced motion, the welcome-change ruling) and prototype the Ask clip; then read one add's first-week signals.
+State: One add is live on prod (main `5bbb4da`); dev `863ec95` + this docs commit; `dd8fef3` still not on dev. The canvas "OurProvisions — First run in demo order" holds text boards 1–5 (set aside), Chapter 2 Family in the loop (prototype) and the Staples clip (storyboard locked). The design chat's push to `origin/handoff` works. Next migration 092.
+Done when: `SPEC_logbook.md` is committed to `handoff`, the Ask clip is prototyped and approved by Dan, and one add's signals are triaged.
+**Files updated:** `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `CLAUDE.md` (the local-drop note removed). Design canvas: https://claude.ai/artifact/LUqsBrMahd2Y15hAFuif8Q
+**DB changes:** None
+
+### [2026-12-02] — [Cross] — One add: built on `exp/one-add`, onto dev with 090 + 091, its prod blockers cleared, then LIVE ON PROD (main `5bbb4da`); four fixes and a desktop-sheets hotfix reached prod on the way; the parallel harness and the nightly run; wrap-up in two motions; walked by Dan on prod (design handoffs 2026-11-29 + 2026-12-02 merged)
+> **Design handoffs merged 2026-12-02 (on the MacBook Pro):** the 2026-11-29 and 2026-12-02 design chats, carried in one `handoff/design_handoff.md` that arrived as a local drop (the chat's push to `origin/handoff` is refused). Their design rationale is folded into this entry, which first recorded Claude Code's implementation only (`80159ee`, Windows desktop).
+
+**Goal:** Decide how a household builds its list and plan (design chat 11-27 → 29), then take one add (one picker for the list and for meals; plan, then add) from a preview experiment to prod with no defects, turning Dan's real-world tests (in a moving Uber, at a bar) into fixes and making the full test set fast enough to run at every milestone. Claude Code ran the design chat's prompts (the first from a local `PROMPT.md` download); relays `a238769` → `92cd0ee`.
+**Completed:**
+- **Designed one add (design chat 2026-11-27 → 29; handoff carried).** Browse moves into + Add; three tabs (Home · Plan · List); Plan and List both start at results and are fed through one picker. Walked by Dan, then Helen and Elly unprompted ("very helpful").
+  - **The feeder standard** (`SPEC_results_feeder_standard.md`, revised with every rule decided in testing): the rail `★ Staples · ✋ Ask… | categories` (one Ask pill, Staples ∩ one category), word-start search with "+ Add '{query}'" after the matches, one View & filter sheet (Done / Clear + Show N), "Other" built in, Staples as one concept for items and meals. The app-neutral form is `SPEC_harbour_feeder_pattern.md`.
+  - **Plan, then add:** automatic ingredient add was tried on the walk and rejected; skipped on-hand items are never silent; a bulk "Add ingredients to our list" at 2+ meals; "No ingredients yet" for empty recipes.
+  - **Show the result, not a message:** three toast tones (sand = actionable, light = off-screen confirmation, dark ⚠ = real failures only), one collapsing check-off toast, the arrival glow, changes by others shown in place; ~90 messages audited.
+- **Designed the 12-02 round (design chat 2026-11-30 → 12-02):** one add promoted ahead of One List's two-week read (heavy real use is the evidence; the gate is the full set on the exact commit); one sync rule for Dan's four phone symptoms; **wrap-up in two motions** ("All done." celebrates, "Wrap up trip" resets the List in place with a light toast; no card; the store question hides at All done; **"Quick trip, or just testing?" dropped**); **confirm on the first answer** (ceilings at +400 ms: ✓ ≤ 1.0 s, toast ≤ 0.6 s); the run policy with no thinner coverage. Captured next: first run in Dan's demo order (list first, meals after the first adds, no tour), receipt entry on All done + a day-after reminder (`claude/IDEA_receipt_entry.md` in the Project), test trips inferred, not asked.
+- **Built one add on `exp/one-add`** (2026-11-27 → 29) behind `REACT_APP_FEATURE_ONE_ADD` (a Preview variable scoped to the branch, `x08tEfcV…`; the Ignored Build Step now also builds `exp/*`, Dan's ruling). It covers the Meals feeder on `ItemSearchView`, word-start search ranking and the search layout, This Week cards, plan then add (`lib/oneAdd` `AUTO_ADD_INGREDIENTS=false`; "Added N · M we already have" + Review), the View & filter sheets, the result shown instead of a message (the `.op-arrive` glow, one check-off toast, three tones), and changes by others (`lib/othersChanges`: glow + "Added by", the "Removed" ghost). Relays `a238769` → `b197ab9`.
+- **Prod fixes, client-only.**
+  - **Four fixes, LIVE ON PROD 2026-11-29** (relays `4f2b6c0`, `c994a7c`): the picker kept inside the desktop frame (`1c9e548`), the Ask wagon stuck after a mouse drag (`bc0c7fd`, pointer capture), the picker refusing adds while OFF GRID was still showing (`5385071`), and Undo all missed in the 200 ms collapse (`27b76d9`). main `42f89b4` (= dev `b442419`'s tree) / `main.62a9028f.js` / `dpl_EsjL79W4…`.
+  - **Desktop-sheets hotfix, LIVE ON PROD 2026-11-30** (relays `bd49e92`, `d91d15f`): Edit Ask's Save showed only 3 of 35 px on a desktop. Fix `01839c5` (`--op-frame-h`, desktop only; phones identical). main `138f93c` (= `42f89b4` + `01839c5`) / `main.b175ca8b.js` / `dpl_64ttPsk3…`.
+- **One add onto dev, with removals by person** (2026-11-29 → 30; relays `4b405b2`, `bd7aa3e`):
+  - dev merged into exp (`b20c7bb`), then dev fast-forwarded to exp (`9e1bde4`).
+  - **090:** `list_items.deleted_by`, stamped by one trigger, plus `get_list_removals` (dev ledger `20261129235118`).
+  - **091:** `deleted_via` ('remove' / 'wrap_up', the latter written by `archive_trip_items`), so a Wrap up isn't a removal (ledger `20261130010625`).
+  - The client shows the "{First} removed this" ghost and an arrival line. `REACT_APP_FEATURE_ONE_ADD=on` for dev Preview only (`SBk4YEdn…`).
+- **Cleared one add's prod blockers** (2026-12-01 → 02; relay `66d0970`):
+  - **The sync rule:**
+    - `lib/removeHolds` keeps a removal until a read sent after it settled;
+    - `lib/checkWrites` now serializes writes instead of aborting them (the shop-burst Undo all miss, 1 → 6);
+    - the burst seeds row ids from the poll;
+    - every feeder tap counts.
+  - `addedBy` now comes from the newest contributor.
+  - Wrap up with one add resets the List with a "Trip wrapped" toast and no card.
+  - Polish B1–B4.
+  - **The meal confirmation fix** (relays `878846f`, `b21d053`): `lib/pendingHolds` + `freshRead`, createMeal `onCreated`, concurrent `addMealsToList`. At +400 ms the ✓ went from 2.27 s to 0.53 s, the toast from 2.12 s to 0.51 s.
+- **Harness (Velayo OS; relays `c9aedbe`, `e5792a5`, `d3d73cb`):**
+  - Every walk starts from a reset, and a silent walk is a FAIL.
+  - Every full set runs both views, the desktop view in its own Chrome (Chrome 158 ignores CDP hover/pointer emulation).
+  - The `walkmap.json` + `tier.js` run policy: close / quick modes, `unloaded` walks run alone.
+  - A 4-worker pool on Harness A–D: the full set went from ~75 to 12–13.5 min.
+  - The house lock (`harness.house_lock`, dev only) and `relay-put.sh`.
+  - Cody Test House retired.
+  - New walks: sheet-frame, picker-frame, sync-order, polish, meal-confirm-timing (ceilings at +400 ms).
+- **Nightly run at 02:30 ET** on the Windows desktop: a clone at `C:\Users\mr_dh\op-nightly`, reporting to `relay/NIGHTLY.md`. Norton blocked an npm install-script `cmd.exe` (2026-12-02 02:35 ET). The task now runs `bash.exe --login nightly.sh` with `npm ci --ignore-scripts` and no npx or shell (`7458cd8` / dev `ad53f45`), and a triggered run stayed quiet.
+- **One add LIVE ON PROD 2026-12-02** (relay `92cd0ee`; Dan's go given at the prod gate):
+  - **Migrations:** 090 then 091 through a CLI folder linked only to prod, using fixture-free copies, read back by object (bodies = dev).
+  - **Env:** Production `REACT_APP_FEATURE_ONE_ADD=on` (`SU0wdhYncsNht1uq`).
+  - **Deploy:** main **`5bbb4da`** (tree = exp `20005be` = dev `2ff51bd` + `dd8fef3`) → `dpl_8HL2z56z3Eb5JbxCoLWs9JaPT7ss` / `main.c55aabf9.js`.
+  - **Close mode on the exact commit:** Jest 1503/1503 in all four flag modes, full set 37/37 with no retries, flag-off pool 25/25.
+  - The signed-out prod smoke check was clean.
+  - **Dan walked one add on prod, 2026-12-02 14:10 ET: "perfect"** (add 2 items, plan a meal, check off, wrap up in two motions). The earlier prod checks are in too: the four fixes walked on prod with the idle test passing (11-29 handoff), and the desktop-sheets hotfix confirmed by Dan on desktop (relay `66d0970`).
+  - **Travel prep (Velayo OS):** Remote Control on for all sessions, the desktop never sleeps, wake timers on, Windows updates paused.
+- **Velayo OS record: design-chat pushes to `origin/handoff` are refused at the chat session's permission level.** The GitHub App checked out fine on 2026-12-02 (ourprovisions selected, code read/write). Until that changes, handoffs, specs and prompts travel as a local drop in `handoff/` (CLAUDE.md notes it). The Claude app's pending permission request (repo creation + Dependabot alerts) was left unaccepted on purpose. Specs filed from the drop: `SPEC_results_feeder_standard.md` → `docs/specs/built/` (one add shipped), `SPEC_harbour_feeder_pattern.md` and `SPEC_parallel_testing.md` (revised 2026-12-01) → `docs/specs/active/`.
+**Unfinished:**
+- **`dd8fef3` is on main and exp but not on dev.** It changes CSS selectors only, so the flag marker counts 1 when on and 0 when off. It's code, so it waits for the next build session; bring it to dev before the next tree-identity promotion, or that promotion drops it.
+- **The welcome change** (the modal replaced by a one-time inline line): deferred until after prod, to be designed with first run in demo order.
+- **CI (Phase 4) and network conditions as a standard test dimension:** the next harness work; check GitHub Actions minutes on the plan first. The desktop nightly stops if the desktop loses power or is logged out.
+- **RUM audience tagging** (harness / internal / real); the interim filter is the HeadlessChrome UA.
+- **Small items:** delete stale Preview variable `FJsil1Zod63pd4N5` in the Vercel dashboard (scoped to the deleted `exp/promote-one-add`; the MCP can't delete variables); chase the Cody Test House session seen polling; an optional VPN-off baseline run or split tunnelling.
+- **The design chat's push to `origin/handoff` is still refused;** fix the repo access for that Project's sessions.
+- **Carried from 11-29:** Events (reusable meals + list for a date window, "bring back Thanksgiving"; Dan to jot down this year's Thanksgiving while fresh); the packaging axis (free = solo vs free = the shared list; leaning: keep the shared list free, charge for planning and intelligence).
+- **Open harness findings:**
+  - others.js' first live-arrival check fails intermittently;
+  - qty-burst's count went backwards once under 4-worker load;
+  - landscape-tip and feeder-rail mix phone and desktop steps without a guard;
+  - one-list-walk tests the flag-off List.
+- **Known and accepted for now:**
+  - `catalog_items.price_hint` drift: prod `numeric(10,2)`, dev `numeric`. Dan's call (NEXT, small).
+  - Done's arrival glow misses a row landing more than 8 s after Done.
+  - The removals "since" is per phone, not per person.
+  - Review doesn't link ingredients (`list_item_meals`).
+  - Starred meals and Ask on Meals are not built.
+  - Norton's VPN carries all harness traffic: ~40 ms steady, with rare 1–8 s stalls under burst.
+**Next session:**
+SESSION START
+Goal: Read one add's first signals on prod (Dan, Helen, Elly, the other households; RUM and Splunk on `5bbb4da`), then design the first-run experience in Dan's demo order together with the welcome change. In the next build session, bring `dd8fef3` to dev.
+State: One add is LIVE ON PROD: main `5bbb4da` / `dpl_8HL2z56z3Eb5JbxCoLWs9JaPT7ss` / `main.c55aabf9.js`. 090 + 091 are on prod (next migration 092). Production ONE_ADD and Ask are on. dev `2ff51bd` (+ this docs commit) = main's tree minus `dd8fef3`; exp/one-add `20005be`. Rollback: either turn the flag off and redeploy main's current deployment (the flag-off pool passed 25/25 on this tree), or Instant Rollback to `dpl_64ttPsk3WnUgb81dE1nvbd1aGCmN` (`138f93c`). The migrations stay either way. Dan walked prod 14:10 ET ("perfect"). The nightly full set runs at 02:30 ET on the Windows desktop. Handoffs arrive as a local drop in `handoff/` while the chat's pushes are refused.
+Done when: The first week's signals are read (no regressions in RUM / Splunk; household feedback captured and triaged), the first-run design is settled with a spec ready for Claude Code, and dev's tree contains `dd8fef3`.
+**Files updated:**
+- `src/App.js`, `src/hooks/useProvisions.js`, `src/components/ItemSearchView.js`, `src/components/AskRun.js`;
+- `src/lib/oneAdd.js`, `othersChanges.js`, `removeHolds.js`, `pendingHolds.js` (new, with tests);
+- `src/lib/checkWrites.js`, `shopCheck.js`, `featureFlags.js`, with tests and test pins;
+- `migrations/090_list_items_deleted_by.sql` + `091_list_items_deleted_via.sql` (+ rollbacks);
+- `tools/harness/` (`tier.js`, `walkmap.json`, `houselock.js` + `.sql`, `houses.js` / `houses.json`, `relay-put.sh`, `nightly/`, new walks under `local/`, README);
+- `CLAUDE.md` (run policy);
+- `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`;
+- `docs/specs/built/SPEC_results_feeder_standard.md`, `docs/specs/active/SPEC_harbour_feeder_pattern.md`, `docs/specs/active/SPEC_parallel_testing.md` (filed from the design handoffs);
+- design chat: `handoff/PROMPT.md` (the prompts, by download), Project `claude/SPEC_parallel_testing.md`, Project `claude/IDEA_receipt_entry.md` (new).
+**DB changes:**
+- **090 + 091 on dev** (ledgers `20261129235118`, `20261130010625`) and **on prod** (2026-12-02 18:58 UTC, read back by object, no ledger).
+- **Dev only:** the `harness` schema with `harness.house_lock`; Harness A–D houses seeded through the app; Cody Test House retired.
+
 ### [2026-11-29] — [Velayo OS] — MacBook Pro joins the build fleet (design handoff from the Velayo - OS chat, a local drop, merged)
 **Goal:** Stand up the new company MacBook Pro as a full build-fleet machine. Design chat: Velayo - OS, 2026-11-29; the handoff arrived as a local drop in `handoff/` (not on `origin/handoff`, whose last handoff `159862f` was already consumed).
 **Completed:**

@@ -85,6 +85,22 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
     wantClose: spec.close !== false, close: close ? vis(close) : null, footer: foot.map(visReach), wantFooter: spec.footer !== false };
 }, spec, reach);
 
+// THE CLOSE-✕ STANDARD (Dan 2026-12-07): every sheet, card and modal has SheetClose (.sheet-close) top-right. Click the
+// open sheet's own ✕ (found as measure finds the dialog); true if there was one to click.
+const clickX = (p, spec) => p.evaluate((spec) => {
+  const byText = (re) => [...document.querySelectorAll("button, div, span, h2, h3")].find((b) => new RegExp(re).test(b.textContent.trim()) && b.offsetParent);
+  let d = null;
+  if (spec.dialog) d = [...document.querySelectorAll(spec.dialog)].find((e) => e.getBoundingClientRect().height > 0) || null;
+  if (!d && spec.dialogByText) {
+    let e = byText(spec.dialogByText);
+    while (e && e !== document.body) { const cs = getComputedStyle(e); if (/(auto|scroll)/.test(cs.overflowY)) break; e = e.parentElement; }
+    d = e && e !== document.body ? e : null;
+  }
+  const x = d && [...d.querySelectorAll(spec.close || ".sheet-close")].filter((e) => e.getClientRects().length).pop();
+  if (!x) return false;
+  x.click(); return true;
+}, spec);
+
 (async () => {
   const b = await connect(); const p = await firstPage(b);
   const cdp = await p.createCDPSession();
@@ -271,7 +287,7 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
         // "+ Create new place" opens its name field (Invite aboard itself is a share button: no field)
         await p.evaluate(() => { [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "+ Create new place")?.click(); });
         await sleep(500);
-      } }, spec: { dialogByText: "^Your Places$", close: false, footerText: "^(Invite aboard|Preparing…|Copied ✓|Share the app|Leave place)" },
+      } }, spec: { dialogByText: "^Your Places$", footerText: "^(Invite aboard|Preparing…|Copied ✓|Share the app|Leave place)" },
       open: async () => { await fresh("#/shop"); if (!(await clickSel('button[aria-label="Manage place"]'))) return "no Manage place"; await sleep(1200); return "ok"; } },
     { key: "edit-place", name: "Edit place", kb: { dialog: null, sel: "after:Place name" }, spec: { dialogByText: "^Edit place$", close: false, footerText: "^(Save|Save changes|Cancel)$" },
       open: async () => { await fresh("#/shop"); if (!(await clickSel('button[aria-label="Manage place"]'))) return "no Manage place"; await sleep(1000);
@@ -331,6 +347,17 @@ const measure = (p, spec, reach = false) => p.evaluate((spec, reach) => {
           const reached = m.footer.filter((f) => f.reached).map((f) => f.label);
           check(`${v.name} · ${s.name}: footer ${v.desk ? "always visible" : "visible"} (${m.footer.map((f) => f.label).join(" / ") || "none"})`, m.footer.length > 0 && bad.length === 0,
             `${bad.length ? JSON.stringify(bad) : reached.length ? `reached by scrolling: ${reached.join(" / ")}` : "all in"} · ${frameNote}`);
+        }
+        // the ✕ closes it, and nothing is left locked (then, on a phone, it's opened again for the keyboard checks)
+        if (m.wantClose && m.close) {
+          const clicked = await clickX(p, s.spec); await sleep(700);
+          const after = await measure(p, s.spec, false); const st = await lockState();
+          check(`${v.name} · ${s.name}: its ✕ closes it, nothing left locked`, clicked && !after.open && st.locks === 0 && !st.body && !st.root, JSON.stringify({ clicked, open: after.open, ...st }));
+          if ((!v.desk && s.kb) || s.after) {   // the keyboard checks, or a set-up step, need it open: open it again
+            let again; try { again = await s.open(); } catch (e) { again = e.message.slice(0, 80); }
+            if (again !== "ok") { check(`${v.name} · ${s.name}: opens again`, false, again); continue; }
+            await sleep(600);
+          } else continue;   // closed by its ✕ and checked clean: nothing more for this sheet
         }
         if (!v.desk && s.kb) { if (s.kb.before) await s.kb.before(); await kbCheck(s.name, s.kb.dialog, s.kb.sel); }
         if (s.after) await s.after();
