@@ -1,7 +1,7 @@
 # OurProvisions — Dev Setup
 
 *How to stand up a working development environment on any machine.*
-*Last updated: 2026-12-05 — the test harness on macOS (Homebrew Supabase CLI, keychain prompt, `.env.local` `#` comments).*
+*Last updated: 2026-12-12 — the harness needs Playwright + WebKit (the Safari walks), and a fresh `npm install` there after a pull that changes its `package.json`.*
 
 ---
 
@@ -78,6 +78,15 @@ In order; open a new terminal after each PATH change.
      `OP_USER_<A|B|C|D|A2>_*` lines). Check names only, never print values.
    - `cd tools/harness && npm install --ignore-scripts`. Chrome comes from
      `/Applications`; `CHROME_PATH` points it elsewhere.
+   - **Playwright + WebKit** (the Safari walks, `checkoff-jump`, since 2026-12-09):
+     after that install, `node -e "require('playwright')"` must answer, then once per
+     machine `node node_modules/playwright/cli.js install webkit`. The harness lockfile
+     is git-ignored, so a machine installed before a `package.json` change keeps its old
+     `node_modules` until someone reinstalls: run `npm install --ignore-scripts` in
+     `tools/harness` again after any pull that changes its `package.json` (`npm ci`
+     refuses a stale local lock). Without them checkoff-jump fails in every build with
+     `Cannot find module 'playwright'`. (The MacBook Pro was missing both on
+     2026-12-11, found by the Events promotion's full set.)
    - The Supabase CLI from Homebrew: `brew install supabase/tap/supabase`, then
      `supabase login` and `supabase link --project-ref zxwtxjjmssykhqrghouf` (dev).
      The npm package's binary is refused by macOS (bad signature).
@@ -258,6 +267,8 @@ The laptop is the one machine where good internet isn't guaranteed.
 - [ ] (Harness) `.env.test.local` from Bitwarden; `npm install --ignore-scripts` in
       `tools/harness`; Homebrew `supabase` logged in + linked to dev; keychain
       **Always Allow**; `node tools/harness/houselock.js status` answers
+- [ ] (Harness) `node -e "require('playwright')"` answers in `tools/harness`, and
+      WebKit is installed (`node node_modules/playwright/cli.js install webkit`)
 - [ ] `git pull origin dev` confirms you're current
 
 ---
