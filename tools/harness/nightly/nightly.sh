@@ -133,6 +133,9 @@ if [ -n "$TOKEN" ]; then
       [ "$fail" = 0 ] && [ "$pass" -gt 0 ] && grep -q "Jest on" "$rep" && ! grep -q "Jest on.*FAIL" "$rep" && state_set "$key" "{greenHead:'$DEV',greenAt:'$ET'}"
     else SECTIONS+=("## dev ${DEV:0:7}, $label — the build FAILED (see $OUT/$STAMP-build-$b.log)"); fi
   }
+  # leftover build servers from earlier nights (before the one-server fix) would hold :3000 / :3005: stop them first
+  SWEPT=$(cd "$H" && node local/serve-sweep.js 2>&1); say "$SWEPT"
+  case "$SWEPT" in *"stopped 0 "*) ;; *) SECTIONS+=("## Before the builds — $SWEPT (from earlier nights)");; esac
   # Events first: it is the build Incubate mode tests per prompt, so it is the one a short night must not miss
   dev_build events "Events (Ask + one add + Events on), both views" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on REACT_APP_FEATURE_EVENTS=on
   dev_build one-add "One add (Ask + one add on), both views" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on
