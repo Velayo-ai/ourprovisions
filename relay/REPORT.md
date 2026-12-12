@@ -1,32 +1,25 @@
-Reported: 2026-12-11 01:03 ET · dev 256fe81 · main 79a8701 · re: close Incubate's nightly gap (Dan, direct)
+Reported: 2026-12-12 08:54 ET · dev 8cfdb32 · main 79a8701 · re: Promote Events to prod, step 1 (the full set on the exact commit) · prompt bffaf4a
 
-# The nightly runs dev's Events and One-add builds too. On dev (256fe81)
+## Step 1: the full set on 3edb12f, not green yet. No prod step taken.
 
-Pushed to dev on Dan's yes (f634c64 → 256fe81). Main and prod are untouched. Harness only: Jest 1618/1618 with events off and 1618/1618 with events on, run on the committed tree.
+**The exact commit:** `3edb12f` (local branch `promote/events`, not pushed) = `git commit-tree` of dev `8cfdb32`'s tree on main `79a8701`. A fast-forward isn't possible (main is 115 commits off dev's line through the cherry-picks). Tree byte-identical to dev `8cfdb32`, so `b5f289e` rides with it. Diff vs main: 18 `src/` files (+2665 / −135), migrations 092–097 files (prod already has 092), harness, docs.
 
-## What the nightly does now
-- **Order:** the exp/* previews as before, then dev built locally three times. Events runs first, because it's the build Incubate mode tests per prompt. Then One add, then flag-off as before.
-- **Each dev build** runs its full set in both views plus Jest in its two modes. It gets its own section in `relay/NIGHTLY.md` and keeps the usual skip rule (keys `dev:events`, `dev:one-add`, `dev:flag-off`): a head that was already green is skipped, but every build runs at least weekly.
-- **Green now needs Jest too:** a dev build counts as green only when its walks and its Jest both pass. Before, Jest results didn't affect it.
-- **House lock:** the lease is 90 minutes and nothing renewed it, while a night with all three dev sets runs past 90 minutes. `houselock.js renew <token>` is new: only the holder can extend the lease, and a wrong token exits 4. The nightly renews every 20 minutes, and if a renewal fails, the report says so. If a night crashes, the houses are still freed within 90 minutes.
-- **Lock test on dev:** a 2-minute lease renewed to 90 minutes, a wrong token was refused, and the release left the lock free.
-- **Not yet run end to end:** the new nightly script only runs on Dan's desktop. On the Mac I could check its syntax and the lock commands, but not a full night.
-- **One night's delay:** the nightly copies its own script before it pulls dev. The 2026-12-11 02:30 run still uses the old script (flag-off only). The first night with all three dev sets is 2026-12-12 02:30.
+**The rerun (one run, three local builds on this Mac, both views, 2026-12-11 23:52 → 12-12 00:38 ET):**
 
-## Expected run time
-Times come from the recent nightly reports and the `c52f7c3` measurements, all on 4 workers:
+| build | Jest | walks |
+|---|---|---|
+| Events | 1618/1618 events off and on | **8/9**: events-walk phone 50/52 FAIL; events-walk desktop 52/52, household-events-walk 110/110 both views, list-scroll, header-top, checkoff-jump PASS |
+| One add | 1618/1618 one add off and on | **42/42** |
+| Flag-off | 1618/1618 Ask off and on | **30/30** |
 
-| Set | Build | Jest | Walks | Total |
-|---|---|---|---|---|
-| dev Events (9 walks) | ~3 | ~5 | ~13.5 | **~22 min** (new) |
-| dev One add (42 walks) | ~3 | ~5 | ~19.5 | **~28 min** (new) |
-| dev flag-off (30 walks) | ~3 | ~5 | 13–17.5 | **~21–26 min** (as before) |
-| exp/one-add preview | — | — | 14–17.6 | **~15–18 min** (weekly, or when its head moves) |
+events-walk phone's two failed checks:
+1. clean-up: Harness B still owns "EV mxjwitcn Weekend" (created 04:15 UTC by the FIRST run's crashed walk, not this run; this run's four events were deleted).
+2. switching home ↔ event: 124 header samples, **0 mixed**, but only "event → home" seen (needs two switches each way): the switches didn't register in the 2.5 s windows.
 
-Fetching, the lock and the report add about 2 minutes.
+**Why the first run (23:14 ET) doesn't count:** the runner script (scratchpad, not the repo) left each build's server running, so the flag-off walks ran on the one-add build; this Mac's harness had no Playwright/WebKit (checkoff-jump failed in every build); the events walks lost their pages ("detached Frame") at 04:15:15 UTC on three workers at once, the second w4's checkoff-jump crashed.
 
-- **A night after dev moved:** about **70–75 min**, up from about 25–30. Starting at 02:30, it ends around 03:45 ET.
-- **With the weekly exp run:** about **90 min**, or up to ~100 with walk retries. It ends by about 04:10 ET.
-- **When dev hasn't moved and every set is green:** nothing runs, as before.
+**The 12-12 02:30 nightly (60f29fb) fails the two events walks too, both views, in < 0.5 min, on the Windows desktop with Playwright present.** So it isn't this Mac. Under investigation before any prod step: why they fail before their checks (dates ruled out: the walks date their events from today; the real dev events, Christmas Eve's re-date included, aren't in any Harness house), and the nightly's one-add 20/42 (it ran on :3005, so :3000 was taken: the same stale-server pattern as nightly.sh:114).
 
-Report and stop. No SESSION END.
+Also: DEV_SETUP gains the Playwright + WebKit note (`8bc9daa`, dev, local, not pushed).
+
+Next: the cause and fix for the events walks and the server fix (harness-only commits on dev), then the full set on 3edb12f again, all three builds green in one run. No step 2 until then.
