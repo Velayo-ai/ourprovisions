@@ -111,10 +111,22 @@ if [ -n "$TOKEN" ]; then
     if env CI=true "$@" REACT_APP_GIT_SHA="$DEV" REACT_APP_DEPLOY_ENV=harness-local REACT_APP_RUM_TOKEN=harness-local-not-a-token \
        BUILD_PATH="$(nw "$dir")" node node_modules/react-scripts/bin/react-scripts.js build > "$OUT/$STAMP-build-$b.log" 2>&1; then
       PORT=3000; curl -s -o /dev/null "http://localhost:$PORT/" && PORT=3005   # a local server already on 3000: use 3005
-      (cd "$H" && node local/serve.js "$(nw "$dir")" "$PORT" > "$OUT/$STAMP-serve-$b.log" 2>&1) & SRV=$!
-      sleep 3
+      # ONE SERVER PER BUILD (2026-12-12): the server writes its own pid (OP_SERVE_PIDFILE) and exits if the port is
+      # taken; the build is walked only on a server this run started, and that exact pid is stopped after. Before, $! was
+      # the subshell's, the kill left node serving, and the next build's walks ran on the previous build (12-12: one add
+      # 20/42 on the Events server).
+      local pidf="$OUT/$STAMP-serve-$b.pid"; rm -f "$pidf"
+      (cd "$H" && OP_SERVE_PIDFILE="$(nw "$pidf")" node local/serve.js "$(nw "$dir")" "$PORT" > "$OUT/$STAMP-serve-$b.log" 2>&1) &
+      for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$pidf" ] && break; sleep 1; done
+      if [ ! -s "$pidf" ]; then
+        SECTIONS+=("## dev ${DEV:0:7}, $label — NOT WALKED: its server didn't start on :$PORT ($(tail -1 "$OUT/$STAMP-serve-$b.log" 2>/dev/null))")
+        return
+      fi
+      local SRVPID; SRVPID=$(cat "$pidf")
       (cd "$H" && OP_LOCAL_PORT=$PORT node tier.js --full --build "$b" --target local --runner nightly --run --out "$(nw "$rep")" > "$OUT/$STAMP-dev-$b.log" 2>&1)
-      kill $SRV 2>/dev/null; wait $SRV 2>/dev/null
+      node -e "try{process.kill($SRVPID)}catch(e){}"
+      for _ in 1 2 3 4 5; do curl -s -o /dev/null "http://localhost:$PORT/" || break; sleep 1; done
+      curl -s -o /dev/null "http://localhost:$PORT/" && SECTIONS+=("## Server for $b still answering on :$PORT after its stop (pid $SRVPID): the next build may refuse")
       local pass fail; pass=$(grep -c "| PASS |" "$rep" 2>/dev/null); fail=$(grep -c "| FAIL |" "$rep" 2>/dev/null); pass=${pass:-0}; fail=${fail:-0}
       SECTIONS+=("## dev ${DEV:0:7}, built locally, $label — $pass PASS, $fail FAIL"$'\n\n'"$(cat "$rep" 2>/dev/null || echo "(no report — see $OUT/$STAMP-dev-$b.log)")")
       state_set "$key" "{lastRun:$NOW}"
