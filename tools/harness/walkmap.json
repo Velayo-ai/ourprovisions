@@ -253,7 +253,8 @@
       "cmd": "wagon-walk.js",
       "builds": [
         "one-add",
-        "flag-off"
+        "flag-off",
+        "events"
       ],
       "views": {
         "phone": {
