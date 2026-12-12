@@ -1,47 +1,44 @@
-Reported: 2026-12-12 14:10 ET · dev 81c38e7 · main 3edb12f · re: Fix the Ask cart's swipe right (9df83c2) + its close-out (80ba927) · prompt 80ba927 (follows 9df83c2)
+Reported: 2026-12-12 16:00 ET · dev 81c38e7 · main 3edb12f · re: Promote the wagon swipe fix to prod: STOPPED at step 1, the full set isn't green · prompt 96b75cd
 
-## The wagon swipes on a real finger again: on dev, waiting for Dan's iPhone check
+## Stopped at step 1: the full set on 81c38e7 isn't green in one run (run 1 and its one labelled rerun)
 
-**Three dev commits, pushed on Dan's yes** (81f23e4..81c38e7):
-- `69685cc` harness: the wagon walk swipes with a real finger on the phone view.
-  - `lib.touch` / `lib.touchDrag` use Chrome's own touch input (CDP Input.dispatchTouchEvent).
-  - Phone view: Explorer 40 px springs back, Explorer 120 px sends, and a new Shopper 120 px swipe of the full wagon sends.
-  - Desktop keeps its mouse drags and the released-off-the-wagon check.
-  - A swipe that doesn't send is its FAIL; the walk then holds Done so every other check still runs.
-  - The wagon walk's builds gain "events".
-- `55309f1` the fix (AskRun.js): `onWagonLost` returns when `e.target !== e.currentTarget`.
-  - Cause: a finger is implicitly captured by the wagon's inner SVG. Past TAP_PX the wagon takes the capture (640b49c, 11-29), and the SVG's lostpointercapture bubbles to the wagon's onLostPointerCapture, which ended the drag as a release.
-  - The comment says why; the window pointerup / pointercancel net is unchanged; a Jest check pins it.
-- `81c38e7` harness: the Events build's full set gains wagon and ask-offline, both views, and ask-offline's builds gain "events". Reason: prod is the Events build.
+Nothing moved: no tree-identity commit, no push, main is still 3edb12f, and prod is unchanged.
 
-**The walk sees the bug.** Phone view on a local build of 3edb12f (current main, prod's flags): exactly the three touch checks FAIL, and every other check passes.
-```
-FAIL  H6 (touch): the wagon follows a real finger; a 40px touch drag springs back …  — {"mid":"","back":{"t":"","shelf":true,"picks":1}}
-FAIL  H6 (touch): a 120px touch swipe sends it — it rolls off (wheels spinning), then Great pick  — {"t":"","rolling":false}
-FAIL  H6 (touch, Shopper): a 120px touch swipe of the full wagon sends it …  — {"full":{"full":true,"picks":4},"rolling":{"t":"","rolling":false}}
-```
+**Found first:** main can't be fast-forwarded to 81c38e7. 3edb12f (the Events tree-identity commit) isn't in dev's history; `merge-base --is-ancestor` fails, and `origin/main..81c38e7` is 286 commits. The src diff is as the prompt expects: only AskRun.js and AskRun.test.js. Dan ruled: once green, a tree-identity commit `git commit-tree 81c38e7^{tree} -p 3edb12f`, the checks shown, then a push on his go.
 
-**On the fix:**
+**The set:** three local builds of 81c38e7, one server per build (stopped by pid, port checked free), the house lock held, 4 workers. No stale servers before either run.
 
-| check | result |
-|---|---|
-| Jest (one add off / one add on / events on) | 1619/1619 each (1618 + the new check) |
-| one-add build (local) | wagon phone ALL PASS, wagon desktop ALL PASS; ask-offline 31/31 phone, 31/31 desktop |
-| events build (local) | wagon phone ALL PASS, wagon desktop ALL PASS |
-| **dev preview** (main.2b51d42e.js, built from 81c38e7; fix in the bundle; op-ask / op-one-add / op-events / op-where-bar on) | **wagon phone, real touch: ALL PASS**, first run, no rerun |
+| run | events (13 walks) | one add (42) | flag-off (30) | Jest |
+|---|---|---|---|---|
+| run 1 (19:18 → 20:06 UTC) | 12/13: header-top phone | **42/42** | 20/30 | 1619 × 6 modes, all PASS |
+| rerun 1 (20:07 → 21:00 UTC) | 10/13: wagon phone, wagon desktop, header-top desktop | 39/42: others, sheet-frame desktop, meal-confirm-timing | **30/30** | 1619 × 6 modes, all PASS |
 
-**The Events full set** (`node tier.js --full --build events`) is now 13 walks:
-```
-| 10 | wagon | phone | usual | the full set |
-| 11 | wagon | desktop | desktop | the full set |
-| 12 | ask-offline | phone | usual | the full set |
-| 13 | ask-offline | desktop | desktop | the full set |
-```
-Rows 1–9 are unchanged: events-walk ×2, household-events-walk ×2, list-scroll, header-top ×2, checkoff-jump ×2. Ask-offline on the events build hasn't run yet: its first run is tonight's nightly or the promotion's full set.
+**Run 1's failures:**
+- Flag-off: all ten fell between 19:54 and 20:01 UTC.
+  - Five reset waits timed out at 30 s (Clerk never loaded).
+  - Undo-loop and sheet-frame ended on `fetch failed`; sheet-frame lost "Manage place".
+  - Checkoff-jump: "a row to check in the middle of the screen" was missing, in both views.
+- Events: header-top phone failed its own precondition ("both pages scroll … else the step proves nothing"). After the switch home, the home list had under 300 px of room within 600 ms.
 
-**Stopped.** Next is Dan's iPhone check on dev, both carts (Explorer and Shopper):
-- a short swipe springs back;
-- a full swipe sends;
-- Hold Done still sends.
+**Rerun 1's failures:**
+- Events, wagon phone + desktop, 20:15:45 / 20:15:52, on two workers at once: the Shopper **tub tap** (not the swipe) didn't reach Great picks: `{"top":true,"cards":0}`. The walk then errored, before its swipe checks. header-top desktop ended on `fetch failed` at 20:15:58 on a third worker.
+- One add:
+  - sheet-frame desktop: reset timed out (20:31:16).
+  - others: "Harness removed 2", expected 3 (20:34:48).
+  - meal-confirm-timing: the slow-network toast took 1593 ms against a 600 ms limit (20:43:25).
 
-The promotion to main is a separate prompt: the full set green in one run on the exact commit, and Dan's go before push main. Prod's rollback is still an Instant Rollback to dpl_ChFcuZdXPfJr9wWK4F8jdrEmTfY8.
+**My read: the test machine's network, not the fix. Inferred, not proved.**
+- The failures cluster in short windows across different workers and walks.
+- They are reset or Clerk waits, `fetch failed`, and server round trips.
+- Each failing walk passed on the same build in the other run: events' wagon both views in run 1; flag-off 30/30 in the rerun; one-add 42/42 in run 1.
+- The fix only changes `onWagonLost` (a lost capture after a real drag). The tub tap that failed is a click with no drag, so the fix can't reach it.
+- Today's earlier runs of this exact fix passed: wagon on both builds, both views, and the dev preview (touch, ALL PASS).
+
+**Not done:** a second rerun. The prompt allows one labelled rerun, and results can't be combined across runs.
+
+**Options for Dan:**
+- (a) Tonight's 02:30 nightly on dev 81c38e7 as the one-run full set. It's on the Windows desktop, the same dev head and tree, and it also proves the stale-server fix. Incubate mode counts a green nightly on the same dev head for the full set; whether it counts for a promotion is Dan's call.
+- (b) Another full set on this Mac later, when the network is steady.
+- (c) A smaller set for a one-file client fix: Dan's call, against the 12-12 rule.
+
+Rollback, unchanged: Instant Rollback to dpl_ChFcuZdXPfJr9wWK4F8jdrEmTfY8.
