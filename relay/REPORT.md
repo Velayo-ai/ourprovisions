@@ -1,46 +1,69 @@
-Reported: 2026-12-13 08:36 ET · dev 756d034 · main 8387958 · re: BUILD SPEC_swipe_remove_undo: built, full set green, on dev, preview walk · prompt 89b6597
+Reported: 2026-12-13 12:37 ET · dev 96b3f06 · main 8387958 · re: Swipe-Undo A1 — migration 098 undo_list_removal (an Undo is not a revive), then the client, on dev · prompt 84072bd
 
-## Swipe-remove Undo is on dev (756d034). Full set green in one run on the exact commit. The new walk passed on the preview. Stopped for Dan's phone walk. No promotion.
+# Swipe-Undo A1: on dev, waiting for Dan's phone check
 
-**Commits (pushed 9bae067..756d034):**
-- 0aca939: harness. Adds the swipe-undo walk: the spec's seven cases, phone view, a real finger (CDP touch), two sessions (Harness A + A2). It's mapped in walkmap.json: the one-add and events full sets, plus line and file rules for the remove/queue paths and askPicks.js.
-- 756d034: app.
-  - The swipe now calls the details sheet's remove: `removeListRows` through endedGuard, then an Undo toast for 6 s that calls `undoListRemoval`. Offline, the remove goes on the existing queue.
-  - The "Remove from list?" dialog and App's removeFromList wrappers are retired.
-  - The toast reads "<item> off the list", plus "· added by <first name>" / "· asked by <name>" when the item was someone else's. The name goes in an `.op-name` span so RUM masks it.
-  - Event and merged rows open the details sheet instead of removing.
-  - mineRef is set, so this phone never shows its own removal as someone else's.
+An Undo now goes through `undo_list_removal` (098) instead of a direct un-delete. "Picked by", a meal's line and the check stamp come back. This holds for home and event rows, from both the swipe and the details sheet. **Nothing is on prod:** 098 on prod and the promotion are a separate prompt.
 
-**Step 0:** answered in relay 65ec702. None stopped the build.
+## Commits (dev 756d034 → 96b3f06, pushed on Dan's yes)
+- bb1e284: migration 098, with 098_rollback and 098_proofs.
+- b45f79e: harness. swipe-undo gets cases 1b–1e, and walkmap maps undo_list_removal.
+- 96b3f06: app. `undoListRemoval` calls the RPC (`rpc('undo_list_removal')`). A false reply takes the existing failure path ("Could not put it back"), releases the hold and reloads.
 
-**Tests (full set, both views, one run, on 756d034):**
+## Step 1 notes (reported before writing)
+- **Wrap-up refusal added:** 090 stamps the Wrap-up caller as `deleted_by`, so a row with `deleted_via` other than 'remove' returns false.
+- **Meal links have no placement column:** a link is skipped only when its meal is gone (`deleted_at`).
+- **Status stamp:** 088's trigger reset it on the un-delete. On Dan's addition, 098 snapshots `status_changed_at` and writes it back in its own update of that column only. A check queued offline before the remove still lands after an Undo.
 
-| build | walks | swipe-undo | Jest |
-|---|---|---|---|
-| Events | 14/14 PASS | 40/40 | 1625/1625 both modes |
-| One add | 43/43 PASS | 36/36 (case 7 is Events-only) | 1625/1625 both modes |
-| Flag-off | 30/30 PASS | n/a | 1625/1625 both modes |
+## 098 on DEV
+- Applied through the MCP database connection, because the CLI binary has an invalid code signature and macOS kills it (exit 137).
+- Ref confirmed before the apply: zxwtxjjmssykhqrghouf, sysid 7642734024280108049, running as postgres.
+- **Proofs: 20/20** with the body inline, and the fixture rolled back with no rows left behind. They cover:
+  - a round trip that brings back Picked by, the meal link, the exact stamp and the contributors, and clears deleted_by;
+  - a queued-style check with an older tapAt, which lands;
+  - false for: a live row; someone else's remove; a remove 11 minutes old; a Wrap-up removal;
+  - a gone meal's link, which is skipped;
+  - A2 undoing its own remove;
+  - a non-member, refused with 42501;
+  - a revive through insert_list_item, which still clears the pick and the link;
+  - the guard, which still refuses a client adding a label;
+  - the ACL.
+- **Read-backs:**
+  - CR-stripped md5 fe350857b896f57a597b46dbcef1621f matches the file.
+  - Grants are exactly authenticated:EXECUTE and postgres:EXECUTE.
+  - The four trigger bodies are unchanged.
+  - Ledger row 20261213144126.
 
-- Two SLOW notes, not failures: flag-off ask-offline line 201 took 5.4 s and 5.2 s, against a 0.6 s baseline.
-- Control: the new walk fails 18/40 on the old build, 9bae067.
+## Walks
+- **New cases:**
+  - 1b: a swipe and Undo brings back "Picked by", on the server and in the row.
+  - 1c: a meal's line comes back: the list_item_meals link and "For <meal>".
+  - 1d/1e: the details sheet's Remove then Undo on merged event rows (Events build).
+- **Old build** (the client at bb1e284, which is the same as 756d034's), Events build: **53/60 FAIL**. The 7 failures are exactly 1b ×2, 1c's server check, 1d ×2 and 1e ×2. 1c's row-text check passed even there, because the client keeps meal names cached; the server check is the one that catches the bug.
+- **New build:** 60/60 PASS.
 
-**Preview (dev.ourprovisions.velayo.ai, bundle main.018ac945.js, Events build):** swipe-undo **40/40 ALL PASS** in 2.7 min, on Harness A + A2.
-- Final read-back: A, C and D are clean.
-- Harness B is signed out at the preview origin. It wasn't used by this walk, but it needs `node signin.js` before the next full set on the preview.
+## Full set on 96b3f06 (escalated: a migration)
+Jest 1628/1628 in all six modes.
 
-**Walk note:** Chrome's offline emulation held a request made with no signal and sent it after the reconnect, so the stale-removal case landed. The walk now simulates airplane mode instead: `navigator.onLine` overridden, the offline/online events, and supabase.co requests aborted.
+| build | first run | labelled rerun (same builds) |
+|---|---|---|
+| Events | 12/14 · swipe-undo 60/60 · household-events-walk phone 109/110 (E26) · wagon phone 1 FAILED (H1) | household-events-walk 110/110 both views · wagon ALL PASS both views |
+| One add | 43/43 · swipe-undo 44/44 | — |
+| Flag-off | 29/30 · wagon phone 1 FAILED (H1) | wagon ALL PASS both views |
 
-**For Dan's phone walk (needs eyes / real iOS):**
-- The swipe feel.
-- The toast's look, its 6 s and the Undo tap target.
-- The attribution line on an item someone else added.
-- Airplane mode: swipe, Undo, reconnect.
-- An event row's swipe opens the details sheet.
+The misses look like walk timing, not the Undo change; neither walk uses Undo.
+- **E26:** the countdown card still read "Nothing on its list yet" just after an add. The walk waits on the countdown, not the count line.
+- **Wagon H1:** a tap showed "Give it back to Harness" instead of "Hold to give back".
+- **SLOW note:** ask-offline L201 took 5.2 s against a 0.6 s baseline, on Flag-off.
 
-**Open items (no changes now; Dan files all four as NEXT at SESSION END):**
-- (a) add_meal_to_list keeps old contributors when it revives a row.
-- (b) Move Browse's press-and-hold remove onto the same path (Undo, queue).
+## Preview (dev.ourprovisions.velayo.ai, bundle main.e0999ea7.js, which contains undo_list_removal)
+- **swipe-undo, Events build: 60/60 ALL PASS** (Harness A).
+- Harness B and C are signed out at the preview origin (they need node signin.js). This walk doesn't use them.
+
+## Open items, no changes now (Dan files these as NEXT at SESSION END)
+- (a) add_meal_to_list keeps old contributors.
+- (b) Browse's press-and-hold remove should move onto the same path (Undo, queue).
 - (c) The hook's removeFromList is now dead code.
-- (d) Weak signal: an Undo of a remove that was sent but not yet answered loses to the late original. Fix later: a conditional un-delete after reconnect.
+- (d) An Undo of a sent-but-unanswered remove loses to the late original. Fix later: a conditional un-delete after reconnect.
+- Reinstall the Supabase CLI so its code signature is valid.
 
-The spec stays in handoff/ until SESSION END.
+**Stopped for Dan's phone check.** Not done: 098 on prod and the promotion (a separate prompt).
