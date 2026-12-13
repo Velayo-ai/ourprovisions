@@ -154,7 +154,9 @@ const geom = (p) => p.evaluate(() => {
   await shot(p, "wagon-2b-shopper-tub");
   check("H13: Shopper has no That's it! button; full, the tub says That's it!; Done reads 'Hold to send'; the wagon is 'Send the wagon'", !tubState.button && tubState.words === "That's it!" && tubState.done === "Hold to send" && tubState.send === "Send the wagon", JSON.stringify(tubState));
   await p.mouse.click(tubState.tap.x, tubState.tap.y);
-  await sleep(3200);
+  // Great picks can come up late on a loaded machine; time from its appearance (the hold arms ARM_MS = 1.5 s after it), not from the tap
+  await p.waitForSelector(".ask-finale", { timeout: 10000 }).catch(() => {});
+  await sleep(2600);
 
   // ── 1, 4: Great picks → give it back → Browse toast → See ──
   await shot(p, "wagon-3-great-picks");
@@ -163,8 +165,9 @@ const geom = (p) => p.evaluate(() => {
   check("Great picks: title, W7 line, no top-right control, 4 cards", /^Great picks, Wagon!$/.test(fin.h) && fin.line === "Your picks are on our list!" && !fin.top && fin.cards === 4, JSON.stringify(fin));
   const gb = await giveText(p);
   check("Great picks: 'Give it back to {Parent}' with the signed-in member's first name", /^Give it back to \S+$/.test(gb || ""), JSON.stringify(gb));
-  // H1: a tap (armed by now: Great picks has been up 3.2 s) only says "Hold to give back".
-  await mash(p, ".ask-give-back", 1); await sleep(200);
+  // H1: a tap (armed by now: Great picks has been up ≥ 2.6 s) only says "Hold to give back" — wait up to 1.2 s for the hint (it holds ~1.6 s)
+  await mash(p, ".ask-give-back", 1);
+  await p.waitForFunction(() => document.querySelector(".ask-give-back .ask-give-text")?.innerText.replace(/\s+/g, " ").trim() === "Hold to give back", { timeout: 1200 }).catch(() => {});
   check("H1: a tap on Give it back only says 'Hold to give back'", !!(await p.$(".ask-finale")) && (await giveText(p)) === "Hold to give back", JSON.stringify(await giveText(p)));
   await sleep(1700);
   await pressGiveBack(p, 1250); await sleep(900);
