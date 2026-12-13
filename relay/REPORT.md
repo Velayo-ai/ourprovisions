@@ -1,31 +1,30 @@
-Reported: 2026-12-12 17:16 ET · dev 81c38e7 · main 67585c7 · re: Full set on dev 81c38e7 after the wagon promotion (Dan's phone check passed) · prompt 96b75cd
+Reported: 2026-12-13 00:23 ET · dev 9bae067 · main 67585c7 · re: Places sheet: a place tap (and + Create new place) switches and keeps the sheet open, like an event's (pasted prompt)
 
-## Full set on dev 81c38e7: green apart from one walk whose setup went short; it passed its one labelled rerun
+## Places sheet stays open on a place tap or a create: on dev, waiting for Dan's phone check
 
-**Dan's iPhone check on prod passed** (main 67585c7, main.12530a19.js).
+**Change** (9bae067, src/App.js, 2 lines). I grepped for the current lines first.
+- PlaceRow's onSwitch is now `switchHousehold(hh.id)` only; the `setShowHouseholdModal(false)` is dropped.
+- "+ Create new place" Create: after `refreshHouseholds()` and `switchHousehold(newId)`, the sheet stays open. Only the close is dropped; the create field is still reset, and the toast is unchanged.
+- The X, the backdrop and Escape still close the sheet. Leave and Delete still close it, as before.
+- This applies to every build: the sheet is the same with Events off.
 
-**The run:** this Mac, one run, runner `postpromo-wagon`, 16:22–17:10 ET. Three local builds of the app tree 81c38e7, each on its own server.
+**Tests** (incubate, Events build, phone view, local build of 9bae067):
 
-| build | walks | Jest (both modes) |
-|---|---|---|
-| Events | **13/13 PASS**: wagon, including the touch swipe (phone and desktop), and ask-offline (phone and desktop) | 1619/1619 · 1619/1619 |
-| One add | **41/42**: checkoff-jump · phone FAIL 6/15 | 1619/1619 · 1619/1619 |
-| Flag-off | **30/30 PASS** | 1619/1619 · 1619/1619 |
+| | result |
+|---|---|
+| Jest, Events off / on | 1619/1619 · 1619/1619 |
+| list-scroll (mapped) | 18/18 PASS |
+| header-top (mapped) | 18/18 PASS |
+| checkoff-jump (mapped) | 15/15 PASS |
+| events-walk (added: switches places in the sheet) | 52/52 PASS |
+| household-events-walk (added: switches places in the sheet) | 110/110 PASS |
 
-**checkoff-jump · phone (One add, Harness B): the cause is the walk's setup, not the app.**
-- The walk fills the List through the picker (up to 42 taps, Done, reload), then needs about 38 rows. This time it logged **"10 rows on the List"**; every passing run logs 38.
-- With 10 rows the page was 1096 px tall on a 659 px screen. The walk depends on a long page, so:
-  - poll #1's row drifted 160 px as the page shrank (page offset 0);
-  - nopoll #3–#5 ran out of a row above;
-  - undo #1–#5 found no row in the middle of the screen.
-- poll #2–#5 and nopoll #1–#2 passed on the same short list, with the row steady (0 px).
-- The walk doesn't check that its setup succeeded. It went on with 10 rows instead of stopping with a setup error.
-- Why only 10 of the picker adds were on the List after the reload is **not established**. The later resets cleared Harness B's rows, so the dev data can't show it. The two likely causes: the picker hadn't rendered all its rows, or adds were still unsaved when the walk reloaded 2.5 s after Done.
-- Not the wagon fix: AskRun.js doesn't touch the List's check-off or the picker. This walk passed 15/15 in both earlier runs on this same tree.
-- **One labelled rerun** (`postpromo-wagon-rerun1`, same One add build, its own server): **checkoff-jump phone 15/15 PASS, desktop 15/15 PASS**, both with 38 rows.
+- **No walk needed changing.** The walks that tap a place go straight on and none of them checks that the sheet closed, so all of them still passed.
+- **Harness item:** at both closing resets, Harness D (w4) showed as signed out on localhost. It ran no walk today, so these results don't depend on it. It needs `node signin.js` for Harness D before tonight's nightly run.
 
-**Open item (harness only, not done):**
-- checkoff-jump should fail fast as a setup error when the List has fewer than 30 rows, and name the count.
-- Then, if it repeats, look at whether its picker-to-reload wait drops adds that haven't saved yet.
+**Push** (Dan's yes): dev 81c38e7 → **9bae067**, a fast-forward; main 67585c7 untouched. The preview dev.ourprovisions.velayo.ai serves **main.018ac945.js**, which embeds 9bae067 (op-events, op-ask and op-one-add on).
 
-Prod is untouched: no rollback, no prod writes. The Instant Rollback stays dpl_ChFcuZdXPfJr9wWK4F8jdrEmTfY8.
+**Stopped for Dan's phone check** on the dev preview, after a reload:
+- Places → tap a household: the header switches, the sheet stays open, and its Members and Invite show below.
+- Invite from there, without reopening the sheet.
+- Optional: + Create new place lands on the new place with the sheet open, and the X closes it.
