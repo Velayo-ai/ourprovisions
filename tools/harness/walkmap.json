@@ -257,9 +257,9 @@
       ],
       "timeout": 900,
       "tee": true,
-      "mins": 4,
+      "mins": 5,
       "needsPair": true,
-      "note": "SPEC_swipe_remove_undo (2026-12-13): the List's swipe-to-remove with a real finger (CDP touch) — the toast and its Undo, no dialog, off grid (op_list_removals), a stale removal, an Ask pick, an event / merged row (Events build). Two sessions: always the worker whose house has a pair (Harness A + harness-a2)"
+      "note": "SPEC_swipe_remove_undo (2026-12-13): the List's swipe-to-remove with a real finger (CDP touch) — the toast and its Undo, no dialog, off grid (op_list_removals), a stale removal, an Ask pick, an event / merged row (Events build); A1 (098): an Undo brings back \"Picked by\" and a meal's \"For\" line, from the swipe and from the details sheet. Two sessions: always the worker whose house has a pair (Harness A + harness-a2)"
     },
     "wagon": {
       "cmd": "wagon-walk.js",
@@ -1240,7 +1240,7 @@
           "swipe-undo",
           "sync-order"
         ],
-        "lines": "handleSwipeRemove|SwipeToRemove|swipeRemove|removeListRows|undoListRemoval|removeConfirm|op_list_removals|sendQueuedRemovals|persistRemoveQueue|sendRemoval"
+        "lines": "handleSwipeRemove|SwipeToRemove|swipeRemove|removeListRows|undoListRemoval|undo_list_removal|removeConfirm|op_list_removals|sendQueuedRemovals|persistRemoveQueue|sendRemoval"
       },
       {
         "why": "feeder / picker / item search",

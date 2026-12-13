@@ -11,6 +11,10 @@
 //   5 off grid: swipe; B changes that row's quantity; A reconnects → NOT removed (stale); A shows B's quantity
 //   6 an Ask pick: no dialog; the toast says "· picked by {kid}"
 //   7 (Events build) a lone event row and a merged row: the swipe still opens their details
+// Amendment A1 (098 undo_list_removal; prompt 84072bd: "an Undo is not a revive"):
+//   1b an Ask-picked row: swipe → Undo → "Picked by {kid}" back (the row and the server's picked_by_labels)
+//   1c a meal-added row: swipe → Undo → its "For {meal}" line back (the row and its list_item_meals link)
+//   1d / 1e (Events build) the same two through the item details sheet's Remove → Undo (a merged row's sheet)
 // Leftovers from a crashed run: the walk's items off the list and any "SWU …" event the walk made, before and after.
 // Flag-on build (one add), signed in; local, or `remote` for the dev URL.
 const lib = require("../lib.js");
@@ -23,7 +27,7 @@ if (!process.env.OP_PAIR_PORT) { log("FAIL  swipe-undo needs the house's second 
 
 let checks = 0, fails = 0;
 const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`); };
-const ITEMS = { own: "Carrots", theirs: "Garlic", offUndo: "Lemons", offSend: "Onions", stale: "Pasta", pick: "Rice", event: "Spinach" };
+const ITEMS = { own: "Carrots", theirs: "Garlic", offUndo: "Lemons", offSend: "Onions", stale: "Pasta", pick: "Rice", event: "Spinach", meal: "Tomatoes" };
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 const waitFor = async (fn, ms = 10000, step = 200) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await fn(); if (v) return v; await sleep(step); } return v; };
 
@@ -64,6 +68,8 @@ const toast = (pg) => pg.evaluate(() => {
 });
 const tapUndo = (pg) => pg.evaluate(() => { const b = [...document.querySelectorAll(".op-toast button")].find((x) => /undo/i.test(x.innerText)); if (b) b.click(); return !!b; });
 const confirmDialog = (pg) => pg.evaluate(() => !!document.querySelector('[role="dialog"][aria-label="Remove from list?"]'));
+// The item details sheet's Remove (the sheet is a merged / event row's: E23).
+const removeInDetails = (pg) => pg.evaluate(() => { const b = document.querySelector('[role="dialog"][aria-label="Item details"] .op-details-remove'); if (b) b.click(); return !!b; });
 const detailsOpen = (pg) => pg.evaluate(() => !!document.querySelector('[role="dialog"][aria-label="Item details"]'));
 
 async function openPair(HH, rpc) {
@@ -118,6 +124,8 @@ async function openPair(HH, rpc) {
   const live = async (n, hh = HH) => (await A.rest("GET", `list_items?select=id,quantity,deleted_at,updated_at&household_id=eq.${hh}&catalog_item_id=eq.${cid[n]}`))[0] || null;
   const tidy = async () => {
     for (const n of names) await A.rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: cid[n] }).catch(() => {});
+    const meals = await A.rest("GET", `meals?select=id,name&household_id=eq.${HH}&name=like.SWU*&deleted_at=is.null`).catch(() => []);
+    for (const m of meals) await A.rest("PATCH", `meals?id=eq.${m.id}`, { deleted_at: new Date().toISOString() }).catch((e) => log(`NOTE  meal clean-up: ${e.message}`));
     const evs = await A.rest("GET", "households?select=id,name&name=like.SWU*&deleted_at=is.null").catch(() => []);
     for (const e of evs) { await A.rpc("delete_household", { p_household_id: e.id }).catch(() => {}); log(`NOTE  deleted a leftover event "${e.name}"`); }
   };
@@ -242,6 +250,8 @@ async function openPair(HH, rpc) {
 
     // ── 6: an Ask pick ──
     const kid = (await A.rest("GET", `asks?select=id,label&household_id=eq.${HH}&pick_target=eq.1&deleted_at=is.null&limit=1`))[0];
+    const picked = async () => { const s = (await A.rest("GET", `list_items?select=id,deleted_at,picked_by_labels&household_id=eq.${HH}&catalog_item_id=eq.${cid[ITEMS.pick]}`))[0]; return s && kid && !s.deleted_at && (s.picked_by_labels || []).includes(kid.label) ? s : null; };
+    const pickedRow = async () => { const t = await rowText(p, ITEMS.pick); return t && kid && t.includes(`Picked by ${kid.label}`) ? t : null; };
     if (!kid) check("6 a one-pick ask on the house", false, "none");
     else {
       await A.rpc("land_ask_picks", { p_household_id: HH, p_ask_id: kid.id, p_catalog_item_ids: [cid[ITEMS.pick]] });
@@ -251,7 +261,31 @@ async function openPair(HH, rpc) {
       const t6 = await waitFor(() => toast(p), 3000, 100);
       check("6 no dialog for an Ask pick", !(await confirmDialog(p)));
       check(`6 the toast: "${ITEMS.pick} off the list · picked by ${kid.label}", in .op-name`, t6 && t6.text === `${ITEMS.pick} off the list · picked by ${kid.label}` && t6.masked, JSON.stringify(t6));
+      // 1b (A1): Undo puts "Picked by" back — an Undo is not a revive
+      check("1b Undo tapped (an Ask pick)", await tapUndo(p));
+      check(`1b Undo: live with "Picked by ${kid.label}" on the server (picked_by_labels)`, !!(await waitFor(picked, 8000, 300)), JSON.stringify((await A.rest("GET", `list_items?select=id,deleted_at,picked_by_labels&household_id=eq.${HH}&catalog_item_id=eq.${cid[ITEMS.pick]}`))[0]));
+      check(`1b Undo: A's row says "Picked by ${kid.label}"`, !!(await waitFor(pickedRow, 8000, 300)), JSON.stringify(await rowText(p, ITEMS.pick)));
     }
+
+    // ── 1c / 1e (A1): a meal-added row — swipe → Undo, then the details sheet's Remove → Undo: its meal line back ──
+    const mealName = `SWU Pancakes ${Date.now().toString(36)}`;
+    const meal = (await A.rest("POST", "meals", { household_id: HH, name: mealName, base_servings: 1 }))[0];
+    await A.rest("POST", "meal_ingredients", { meal_id: meal.id, catalog_item_id: cid[ITEMS.meal], quantity_per_serving: 1 });
+    await A.rpc("add_meal_to_list", { p_meal_id: meal.id, p_servings: 1 });
+    await p.goto(`${BASE}?swu=${Date.now()}#/shop`, { waitUntil: "networkidle2" }); await sleep(3000);
+    const linked = async () => {
+      const s = (await A.rest("GET", `list_items?select=id,deleted_at&household_id=eq.${HH}&catalog_item_id=eq.${cid[ITEMS.meal]}`))[0];
+      if (!s || s.deleted_at) return null;
+      const l = await A.rest("GET", `list_item_meals?select=meal_id&list_item_id=eq.${s.id}&meal_id=eq.${meal.id}`);
+      return l.length ? s : null;
+    };
+    const mealRow = async () => { const t = await rowText(p, ITEMS.meal); return t && t.includes(`For ${mealName}`) ? t : null; };
+    check(`1c set-up: ${ITEMS.meal} on A's List "For ${mealName}"`, !!(await waitFor(mealRow, 10000, 300)) && !!(await linked()), JSON.stringify(await rowText(p, ITEMS.meal)));
+    await swipe(p, ITEMS.meal);
+    check("1c swiped off A's List, with Undo", !(await onList(p, ITEMS.meal)) && !!(await waitFor(() => toast(p), 3000, 100)));
+    check("1c Undo tapped", await tapUndo(p));
+    check("1c Undo: its meal link back on the server (list_item_meals)", !!(await waitFor(linked, 8000, 300)));
+    check(`1c Undo: A's row says "For ${mealName}"`, !!(await waitFor(mealRow, 8000, 300)), JSON.stringify(await rowText(p, ITEMS.meal)));
 
     // ── 7: event rows (the Events build) ──
     const bundle = await p.evaluate(async () => { const s = [...document.scripts].find((x) => /main\.[a-f0-9]+\.js/.test(x.src)); return s ? (await (await fetch(s.src)).text()).includes("op-events:on") : false; });
@@ -272,6 +306,24 @@ async function openPair(HH, rpc) {
       await p.keyboard.press("Escape").catch(() => {}); await sleep(600);
       const s7 = await live(ITEMS.own);
       check("7 nothing removed by those swipes (home's row still live)", !!s7 && !s7.deleted_at, JSON.stringify(s7));
+
+      // 1d / 1e (A1): the item details sheet's Remove → Undo (E23: the sheet is a merged / event row's; a swipe opens it
+      // with Remove). The pick and the meal's item go on the event too, so each is a merged row.
+      await A.rpc("adjust_list_item_quantity", { p_household_id: eventId, p_catalog_item_id: cid[ITEMS.pick], p_delta: 1 });
+      await A.rpc("adjust_list_item_quantity", { p_household_id: eventId, p_catalog_item_id: cid[ITEMS.meal], p_delta: 1 });
+      await p.goto(`${BASE}?swu=${Date.now()}#/shop`, { waitUntil: "networkidle2" }); await sleep(3500);
+      const viaSheet = async (tag, name, serverBack, rowBack, what) => {
+        await swipe(p, name); await sleep(600);
+        check(`${tag} a swipe on the merged ${name} row opens the details with Remove`, !!(await waitFor(() => detailsOpen(p), 5000, 200)));
+        check(`${tag} Remove in the details sheet`, await removeInDetails(p));
+        check(`${tag} off A's List`, !!(await waitFor(async () => !(await onList(p, name)), 5000, 200)));
+        check(`${tag} Undo tapped`, !!(await waitFor(() => tapUndo(p), 3000, 150)));
+        check(`${tag} Undo: ${what} back on the server`, !!(await waitFor(serverBack, 8000, 300)));
+        check(`${tag} Undo: A's row shows ${what}`, !!(await waitFor(rowBack, 8000, 300)), JSON.stringify(await rowText(p, name)));
+        await sleep(6500);   // the toast gone before the next
+      };
+      if (kid) await viaSheet("1d", ITEMS.pick, picked, pickedRow, `"Picked by ${kid.label}"`);
+      await viaSheet("1e", ITEMS.meal, linked, mealRow, `"For ${mealName}"`);
     }
   } catch (e) {
     check("the walk ran to the end", false, e.stack || e.message);
