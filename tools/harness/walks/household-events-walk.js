@@ -962,9 +962,10 @@ const a2Places = async (p) => {
         const sA = plus(a), sB = plus(b);
         const res = await rpc("update_event_dates", { p_household_id: id1, p_starts_on: sA, p_ends_on: sB }).catch((e) => `refused: ${String(e.message || e).slice(0, 80)}`);
         await go(A, "#/home");
-        const c = want ? await waitFor(async () => { const s = await cardState(A); return s && s.countdown.toLowerCase() === want.toLowerCase() ? s : null; }, 12000, 500) || await cardState(A)
-          : (await sleep(2500), await cardState(A));
         const lineWant = `${cardDay(sA)} · at ${h.name} · ${nLine}`;
+        // wait for the countdown AND the count line: the card can show before its count reads the add (the first-run miss, 2026-12-13)
+        const c = want ? await waitFor(async () => { const s = await cardState(A); return s && s.countdown.toLowerCase() === want.toLowerCase() && s.line === lineWant ? s : null; }, 12000, 500) || await cardState(A)
+          : (await sleep(2500), await cardState(A));
         const ok = want ? !!c && c.id === id1 && c.name === name1 && c.countdown.toLowerCase() === want.toLowerCase() && c.line === lineWant && !c.more : !c;
         seen.push(ok);
         check(`E26: ${a} day${Math.abs(a) === 1 ? "" : "s"} to go (${sA} – ${sB}) → ${want ? `the card "${want}" · ${name1} · "${lineWant}"` : "no card yet (more than 14 days out)"}`, ok,

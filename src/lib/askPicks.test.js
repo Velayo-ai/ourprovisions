@@ -1,4 +1,4 @@
-import { landAskPicksArgs, askCompletedAttributes, joinPickLabels, swipeRemoveConfirm, provenanceClayLine, pickInitials, pickLabelPool } from "./askPicks";
+import { landAskPicksArgs, askCompletedAttributes, joinPickLabels, swipeRemoveBy, swipeRemovedToast, provenanceClayLine, pickInitials, pickLabelPool } from "./askPicks";
 
 describe("landAskPicksArgs (A22: ids only, never the label)", () => {
   test("carries exactly the household, the ask and the ids", () => {
@@ -59,36 +59,86 @@ describe("joinPickLabels", () => {
   });
 });
 
-describe("swipeRemoveConfirm (R3)", () => {
+describe("swipeRemoveBy — who the swipe's toast names (SPEC_swipe_remove_undo D3; was swipeRemoveConfirm, R3)", () => {
   const me = "user_me";
   const mine = { clerkId: me, fullName: "Dan Holmes" };
   const paige = { clerkId: "user_paige", fullName: "Paige" };
 
-  test("a picked row with no contributors confirms, naming the picker", () => {
-    expect(swipeRemoveConfirm({ pickedByLabels: ["Easton"], contributors: [] }, me))
+  test("a picked row with no contributors names the picker", () => {
+    expect(swipeRemoveBy({ pickedByLabels: ["Easton"], contributors: [] }, me))
       .toEqual({ verb: "picked", byName: "Easton" });
   });
 
-  test("a picked row confirms even for the member who ran the ask — no account is the picker", () => {
-    expect(swipeRemoveConfirm({ pickedByLabels: ["Easton"], contributors: [mine] }, me))
+  test("a picked row names the picker even for the member who ran the ask — no account is the picker", () => {
+    expect(swipeRemoveBy({ pickedByLabels: ["Easton"], contributors: [mine] }, me))
       .toEqual({ verb: "picked", byName: "Easton" });
   });
 
   test("two pickers are both named", () => {
-    expect(swipeRemoveConfirm({ pickedByLabels: ["Easton", "Everett"] }, me))
+    expect(swipeRemoveBy({ pickedByLabels: ["Easton", "Everett"] }, me))
       .toEqual({ verb: "picked", byName: "Easton & Everett" });
   });
 
-  test("the pre-077 rule is unchanged: my own item removes at once", () => {
-    expect(swipeRemoveConfirm({ pickedByLabels: null, contributors: [mine] }, me)).toBeNull();
-    expect(swipeRemoveConfirm({ contributors: [] }, me)).toBeNull();
-    expect(swipeRemoveConfirm({}, me)).toBeNull();
+  test("my own item names no one", () => {
+    expect(swipeRemoveBy({ pickedByLabels: null, contributors: [mine] }, me)).toBeNull();
+    expect(swipeRemoveBy({ contributors: [] }, me)).toBeNull();
+    expect(swipeRemoveBy({}, me)).toBeNull();
   });
 
-  test("the pre-077 rule is unchanged: someone else's item confirms with their name", () => {
-    expect(swipeRemoveConfirm({ contributors: [mine, paige] }, me)).toEqual({ verb: "added", byName: "Paige" });
-    expect(swipeRemoveConfirm({ addedBy: "Paige H", contributors: [paige] }, me)).toEqual({ verb: "added", byName: "Paige H" });
-    expect(swipeRemoveConfirm({ contributors: [{ clerkId: "user_x" }] }, me)).toEqual({ verb: "added", byName: "someone else" });
+  test("someone else's item names them", () => {
+    expect(swipeRemoveBy({ contributors: [mine, paige] }, me)).toEqual({ verb: "added", byName: "Paige" });
+    expect(swipeRemoveBy({ addedBy: "Paige H", contributors: [paige] }, me)).toEqual({ verb: "added", byName: "Paige H" });
+    expect(swipeRemoveBy({ contributors: [{ clerkId: "user_x" }] }, me)).toEqual({ verb: "added", byName: "someone else" });
+  });
+});
+
+describe("swipeRemovedToast — the swipe's toast copy (D3)", () => {
+  test("your own item: \"{Item} off the list\"", () => {
+    expect(swipeRemovedToast("Milk", null)).toBe("Milk off the list");
+  });
+  test("someone else's: their first name; an Ask pick: the picker's label as given", () => {
+    expect(swipeRemovedToast("Milk", { verb: "added", byName: "Helen Holmes" })).toBe("Milk off the list · added by Helen");
+    expect(swipeRemovedToast("Milk", { verb: "added", byName: "someone else" })).toBe("Milk off the list · added by someone else");
+    expect(swipeRemovedToast("Gum", { verb: "picked", byName: "Easton & Everett" })).toBe("Gum off the list · picked by Easton & Everett");
+  });
+});
+
+describe("the swipe in App.js: no confirmation, the details sheet's remove, a toast with Undo (SPEC_swipe_remove_undo)", () => {
+  const APP = require("fs").readFileSync(require("path").join(__dirname, "..", "App.js"), "utf8");
+  const body = APP.slice(APP.indexOf("const handleSwipeRemove = async (item) => {"), APP.indexOf("// ── Meals (add-path, migration 025)"));
+  test("the dialog is gone (D2)", () => {
+    expect(APP).not.toContain("removeConfirmItem");
+    expect(APP).not.toContain("Remove from list?");
+  });
+  test("event and merged rows still open their details (D8)", () => {
+    expect(body).toContain("if (item.eventHouseholdId || item.merged) { openRowDetails(item, true); return; }");
+  });
+  test("one row through removeListRows (guarded), then one 6 s toast whose Undo is undoListRemoval (D1, D3)", () => {
+    expect(body).toMatch(/swipeRemoveRows\(\[\{ listItemId: item\.listItemId, householdId: null, catalogItemId: item\.catalogItemId,/);
+    expect(body).toContain('showToast(swipeRemovedToast(item.name, by), { label: "Undo", onClick: () => { undoListRemoval(recs); } }, { ms: 6000, name: !!by });');
+    expect(body).not.toContain("removeFromList");
+  });
+  test("a toast that names someone wears .op-name (RUM masking)", () => {
+    expect(APP).toContain('<span className={toastMessage.name ? "op-name" : undefined}>');
+  });
+});
+
+describe("undoListRemoval: an Undo is not a revive — undo_list_removal, not a direct un-delete (A1, 098)", () => {
+  const HOOK = require("fs").readFileSync(require("path").join(__dirname, "..", "hooks", "useProvisions.js"), "utf8");
+  const body = HOOK.slice(HOOK.indexOf("const undoListRemoval = useCallback("), HOOK.indexOf("async function sendQueuedRemovals()"));
+  test("a sent removal comes back through the RPC, on the row's own household, at its quantity", () => {
+    expect(body).toContain('db.rpc("undo_list_removal", {');
+    expect(body).toContain("p_list_item_id: r.id, p_household_id: r.hhId, p_quantity: r.qty,");
+    expect(body).not.toMatch(/\.update\(\{ deleted_at: null/);
+  });
+  test("false: the existing failure line, the hold let go and the list read again", () => {
+    expect(body).toContain("if (upErr || back !== true) {");
+    expect(body).toContain("if (!upErr) { reload = true; if (r.home) releaseRemoval(r.cid, r.hold); else eventRemovedRef.current.delete(r.id); }");
+    expect(body).toContain("if ((revived || reload) && db) loadListItems(db, hh.id);");
+    expect(body).toContain('setError("Could not put it back. Check your connection.")');
+  });
+  test("a queued removal is still just taken out of the queue (nothing reached the server)", () => {
+    expect(body).toContain('if (r.state === "queued" && q.entries[r.id]) {');
   });
 });
 

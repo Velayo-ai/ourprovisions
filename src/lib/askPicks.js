@@ -76,12 +76,11 @@ export function pickInitials(labels, pool = []) {
   });
 }
 
-// SHOP swipe-to-remove (R3, 2026-11-03). Returns null to remove at once, or what the shared-item
-// confirm needs. A row someone picked through an Ask always confirms: a picker has no account, so
-// no member can be "the picker", and an unresolved identity is never proof of ownership. A pick
-// row has no contributor rows (A22), so this check comes first; the contributor rule after it is
-// the one SHOP had before 077, unchanged.
-export function swipeRemoveConfirm(item, myClerkId) {
+// SHOP swipe-to-remove: who the toast names (SPEC_swipe_remove_undo D3, 2026-12-13; was swipeRemoveConfirm, R3
+// 2026-11-03, which decided a confirmation — retired, D2). null for your own item, else { verb, byName }: a row
+// someone picked through an Ask names its picker(s) first (a pick row has no contributor rows, A22); then any
+// other contributor.
+export function swipeRemoveBy(item, myClerkId) {
   const picked = joinPickLabels(item?.pickedByLabels);
   if (picked) return { verb: "picked", byName: picked };
   const contributors = item?.contributors || [];
@@ -91,4 +90,11 @@ export function swipeRemoveConfirm(item, myClerkId) {
     verb: "added",
     byName: item.addedBy || contributors.find((c) => c.clerkId !== myClerkId)?.fullName || "someone else",
   };
+}
+
+// The swipe's toast (D3): "{Item} off the list", and " · added by {First}" / " · picked by {kid}" when it wasn't yours.
+export function swipeRemovedToast(name, by) {
+  if (!by) return `${name} off the list`;
+  const who = by.verb === "added" && by.byName !== "someone else" ? String(by.byName).trim().split(/\s+/)[0] : by.byName;
+  return `${name} off the list · ${by.verb} by ${who}`;
 }

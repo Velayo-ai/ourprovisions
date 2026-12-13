@@ -3085,7 +3085,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const db = supabaseRef.current;
     const hh = householdRef.current;
     if (!hh || !recs || !recs.length) return false;
-    let revived = false, ok = true;
+    let revived = false, ok = true, reload = false;
     for (const r of recs) {
       await r.done;
       if (r.state === "refused" || r.state === "undone") continue;
@@ -3098,9 +3098,18 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         continue;
       }
       if (!db) { ok = false; continue; }
-      const { error: upErr } = await db.from("list_items").update({ deleted_at: null, quantity: r.qty })
-        .eq("id", r.id).eq("household_id", r.hhId).not("deleted_at", "is", null);
-      if (upErr) { console.warn("undoListRemoval:", upErr.message); ok = false; continue; }
+      // 098 (SPEC_swipe_remove_undo A1): an Undo is not a revive. The server puts the row back exactly as it was —
+      // its quantity, "Picked by", its meal links and its check stamp — only for the caller's own remove, within
+      // 10 minutes. False: already back, someone else's remove, or too late; the list is read again.
+      const { data: back, error: upErr } = await db.rpc("undo_list_removal", {
+        p_list_item_id: r.id, p_household_id: r.hhId, p_quantity: r.qty,
+      });
+      if (upErr || back !== true) {
+        console.warn("undoListRemoval:", upErr ? upErr.message : "not put back");
+        ok = false;
+        if (!upErr) { reload = true; if (r.home) releaseRemoval(r.cid, r.hold); else eventRemovedRef.current.delete(r.id); }
+        continue;
+      }
       r.state = "undone";
       revived = true;
       if (r.home) releaseRemoval(r.cid, r.hold);
@@ -3114,7 +3123,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         }
       }
     }
-    if (revived && db) loadListItems(db, hh.id);
+    if ((revived || reload) && db) loadListItems(db, hh.id);
     if (!ok) setError("Could not put it back. Check your connection.");
     return ok;
   // eslint-disable-next-line react-hooks/exhaustive-deps

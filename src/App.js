@@ -56,7 +56,7 @@ import { createSignedUrlCache } from './lib/signedUrls';
 import { ingredientTag, ingredientSummary, boughtForThisMeal, wasAddedThisPlan, planAnchor } from './lib/ingredientTags';
 import { resolveLibraryView, otherView, TOGGLE_LABEL, readStoredView, writeStoredView } from './lib/libraryView';
 import { nextInsetTop } from './lib/standaloneInset';
-import { swipeRemoveConfirm, provenanceClayLine, pickInitials, pickLabelPool, joinPickLabels } from './lib/askPicks';
+import { swipeRemoveBy, swipeRemovedToast, provenanceClayLine, pickInitials, pickLabelPool, joinPickLabels } from './lib/askPicks';
 import { readAskHandovers, recordAskHandover, freezeAskOrder, askRailLayout } from './lib/askRail';
 import { AskIcon } from './components/AskIcon';
 import { heldAskRead, loadHeldAsk, storeHeldAsk, liveTiles, parkHeldAsk, handoverResume } from './lib/askRun';
@@ -6507,7 +6507,6 @@ function ProvisionsApp({ scrollRootRef }) {
     updateBudgetGoal,
     hideItem,
     deleteItem,
-    removeFromList: removeFromListUnguarded,
     hiddenCatalogItems,
     restoreHiddenByCategory,
     unhideItem,
@@ -6685,7 +6684,7 @@ function ProvisionsApp({ scrollRootRef }) {
   eventEndedRef.current = eventEnded;
   const adjustQtyRaw = useMemo(() => endedGuard(adjustQtyUnguarded, eventEndedRef, null), [adjustQtyUnguarded]);
   const toggleChecked = useMemo(() => endedGuard(toggleCheckedUnguarded, eventEndedRef, false), [toggleCheckedUnguarded]);
-  const removeFromListRaw = useMemo(() => endedGuard(removeFromListUnguarded, eventEndedRef), [removeFromListUnguarded]);
+  const swipeRemoveRows = useMemo(() => endedGuard(removeListRows, eventEndedRef, []), [removeListRows]);   // the swipe's remove (an ended event: nothing)
   const toggleStaple = useMemo(() => endedGuard(toggleStapleUnguarded, eventEndedRef), [toggleStapleUnguarded]);
   const createMeal = useMemo(() => endedGuard(createMealUnguarded, eventEndedRef, null), [createMealUnguarded]);
   const addMealToList = useMemo(() => endedGuard(addMealToListUnguarded, eventEndedRef, 0), [addMealToListUnguarded]);
@@ -6700,11 +6699,6 @@ function ProvisionsApp({ scrollRootRef }) {
     if (delta < 0) { const id = catalogMap[name]?.id; if (id) mineRef.current.set(id, Date.now()); }
     return adjustQtyRaw(name, delta, ...rest);
   }, [adjustQtyRaw, catalogMap]);
-  const removeFromList = useMemo(() => async (name, catalogItemId) => {
-    const id = catalogItemId ?? catalogMap[name]?.id;
-    if (id) mineRef.current.set(id, Date.now());
-    return removeFromListRaw(name, catalogItemId);
-  }, [removeFromListRaw, catalogMap]);
   const skipMeal = useMemo(() => trackMine(skipMealRaw, _listRows, mineRef), [skipMealRaw, _listRows]);
   const deleteMeal = useMemo(() => trackMine(deleteMealRaw, _listRows, mineRef), [deleteMealRaw, _listRows]);
 
@@ -7186,25 +7180,19 @@ function ProvisionsApp({ scrollRootRef }) {
   const [priceInput, setPriceInput] = useState("");
   const [editModalItem, setEditModalItem] = useState(null);
 
-  const [removeConfirmItem, setRemoveConfirmItem] = useState(null);
-
-  // SHOP swipe-to-remove. Own item (sole contributor) → remove immediately.
-  // Shared item (anyone else contributed) → confirm first. A row picked through
-  // an Ask always confirms (R3, 2026-11-03) — the rule lives in lib/askPicks.
-  const handleSwipeRemove = (item) => {
+  // SHOP swipe-to-remove (SPEC_swipe_remove_undo, Dan 2026-12-13): the details sheet's path (E23). Off at once, sent, or
+  // queued on this phone off grid (op_list_removals); one toast, 6 s, with Undo (the same row back at its quantity, who
+  // added it intact). No confirmation, anyone's item or an Ask pick (D2, R3 superseded): the toast names who added it.
+  const handleSwipeRemove = async (item) => {
     // E23 / E25 (prompt c52f7c3; §2b of 81d72ec): an event row or a merged row opens its details with Remove.
     if (item.eventHouseholdId || item.merged) { openRowDetails(item, true); return; }
-    const confirm = swipeRemoveConfirm(item, user?.id);
-    if (confirm) {
-      setRemoveConfirmItem({
-        name: item.name,
-        catalogItemId: item.catalogItemId,
-        verb: confirm.verb,
-        byName: confirm.byName,
-      });
-    } else {
-      removeFromList(item.name, item.catalogItemId);
-    }
+    if (!item.listItemId || !item.catalogItemId) return;
+    mineRef.current.set(item.catalogItemId, Date.now());   // this phone's own removal: never shown as someone else's
+    const by = swipeRemoveBy(item, user?.id);
+    const recs = await swipeRemoveRows([{ listItemId: item.listItemId, householdId: null, catalogItemId: item.catalogItemId,
+      qty: quantities[item.listItemId] ?? item.qty }]);
+    if (!recs || !recs.length) return;
+    showToast(swipeRemovedToast(item.name, by), { label: "Undo", onClick: () => { undoListRemoval(recs); } }, { ms: 6000, name: !!by });
   };
 
   // ── Meals (add-path, migration 025) ──────────────────────────
@@ -7357,7 +7345,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const [problem, setProblem] = useState(null);
   const showToast = useCallback((message, action = null, opts = {}) => {
     if (ONE_ADD_ENABLED && opts.tone === "problem") { setProblem(message); return; }
-    setToastMessage({ text: message, action, line: !!opts.line, tone: ONE_ADD_ENABLED ? (opts.tone || "headsup") : null });
+    setToastMessage({ text: message, action, line: !!opts.line, name: !!opts.name, tone: ONE_ADD_ENABLED ? (opts.tone || "headsup") : null });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMessage(null), opts.ms || (action ? 4000 : 2500));
   }, []);
@@ -11430,7 +11418,7 @@ function ProvisionsApp({ scrollRootRef }) {
             pointerEvents: toastMessage.action ? "auto" : "none",
             ...(toastMessage.tone ? TOAST_TONE_STYLE[toastMessage.tone] : null),
           }}>
-            <span>{toastMessage.tone === "confirm" && <span className="op-toast-tick" aria-hidden="true">✓ </span>}{toastMessage.text}</span>
+            <span className={toastMessage.name ? "op-name" : undefined}>{toastMessage.tone === "confirm" && <span className="op-toast-tick" aria-hidden="true">✓ </span>}{toastMessage.text}</span>
             {toastMessage.action && (
               <button
                 type="button"
@@ -15810,30 +15798,6 @@ function ProvisionsApp({ scrollRootRef }) {
           </div>
         );
       })()}
-
-      {removeConfirmItem && (
-        <div className="modal-overlay" onClick={() => setRemoveConfirmItem(null)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Remove from list?" onClick={(e) => e.stopPropagation()}>
-            <SheetClose onClose={() => setRemoveConfirmItem(null)} />
-            <h2>Remove from list?</h2>
-            <p className="modal-subtitle">
-              "{removeConfirmItem.name}" was {removeConfirmItem.verb} by {removeConfirmItem.byName}. Removing it takes it off the shared list for everyone.
-            </p>
-            <div className="modal-actions">
-              <button className="modal-cancel" onClick={() => setRemoveConfirmItem(null)}>Cancel</button>
-              <button
-                className="modal-remove"
-                onClick={() => {
-                  removeFromList(removeConfirmItem.name, removeConfirmItem.catalogItemId);
-                  setRemoveConfirmItem(null);
-                }}
-              >
-                Remove
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Edit Item Modal */}
       {editModalItem && (
