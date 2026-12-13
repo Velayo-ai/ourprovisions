@@ -41,6 +41,15 @@
 --   fe350857b896f57a597b46dbcef1621f = this file's, ACL {postgres=X/postgres,authenticated=X/postgres}, secdef,
 --   search_path=public; trigger bodies unchanged (resurrect 4ec43f53…, guard d2f7e0cf…, stamp cc6224af…, status
 --   ac36b001…). Ledger 20261213144126 098_undo_list_removal. NOT ON PROD.
+-- ADDENDUM (2026-12-13): APPLIED ON PROD 2026-12-13 19:22 UTC by Claude Code (Dan approved; after the full set on
+--   6a8f1ee went green in one run) through the Homebrew CLI 3.5.0, `db query --remote=parpauldmbetptkmdwbd -f --yes`
+--   (no link; the repo stays linked to dev). The prod copy: this file with its preflight expecting only prod's system
+--   id 7606130613603586966 (no fixture block to strip; the ledger stays commented). Preflight, read-only, just before:
+--   088 status_changed_at, 090 deleted_by, 091 deleted_via present; list_item_meals' columns = dev's; the four trigger
+--   bodies = dev's. Read back: which_db 7606130613603586966, body fe350857b896f57a597b46dbcef1621f, ACL
+--   {postgres=X/postgres,authenticated=X/postgres}, secdef, search_path=public, owner postgres; trigger bodies
+--   unchanged (resurrect 4ec43f53…, guard d2f7e0cf…, stamp cc6224af…, status ac36b001…). Prod has no ledger: applied
+--   = this read-back. Prod's client at the time (main 8387958) never calls it.
 
 begin;
 
