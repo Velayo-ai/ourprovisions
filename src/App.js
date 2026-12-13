@@ -13536,7 +13536,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   isActive={hh.id === activeHouseholdId}
                   hosting={!!openEvent && openEvent.hostHouseholdId === hh.id}
                   onEdit={openEditHousehold}
-                  onSwitch={() => { switchHousehold(hh.id); setShowHouseholdModal(false); }}
+                  onSwitch={() => { switchHousehold(hh.id); }}   // the sheet stays open, as an event's tap does (2026-12-13): Members and Invite show below
                 />
               ))}
 
@@ -13584,8 +13584,7 @@ function ProvisionsApp({ scrollRootRef }) {
                           const newId = await createHousehold(n);
                           if (newId) {
                             await refreshHouseholds();
-                            switchHousehold(newId);
-                            setShowHouseholdModal(false);
+                            switchHousehold(newId);         // the sheet stays open on the new place (2026-12-13)
                             setCreating(false); setNewHouseholdName("");
                             if (!ONE_ADD_ENABLED) showToast(`"${n}" created`);   // one add: the header names it
                           }
