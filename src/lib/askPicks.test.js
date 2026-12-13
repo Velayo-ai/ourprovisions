@@ -123,6 +123,25 @@ describe("the swipe in App.js: no confirmation, the details sheet's remove, a to
   });
 });
 
+describe("undoListRemoval: an Undo is not a revive — undo_list_removal, not a direct un-delete (A1, 098)", () => {
+  const HOOK = require("fs").readFileSync(require("path").join(__dirname, "..", "hooks", "useProvisions.js"), "utf8");
+  const body = HOOK.slice(HOOK.indexOf("const undoListRemoval = useCallback("), HOOK.indexOf("async function sendQueuedRemovals()"));
+  test("a sent removal comes back through the RPC, on the row's own household, at its quantity", () => {
+    expect(body).toContain('db.rpc("undo_list_removal", {');
+    expect(body).toContain("p_list_item_id: r.id, p_household_id: r.hhId, p_quantity: r.qty,");
+    expect(body).not.toMatch(/\.update\(\{ deleted_at: null/);
+  });
+  test("false: the existing failure line, the hold let go and the list read again", () => {
+    expect(body).toContain("if (upErr || back !== true) {");
+    expect(body).toContain("if (!upErr) { reload = true; if (r.home) releaseRemoval(r.cid, r.hold); else eventRemovedRef.current.delete(r.id); }");
+    expect(body).toContain("if ((revived || reload) && db) loadListItems(db, hh.id);");
+    expect(body).toContain('setError("Could not put it back. Check your connection.")');
+  });
+  test("a queued removal is still just taken out of the queue (nothing reached the server)", () => {
+    expect(body).toContain('if (r.state === "queued" && q.entries[r.id]) {');
+  });
+});
+
 describe("provenanceClayLine — one line, Added by then Picked by (C4)", () => {
   test("either facet alone, both joined by ' · ', or nothing", () => {
     expect(provenanceClayLine(["you"], null)).toBe("Added by you");
