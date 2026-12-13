@@ -249,6 +249,18 @@
       "needsPair": true,
       "note": "on a pooled run, always the worker whose house has a pair (Harness A + harness-a2): the other member is real; without a pair, the rewritten \"Paige\""
     },
+    "swipe-undo": {
+      "cmd": "local/swipe-undo.js",
+      "builds": [
+        "one-add",
+        "events"
+      ],
+      "timeout": 900,
+      "tee": true,
+      "mins": 4,
+      "needsPair": true,
+      "note": "SPEC_swipe_remove_undo (2026-12-13): the List's swipe-to-remove with a real finger (CDP touch) — the toast and its Undo, no dialog, off grid (op_list_removals), a stale removal, an Ask pick, an event / merged row (Events build). Two sessions: always the worker whose house has a pair (Harness A + harness-a2)"
+    },
     "wagon": {
       "cmd": "wagon-walk.js",
       "builds": [
@@ -700,7 +712,8 @@
       "header-top:phone",
       "header-top:desktop",
       "checkoff-jump:phone",
-      "checkoff-jump:desktop"
+      "checkoff-jump:desktop",
+      "swipe-undo"
     ],
     "flag-off": [
       "one-list-walk",
@@ -747,7 +760,8 @@
       "wagon:phone",
       "wagon:desktop",
       "ask-offline:phone",
-      "ask-offline:desktop"
+      "ask-offline:desktop",
+      "swipe-undo"
     ]
   },
   "groups": {
@@ -920,7 +934,9 @@
     },
     {
       "why": "the landscape tip's and the staples hint's words (LANDSCAPE_TIP, STAPLES_HINT live in lib/oneAdd; 81d72ec's \"our\" → \"your\" failed landscape-tip, which @FEEDER doesn't hold)",
-      "walks": ["landscape-tip"],
+      "walks": [
+        "landscape-tip"
+      ],
       "files": [
         "src/lib/oneAdd.js"
       ]
@@ -1185,6 +1201,15 @@
         "tools/harness/relay-put.sh",
         "tools/harness/nightly/**"
       ]
+    },
+    {
+      "why": "the swipe's toast copy and who it names (swipeRemoveBy / swipeRemovedToast in lib/askPicks)",
+      "walks": [
+        "swipe-undo"
+      ],
+      "files": [
+        "src/lib/askPicks.js"
+      ]
     }
   ],
   "lineRules": {
@@ -1208,6 +1233,14 @@
           "others"
         ],
         "lines": "removeHold|holdRemoval|settleRemoval|releaseRemoval|dropRowsOf|restoreRows|burstSeeds|quantitiesLiveRef|whileBusy"
+      },
+      {
+        "why": "swipe-to-remove: the toast, its Undo, the removal queue (SPEC_swipe_remove_undo)",
+        "walks": [
+          "swipe-undo",
+          "sync-order"
+        ],
+        "lines": "handleSwipeRemove|SwipeToRemove|swipeRemove|removeListRows|undoListRemoval|removeConfirm|op_list_removals|sendQueuedRemovals|persistRemoveQueue|sendRemoval"
       },
       {
         "why": "feeder / picker / item search",
