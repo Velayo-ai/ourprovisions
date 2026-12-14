@@ -180,6 +180,14 @@ describe("Home polish in the source", () => {
   });
   test("the focus ring: turquoise #0A776D on :focus-visible only, none on mouse or touch focus", () => {
     expect(APP).toContain("button:focus:not(:focus-visible) { outline: none; }");
-    expect(APP).toContain("button:focus-visible { outline: 2px solid #0A776D; outline-offset: 2px; }");
+    expect(APP).toContain(":root { --op-ring: #0A776D; }");
+    expect(APP).toContain("button:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }");
+  });
+  test("one ring (design review 2026-12-14): no brown or gold ring left; light sand where turquoise is under 3:1", () => {
+    const rings = APP.split("\n").filter((l) => /^\s*\.[^{]*:focus[^{]*\{[^}]*(outline|box-shadow)/.test(l));
+    expect(rings.length).toBeGreaterThan(15);
+    rings.forEach((l) => expect(l).not.toMatch(/#(A0724A|c8973a|8A5F3A|6f5a45)/i));
+    expect(APP).toContain(".helm, .op-toast { --op-ring: #E8D5B7; }");                         // 2.63 / 2.48 in turquoise
+    expect(APP).toContain(".op-toast.tone-headsup, .op-toast.tone-confirm { --op-ring: #0A776D; }");   // light toasts
   });
 });

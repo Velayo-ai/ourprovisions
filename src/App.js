@@ -11555,8 +11555,16 @@ function ProvisionsApp({ scrollRootRef }) {
            after a mouse click or a tap. A button with its own :focus-visible ring (a class rule) keeps it. #0A776D (the
            people turquoise, --people-strong): 4.43:1 on the sand card, 4.67 on the highlight, 4.96 on the page; the
            lighter #0D9488 was 3.06 on sand. The 2 px offset puts the ring on the background, never on a filled button. */
+        /* One ring, app-wide (design review 2026-12-14): every :focus-visible ring reads --op-ring. Turquoise on the light
+           grounds and on the header (#2C1A0E: 3.07:1). Where turquoise is under 3:1 the ring is light sand #E8D5B7: the
+           Helm (rgba(44,26,14,.94) on the page ≈ #38271B: turquoise 2.63, sand 9.93) and the dark toast (rgba(44,26,14,.92)
+           ≈ #3C2B20: turquoise 2.48, sand 9.39); a toast with a light tone keeps turquoise. The photo viewer (#120D09)
+           keeps its own sand rings. */
+        :root { --op-ring: #0A776D; }
+        .helm, .op-toast { --op-ring: #E8D5B7; }
+        .op-toast.tone-headsup, .op-toast.tone-confirm { --op-ring: #0A776D; }
         button:focus:not(:focus-visible) { outline: none; }
-        button:focus-visible { outline: 2px solid #0A776D; outline-offset: 2px; }
+        button:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         /* SAFE-AREA INSETS, gated to the installed app (2026-10-16). The viewport meta carries viewport-fit=cover so iOS
            reports the real insets; every inset use in the app reads these variables, which are 0 in a browser tab and
            the real env() values only under display-mode: standalone — so a Safari tab is pixel-identical to before, and
@@ -11753,7 +11761,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .plan-bulk { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; margin: 0 0 12px; padding: 12px 14px 12px 16px; text-align: left; cursor: pointer;
                      background: #fff; border: 2px solid var(--op-add); border-radius: 12px; box-shadow: 0 3px 10px rgba(44,26,14,0.13); color: #2C1A0E; }
         .plan-bulk:disabled { opacity: .6; cursor: default; }
-        .plan-bulk:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .plan-bulk:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .plan-bulk-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
         .plan-bulk-title { font-family: 'Playfair Display', serif; font-size: calc(1.02rem * (1 + (var(--op-text-scale) - 1) * 0.5)); font-weight: 700; line-height: 1.2; }
         .plan-bulk-sub { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; line-height: 1.25; }
@@ -11775,7 +11783,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .board-photo-add { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: none; background: transparent; color: #8A5F3A;
           font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; cursor: pointer; white-space: nowrap; }
         .board-photo-add:disabled { opacity: .55; cursor: default; }
-        .board-photo-add:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; border-radius: 8px; }
+        .board-photo-add:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; border-radius: 8px; }
         .board-photo-done { display: inline-flex; align-items: center; gap: 8px; font-family: 'Lato', sans-serif; font-size: calc(12.5px * var(--op-text-scale)); color: #0A776D; }
         .board-photo-thumb { width: 32px; height: 32px; border-radius: 6px; object-fit: cover; display: block; }
         /* The stars (S4/S5) — shared by the afterglow and "Your cooks". 44 px targets, no averages anywhere. */
@@ -11785,10 +11793,10 @@ function ProvisionsApp({ scrollRootRef }) {
         .rate-star { width: 44px; height: 44px; padding: 0; border: none; background: transparent; color: #C9A97A; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
         .rate-star.on { color: #A0724A; }
         .rate-star:disabled { opacity: .55; cursor: default; }
-        .rate-star:focus-visible { outline: 2px solid #A0724A; outline-offset: -4px; border-radius: 10px; }
+        .rate-star:focus-visible { outline: 2px solid var(--op-ring); outline-offset: -4px; border-radius: 10px; }
         .rate-note { flex: 1 1 100%; min-width: 0; min-height: 40px; margin: 2px 0 4px; padding: 6px 10px; border: 1px solid #E5D7C1; border-radius: 10px; background: #FFFDF8;
           font-family: 'Lato', sans-serif; font-size: max(16px, calc(14px * var(--op-text-scale))); color: #2C1A0E; }
-        .rate-note:focus { outline: 2px solid #A0724A; outline-offset: 0; }
+        .rate-note:focus { outline: 2px solid var(--op-ring); outline-offset: 0; }
         /* Teal text sweep (ruling 2026-10-07): text at body size and below is #0A776D; the border is a
            stroke and keeps brand #0D9488. Same split on .deck-primary.done, .added-here-tag, .wrapbar-a. */
         .board-cook.done, .board-cook.done:disabled { background: transparent; color: #0A776D; border-color: #0D9488; opacity: 1; cursor: default; }
@@ -11980,18 +11988,18 @@ function ProvisionsApp({ scrollRootRef }) {
         .rv-sheet .sheet-close { left: 8px; right: auto; }
         .rv-edit { position: absolute; top: 8px; right: 12px; min-height: 44px; padding: 0 8px; border: none; background: transparent; color: #8A5F3A; cursor: pointer;
                    font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; }
-        .rv-edit:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; border-radius: 8px; }
+        .rv-edit:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; border-radius: 8px; }
         /* GIVE THIS MEAL (2026-10-30): the share icon beside Edit — same row, same quiet clay, the same 44 px hit area. */
         .rv-give { position: absolute; top: 8px; right: 60px; z-index: 3; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: none; border-radius: 50%; background: transparent; color: #8A5F3A; cursor: pointer; }
         .rv-give:disabled { opacity: .5; cursor: default; }
-        .rv-give:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .rv-give:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         /* Another member's photo ⋯ opens with their name (inert, greyed) so the shorter menu reads as "not yours". */
         .rv-photo-owner { display: block; padding: 8px 14px 4px; font-family: 'Lato', sans-serif; font-size: calc(12px * var(--op-text-scale)); color: #8a7a60; white-space: nowrap; }
         /* THE GIVE SHEET (B1–B5, mockup_gift_preview): kicker, name, the photo row, the note, the teal Give; then the mini card and Send it. */
         .give-giving { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; margin: 0 0 12px; padding: 8px 40px 8px 12px; border-radius: 10px; background: #E6F4F2; font-family: 'Lato', sans-serif; font-size: calc(12.5px * var(--op-text-scale)); line-height: 1.4; color: #0F5F58; }
         .give-giving button { background: none; border: 0; padding: 0; min-height: 28px; font: inherit; font-weight: 900; color: #0D9488; cursor: pointer; }
         .give-giving button:disabled { opacity: .5; cursor: default; }
-        .give-giving button:focus-visible { outline: 2px solid #0D9488; outline-offset: 2px; border-radius: 4px; }
+        .give-giving button:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; border-radius: 4px; }
         .give-kicker { font-family: 'Lato', sans-serif; font-size: 10.5px; font-weight: 900; letter-spacing: .18em; text-transform: uppercase; color: #A0724A; padding-right: 36px; }
         .give-name { margin-top: 6px; font-family: 'Playfair Display', serif; font-weight: 700; font-size: calc(20px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.2; color: #2C1A0E; overflow-wrap: anywhere; }
         .give-prow { display: flex; gap: 12px; align-items: center; margin-top: 14px; padding: 10px; border: 1px solid #E3D4BC; border-radius: 12px; background: #fff; }
@@ -12029,7 +12037,7 @@ function ProvisionsApp({ scrollRootRef }) {
           font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; line-height: 1.2; }
         .stop-giving-yes { background: #FFFFFF; border: 1.5px solid #E5D7C1; color: #A33A2A; }
         .stop-giving-no { background: #D9BC8C; border: 1.5px solid #D9BC8C; color: #2C1A0E; }
-        .give-go:focus-visible, .give-copy:focus-visible, .give-nudge:focus-visible, .stop-giving-yes:focus-visible, .stop-giving-no:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .give-go:focus-visible, .give-copy:focus-visible, .give-nudge:focus-visible, .stop-giving-yes:focus-visible, .stop-giving-no:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .rv-hero { margin: 44px 16px 0; height: 132px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
         /* Photos v1 (R2): the hero becomes the strip at its own 132 px — native horizontal scroll-snap, one photo
            per slide, object-fit cover, the tint behind each photo until it decodes (it fades in once, .in). */
@@ -12052,7 +12060,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .rv-hero-wrap { position: relative; margin: 44px 16px 0; }
         .rv-hero-wrap .rv-hero.rv-strip { margin: 0; width: 100%; height: auto; aspect-ratio: 4 / 3; max-height: 420px; overflow-y: hidden; }   /* width: 100% — without it the 420 cap shrank the width to keep 4:3 (560 px in a 768 px sheet, the expand mark off the photo) */
         .rv-photo-open { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: zoom-in; }
-        .rv-photo-open:focus-visible { outline: 3px solid #A0724A; outline-offset: -3px; }
+        .rv-photo-open:focus-visible { outline: 3px solid var(--op-ring); outline-offset: -3px; }
         .rv-hero-expand { position: absolute; right: 10px; bottom: 10px; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
           background: rgba(20,12,6,.55); color: #FFFDF8; pointer-events: none; }
         /* THE VIEWER: a full-screen dark ground over everything (the recipe view's scrim is z 1000). */
@@ -12099,7 +12107,7 @@ function ProvisionsApp({ scrollRootRef }) {
           .rv-dots.rv-viewer-dots { margin: 0 0 2px; }
         }
         .rv-photo-prev:focus-visible, .rv-photo-next:focus-visible { outline: 2px solid #E8D5B7; outline-offset: 2px; }
-        .rv-dot:focus-visible { outline: 2px solid #A0724A; outline-offset: -2px; }
+        .rv-dot:focus-visible { outline: 2px solid var(--op-ring); outline-offset: -2px; }
         .rv-viewer-dots .rv-dot:focus-visible { outline-color: #E8D5B7; }
         /* The row under the hero keeps only "Add a meal photo" (SPEC_photo_menu P1); a photo becomes a showcase
            from its own ⋯ (S46), never from a second button. */
@@ -12121,7 +12129,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .rv-viewer .rv-photo-more-dot { background: rgba(244,234,220,.14); }
         .rv-photo-more:disabled { opacity: .55; cursor: default; }
         .rv-photo-more:focus-visible { outline: none; }
-        .rv-photo-more:focus-visible .rv-photo-more-dot { box-shadow: 0 0 0 2px #FFFDF8, 0 0 0 4px #A0724A; }
+        .rv-photo-more:focus-visible .rv-photo-more-dot { box-shadow: 0 0 0 2px #FFFDF8, 0 0 0 4px var(--op-ring); }
         /* The menu drops from ⋯, right-aligned to it (P3): Replace, Details, Save, a divider, Remove in red. */
         .rv-photo-pop { position: absolute; top: calc(100% + 2px); right: 4px; z-index: 3; display: flex; flex-direction: column; min-width: 200px; max-width: calc(100vw - 40px);
           background: #FFFDF8; border: 1px solid #E5D7C1; border-radius: 12px; box-shadow: 0 6px 18px rgba(44,26,14,.18); padding: 4px; }
@@ -12157,7 +12165,7 @@ function ProvisionsApp({ scrollRootRef }) {
            The "full" sheet's OK is the same gold. */
         .rv-showcase-go, .rv-photo-full-ok { background: #D9BC8C; border: 1.5px solid #D9BC8C; color: #2C1A0E; }
         .rv-showcase-cancel { background: #FFFFFF; border: 1.5px solid #E5D7C1; color: #5C4636; }
-        .rv-photo-add:focus-visible, .rv-photo-item:focus-visible, .rv-photo-placeholder:focus-visible, .rv-photo-confirm-remove:focus-visible, .rv-photo-confirm-keep:focus-visible, .rv-showcase-go:focus-visible, .rv-showcase-cancel:focus-visible, .rv-photo-full-ok:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .rv-photo-add:focus-visible, .rv-photo-item:focus-visible, .rv-photo-placeholder:focus-visible, .rv-photo-confirm-remove:focus-visible, .rv-photo-confirm-keep:focus-visible, .rv-showcase-go:focus-visible, .rv-showcase-cancel:focus-visible, .rv-photo-full-ok:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .rv-head { padding: 16px 20px 0; }
         .rv-title { margin: 0; font-family: 'Playfair Display', serif; font-weight: 600; font-size: calc(22.4px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.15; color: #2C1A0E; overflow-wrap: anywhere; }
         .rv-byline { margin-top: 4px; font-family: 'Playfair Display', serif; font-style: italic; font-weight: 500; font-size: calc(14px * var(--op-text-scale)); line-height: 1.4; color: #8A5F3A; overflow-wrap: anywhere; }
@@ -12384,7 +12392,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .gift-dead-h { margin: 0; font-family: 'Playfair Display', serif; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.5)); color: #2C1A0E; }
         .gift-dead-p { margin: 8px 0 0; font-family: 'Lato', sans-serif; font-size: calc(13.5px * var(--op-text-scale)); color: #6f5a45; }
         .gift-what, .gift-retry { display: inline-block; margin-top: 24px; font-family: 'Lato', sans-serif; font-size: 13px; font-weight: 700; color: #0D9488; background: #fff; border: 1.5px solid #0D9488; border-radius: 12px; padding: 10px 18px; text-decoration: none; cursor: pointer; }
-        .gift-add:focus-visible, .gift-signin:focus-visible, .gift-what:focus-visible, .gift-retry:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .gift-add:focus-visible, .gift-signin:focus-visible, .gift-what:focus-visible, .gift-retry:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         /* THE ON-DECK CARD in the board's language: the welcome's warm cream, no shadow, no photo (the household photo asserts
            context, never decorates). Eyebrow = the board chip's type; title = Playfair; status = the board line's tone. One primary
            per state as a pill (the board's buttons at Home's scale); Switch is a text button; × is the board's ×. */
@@ -12394,7 +12402,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck-eyebrow { font-family: 'Lato', sans-serif; font-size: calc(12.5px * var(--op-text-scale)); font-weight: 900; letter-spacing: 1.5px; text-transform: uppercase; color: #8A5F3A; }
         .deck-body { margin: 6px -6px 0; padding: 0 6px; border-radius: 10px; }
         .deck-body.tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-        .deck-body.tap:focus-visible { outline: 2px solid #c8973a; outline-offset: 2px; }
+        .deck-body.tap:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .deck-title { margin: 0; font-family: 'Playfair Display', serif; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.5)); font-weight: 700; line-height: 1.15; color: #2C1A0E; overflow-wrap: anywhere; }
         .deck-status { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(14.7px * var(--op-text-scale)); line-height: 1.45; color: #6E5A4A; }
         .deck.cooked .deck-title { opacity: 0.55; }
@@ -12604,7 +12612,7 @@ function ProvisionsApp({ scrollRootRef }) {
           font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; line-height: 1.2; }
         .gift-open, .thanks-send { background: #D9BC8C; border: 1.5px solid #D9BC8C; color: #2C1A0E; }
         .gift-ok, .thanks-skip { background: #FFFFFF; border: 1.5px solid #E5D7C1; color: #5C4636; }
-        .gift-open:focus-visible, .gift-ok:focus-visible, .thanks-send:focus-visible, .thanks-skip:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .gift-open:focus-visible, .gift-ok:focus-visible, .thanks-send:focus-visible, .thanks-skip:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .op-start-over { background: none; border: none; padding: 4px 0; font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; color: #8A5F3A; text-decoration: underline; text-decoration-color: rgba(160,114,74,.4); text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
         .op-start-over:disabled { opacity: .5; cursor: default; }
         .op-check-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 10px; }
@@ -12638,7 +12646,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .op-galley-photo:active { background: rgba(44,26,14,.10); color: #2C1A0E; }   /* the brief pressed fill, then the picker */
         .op-galley-foot .op-mic-btn.listening { background: #2C1A0E; color: #FFFDF9; }   /* filled while listening — plus the pulse the rule above keeps */
         .op-galley-photo:disabled, .op-galley-foot .op-mic-btn:disabled { opacity: .45; cursor: default; }
-        .op-galley-photo:focus-visible, .op-galley-foot .op-mic-btn:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .op-galley-photo:focus-visible, .op-galley-foot .op-mic-btn:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         /* Thumbnails (walk steps 8/20): four tiles — or three + the add tile — on ONE line wherever they fit: 48 × 64 tiles, an 11 px
            column gap that the number badge (hangs 5 px left) and the × (hangs 6 px right) share without touching. Four need 225 px;
            the box offers 225 at 375 and 240 at 390. At 320 it offers 170, so they wrap 2 + 2 there — they truly cannot fit. */
@@ -12892,7 +12900,7 @@ function ProvisionsApp({ scrollRootRef }) {
            left edge sits at the 16px page inset, never nearer the screen edge. Square, not round: a
            rounded target is hit-tested as a circle and its corners stop responding. */
         .shop-check { flex: none; width: 44px; height: 44px; margin: -11px -14px -11px -4px; padding: 0; border: none; background: none; display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 0; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; touch-action: manipulation; }
-        .shop-check:focus-visible { outline: 2px solid #0A776D; outline-offset: -4px; }
+        .shop-check:focus-visible { outline: 2px solid var(--op-ring); outline-offset: -4px; }
         .list-item.az .shop-check { margin: -13px -18px -13px -4px; }
         .tray-body .shop-check { margin-right: -18px; }
         .list-item .li-name { cursor: default; }
@@ -13225,7 +13233,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .sheet-close { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border-radius: 50%; border: none; background: transparent; color: #8a7a60; cursor: pointer;
                        display: flex; align-items: center; justify-content: center; padding: 0; z-index: 1; }
         .sheet-close:hover { background: rgba(44,26,14,0.06); color: #2C1A0E; }
-        .sheet-close:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .sheet-close:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .sheet-close:disabled { opacity: 0.4; cursor: default; }
         .modal-subtitle { font-family: 'Lato', sans-serif; font-size: 0.82rem; color: #8a7a60; margin-bottom: 20px; }
         .modal-field { margin-bottom: 16px; }
