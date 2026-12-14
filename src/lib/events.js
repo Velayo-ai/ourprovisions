@@ -253,7 +253,8 @@ export function hostNameFor(ev, households, members) {
 // from starts_on − 14 days until the event ends; standalone events never show. Whatever "Show on <host>'s list" says
 // (Home is a reminder, not the list). Day math in this phone's calendar day (localToday), never an instant.
 export const COUNTDOWN_LEAD_DAYS = 14;
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAYS_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 // "In 2 weeks" (14 days out) · "In 10 days" · "Tomorrow" · "Today" (its first day) · "Day 2 of 3"; null outside the
 // card's window (more than 14 days out, or after its last day). A one-day event reads "Today" on its day.
@@ -270,10 +271,41 @@ export function eventCountdown(ev, today = localToday()) {
   return `Day ${1 - until} of ${serial(e) - serial(s) + 1}`;
 }
 
-// "Thu Dec 24" — the event's first day, with its weekday.
+// "Thursday, December 24" — the event's first day, with its weekday (Home polish, prompt dc1e776: the Home date line's form).
 export function formatCardDay(s) {
   const p = parseDay(s);
-  return p ? `${WEEKDAYS[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()]} ${MONTHS[p.m - 1]} ${p.d}` : "";
+  return p ? `${WEEKDAYS_LONG[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()]}, ${MONTHS_LONG[p.m - 1]} ${p.d}` : "";
+}
+
+// The card's date line (Dan's phone check of cae9fa8, 2026-12-14: on Day 2 of 3 the start date read as past). Before the
+// event: its first day ("Saturday, December 19"). A multi-day event from its first day until the day before its last:
+// "Through <its last day>"; on its last day: "Last day today". A one-day event on its day keeps its date. null outside
+// the card's window (after its last day; the card is gone then).
+export function eventCardDateLine(ev, today = localToday()) {
+  const s = parseDay(ev && ev.startsOn), t = parseDay(today);
+  if (!s || !t) return null;
+  const e = parseDay(ev.endsOn) || s;
+  const now = serial(t), first = serial(s), last = serial(e);
+  if (now > last) return null;
+  if (now < first || first === last) return formatCardDay(ev.startsOn);
+  return now < last ? `Through ${formatCardDay(ev.endsOn)}` : "Last day today";
+}
+
+// Days from today to the event's first day (negative once it has started); null without a date.
+export function daysUntilEvent(ev, today = localToday()) {
+  const s = parseDay(ev && ev.startsOn), t = parseDay(today);
+  return s && t ? serial(s) - serial(t) : null;
+}
+
+// Home's order — AN EXPERIMENT, not a fixed rule (Dan 2026-12-13; DECISIONS 2026-12-13, "Home is a reflection of your
+// life"): the countdown card goes above the list card from 2 days out, or when the event's list was never started
+// (state "new", eventCardState; design review 2026-12-14: a shopped list, "shopped", doesn't move up); otherwise the
+// list card comes first. An unknown state (still reading) is not "new". Home asks once per visit and freezes the
+// answer (App.js Home): change the rule here and nowhere else.
+export const EVENT_CARD_FIRST_DAYS = 2;
+export function homeEventCardFirst(ev, state, today = localToday()) {
+  const until = daysUntilEvent(ev, today);
+  return (until !== null && until <= EVENT_CARD_FIRST_DAYS) || state === "new";
 }
 
 // The events a place's Home shows a card for, nearest first (then by name). [] with the flag off or no place.
@@ -284,8 +316,45 @@ export function countdownEvents(households, hostId, today = localToday(), events
     .sort((x, y) => (x.startsOn || "").localeCompare(y.startsOn || "") || (x.name || "").localeCompare(y.name || ""));
 }
 
-// "<n> on its list" — "Nothing on its list yet" at 0; null while unknown.
-export function onItsListLine(n) {
-  if (typeof n !== "number") return null;
-  return n > 0 ? `${n} on its list` : "Nothing on its list yet";
+// The card's state (design review 2026-12-14): "live" — its list has live rows (count > 0); "new" — never started: no
+// live rows and no closed trip for the event's household; "shopped" — no live rows and a closed trip (a
+// provision_cycles row with closed_at). `count` is the live rows (undefined while reading); `shoppedAt` the latest
+// closed_at (null: none; undefined while reading). null while unknown. A list with rows is "live" without the trip read.
+export function eventCardState(count, shoppedAt) {
+  if (typeof count !== "number") return null;
+  if (count > 0) return "live";
+  if (shoppedAt === undefined) return null;
+  return shoppedAt ? "shopped" : "new";
+}
+
+// "today" · "yesterday" · "Monday" (2 to 6 days ago) · "Dec 3" (older): by the device's calendar day. A time ahead
+// of the device's clock reads "today".
+export function shoppedWhen(at, now = new Date()) {
+  const d = at instanceof Date ? at : new Date(at);
+  if (Number.isNaN(d.getTime())) return null;
+  const day = (x) => serial({ y: x.getFullYear(), m: x.getMonth() + 1, d: x.getDate() });
+  const ago = day(now) - day(d);
+  if (ago <= 0) return "today";
+  if (ago === 1) return "yesterday";
+  if (ago <= 6) return WEEKDAYS_LONG[d.getDay()];
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+// The card's status line and button, by state:
+//   live     "<n> thing(s) to get"            · Open list
+//   new      "Ready to start the list?"       · Start the list    (before the event)
+//            "Anything you still need?"       · Add to the list   (while it runs: Today, Day N of M)
+//   shopped  "All set · shopped <when>"       · Add to the list
+//   unknown  no status line                   · Open list
+export function eventCardCopy(ev, count, shoppedAt, now = new Date()) {
+  const state = eventCardState(count, shoppedAt);
+  if (state === "live") return { state, status: `${count} thing${count === 1 ? "" : "s"} to get`, button: "Open list" };
+  if (state === "shopped") return { state, status: `All set · shopped ${shoppedWhen(shoppedAt, now)}`, button: "Add to the list" };
+  if (state === "new") {
+    const until = daysUntilEvent(ev, localToday(now));
+    return until !== null && until <= 0
+      ? { state, status: "Anything you still need?", button: "Add to the list" }
+      : { state, status: "Ready to start the list?", button: "Start the list" };
+  }
+  return { state: null, status: null, button: "Open list" };
 }

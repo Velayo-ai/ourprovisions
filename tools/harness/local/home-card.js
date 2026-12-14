@@ -1,4 +1,4 @@
-// One add: Home's list card (flag on). Empty list → LIST / "Let's build our list." + "+ Add items", which opens the List
+// One add: Home's list card (flag on). Empty list → SHOPPING LIST / "Let's build our list." + "+ Add items", which opens the List
 // feeder (focused, on List, so Done lands on Our list). With items → "N things to get" + "Open list" → List.
 // The card sits near the top: above the On deck card, in its style; the old list line is gone. Adds two items
 // through the feeder and takes them back off (stepper −). Empty, the card's subtitle "Everyone in the house can add
@@ -73,7 +73,7 @@ const readCard = (p) => p.evaluate(() => {
       if (sub.tip) check("empty, the landscape tip showing: it takes the subtitle's place", sub.text === null, JSON.stringify(sub));
       else check("empty: the subtitle \"Everyone in the house can add to it.\" in the meal card's subtitle style", sub.text === "Everyone in the house can add to it." && !!sub.meal && JSON.stringify(sub.style) === JSON.stringify(sub.meal), JSON.stringify(sub));
       await sizeCheck(p, "empty");
-      check("empty: LIST / \"Let's build our list.\" (the deck's title style, as \"What sounds good?\") + \"+ Add items\"", c.button === "+ Add items" && look.eyebrowShown === "LIST" && !!look.title && look.title === look.deck, JSON.stringify({ c, look }));
+      check("empty: SHOPPING LIST / \"Let's build our list.\" (the deck's title style, as \"What sounds good?\") + \"+ Add items\"", c.button === "+ Add items" && look.eyebrowShown === "SHOPPING LIST" && !!look.title && look.title === look.deck, JSON.stringify({ c, look }));
       const hl = await p.evaluate(() => {
         const c = document.querySelector(".home .home-list-card"), d = [...document.querySelectorAll(".home .deck")].find((e) => e !== c), b = c.querySelector(".deck-actions button");
         const cs = getComputedStyle(c), ds = getComputedStyle(d), bs = getComputedStyle(b);

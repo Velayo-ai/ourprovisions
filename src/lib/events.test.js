@@ -67,9 +67,40 @@ describe("E26: the countdown card (device's local day)", () => {
     expect(ev.eventCountdown(oneDay, "2026-12-31")).toBe("Today");
     expect(ev.eventCountdown(oneDay, "2027-01-01")).toBe(null);
   });
-  test("the date with its weekday", () => {
-    expect(ev.formatCardDay("2026-12-24")).toBe("Thu Dec 24");
-    expect(ev.formatCardDay("2027-01-02")).toBe("Sat Jan 2");
+  test("the date with its weekday, spelled out (Home's date line form)", () => {
+    expect(ev.formatCardDay("2026-12-24")).toBe("Thursday, December 24");
+    expect(ev.formatCardDay("2027-01-02")).toBe("Saturday, January 2");
+    expect(ev.formatCardDay(null)).toBe("");
+  });
+  // The card's date line: Thursday Dec 24 – Saturday Dec 26 (xmas), and a one-day Thursday Dec 31 (oneDay).
+  test.each([
+    ["5 days out", xmas, "2026-12-19", "Thursday, December 24"],
+    ["tomorrow", xmas, "2026-12-23", "Thursday, December 24"],
+    ["day 1 of 3", xmas, "2026-12-24", "Through Saturday, December 26"],
+    ["day 2 of 3", xmas, "2026-12-25", "Through Saturday, December 26"],
+    ["day 3 of 3", xmas, "2026-12-26", "Last day today"],
+    ["a one-day event on its day", oneDay, "2026-12-31", "Thursday, December 31"],
+    ["the day after (no card)", xmas, "2026-12-27", null],
+    ["a one-day event, the day after (no card)", oneDay, "2027-01-01", null],
+  ])("the card's date line: %s", (_, e, today, want) => {
+    expect(ev.eventCardDateLine(e, today)).toBe(want);
+    expect(ev.eventCountdown(e, today) === null).toBe(want === null);   // the line and the card share one window
+  });
+  // Home's order (an experiment; design review 2026-12-14): the event card first from 2 days out, or when its list was
+  // never started; a shopped list doesn't move up; an unknown state (still reading) is not "new".
+  test.each([
+    ["5 days out, live rows → the list card first", "2026-12-19", "live", false],
+    ["5 days out, never started → the event first", "2026-12-19", "new", true],
+    ["5 days out, shopped → the list card first (a shopped list doesn't move up)", "2026-12-19", "shopped", false],
+    ["5 days out, still reading → not \"new\"", "2026-12-19", null, false],
+    ["3 days out, live", "2026-12-21", "live", false],
+    ["2 days out, live", "2026-12-22", "live", true],
+    ["2 days out, shopped", "2026-12-22", "shopped", true],
+    ["2 days out, still reading (no state needed)", "2026-12-22", null, true],
+    ["Tomorrow, live", "2026-12-23", "live", true],
+    ["Day 2 of 3, shopped", "2026-12-25", "shopped", true],
+  ])("Home's order: %s", (_, today, state, first) => {
+    expect(ev.homeEventCardFirst(xmas, state, today)).toBe(first);
   });
   test("only events this place hosts, in the window, nearest first; standalone never; any Show-on-list setting", () => {
     const standalone = { ...xmas, id: "s", hostHouseholdId: null };
@@ -82,11 +113,35 @@ describe("E26: the countdown card (device's local day)", () => {
     expect(ev.countdownEvents(list, "h1", "2026-12-20", false)).toEqual([]);
     expect(ev.countdownEvents(list, null, "2026-12-20", true)).toEqual([]);
   });
-  test("<n> on its list", () => {
-    expect(ev.onItsListLine(5)).toBe("5 on its list");
-    expect(ev.onItsListLine(1)).toBe("1 on its list");
-    expect(ev.onItsListLine(0)).toBe("Nothing on its list yet");
-    expect(ev.onItsListLine(undefined)).toBe(null);
+  // The card's three states (design review 2026-12-14). A: live rows. B: never started (no live rows, no closed trip),
+  // before the event and while it runs. C: shopped (no live rows, a closed trip), by when.
+  const at = (y, m, d, h = 15) => new Date(y, m - 1, d, h, 0, 0);   // the device's local time
+  test.each([
+    ["A, live rows (3)", xmas, 3, null, at(2026, 12, 19), "live", "3 things to get", "Open list"],
+    ["A, one live row", xmas, 1, "2026-12-18T20:00:00Z", at(2026, 12, 19), "live", "1 thing to get", "Open list"],
+    ["A, live rows decide before the trip read lands", xmas, 2, undefined, at(2026, 12, 19), "live", "2 things to get", "Open list"],
+    ["B before (5 days out)", xmas, 0, null, at(2026, 12, 19), "new", "Ready to start the list?", "Start the list"],
+    ["B before (tomorrow)", xmas, 0, null, at(2026, 12, 23), "new", "Ready to start the list?", "Start the list"],
+    ["B during (Today)", xmas, 0, null, at(2026, 12, 24), "new", "Anything you still need?", "Add to the list"],
+    ["B during (Day 3 of 3)", xmas, 0, null, at(2026, 12, 26), "new", "Anything you still need?", "Add to the list"],
+    ["B during (a one-day event on its day)", oneDay, 0, null, at(2026, 12, 31), "new", "Anything you still need?", "Add to the list"],
+    ["C today", xmas, 0, at(2026, 12, 19, 9).toISOString(), at(2026, 12, 19), "shopped", "All set · shopped today", "Add to the list"],
+    ["C yesterday", xmas, 0, at(2026, 12, 18, 23).toISOString(), at(2026, 12, 19, 8), "shopped", "All set · shopped yesterday", "Add to the list"],
+    ["C a weekday (2 days ago)", xmas, 0, at(2026, 12, 17).toISOString(), at(2026, 12, 19), "shopped", "All set · shopped Thursday", "Add to the list"],
+    ["C a weekday (6 days ago)", xmas, 0, at(2026, 12, 13).toISOString(), at(2026, 12, 19), "shopped", "All set · shopped Sunday", "Add to the list"],
+    ["C older (7 days ago)", xmas, 0, at(2026, 12, 12).toISOString(), at(2026, 12, 19), "shopped", "All set · shopped Dec 12", "Add to the list"],
+    ["C older, last year", xmas, 0, at(2025, 11, 28).toISOString(), at(2026, 12, 19), "shopped", "All set · shopped Nov 28", "Add to the list"],
+    ["C while it runs", xmas, 0, at(2026, 12, 24, 10).toISOString(), at(2026, 12, 25), "shopped", "All set · shopped yesterday", "Add to the list"],
+    ["unknown: the count still reading", xmas, undefined, null, at(2026, 12, 19), null, null, "Open list"],
+    ["unknown: empty, the trip read not landed", xmas, 0, undefined, at(2026, 12, 19), null, null, "Open list"],
+  ])("the card's state and copy: %s", (_, e, count, shoppedAt, now, state, status, button) => {
+    expect(ev.eventCardState(count, shoppedAt)).toBe(state);
+    expect(ev.eventCardCopy(e, count, shoppedAt, now)).toEqual({ state, status, button });
+  });
+  test("shopped <when>: a time ahead of the device's clock reads today; a bad time reads nothing", () => {
+    expect(ev.shoppedWhen(at(2026, 12, 19, 18).toISOString(), at(2026, 12, 19, 9))).toBe("today");
+    expect(ev.shoppedWhen(at(2026, 12, 20, 1).toISOString(), at(2026, 12, 19, 23))).toBe("today");
+    expect(ev.shoppedWhen("not a time", at(2026, 12, 19))).toBe(null);
   });
 });
 

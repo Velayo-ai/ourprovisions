@@ -25,6 +25,86 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-12-13] — [Cross] — Three touch and Undo fixes to prod: the Ask cart's swipe (main `67585c7`), the Places sheet stays open (`8387958`), swipe-to-remove with Undo + 098 `undo_list_removal` (`6ba6f55`); ★ an Undo is not a revive; the pre-launch sequence locked (design handoff `3e87143` merged)
+**Goal:** Fix the Ask cart's swipe right on a real finger and take it to prod. The session grew into the Places sheet tap, swipe-to-remove with Undo, and an Undo that isn't a revive (098). Design chat 2026-12-12 13:20 → 2026-12-13 15:15 ET (design handoff `3e87143` on `origin/handoff`). Claude Code ran prompts `9df83c2`, `80ba927`, `96b75cd`, `89b6597`, `84072bd` and `b8818b0` (relays `28cca49` → `f401f75`).
+**Completed:**
+- **Promoted the wagon swipe fix to prod.** Main `67585c7`, `dpl_GbitXWgV…` / `main.12530a19.js` (relay `c1c14ed`).
+  - `55309f1`: `onWagonLost` ignores a `lostpointercapture` from a child.
+  - The wagon walk swipes with a real finger (CDP touch, `69685cc`): it failed on `3edb12f` and passes on the fix.
+  - It went out as a **named exception** to "green in one run". The red runs were the Mac's network cable, pulled by accident. The set after the promotion was green, with one walk green on its rerun (relay `cd0661e`).
+  - `81c38e7`: the Events build's full set now walks wagon and ask-offline.
+- **Promoted the Places sheet change to prod.** Main `8387958`, `dpl_B453C6be…` / `main.5b7f6c4d.js`, after the Events set 13/13 in one run (relays `2015640`, `1dc7d55`).
+  - `9bae067`: tapping a place, or creating one, switches to it and keeps the sheet open.
+- **Built swipe-to-remove with an Undo toast, an offline queue and no confirmation** (`SPEC_swipe_remove_undo`; dev `756d034` and walk `0aca939`, relays `65ec702`, `d37e828`).
+  - It moves onto E23's `removeListRows` / `undoListRemoval`.
+  - The swipe-undo walk covers seven cases with a real finger and two sessions; it passed 40/40 on the preview.
+- **Built 098 `undo_list_removal`** (A1; Dan's walk found an Undo dropping "Picked by" and meal links): ★ an Undo is not a revive.
+  - **Migration** `bb1e284` also restores `status_changed_at`, on Dan's addition. Proofs 20/20, rolled back. On dev through the MCP connection (the npm CLI is SIGKILLed): md5 `fe350857…`, grants exact, ledger `20261213144126`.
+  - **Client** `96b3f06`: the Undo calls the RPC; a false reply means "Could not put it back" and a reload.
+  - **Walk** `b45f79e`: cases 1b–1e failed 53/60 on the old client and pass 60/60.
+  - Dan walked the three Undo checks on dev (relay `df90eaa`).
+- **Promoted swipe-Undo + A1 to prod** (prompt `b8818b0`, relays `397d2df`, `f401f75`).
+  - **Walk fixes** in `6a8f1ee`: E26 waits for the count line; wagon H1 times its tap from Great picks.
+  - **Full set on `6a8f1ee`, green in one run:** Events 14/14, One add 43/43, Flag-off 30/30; Jest 1628/1628 in all six modes.
+  - **098 on prod**, 19:22 UTC, through `supabase db query --remote=parpauldmbetptkmdwbd -f --yes` (Homebrew 3.5.0, no link):
+    - the prod copy's preflight accepts only prod's system id;
+    - checked first: 088/090/091 present, `list_item_meals` columns and the four trigger md5s = dev's;
+    - read back md5 `fe350857…` and ACL `{postgres=X,authenticated=X}`.
+    - The prod addendum is `74e0741`.
+  - **Main:** tree identity `8387958` → `6ba6f55` (a fast-forward); `dpl_BqoqWjDQSdMKLWYaJK5KBVguv2Z9` / `main.2ce22fc2.js`. The bundle carries `undo_list_removal` and "off the list"; flags unchanged.
+  - **Rollback:** `dpl_B453C6be…`.
+  - This also fixes the details sheet's Undo, which had been on prod since 12-11.
+- **Ruled:**
+  - main moves by a tree-identity commit on its own head (never a force);
+  - prod migrations go through `db query --remote` (never `link`);
+  - the pre-launch sequence, with D-U-N-S and Apple enrollment done (Dan);
+  - "Home is a reflection of your life, not an inventory of our features". The Home polish instruction is written but not sent.
+**Unfinished:**
+- **Dan's iPhone check of swipe-Undo on prod** (`6ba6f55`) was still pending at SESSION END:
+  - Bananas keeps "Picked by" after a swipe and Undo;
+  - a meal ingredient keeps its "for …" line;
+  - on a merged event row, the details sheet's Remove then Undo restores both.
+- **The 12-13 nightly on Windows was red** on dev `9bae067` (relay `5ed1594`). Not diagnosed:
+  - Events 8/13: events-walk and household-events-walk 0/1 in setup; wagon phone 3 failures.
+  - One add 19/42.
+  - The Mac's sets on the same app tree were green, which points at the machine, but it isn't proven.
+- **Can a reload drop unsaved adds?** checkoff-jump once came back with 10 of about 42 adds after a reload 2.5 s after Done. Unproven.
+- From the swipe-Undo build:
+  - (a) `add_meal_to_list` keeps old contributors on revive;
+  - (b) Browse's press-and-hold remove has no Undo and no offline queue;
+  - (c) the hook's `removeFromList` is dead code;
+  - (d) an Undo of a sent-but-unanswered remove loses to the late original.
+- **The test machine:**
+  - the npm Supabase CLI is SIGKILLed on the Mac (invalid signature; Homebrew 3.5.0 works);
+  - Harness B and C are signed out at the preview origin.
+- **Home polish** is not built.
+- `SPEC_events.md` stays in `active/` (rev 11 with E27 to fold; carried over).
+**Next session:**
+SESSION START
+Goal: Debt round 1. First read the 12-13 nightly's failures (machine or app). Then settle whether a reload drops unsaved adds (prove it with a walk; fix it if it's real), and move Browse's press-and-hold remove onto the Undo path (Undo toast, offline queue). That retires "Removing items needs signal for now."
+State:
+- Prod is main `6ba6f55`, `dpl_BqoqWjDQSdMKLWYaJK5KBVguv2Z9` / `main.2ce22fc2.js`:
+  - Ask, One add, Events and the "where am I" bar on;
+  - the wagon swipe fixed; the Places sheet stays open;
+  - swipe-remove with Undo, offline, no confirm;
+  - prod migrations through 098.
+- Rollback: Instant Rollback to `dpl_B453C6beobRtNVDHHjJ5mhNL4xMu` (`8387958`); a code rollback is safe with 098 present.
+- Dev `74e0741` + this docs commit (app tree = main).
+Done when:
+- the nightly's red is explained and named (machine, or app);
+- the reload question has a walk that proves it either way, and if it's real, a fix on dev;
+- Browse's remove has an Undo and works offline on dev, walked on Dan's phone.
+**Files updated:**
+- App: `src/components/AskRun.js`, `src/App.js`, `src/hooks/useProvisions.js`, `src/lib/askPicks.js` (+ tests).
+- Migrations: `migrations/098_undo_list_removal.sql`, `098_rollback.sql`, `098_proofs.sql`.
+- Harness, `tools/harness/`: `lib.js` (touch, touchDrag), `wagon-walk.js`, `local/swipe-undo.js`, `walks/household-events-walk.js`, `walkmap.json`.
+- Docs: `docs/specs/built/SPEC_swipe_remove_undo.md`, `docs/SESSION_LOG.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`.
+- Main: `3edb12f` → `67585c7` → `8387958` → `6ba6f55`.
+**DB changes:** 098 `undo_list_removal`:
+- dev: 2026-12-13 14:41 UTC, ledger `20261213144126`;
+- prod: 2026-12-13 19:22 UTC, read back by object (prod has no ledger).
+No other schema change.
+
 ### [2026-12-12] — [Cross] — Events promoted to prod (093–097, the code with the flag off, then the Production flag on, the rollback proven with an event in the data, Dan's iPhone walk); the 097 exception ruled; harness: one server per build; two touch bugs found and queued (design handoff `a53e30f` merged)
 **Goal:** Promote Events to prod: take `PROMPT.md` (`bffaf4a`) end to end and walk it on Dan's iPhone. Design chat 2026-12-11 22:55 → 2026-12-12 13:15 ET (design handoff `a53e30f`, on `origin/handoff`); Claude Code ran prompt `bffaf4a` (relays `9e47ecb` → `29ee009`).
 **Completed:**

@@ -136,6 +136,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // checked, so Home is exactly today's list. [] with the flag off, on an event, or when the home hosts nothing live.
   const [eventRows, setEventRows] = useState([]);
   const eventRowsRef = useRef([]);
+  // Home polish (prompt dc1e776): the event ids the last applied read covered ("a,b"), so Home can tell an event whose
+  // list is empty from one not read yet (both have no rows). Set in the same batch as eventRows; "" until then.
+  const [eventRowsReadFor, setEventRowsReadFor] = useState("");
   const eventCheckPendingRef = useRef(new Map());   // list item id → the status a check-off is writing (or queued)
   // E23: list item id → { q, after } — the quantity a split stepper wrote on an event row, shown over the polls until a
   // read started after its answer lands (after: the read sequence at the answer; null while it is in flight).
@@ -781,6 +784,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         if (!evRows.some((r) => r.id === id)) evRows.push(v.row);
       });
       if (evRows.length || eventRowsRef.current.length) { eventRowsRef.current = evRows; setEventRows(evRows); }
+      setEventRowsReadFor(polledEvents ? hostedIds.join(",") : "");
     }
     // In the same batch as setListRows below, so a landing leaves the overlay on the render its row arrives.
     if (readNo > appliedReadRef.current) { appliedReadRef.current = readNo; setAppliedReadNo(readNo); }
@@ -1178,7 +1182,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     householdRef.current = null;
     setHousehold(null);
     setHouseholdMembers([]);
-    if (EVENTS_ENABLED) { eventRowsRef.current = []; setEventRows([]); }
+    if (EVENTS_ENABLED) { eventRowsRef.current = []; setEventRows([]); setEventRowsReadFor(""); }
     householdMembersRef.current = [];
     setMembersLoadedFor(null);
     setCatalogLoadedFor(null);
@@ -6037,7 +6041,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     giveMeal, copyGiftPhoto, revokeMealGifts, fetchMealGifts, previewMealGift, recordMealGiftReceipt, acceptGiftPhoto,
     activeCycle, activeSession, openCycle, startSession, wrapUpTrip,
     partnerSession, storeSuggestions, checkedByMap, refreshSessions, ensureSession, setSessionStore, recordListEvent,
-    eventRows, toggleEventChecked, wrapUpEvents, adjustEventQty, removeListRows, undoListRemoval,
+    eventRows, eventRowsReadFor, toggleEventChecked, wrapUpEvents, adjustEventQty, removeListRows, undoListRemoval,
     fetchTripReality, answerTripReality,
     supabase: supabaseRef.current,
     _supabase: supabaseRef,

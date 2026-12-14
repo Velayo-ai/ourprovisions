@@ -78,7 +78,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, formatCardDay, countdownEvents, onItsListLine } from './lib/events';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst } from './lib/events';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -1360,7 +1360,29 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 // ONE ADD (flag on; Dan's household test with Helen and Elly): `listCard` puts the list's results card near the
 // top, in the meal card's style, in place of the list line: empty → "Let's build our list." + "+ Add items" (the
 // List feeder); with items → "N things to get" + "Open list". Without it, Home is today's.
-function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard = null }) {
+// Order (DECISIONS 2026-12-13, "Home is a reflection of your life, not an inventory of our features"; an EXPERIMENT,
+// lib/events homeEventCardFirst): the event's card above or below the list card is decided when Home is shown (the app
+// opens, or the Home tab) and FROZEN while Home stays on screen — a poll, a list change or midnight never reorders the
+// cards under you; the new order shows the next time Home opens (Home mounts per visit). A different event card (another
+// place) is decided afresh. Until its list's state is known (lib/events eventCardState: the count, and for an empty list
+// whether it was ever shopped) the event card waits (an appearing card is not a reorder), at most HOME_ORDER_WAIT_MS,
+// then it is placed as if started.
+const HOME_ORDER_WAIT_MS = 4000;
+export function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard = null }) {
+  const evId = eventCard?.ev?.id || null;
+  const evState = eventCard ? eventCardState(eventCard.count, eventCard.shoppedAt) : null;
+  const decidable = !!(ready && evId && (evState !== null || homeEventCardFirst(eventCard.ev, null)));
+  const [order, setOrder] = useState(null);   // { id, first } — this visit's decision for the event card shown
+  const placed = order && order.id === evId ? order.first : null;
+  if (decidable && placed === null) setOrder({ id: evId, first: homeEventCardFirst(eventCard.ev, evState) });   // before paint
+  const waiting = !!(ready && evId && listCard && placed === null && !decidable);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const t = setTimeout(() => setOrder({ id: evId, first: false }), HOME_ORDER_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [waiting, evId]);
+  const eventAbove = !!eventCard && (!listCard || placed === true);
+  const eventBelow = !!eventCard && !!listCard && placed === false;
   const hour = new Date().getHours();
   const part = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
   const dateLine = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
@@ -1370,8 +1392,9 @@ function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard
       <div className="home-date">{dateLine}</div>
       {ready && (
         <>
-          {eventCard && <EventCountdownCard {...eventCard} />}
+          {eventAbove && <EventCountdownCard {...eventCard} />}
           {listCard && <HomeListCard {...listCard} />}
+          {eventBelow && <EventCountdownCard {...eventCard} />}
           <OnDeckCard {...deck} />
           {!listCard && <HomeListLine {...list} />}
           {budget && <HomeBudgetLine {...budget} />}
@@ -1606,7 +1629,7 @@ export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible 
     // Empty: the highlight — the empty List's primary "Add items" treatment (light teal fill, teal border, a teal
     // button). With items: sand, like ON DECK. ON DECK is never highlighted, so Home has at most one.
     <section className={`deck home-list-card${empty ? " hl" : ""}`} aria-label="Our list">
-      <div className="deck-eyebrow">List</div>
+      <div className="deck-eyebrow">Shopping list</div>
       <div className="deck-body">
         <h3 className="deck-title">{title}</h3>
         {/* Empty: the meal card's subtitle style. The landscape tip (beside + Add items) takes its place when it shows. */}
@@ -1624,19 +1647,25 @@ export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible 
 
 // E26 (SPEC_events rev 10, Dan 2026-12-09; prompt 81d72ec): the countdown card on a place's Home, for the nearest
 // event this place hosts, from 14 days out until it ends — the meal card's style, its eyebrow the countdown in the
-// events' teal. The event's name, "<Thu Dec 24> · at <host> · <n> on its list"; a tap opens the event's list. More
-// than one: "+N more" opens Places (rare inside 14 days).
-export function EventCountdownCard({ ev, countdown, hostName, count, more = 0, onOpen, onMore }) {
-  const line = [formatCardDay(ev.startsOn), hostName ? `at ${hostName}` : null, onItsListLine(count)].filter(Boolean).join(" · ");
+// events' teal. Then the event's name, its date line (lib/events eventCardDateLine: "Thursday, December 24" before it,
+// "Through <last day>" while a multi-day event runs, "Last day today" on its last day) and its status on lines of their own:
+// its status and button by the list's state (lib/events eventCardCopy; design review 2026-12-14): live rows "<n> thing(s)
+// to get" / Open list; never started "Ready to start the list?" / Start the list before it, "Anything you still need?" /
+// Add to the list while it runs; shopped "All set · shopped <when>" / Add to the list (Home polish, prompt dc1e776 + its
+// addendum: no "at <host>", it is always the place you're on). A tap opens the event's list. More than one: "+N more"
+// opens Places (rare inside 14 days).
+export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, onOpen, onMore }) {
+  const { state, status, button } = eventCardCopy(ev, count, shoppedAt);
   return (
-    <section className="deck op-event-card" aria-label="Event" data-event-id={ev.id} onClick={onOpen} style={{ cursor: "pointer" }}>
+    <section className="deck op-event-card" aria-label="Event" data-event-id={ev.id} data-state={state || undefined} onClick={onOpen} style={{ cursor: "pointer" }}>
       <div className="deck-eyebrow op-event-countdown">{countdown}</div>
       <div className="deck-body">
         <h3 className="deck-title op-name">{ev.name}</h3>
-        <p className="deck-status op-name">{line}</p>
+        <p className="deck-status op-event-date">{eventCardDateLine(ev)}</p>
+        {status && <p className="deck-status op-event-status">{status}</p>}
       </div>
       <div className="deck-actions">
-        <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>Open its list</button>
+        <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{button}</button>
         {more > 0 && <button type="button" className="home-line-link op-event-more" onClick={(e) => { e.stopPropagation(); onMore(); }}>+{more} more</button>}
       </div>
     </section>
@@ -6548,7 +6577,7 @@ function ProvisionsApp({ scrollRootRef }) {
     refreshSessions,
     setSessionStore,
     recordListEvent,
-    eventRows, toggleEventChecked, wrapUpEvents, adjustEventQty, removeListRows, undoListRemoval,
+    eventRows, eventRowsReadFor, toggleEventChecked, wrapUpEvents, adjustEventQty, removeListRows, undoListRemoval,
     wrapUpTrip,
     fetchTripReality, answerTripReality,
     createHousehold,
@@ -6982,9 +7011,35 @@ function ProvisionsApp({ scrollRootRef }) {
     });
     return () => { live = false; };
   }, [view, cardUnpolled, supabase]);
+  // undefined until known: a polled event counts only once a read that covered it has landed (eventRowsReadFor) — no
+  // rows before that is "not read yet", not "empty" (Home freezes its card order on the first known count).
   const cardCountOf = (id) => (hostedEvents.some((h) => h.id === id)
-    ? (eventRows || []).filter((r) => r.householdId === id && (r.quantity || 0) > 0).length
+    ? (eventRowsReadFor.split(",").includes(id) ? (eventRows || []).filter((r) => r.householdId === id && (r.quantity || 0) > 0).length : undefined)
     : cardCounts[id]);
+  // The card's third state (design review 2026-12-14): an empty event list that was shopped ("All set · shopped <when>")
+  // vs one never started — the latest closed trip (provision_cycles.closed_at) of each card's event. Read each time Home
+  // opens, and again when a card's list empties while Home is on screen (a Wrap up elsewhere: the card turns "All set"
+  // without a remount). Until the first read lands the state is unknown (the card shows no status line, and Home's order
+  // waits). Host members read an event's cycles under is_member_of (094). Cleared on leaving Home, so the next visit
+  // never decides its order on a stale read.
+  const [cardShopped, setCardShopped] = useState({});
+  const cardIdsKey = cardEvents.map((e) => e.id).slice(0, 10).join(",");
+  const cardZeroKey = cardEvents.filter((e) => cardCountOf(e.id) === 0).map((e) => e.id).join(",");
+  useEffect(() => {
+    if (view !== "home") { setCardShopped((prev) => (Object.keys(prev).length ? {} : prev)); return undefined; }
+    if (!cardIdsKey || !supabase) return undefined;
+    let live = true;
+    const ids = cardIdsKey.split(",");
+    supabase.from("provision_cycles").select("household_id, closed_at").in("household_id", ids)
+      .not("closed_at", "is", null).is("deleted_at", null).order("closed_at", { ascending: false }).limit(200)
+      .then(({ data, error: tripErr }) => {
+        if (!live || tripErr || !Array.isArray(data)) return;
+        const n = Object.fromEntries(ids.map((id) => [id, null]));
+        data.forEach((r) => { if (n[r.household_id] === null) n[r.household_id] = r.closed_at; });
+        setCardShopped((prev) => ({ ...prev, ...n }));
+      });
+    return () => { live = false; };
+  }, [view, cardIdsKey, cardZeroKey, supabase]);
   // §Landing — has THIS load decided where it lands? True from the start when the
   // URL named a door (deep link, invite, bookmark: that hash wins, and while signed
   // out the kept `view` IS the pendingRoute — the Home welcome renders over it and
@@ -11496,6 +11551,20 @@ function ProvisionsApp({ scrollRootRef }) {
         * { box-sizing: border-box; margin: 0; padding: 0; }
         /* --op-add: deep sand = adding things (both "Add a meal" buttons). Dark brown stays the Helm's; teal = the household finished something. */
         :root { --op-text-scale: 1; --op-add: #D9BC8C; --op-add-ink: #2B1E16; }
+        /* Home polish (dc1e776): the focus ring for buttons, app-wide — turquoise on :focus-visible (a keyboard) only, none
+           after a mouse click or a tap. A button with its own :focus-visible ring (a class rule) keeps it. #0A776D (the
+           people turquoise, --people-strong): 4.43:1 on the sand card, 4.67 on the highlight, 4.96 on the page; the
+           lighter #0D9488 was 3.06 on sand. The 2 px offset puts the ring on the background, never on a filled button. */
+        /* One ring, app-wide (design review 2026-12-14): every :focus-visible ring reads --op-ring. Turquoise on the light
+           grounds and on the header (#2C1A0E: 3.07:1). Where turquoise is under 3:1 the ring is light sand #E8D5B7: the
+           Helm (rgba(44,26,14,.94) on the page ≈ #38271B: turquoise 2.63, sand 9.93) and the dark toast (rgba(44,26,14,.92)
+           ≈ #3C2B20: turquoise 2.48, sand 9.39); a toast with a light tone keeps turquoise. The photo viewer (#120D09)
+           keeps its own sand rings. */
+        :root { --op-ring: #0A776D; }
+        .helm, .op-toast { --op-ring: #E8D5B7; }
+        .op-toast.tone-headsup, .op-toast.tone-confirm { --op-ring: #0A776D; }
+        button:focus:not(:focus-visible) { outline: none; }
+        button:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         /* SAFE-AREA INSETS, gated to the installed app (2026-10-16). The viewport meta carries viewport-fit=cover so iOS
            reports the real insets; every inset use in the app reads these variables, which are 0 in a browser tab and
            the real env() values only under display-mode: standalone — so a Safari tab is pixel-identical to before, and
@@ -11692,7 +11761,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .plan-bulk { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; margin: 0 0 12px; padding: 12px 14px 12px 16px; text-align: left; cursor: pointer;
                      background: #fff; border: 2px solid var(--op-add); border-radius: 12px; box-shadow: 0 3px 10px rgba(44,26,14,0.13); color: #2C1A0E; }
         .plan-bulk:disabled { opacity: .6; cursor: default; }
-        .plan-bulk:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .plan-bulk:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .plan-bulk-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
         .plan-bulk-title { font-family: 'Playfair Display', serif; font-size: calc(1.02rem * (1 + (var(--op-text-scale) - 1) * 0.5)); font-weight: 700; line-height: 1.2; }
         .plan-bulk-sub { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; line-height: 1.25; }
@@ -11714,7 +11783,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .board-photo-add { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: none; background: transparent; color: #8A5F3A;
           font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; cursor: pointer; white-space: nowrap; }
         .board-photo-add:disabled { opacity: .55; cursor: default; }
-        .board-photo-add:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; border-radius: 8px; }
+        .board-photo-add:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; border-radius: 8px; }
         .board-photo-done { display: inline-flex; align-items: center; gap: 8px; font-family: 'Lato', sans-serif; font-size: calc(12.5px * var(--op-text-scale)); color: #0A776D; }
         .board-photo-thumb { width: 32px; height: 32px; border-radius: 6px; object-fit: cover; display: block; }
         /* The stars (S4/S5) — shared by the afterglow and "Your cooks". 44 px targets, no averages anywhere. */
@@ -11724,10 +11793,10 @@ function ProvisionsApp({ scrollRootRef }) {
         .rate-star { width: 44px; height: 44px; padding: 0; border: none; background: transparent; color: #C9A97A; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
         .rate-star.on { color: #A0724A; }
         .rate-star:disabled { opacity: .55; cursor: default; }
-        .rate-star:focus-visible { outline: 2px solid #A0724A; outline-offset: -4px; border-radius: 10px; }
+        .rate-star:focus-visible { outline: 2px solid var(--op-ring); outline-offset: -4px; border-radius: 10px; }
         .rate-note { flex: 1 1 100%; min-width: 0; min-height: 40px; margin: 2px 0 4px; padding: 6px 10px; border: 1px solid #E5D7C1; border-radius: 10px; background: #FFFDF8;
           font-family: 'Lato', sans-serif; font-size: max(16px, calc(14px * var(--op-text-scale))); color: #2C1A0E; }
-        .rate-note:focus { outline: 2px solid #A0724A; outline-offset: 0; }
+        .rate-note:focus { outline: 2px solid var(--op-ring); outline-offset: 0; }
         /* Teal text sweep (ruling 2026-10-07): text at body size and below is #0A776D; the border is a
            stroke and keeps brand #0D9488. Same split on .deck-primary.done, .added-here-tag, .wrapbar-a. */
         .board-cook.done, .board-cook.done:disabled { background: transparent; color: #0A776D; border-color: #0D9488; opacity: 1; cursor: default; }
@@ -11919,18 +11988,18 @@ function ProvisionsApp({ scrollRootRef }) {
         .rv-sheet .sheet-close { left: 8px; right: auto; }
         .rv-edit { position: absolute; top: 8px; right: 12px; min-height: 44px; padding: 0 8px; border: none; background: transparent; color: #8A5F3A; cursor: pointer;
                    font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; }
-        .rv-edit:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; border-radius: 8px; }
+        .rv-edit:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; border-radius: 8px; }
         /* GIVE THIS MEAL (2026-10-30): the share icon beside Edit — same row, same quiet clay, the same 44 px hit area. */
         .rv-give { position: absolute; top: 8px; right: 60px; z-index: 3; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: none; border-radius: 50%; background: transparent; color: #8A5F3A; cursor: pointer; }
         .rv-give:disabled { opacity: .5; cursor: default; }
-        .rv-give:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .rv-give:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         /* Another member's photo ⋯ opens with their name (inert, greyed) so the shorter menu reads as "not yours". */
         .rv-photo-owner { display: block; padding: 8px 14px 4px; font-family: 'Lato', sans-serif; font-size: calc(12px * var(--op-text-scale)); color: #8a7a60; white-space: nowrap; }
         /* THE GIVE SHEET (B1–B5, mockup_gift_preview): kicker, name, the photo row, the note, the teal Give; then the mini card and Send it. */
         .give-giving { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; margin: 0 0 12px; padding: 8px 40px 8px 12px; border-radius: 10px; background: #E6F4F2; font-family: 'Lato', sans-serif; font-size: calc(12.5px * var(--op-text-scale)); line-height: 1.4; color: #0F5F58; }
         .give-giving button { background: none; border: 0; padding: 0; min-height: 28px; font: inherit; font-weight: 900; color: #0D9488; cursor: pointer; }
         .give-giving button:disabled { opacity: .5; cursor: default; }
-        .give-giving button:focus-visible { outline: 2px solid #0D9488; outline-offset: 2px; border-radius: 4px; }
+        .give-giving button:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; border-radius: 4px; }
         .give-kicker { font-family: 'Lato', sans-serif; font-size: 10.5px; font-weight: 900; letter-spacing: .18em; text-transform: uppercase; color: #A0724A; padding-right: 36px; }
         .give-name { margin-top: 6px; font-family: 'Playfair Display', serif; font-weight: 700; font-size: calc(20px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.2; color: #2C1A0E; overflow-wrap: anywhere; }
         .give-prow { display: flex; gap: 12px; align-items: center; margin-top: 14px; padding: 10px; border: 1px solid #E3D4BC; border-radius: 12px; background: #fff; }
@@ -11968,7 +12037,7 @@ function ProvisionsApp({ scrollRootRef }) {
           font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; line-height: 1.2; }
         .stop-giving-yes { background: #FFFFFF; border: 1.5px solid #E5D7C1; color: #A33A2A; }
         .stop-giving-no { background: #D9BC8C; border: 1.5px solid #D9BC8C; color: #2C1A0E; }
-        .give-go:focus-visible, .give-copy:focus-visible, .give-nudge:focus-visible, .stop-giving-yes:focus-visible, .stop-giving-no:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .give-go:focus-visible, .give-copy:focus-visible, .give-nudge:focus-visible, .stop-giving-yes:focus-visible, .stop-giving-no:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .rv-hero { margin: 44px 16px 0; height: 132px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
         /* Photos v1 (R2): the hero becomes the strip at its own 132 px — native horizontal scroll-snap, one photo
            per slide, object-fit cover, the tint behind each photo until it decodes (it fades in once, .in). */
@@ -11991,7 +12060,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .rv-hero-wrap { position: relative; margin: 44px 16px 0; }
         .rv-hero-wrap .rv-hero.rv-strip { margin: 0; width: 100%; height: auto; aspect-ratio: 4 / 3; max-height: 420px; overflow-y: hidden; }   /* width: 100% — without it the 420 cap shrank the width to keep 4:3 (560 px in a 768 px sheet, the expand mark off the photo) */
         .rv-photo-open { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: zoom-in; }
-        .rv-photo-open:focus-visible { outline: 3px solid #A0724A; outline-offset: -3px; }
+        .rv-photo-open:focus-visible { outline: 3px solid var(--op-ring); outline-offset: -3px; }
         .rv-hero-expand { position: absolute; right: 10px; bottom: 10px; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
           background: rgba(20,12,6,.55); color: #FFFDF8; pointer-events: none; }
         /* THE VIEWER: a full-screen dark ground over everything (the recipe view's scrim is z 1000). */
@@ -12038,7 +12107,7 @@ function ProvisionsApp({ scrollRootRef }) {
           .rv-dots.rv-viewer-dots { margin: 0 0 2px; }
         }
         .rv-photo-prev:focus-visible, .rv-photo-next:focus-visible { outline: 2px solid #E8D5B7; outline-offset: 2px; }
-        .rv-dot:focus-visible { outline: 2px solid #A0724A; outline-offset: -2px; }
+        .rv-dot:focus-visible { outline: 2px solid var(--op-ring); outline-offset: -2px; }
         .rv-viewer-dots .rv-dot:focus-visible { outline-color: #E8D5B7; }
         /* The row under the hero keeps only "Add a meal photo" (SPEC_photo_menu P1); a photo becomes a showcase
            from its own ⋯ (S46), never from a second button. */
@@ -12060,7 +12129,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .rv-viewer .rv-photo-more-dot { background: rgba(244,234,220,.14); }
         .rv-photo-more:disabled { opacity: .55; cursor: default; }
         .rv-photo-more:focus-visible { outline: none; }
-        .rv-photo-more:focus-visible .rv-photo-more-dot { box-shadow: 0 0 0 2px #FFFDF8, 0 0 0 4px #A0724A; }
+        .rv-photo-more:focus-visible .rv-photo-more-dot { box-shadow: 0 0 0 2px #FFFDF8, 0 0 0 4px var(--op-ring); }
         /* The menu drops from ⋯, right-aligned to it (P3): Replace, Details, Save, a divider, Remove in red. */
         .rv-photo-pop { position: absolute; top: calc(100% + 2px); right: 4px; z-index: 3; display: flex; flex-direction: column; min-width: 200px; max-width: calc(100vw - 40px);
           background: #FFFDF8; border: 1px solid #E5D7C1; border-radius: 12px; box-shadow: 0 6px 18px rgba(44,26,14,.18); padding: 4px; }
@@ -12096,7 +12165,7 @@ function ProvisionsApp({ scrollRootRef }) {
            The "full" sheet's OK is the same gold. */
         .rv-showcase-go, .rv-photo-full-ok { background: #D9BC8C; border: 1.5px solid #D9BC8C; color: #2C1A0E; }
         .rv-showcase-cancel { background: #FFFFFF; border: 1.5px solid #E5D7C1; color: #5C4636; }
-        .rv-photo-add:focus-visible, .rv-photo-item:focus-visible, .rv-photo-placeholder:focus-visible, .rv-photo-confirm-remove:focus-visible, .rv-photo-confirm-keep:focus-visible, .rv-showcase-go:focus-visible, .rv-showcase-cancel:focus-visible, .rv-photo-full-ok:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .rv-photo-add:focus-visible, .rv-photo-item:focus-visible, .rv-photo-placeholder:focus-visible, .rv-photo-confirm-remove:focus-visible, .rv-photo-confirm-keep:focus-visible, .rv-showcase-go:focus-visible, .rv-showcase-cancel:focus-visible, .rv-photo-full-ok:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .rv-head { padding: 16px 20px 0; }
         .rv-title { margin: 0; font-family: 'Playfair Display', serif; font-weight: 600; font-size: calc(22.4px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.15; color: #2C1A0E; overflow-wrap: anywhere; }
         .rv-byline { margin-top: 4px; font-family: 'Playfair Display', serif; font-style: italic; font-weight: 500; font-size: calc(14px * var(--op-text-scale)); line-height: 1.4; color: #8A5F3A; overflow-wrap: anywhere; }
@@ -12276,7 +12345,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .helm.no-anim, .helm.no-anim * { transition: none !important; animation: none !important; }
         @media (prefers-reduced-motion: reduce) { .helm, .helm * { transition: none !important; } }
         /* HOME v1 — greeting, date, the Tonight card. */
-        .home { padding: 12px 2px 0; }
+        .home { padding: 5px 2px 0; }   /* Home polish (dc1e776): ~20% less above the greeting — 24 + 5, was 24 + 12 */
         /* Home on the knob (pass 2): greeting = page-title rate k .4 at its 22.4; date = meta 14;
            deck eyebrow 12.5 #8A5F3A, title = card-title rate k .5 at its 24, status = meta at its 14.7,
            buttons = button 14 k .8 in a wrapping row; list line + link = body 15; budget caption = meta. */
@@ -12323,17 +12392,17 @@ function ProvisionsApp({ scrollRootRef }) {
         .gift-dead-h { margin: 0; font-family: 'Playfair Display', serif; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.5)); color: #2C1A0E; }
         .gift-dead-p { margin: 8px 0 0; font-family: 'Lato', sans-serif; font-size: calc(13.5px * var(--op-text-scale)); color: #6f5a45; }
         .gift-what, .gift-retry { display: inline-block; margin-top: 24px; font-family: 'Lato', sans-serif; font-size: 13px; font-weight: 700; color: #0D9488; background: #fff; border: 1.5px solid #0D9488; border-radius: 12px; padding: 10px 18px; text-decoration: none; cursor: pointer; }
-        .gift-add:focus-visible, .gift-signin:focus-visible, .gift-what:focus-visible, .gift-retry:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .gift-add:focus-visible, .gift-signin:focus-visible, .gift-what:focus-visible, .gift-retry:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         /* THE ON-DECK CARD in the board's language: the welcome's warm cream, no shadow, no photo (the household photo asserts
            context, never decorates). Eyebrow = the board chip's type; title = Playfair; status = the board line's tone. One primary
            per state as a pill (the board's buttons at Home's scale); Switch is a text button; × is the board's ×. */
-        .deck { margin-top: 22px; background: #F1E7D8; border-radius: 16px; padding: 18px 20px 16px; }
+        .deck { margin-top: 22px; background: #F1E7D8; border-radius: 16px; padding: 15px 20px 13px; }
         .deck.busy { opacity: 0.5; }
         .deck.noshop { background: transparent; outline: 1.5px dashed #C9A97A; outline-offset: -1.5px; }
         .deck-eyebrow { font-family: 'Lato', sans-serif; font-size: calc(12.5px * var(--op-text-scale)); font-weight: 900; letter-spacing: 1.5px; text-transform: uppercase; color: #8A5F3A; }
         .deck-body { margin: 6px -6px 0; padding: 0 6px; border-radius: 10px; }
         .deck-body.tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-        .deck-body.tap:focus-visible { outline: 2px solid #c8973a; outline-offset: 2px; }
+        .deck-body.tap:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .deck-title { margin: 0; font-family: 'Playfair Display', serif; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.5)); font-weight: 700; line-height: 1.15; color: #2C1A0E; overflow-wrap: anywhere; }
         .deck-status { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(14.7px * var(--op-text-scale)); line-height: 1.45; color: #6E5A4A; }
         .deck.cooked .deck-title { opacity: 0.55; }
@@ -12351,9 +12420,14 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 16px; }
         /* Primary: espresso outline (Add to list); teal fill ONLY for Cooked it — the household finished something; deep sand (--op-add) for
            Add a meal, the same as both of Plan's add buttons. */
-        .deck-primary { flex: none; min-height: 44px; padding: 0 22px; border-radius: 22px; cursor: pointer; white-space: nowrap;
-                        border: 1.5px solid #6f5a45; background: transparent; color: #6f5a45;
-                        font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 900; letter-spacing: 0.5px; }
+        /* Home polish (dc1e776): a lighter pill — 36 px to the eye, 1 px outline, Lato 700 (no 500 in Lato), 18 px sides; the
+           44 px tap area stays, from a ::before (the .lib-settype pattern; 4 px above and below, inside the row gap of 10).
+           A label wider than the card wraps (max-width 100%) and the button grows with it, never clipped. */
+        .deck-primary { position: relative; flex: none; max-width: 100%; min-height: 36px; padding: 6px 18px; border-radius: 18px; cursor: pointer;
+                        white-space: normal; overflow-wrap: anywhere; line-height: 1.2; text-align: center;
+                        border: 1px solid #6f5a45; background: transparent; color: #6f5a45;
+                        font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; letter-spacing: 0.5px; }
+        .deck-primary::before { content: ""; position: absolute; inset: -4px 0; }
         .deck-primary.teal { border-color: #0D9488; background: #0D9488; color: #fff; }
         .deck-primary.add { border-color: var(--op-add); background: var(--op-add); color: var(--op-add-ink); }
         .deck-primary.done, .deck-primary.done:disabled { border-color: #0D9488; background: transparent; color: #0A776D; opacity: 1; cursor: default; }
@@ -12538,7 +12612,7 @@ function ProvisionsApp({ scrollRootRef }) {
           font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; line-height: 1.2; }
         .gift-open, .thanks-send { background: #D9BC8C; border: 1.5px solid #D9BC8C; color: #2C1A0E; }
         .gift-ok, .thanks-skip { background: #FFFFFF; border: 1.5px solid #E5D7C1; color: #5C4636; }
-        .gift-open:focus-visible, .gift-ok:focus-visible, .thanks-send:focus-visible, .thanks-skip:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .gift-open:focus-visible, .gift-ok:focus-visible, .thanks-send:focus-visible, .thanks-skip:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .op-start-over { background: none; border: none; padding: 4px 0; font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; color: #8A5F3A; text-decoration: underline; text-decoration-color: rgba(160,114,74,.4); text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
         .op-start-over:disabled { opacity: .5; cursor: default; }
         .op-check-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 10px; }
@@ -12572,7 +12646,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .op-galley-photo:active { background: rgba(44,26,14,.10); color: #2C1A0E; }   /* the brief pressed fill, then the picker */
         .op-galley-foot .op-mic-btn.listening { background: #2C1A0E; color: #FFFDF9; }   /* filled while listening — plus the pulse the rule above keeps */
         .op-galley-photo:disabled, .op-galley-foot .op-mic-btn:disabled { opacity: .45; cursor: default; }
-        .op-galley-photo:focus-visible, .op-galley-foot .op-mic-btn:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .op-galley-photo:focus-visible, .op-galley-foot .op-mic-btn:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         /* Thumbnails (walk steps 8/20): four tiles — or three + the add tile — on ONE line wherever they fit: 48 × 64 tiles, an 11 px
            column gap that the number badge (hangs 5 px left) and the × (hangs 6 px right) share without touching. Four need 225 px;
            the box offers 225 at 375 and 240 at 390. At 320 it offers 170, so they wrap 2 + 2 there — they truly cannot fit. */
@@ -12826,7 +12900,7 @@ function ProvisionsApp({ scrollRootRef }) {
            left edge sits at the 16px page inset, never nearer the screen edge. Square, not round: a
            rounded target is hit-tested as a circle and its corners stop responding. */
         .shop-check { flex: none; width: 44px; height: 44px; margin: -11px -14px -11px -4px; padding: 0; border: none; background: none; display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 0; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; touch-action: manipulation; }
-        .shop-check:focus-visible { outline: 2px solid #0A776D; outline-offset: -4px; }
+        .shop-check:focus-visible { outline: 2px solid var(--op-ring); outline-offset: -4px; }
         .list-item.az .shop-check { margin: -13px -18px -13px -4px; }
         .tray-body .shop-check { margin-right: -18px; }
         .list-item .li-name { cursor: default; }
@@ -13159,7 +13233,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .sheet-close { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border-radius: 50%; border: none; background: transparent; color: #8a7a60; cursor: pointer;
                        display: flex; align-items: center; justify-content: center; padding: 0; z-index: 1; }
         .sheet-close:hover { background: rgba(44,26,14,0.06); color: #2C1A0E; }
-        .sheet-close:focus-visible { outline: 2px solid #A0724A; outline-offset: 2px; }
+        .sheet-close:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .sheet-close:disabled { opacity: 0.4; cursor: default; }
         .modal-subtitle { font-family: 'Lato', sans-serif; font-size: 0.82rem; color: #8a7a60; margin-bottom: 20px; }
         .modal-field { margin-bottom: 16px; }
@@ -14424,8 +14498,8 @@ function ProvisionsApp({ scrollRootRef }) {
             // One add: the list's card near the top. + Add items opens the List feeder inside the tap (its keyboard
             // rule), on List, so Done lands on Our list.
             eventCard={cardEvents.length ? {
-              ev: cardEvents[0], countdown: eventCountdown(cardEvents[0]), hostName: household?.name || null,
-              count: cardCountOf(cardEvents[0].id), more: cardEvents.length - 1,
+              ev: cardEvents[0], countdown: eventCountdown(cardEvents[0]),
+              count: cardCountOf(cardEvents[0].id), shoppedAt: cardShopped[cardEvents[0].id], more: cardEvents.length - 1,
               onOpen: () => { switchHousehold(cardEvents[0].id); goToDoor("list"); },
               onMore: () => setShowHouseholdModal(true),
             } : null}
