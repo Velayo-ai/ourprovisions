@@ -74,13 +74,13 @@ describe("E26: the countdown card (device's local day)", () => {
   });
   test("Home's order: the event card first from 2 days out, or when its list is empty; else the list card", () => {
     expect(ev.daysUntilEvent(xmas, "2026-12-19")).toBe(5);
-    expect(ev.eventCardFirst(xmas, 3, "2026-12-19")).toBe(false);   // 5 days out, 3 things → the list card first
-    expect(ev.eventCardFirst(xmas, 0, "2026-12-19")).toBe(true);    // 5 days out, empty → the event first
-    expect(ev.eventCardFirst(xmas, undefined, "2026-12-19")).toBe(false);   // still reading: not "empty"
-    expect(ev.eventCardFirst(xmas, 3, "2026-12-21")).toBe(false);   // 3 days out
-    expect(ev.eventCardFirst(xmas, 3, "2026-12-22")).toBe(true);    // 2 days out
-    expect(ev.eventCardFirst(xmas, 3, "2026-12-23")).toBe(true);    // Tomorrow
-    expect(ev.eventCardFirst(xmas, 3, "2026-12-25")).toBe(true);    // Day 2 of 3
+    expect(ev.homeEventCardFirst(xmas, 3, "2026-12-19")).toBe(false);   // 5 days out, 3 things → the list card first
+    expect(ev.homeEventCardFirst(xmas, 0, "2026-12-19")).toBe(true);    // 5 days out, empty → the event first
+    expect(ev.homeEventCardFirst(xmas, undefined, "2026-12-19")).toBe(false);   // still reading: not "empty"
+    expect(ev.homeEventCardFirst(xmas, 3, "2026-12-21")).toBe(false);   // 3 days out
+    expect(ev.homeEventCardFirst(xmas, 3, "2026-12-22")).toBe(true);    // 2 days out
+    expect(ev.homeEventCardFirst(xmas, 3, "2026-12-23")).toBe(true);    // Tomorrow
+    expect(ev.homeEventCardFirst(xmas, 3, "2026-12-25")).toBe(true);    // Day 2 of 3
   });
   test("only events this place hosts, in the window, nearest first; standalone never; any Show-on-list setting", () => {
     const standalone = { ...xmas, id: "s", hostHouseholdId: null };

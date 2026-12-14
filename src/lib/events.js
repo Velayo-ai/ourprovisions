@@ -283,11 +283,12 @@ export function daysUntilEvent(ev, today = localToday()) {
   return s && t ? serial(s) - serial(t) : null;
 }
 
-// Home's order (DECISIONS 2026-12-13, "Home is a reflection of your life"): the countdown card goes above the list
-// card from 2 days out, or when the event's list is empty; otherwise the list card comes first. An unknown count
-// (still reading) is not "empty".
+// Home's order — AN EXPERIMENT, not a fixed rule (Dan 2026-12-13; DECISIONS 2026-12-13, "Home is a reflection of your
+// life"): the countdown card goes above the list card from 2 days out, or when the event's list is empty; otherwise the
+// list card comes first. An unknown count (still reading) is not "empty". Home asks once per visit and freezes the
+// answer (App.js Home): change the rule here and nowhere else.
 export const EVENT_CARD_FIRST_DAYS = 2;
-export function eventCardFirst(ev, count, today = localToday()) {
+export function homeEventCardFirst(ev, count, today = localToday()) {
   const until = daysUntilEvent(ev, today);
   return (until !== null && until <= EVENT_CARD_FIRST_DAYS) || count === 0;
 }

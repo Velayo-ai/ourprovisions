@@ -78,7 +78,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, formatCardDay, countdownEvents, eventCardCountLine, eventCardFirst } from './lib/events';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, formatCardDay, countdownEvents, eventCardCountLine, homeEventCardFirst } from './lib/events';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -1360,9 +1360,28 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 // ONE ADD (flag on; Dan's household test with Helen and Elly): `listCard` puts the list's results card near the
 // top, in the meal card's style, in place of the list line: empty → "Let's build our list." + "+ Add items" (the
 // List feeder); with items → "N things to get" + "Open list". Without it, Home is today's.
-// Order (DECISIONS 2026-12-13, "Home is a reflection of your life, not an inventory of our features"): the event's
-// countdown card above the list card from 2 days out or while the event's list is empty, otherwise below it.
-function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard = null }) {
+// Order (DECISIONS 2026-12-13, "Home is a reflection of your life, not an inventory of our features"; an EXPERIMENT,
+// lib/events homeEventCardFirst): the event's card above or below the list card is decided when Home is shown (the app
+// opens, or the Home tab) and FROZEN while Home stays on screen — a poll, a list change or midnight never reorders the
+// cards under you; the new order shows the next time Home opens (Home mounts per visit). A different event card (another
+// place) is decided afresh. Until its list's count is known the event card waits (an appearing card is not a reorder),
+// at most HOME_ORDER_WAIT_MS, then it is placed as if not empty.
+const HOME_ORDER_WAIT_MS = 4000;
+export function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard = null }) {
+  const evId = eventCard?.ev?.id || null;
+  const evCount = eventCard?.count;
+  const decidable = !!(ready && evId && (typeof evCount === "number" || homeEventCardFirst(eventCard.ev, undefined)));
+  const [order, setOrder] = useState(null);   // { id, first } — this visit's decision for the event card shown
+  const placed = order && order.id === evId ? order.first : null;
+  if (decidable && placed === null) setOrder({ id: evId, first: homeEventCardFirst(eventCard.ev, evCount) });   // before paint
+  const waiting = !!(ready && evId && listCard && placed === null && !decidable);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const t = setTimeout(() => setOrder({ id: evId, first: false }), HOME_ORDER_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [waiting, evId]);
+  const eventAbove = !!eventCard && (!listCard || placed === true);
+  const eventBelow = !!eventCard && !!listCard && placed === false;
   const hour = new Date().getHours();
   const part = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
   const dateLine = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
@@ -1372,9 +1391,9 @@ function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard
       <div className="home-date">{dateLine}</div>
       {ready && (
         <>
-          {eventCard && (!listCard || eventCardFirst(eventCard.ev, eventCard.count)) && <EventCountdownCard {...eventCard} />}
+          {eventAbove && <EventCountdownCard {...eventCard} />}
           {listCard && <HomeListCard {...listCard} />}
-          {eventCard && listCard && !eventCardFirst(eventCard.ev, eventCard.count) && <EventCountdownCard {...eventCard} />}
+          {eventBelow && <EventCountdownCard {...eventCard} />}
           <OnDeckCard {...deck} />
           {!listCard && <HomeListLine {...list} />}
           {budget && <HomeBudgetLine {...budget} />}
@@ -1627,18 +1646,19 @@ export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible 
 
 // E26 (SPEC_events rev 10, Dan 2026-12-09; prompt 81d72ec): the countdown card on a place's Home, for the nearest
 // event this place hosts, from 14 days out until it ends — the meal card's style, its eyebrow the countdown in the
-// events' teal. The event's name, then "<Thursday, December 24> · <n> thing(s) to get" (the list card's words) or
-// "… · Ready to start the list?" when its list is empty, with "Open list" / "Start the list" (Home polish, prompt
-// dc1e776: no "at <host>", it is always the place you're on); a tap opens the event's list. More than one: "+N more"
-// opens Places (rare inside 14 days).
+// events' teal. Then the event's name, its date ("Thursday, December 24") and its status on lines of their own:
+// "<n> thing(s) to get" (the list card's words) or "Ready to start the list?" when its list is empty, with "Open list"
+// / "Start the list" (Home polish, prompt dc1e776 + its addendum: no "at <host>", it is always the place you're on); a
+// tap opens the event's list. More than one: "+N more" opens Places (rare inside 14 days).
 export function EventCountdownCard({ ev, countdown, count, more = 0, onOpen, onMore }) {
-  const line = [formatCardDay(ev.startsOn), eventCardCountLine(count)].filter(Boolean).join(" · ");
+  const status = eventCardCountLine(count);
   return (
     <section className="deck op-event-card" aria-label="Event" data-event-id={ev.id} onClick={onOpen} style={{ cursor: "pointer" }}>
       <div className="deck-eyebrow op-event-countdown">{countdown}</div>
       <div className="deck-body">
         <h3 className="deck-title op-name">{ev.name}</h3>
-        <p className="deck-status op-name">{line}</p>
+        <p className="deck-status op-event-date">{formatCardDay(ev.startsOn)}</p>
+        {status && <p className="deck-status op-event-status">{status}</p>}
       </div>
       <div className="deck-actions">
         <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{count === 0 ? "Start the list" : "Open list"}</button>
@@ -6553,7 +6573,7 @@ function ProvisionsApp({ scrollRootRef }) {
     refreshSessions,
     setSessionStore,
     recordListEvent,
-    eventRows, toggleEventChecked, wrapUpEvents, adjustEventQty, removeListRows, undoListRemoval,
+    eventRows, eventRowsReadFor, toggleEventChecked, wrapUpEvents, adjustEventQty, removeListRows, undoListRemoval,
     wrapUpTrip,
     fetchTripReality, answerTripReality,
     createHousehold,
@@ -6987,8 +7007,10 @@ function ProvisionsApp({ scrollRootRef }) {
     });
     return () => { live = false; };
   }, [view, cardUnpolled, supabase]);
+  // undefined until known: a polled event counts only once a read that covered it has landed (eventRowsReadFor) — no
+  // rows before that is "not read yet", not "empty" (Home freezes its card order on the first known count).
   const cardCountOf = (id) => (hostedEvents.some((h) => h.id === id)
-    ? (eventRows || []).filter((r) => r.householdId === id && (r.quantity || 0) > 0).length
+    ? (eventRowsReadFor.split(",").includes(id) ? (eventRows || []).filter((r) => r.householdId === id && (r.quantity || 0) > 0).length : undefined)
     : cardCounts[id]);
   // §Landing — has THIS load decided where it lands? True from the start when the
   // URL named a door (deep link, invite, bookmark: that hash wins, and while signed
@@ -11502,9 +11524,11 @@ function ProvisionsApp({ scrollRootRef }) {
         /* --op-add: deep sand = adding things (both "Add a meal" buttons). Dark brown stays the Helm's; teal = the household finished something. */
         :root { --op-text-scale: 1; --op-add: #D9BC8C; --op-add-ink: #2B1E16; }
         /* Home polish (dc1e776): the focus ring for buttons, app-wide — turquoise on :focus-visible (a keyboard) only, none
-           after a mouse click or a tap. A button with its own :focus-visible ring (a class rule) keeps it. */
+           after a mouse click or a tap. A button with its own :focus-visible ring (a class rule) keeps it. #0A776D (the
+           people turquoise, --people-strong): 4.43:1 on the sand card, 4.67 on the highlight, 4.96 on the page; the
+           lighter #0D9488 was 3.06 on sand. The 2 px offset puts the ring on the background, never on a filled button. */
         button:focus:not(:focus-visible) { outline: none; }
-        button:focus-visible { outline: 2px solid #0D9488; outline-offset: 2px; }
+        button:focus-visible { outline: 2px solid #0A776D; outline-offset: 2px; }
         /* SAFE-AREA INSETS, gated to the installed app (2026-10-16). The viewport meta carries viewport-fit=cover so iOS
            reports the real insets; every inset use in the app reads these variables, which are 0 in a browser tab and
            the real env() values only under display-mode: standalone — so a Safari tab is pixel-identical to before, and
@@ -12361,8 +12385,10 @@ function ProvisionsApp({ scrollRootRef }) {
         /* Primary: espresso outline (Add to list); teal fill ONLY for Cooked it — the household finished something; deep sand (--op-add) for
            Add a meal, the same as both of Plan's add buttons. */
         /* Home polish (dc1e776): a lighter pill — 36 px to the eye, 1 px outline, Lato 700 (no 500 in Lato), 18 px sides; the
-           44 px tap area stays, from a ::before (the .lib-settype pattern). */
-        .deck-primary { position: relative; flex: none; min-height: 36px; padding: 0 18px; border-radius: 18px; cursor: pointer; white-space: nowrap;
+           44 px tap area stays, from a ::before (the .lib-settype pattern; 4 px above and below, inside the row gap of 10).
+           A label wider than the card wraps (max-width 100%) and the button grows with it, never clipped. */
+        .deck-primary { position: relative; flex: none; max-width: 100%; min-height: 36px; padding: 6px 18px; border-radius: 18px; cursor: pointer;
+                        white-space: normal; overflow-wrap: anywhere; line-height: 1.2; text-align: center;
                         border: 1px solid #6f5a45; background: transparent; color: #6f5a45;
                         font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; letter-spacing: 0.5px; }
         .deck-primary::before { content: ""; position: absolute; inset: -4px 0; }
