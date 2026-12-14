@@ -253,7 +253,8 @@ export function hostNameFor(ev, households, members) {
 // from starts_on − 14 days until the event ends; standalone events never show. Whatever "Show on <host>'s list" says
 // (Home is a reminder, not the list). Day math in this phone's calendar day (localToday), never an instant.
 export const COUNTDOWN_LEAD_DAYS = 14;
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAYS_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 // "In 2 weeks" (14 days out) · "In 10 days" · "Tomorrow" · "Today" (its first day) · "Day 2 of 3"; null outside the
 // card's window (more than 14 days out, or after its last day). A one-day event reads "Today" on its day.
@@ -270,10 +271,25 @@ export function eventCountdown(ev, today = localToday()) {
   return `Day ${1 - until} of ${serial(e) - serial(s) + 1}`;
 }
 
-// "Thu Dec 24" — the event's first day, with its weekday.
+// "Thursday, December 24" — the event's first day, with its weekday (Home polish, prompt dc1e776: the Home date line's form).
 export function formatCardDay(s) {
   const p = parseDay(s);
-  return p ? `${WEEKDAYS[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()]} ${MONTHS[p.m - 1]} ${p.d}` : "";
+  return p ? `${WEEKDAYS_LONG[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()]}, ${MONTHS_LONG[p.m - 1]} ${p.d}` : "";
+}
+
+// Days from today to the event's first day (negative once it has started); null without a date.
+export function daysUntilEvent(ev, today = localToday()) {
+  const s = parseDay(ev && ev.startsOn), t = parseDay(today);
+  return s && t ? serial(s) - serial(t) : null;
+}
+
+// Home's order (DECISIONS 2026-12-13, "Home is a reflection of your life"): the countdown card goes above the list
+// card from 2 days out, or when the event's list is empty; otherwise the list card comes first. An unknown count
+// (still reading) is not "empty".
+export const EVENT_CARD_FIRST_DAYS = 2;
+export function eventCardFirst(ev, count, today = localToday()) {
+  const until = daysUntilEvent(ev, today);
+  return (until !== null && until <= EVENT_CARD_FIRST_DAYS) || count === 0;
 }
 
 // The events a place's Home shows a card for, nearest first (then by name). [] with the flag off or no place.
@@ -284,8 +300,9 @@ export function countdownEvents(households, hostId, today = localToday(), events
     .sort((x, y) => (x.startsOn || "").localeCompare(y.startsOn || "") || (x.name || "").localeCompare(y.name || ""));
 }
 
-// "<n> on its list" — "Nothing on its list yet" at 0; null while unknown.
-export function onItsListLine(n) {
+// The card's count, in the Home list card's words: "<n> thing(s) to get"; "Ready to start the list?" at 0; null while
+// unknown (the line is then the date alone).
+export function eventCardCountLine(n) {
   if (typeof n !== "number") return null;
-  return n > 0 ? `${n} on its list` : "Nothing on its list yet";
+  return n > 0 ? `${n} thing${n === 1 ? "" : "s"} to get` : "Ready to start the list?";
 }

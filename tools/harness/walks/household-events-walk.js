@@ -940,14 +940,19 @@ const a2Places = async (p) => {
     }
 
     // ── E26 (prompt 81d72ec): the countdown card on the house's Home. The days are simulated by moving the event's dates
-    // on the server (update_event_dates); the card reads this phone's calendar day. ──
+    // on the server (update_event_dates); the card reads this phone's calendar day. Home polish (prompt dc1e776): no
+    // "at <host>"; "<Weekday, Month D> · <n> thing(s) to get" + "Open list", or "… · Ready to start the list?" + "Start the
+    // list" when its list is empty; the card above the list card from 2 days out or when its list is empty, else below. ──
     {
-      const WK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-      const cardDay = (s) => { const [y, m, d] = s.split("-").map(Number); return `${WK[new Date(y, m - 1, d).getDay()]} ${MO[m - 1]} ${d}`; };
+      const WK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const MO = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+      const cardDay = (s) => { const [y, m, d] = s.split("-").map(Number); return `${WK[new Date(y, m - 1, d).getDay()]}, ${MO[m - 1]} ${d}`; };
       const cardState = (p) => p.evaluate(() => {
         const c = document.querySelector(".op-event-card"); if (!c) return null;
         const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
-        return { id: c.getAttribute("data-event-id"), countdown: t(c.querySelector(".op-event-countdown")), name: t(c.querySelector(".deck-title")), line: t(c.querySelector(".deck-status")), more: t(c.querySelector(".op-event-more")) || null };
+        const decks = [...document.querySelectorAll(".home .deck")], l = document.querySelector(".home .home-list-card");
+        return { id: c.getAttribute("data-event-id"), countdown: t(c.querySelector(".op-event-countdown")), name: t(c.querySelector(".deck-title")), line: t(c.querySelector(".deck-status")), more: t(c.querySelector(".op-event-more")) || null,
+          button: t(c.querySelector(".deck-primary")), order: l ? (decks.indexOf(c) < decks.indexOf(l) ? "event first" : "list first") : "no list card" };
       });
       if ((await headerLabel(A)).toLowerCase() !== h.name.toLowerCase()) {
         await openPlaces(A); await clickButton(A, new RegExp(`^${h.name}`, "i"));
@@ -955,20 +960,22 @@ const a2Places = async (p) => {
       }
       await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });
       const onList = (await rest("GET", `list_items?select=id&household_id=eq.${id1}&deleted_at=is.null&quantity=gt.0`)).length;
-      const nLine = onList > 0 ? `${onList} on its list` : "Nothing on its list yet";
+      const nLine = onList > 0 ? `${onList} thing${onList === 1 ? "" : "s"} to get` : "Ready to start the list?";
       const cases = [[15, 16, null], [14, 15, "In 2 weeks"], [5, 6, "In 5 days"], [1, 2, "Tomorrow"], [0, 2, "Today"], [-1, 1, "Day 2 of 3"]];
       const seen = [];
       for (const [a, b, want] of cases) {
         const sA = plus(a), sB = plus(b);
         const res = await rpc("update_event_dates", { p_household_id: id1, p_starts_on: sA, p_ends_on: sB }).catch((e) => `refused: ${String(e.message || e).slice(0, 80)}`);
         await go(A, "#/home");
-        const lineWant = `${cardDay(sA)} · at ${h.name} · ${nLine}`;
+        const lineWant = `${cardDay(sA)} · ${nLine}`;
+        const orderWant = a <= 2 || onList === 0 ? "event first" : "list first";
         // wait for the countdown AND the count line: the card can show before its count reads the add (the first-run miss, 2026-12-13)
         const c = want ? await waitFor(async () => { const s = await cardState(A); return s && s.countdown.toLowerCase() === want.toLowerCase() && s.line === lineWant ? s : null; }, 12000, 500) || await cardState(A)
           : (await sleep(2500), await cardState(A));
-        const ok = want ? !!c && c.id === id1 && c.name === name1 && c.countdown.toLowerCase() === want.toLowerCase() && c.line === lineWant && !c.more : !c;
+        const ok = want ? !!c && c.id === id1 && c.name === name1 && c.countdown.toLowerCase() === want.toLowerCase() && c.line === lineWant && !c.more
+          && c.button === (onList > 0 ? "Open list" : "Start the list") && c.order === orderWant : !c;
         seen.push(ok);
-        check(`E26: ${a} day${Math.abs(a) === 1 ? "" : "s"} to go (${sA} – ${sB}) → ${want ? `the card "${want}" · ${name1} · "${lineWant}"` : "no card yet (more than 14 days out)"}`, ok,
+        check(`E26: ${a} day${Math.abs(a) === 1 ? "" : "s"} to go (${sA} – ${sB}) → ${want ? `the card "${want}" · ${name1} · "${lineWant}" · ${orderWant}` : "no card yet (more than 14 days out)"}`, ok,
           JSON.stringify({ c, res: typeof res === "string" ? res : undefined }));
       }
       // whatever "Show on <host>'s list" says: Never still shows the card, its count read on its own
@@ -978,6 +985,17 @@ const a2Places = async (p) => {
       const cN = await waitFor(async () => { const s = await cardState(A); return s && s.line.endsWith(nLine) ? s : null; }, 12000, 500) || await cardState(A);
       check(`E26: with "Show on ${h.name}'s list" set to Never the card still shows, "${nLine}"`, !!cN && cN.countdown.toLowerCase() === "in 5 days" && cN.line.endsWith(nLine), JSON.stringify(cN));
       await setCv("auto");
+      // its list empty, 5 days out: "Ready to start the list?" + "Start the list", and the card above the list card
+      await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: -1 });
+      const leftOn = (await rest("GET", `list_items?select=id&household_id=eq.${id1}&deleted_at=is.null&quantity=gt.0`)).length;
+      if (leftOn === 0) {
+        await go(A, "#/home");
+        const eWant = `${cardDay(plus(5))} · Ready to start the list?`;
+        const cE = await waitFor(async () => { const s = await cardState(A); return s && s.line === eWant ? s : null; }, 12000, 500) || await cardState(A);
+        check(`E26: its list empty, 5 days out → "${eWant}", "Start the list", the card above the list card`,
+          !!cE && cE.line === eWant && cE.button === "Start the list" && cE.order === "event first", JSON.stringify(cE));
+      } else log(`SKIP  E26 empty-list case: ${leftOn} other row(s) on ${name1}'s list`);
+      await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });
       // the card's tap opens the event's list
       await A.evaluate(() => document.querySelector(".op-event-card .deck-primary")?.click());
       const opened = await waitFor(async () => (has(await headerLabel(A), name1) && /#\/(list|shop)/.test(await A.evaluate(() => location.hash))) || null, 15000, 500);

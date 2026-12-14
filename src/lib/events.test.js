@@ -67,9 +67,20 @@ describe("E26: the countdown card (device's local day)", () => {
     expect(ev.eventCountdown(oneDay, "2026-12-31")).toBe("Today");
     expect(ev.eventCountdown(oneDay, "2027-01-01")).toBe(null);
   });
-  test("the date with its weekday", () => {
-    expect(ev.formatCardDay("2026-12-24")).toBe("Thu Dec 24");
-    expect(ev.formatCardDay("2027-01-02")).toBe("Sat Jan 2");
+  test("the date with its weekday, spelled out (Home's date line form)", () => {
+    expect(ev.formatCardDay("2026-12-24")).toBe("Thursday, December 24");
+    expect(ev.formatCardDay("2027-01-02")).toBe("Saturday, January 2");
+    expect(ev.formatCardDay(null)).toBe("");
+  });
+  test("Home's order: the event card first from 2 days out, or when its list is empty; else the list card", () => {
+    expect(ev.daysUntilEvent(xmas, "2026-12-19")).toBe(5);
+    expect(ev.eventCardFirst(xmas, 3, "2026-12-19")).toBe(false);   // 5 days out, 3 things → the list card first
+    expect(ev.eventCardFirst(xmas, 0, "2026-12-19")).toBe(true);    // 5 days out, empty → the event first
+    expect(ev.eventCardFirst(xmas, undefined, "2026-12-19")).toBe(false);   // still reading: not "empty"
+    expect(ev.eventCardFirst(xmas, 3, "2026-12-21")).toBe(false);   // 3 days out
+    expect(ev.eventCardFirst(xmas, 3, "2026-12-22")).toBe(true);    // 2 days out
+    expect(ev.eventCardFirst(xmas, 3, "2026-12-23")).toBe(true);    // Tomorrow
+    expect(ev.eventCardFirst(xmas, 3, "2026-12-25")).toBe(true);    // Day 2 of 3
   });
   test("only events this place hosts, in the window, nearest first; standalone never; any Show-on-list setting", () => {
     const standalone = { ...xmas, id: "s", hostHouseholdId: null };
@@ -82,11 +93,11 @@ describe("E26: the countdown card (device's local day)", () => {
     expect(ev.countdownEvents(list, "h1", "2026-12-20", false)).toEqual([]);
     expect(ev.countdownEvents(list, null, "2026-12-20", true)).toEqual([]);
   });
-  test("<n> on its list", () => {
-    expect(ev.onItsListLine(5)).toBe("5 on its list");
-    expect(ev.onItsListLine(1)).toBe("1 on its list");
-    expect(ev.onItsListLine(0)).toBe("Nothing on its list yet");
-    expect(ev.onItsListLine(undefined)).toBe(null);
+  test("the count in the list card's words", () => {
+    expect(ev.eventCardCountLine(5)).toBe("5 things to get");
+    expect(ev.eventCardCountLine(1)).toBe("1 thing to get");
+    expect(ev.eventCardCountLine(0)).toBe("Ready to start the list?");
+    expect(ev.eventCardCountLine(undefined)).toBe(null);
   });
 });
 

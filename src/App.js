@@ -78,7 +78,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, formatCardDay, countdownEvents, onItsListLine } from './lib/events';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, formatCardDay, countdownEvents, eventCardCountLine, eventCardFirst } from './lib/events';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -1360,6 +1360,8 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 // ONE ADD (flag on; Dan's household test with Helen and Elly): `listCard` puts the list's results card near the
 // top, in the meal card's style, in place of the list line: empty → "Let's build our list." + "+ Add items" (the
 // List feeder); with items → "N things to get" + "Open list". Without it, Home is today's.
+// Order (DECISIONS 2026-12-13, "Home is a reflection of your life, not an inventory of our features"): the event's
+// countdown card above the list card from 2 days out or while the event's list is empty, otherwise below it.
 function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard = null }) {
   const hour = new Date().getHours();
   const part = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
@@ -1370,8 +1372,9 @@ function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard
       <div className="home-date">{dateLine}</div>
       {ready && (
         <>
-          {eventCard && <EventCountdownCard {...eventCard} />}
+          {eventCard && (!listCard || eventCardFirst(eventCard.ev, eventCard.count)) && <EventCountdownCard {...eventCard} />}
           {listCard && <HomeListCard {...listCard} />}
+          {eventCard && listCard && !eventCardFirst(eventCard.ev, eventCard.count) && <EventCountdownCard {...eventCard} />}
           <OnDeckCard {...deck} />
           {!listCard && <HomeListLine {...list} />}
           {budget && <HomeBudgetLine {...budget} />}
@@ -1624,10 +1627,12 @@ export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible 
 
 // E26 (SPEC_events rev 10, Dan 2026-12-09; prompt 81d72ec): the countdown card on a place's Home, for the nearest
 // event this place hosts, from 14 days out until it ends — the meal card's style, its eyebrow the countdown in the
-// events' teal. The event's name, "<Thu Dec 24> · at <host> · <n> on its list"; a tap opens the event's list. More
-// than one: "+N more" opens Places (rare inside 14 days).
-export function EventCountdownCard({ ev, countdown, hostName, count, more = 0, onOpen, onMore }) {
-  const line = [formatCardDay(ev.startsOn), hostName ? `at ${hostName}` : null, onItsListLine(count)].filter(Boolean).join(" · ");
+// events' teal. The event's name, then "<Thursday, December 24> · <n> thing(s) to get" (the list card's words) or
+// "… · Ready to start the list?" when its list is empty, with "Open list" / "Start the list" (Home polish, prompt
+// dc1e776: no "at <host>", it is always the place you're on); a tap opens the event's list. More than one: "+N more"
+// opens Places (rare inside 14 days).
+export function EventCountdownCard({ ev, countdown, count, more = 0, onOpen, onMore }) {
+  const line = [formatCardDay(ev.startsOn), eventCardCountLine(count)].filter(Boolean).join(" · ");
   return (
     <section className="deck op-event-card" aria-label="Event" data-event-id={ev.id} onClick={onOpen} style={{ cursor: "pointer" }}>
       <div className="deck-eyebrow op-event-countdown">{countdown}</div>
@@ -1636,7 +1641,7 @@ export function EventCountdownCard({ ev, countdown, hostName, count, more = 0, o
         <p className="deck-status op-name">{line}</p>
       </div>
       <div className="deck-actions">
-        <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>Open its list</button>
+        <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{count === 0 ? "Start the list" : "Open list"}</button>
         {more > 0 && <button type="button" className="home-line-link op-event-more" onClick={(e) => { e.stopPropagation(); onMore(); }}>+{more} more</button>}
       </div>
     </section>
@@ -11496,6 +11501,10 @@ function ProvisionsApp({ scrollRootRef }) {
         * { box-sizing: border-box; margin: 0; padding: 0; }
         /* --op-add: deep sand = adding things (both "Add a meal" buttons). Dark brown stays the Helm's; teal = the household finished something. */
         :root { --op-text-scale: 1; --op-add: #D9BC8C; --op-add-ink: #2B1E16; }
+        /* Home polish (dc1e776): the focus ring for buttons, app-wide — turquoise on :focus-visible (a keyboard) only, none
+           after a mouse click or a tap. A button with its own :focus-visible ring (a class rule) keeps it. */
+        button:focus:not(:focus-visible) { outline: none; }
+        button:focus-visible { outline: 2px solid #0D9488; outline-offset: 2px; }
         /* SAFE-AREA INSETS, gated to the installed app (2026-10-16). The viewport meta carries viewport-fit=cover so iOS
            reports the real insets; every inset use in the app reads these variables, which are 0 in a browser tab and
            the real env() values only under display-mode: standalone — so a Safari tab is pixel-identical to before, and
@@ -12276,7 +12285,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .helm.no-anim, .helm.no-anim * { transition: none !important; animation: none !important; }
         @media (prefers-reduced-motion: reduce) { .helm, .helm * { transition: none !important; } }
         /* HOME v1 — greeting, date, the Tonight card. */
-        .home { padding: 12px 2px 0; }
+        .home { padding: 5px 2px 0; }   /* Home polish (dc1e776): ~20% less above the greeting — 24 + 5, was 24 + 12 */
         /* Home on the knob (pass 2): greeting = page-title rate k .4 at its 22.4; date = meta 14;
            deck eyebrow 12.5 #8A5F3A, title = card-title rate k .5 at its 24, status = meta at its 14.7,
            buttons = button 14 k .8 in a wrapping row; list line + link = body 15; budget caption = meta. */
@@ -12327,7 +12336,7 @@ function ProvisionsApp({ scrollRootRef }) {
         /* THE ON-DECK CARD in the board's language: the welcome's warm cream, no shadow, no photo (the household photo asserts
            context, never decorates). Eyebrow = the board chip's type; title = Playfair; status = the board line's tone. One primary
            per state as a pill (the board's buttons at Home's scale); Switch is a text button; × is the board's ×. */
-        .deck { margin-top: 22px; background: #F1E7D8; border-radius: 16px; padding: 18px 20px 16px; }
+        .deck { margin-top: 22px; background: #F1E7D8; border-radius: 16px; padding: 15px 20px 13px; }
         .deck.busy { opacity: 0.5; }
         .deck.noshop { background: transparent; outline: 1.5px dashed #C9A97A; outline-offset: -1.5px; }
         .deck-eyebrow { font-family: 'Lato', sans-serif; font-size: calc(12.5px * var(--op-text-scale)); font-weight: 900; letter-spacing: 1.5px; text-transform: uppercase; color: #8A5F3A; }
@@ -12351,9 +12360,12 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 16px; }
         /* Primary: espresso outline (Add to list); teal fill ONLY for Cooked it — the household finished something; deep sand (--op-add) for
            Add a meal, the same as both of Plan's add buttons. */
-        .deck-primary { flex: none; min-height: 44px; padding: 0 22px; border-radius: 22px; cursor: pointer; white-space: nowrap;
-                        border: 1.5px solid #6f5a45; background: transparent; color: #6f5a45;
-                        font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 900; letter-spacing: 0.5px; }
+        /* Home polish (dc1e776): a lighter pill — 36 px to the eye, 1 px outline, Lato 700 (no 500 in Lato), 18 px sides; the
+           44 px tap area stays, from a ::before (the .lib-settype pattern). */
+        .deck-primary { position: relative; flex: none; min-height: 36px; padding: 0 18px; border-radius: 18px; cursor: pointer; white-space: nowrap;
+                        border: 1px solid #6f5a45; background: transparent; color: #6f5a45;
+                        font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; letter-spacing: 0.5px; }
+        .deck-primary::before { content: ""; position: absolute; inset: -4px 0; }
         .deck-primary.teal { border-color: #0D9488; background: #0D9488; color: #fff; }
         .deck-primary.add { border-color: var(--op-add); background: var(--op-add); color: var(--op-add-ink); }
         .deck-primary.done, .deck-primary.done:disabled { border-color: #0D9488; background: transparent; color: #0A776D; opacity: 1; cursor: default; }
@@ -14424,7 +14436,7 @@ function ProvisionsApp({ scrollRootRef }) {
             // One add: the list's card near the top. + Add items opens the List feeder inside the tap (its keyboard
             // rule), on List, so Done lands on Our list.
             eventCard={cardEvents.length ? {
-              ev: cardEvents[0], countdown: eventCountdown(cardEvents[0]), hostName: household?.name || null,
+              ev: cardEvents[0], countdown: eventCountdown(cardEvents[0]),
               count: cardCountOf(cardEvents[0].id), more: cardEvents.length - 1,
               onOpen: () => { switchHousehold(cardEvents[0].id); goToDoor("list"); },
               onMore: () => setShowHouseholdModal(true),
