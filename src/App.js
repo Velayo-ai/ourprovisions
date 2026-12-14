@@ -1654,8 +1654,10 @@ export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible 
 // Add to the list while it runs; shopped "All set · shopped <when>" / Add to the list (Home polish, prompt dc1e776 + its
 // addendum: no "at <host>", it is always the place you're on). A tap opens the event's list. More than one: "+N more"
 // opens Places (rare inside 14 days).
-export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, onOpen, onMore }) {
-  const { state, status, button } = eventCardCopy(ev, count, shoppedAt);
+export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, onOpen, onAdd, onMore }) {
+  const { state, status, button, action } = eventCardCopy(ev, count, shoppedAt);
+  // Add to the list opens the add picker on the event's list, inside this tap (the picker's keyboard rule); the
+  // card's own tap, and every other button, opens the list.
   return (
     <section className="deck op-event-card" aria-label="Event" data-event-id={ev.id} data-state={state || undefined} onClick={onOpen} style={{ cursor: "pointer" }}>
       <div className="deck-eyebrow op-event-countdown">{countdown}</div>
@@ -1665,7 +1667,7 @@ export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, 
         {status && <p className="deck-status op-event-status">{status}</p>}
       </div>
       <div className="deck-actions">
-        <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{button}</button>
+        <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); if (action === "add" && onAdd) onAdd(); else onOpen(); }}>{button}</button>
         {more > 0 && <button type="button" className="home-line-link op-event-more" onClick={(e) => { e.stopPropagation(); onMore(); }}>+{more} more</button>}
       </div>
     </section>
@@ -14501,6 +14503,8 @@ function ProvisionsApp({ scrollRootRef }) {
               ev: cardEvents[0], countdown: eventCountdown(cardEvents[0]),
               count: cardCountOf(cardEvents[0].id), shoppedAt: cardShopped[cardEvents[0].id], more: cardEvents.length - 1,
               onOpen: () => { switchHousehold(cardEvents[0].id); goToDoor("list"); },
+              // Add to the list: the event's list with the add picker open, as the list card's + Add items opens it.
+              onAdd: () => { switchHousehold(cardEvents[0].id); goToDoor("list"); openPicker("home"); },
               onMore: () => setShowHouseholdModal(true),
             } : null}
             listCard={ONE_ADD_ENABLED ? {

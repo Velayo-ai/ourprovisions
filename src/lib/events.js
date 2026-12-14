@@ -346,15 +346,18 @@ export function shoppedWhen(at, now = new Date()) {
 //            "Anything you still need?"       · Add to the list   (while it runs: Today, Day N of M)
 //   shopped  "All set · shopped <when>"       · Add to the list
 //   unknown  no status line                   · Open list
+// action: what the button does. "add" (Add to the list) opens the add picker on the event's list (Dan 2026-12-14);
+// "open" (Open list, Start the list) opens the event's list. Start the list lands on the empty list, whose own
+// empty state is the start.
 export function eventCardCopy(ev, count, shoppedAt, now = new Date()) {
   const state = eventCardState(count, shoppedAt);
-  if (state === "live") return { state, status: `${count} thing${count === 1 ? "" : "s"} to get`, button: "Open list" };
-  if (state === "shopped") return { state, status: `All set · shopped ${shoppedWhen(shoppedAt, now)}`, button: "Add to the list" };
+  if (state === "live") return { state, status: `${count} thing${count === 1 ? "" : "s"} to get`, button: "Open list", action: "open" };
+  if (state === "shopped") return { state, status: `All set · shopped ${shoppedWhen(shoppedAt, now)}`, button: "Add to the list", action: "add" };
   if (state === "new") {
     const until = daysUntilEvent(ev, localToday(now));
     return until !== null && until <= 0
-      ? { state, status: "Anything you still need?", button: "Add to the list" }
-      : { state, status: "Ready to start the list?", button: "Start the list" };
+      ? { state, status: "Anything you still need?", button: "Add to the list", action: "add" }
+      : { state, status: "Ready to start the list?", button: "Start the list", action: "open" };
   }
-  return { state: null, status: null, button: "Open list" };
+  return { state: null, status: null, button: "Open list", action: "open" };
 }
