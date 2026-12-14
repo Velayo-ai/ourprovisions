@@ -85,6 +85,11 @@ describe("EventCountdownCard (E26, Home polish)", () => {
     }
     expect(APP).toMatch(/onAdd: \(\) => \{ switchHousehold\(cardEvents\[0\]\.id\); goToDoor\("list"\); openPicker\("home"\); \}/);
   });
+  test("more events: \"1 more event\", \"2 more events\" (was \"+n more\", Dan 2026-12-14); none, no link", () => {
+    expect(card(3, 1).c.querySelector(".op-event-more").textContent).toBe("1 more event");
+    expect(card(3, 2).c.querySelector(".op-event-more").textContent).toBe("2 more events");
+    expect(card(3, 0).c.querySelector(".op-event-more")).toBe(null);
+  });
   test("no \"at <host>\" anywhere on the card", () => {
     const { c } = card(3);
     expect(c.textContent).not.toMatch(/\bat\b/);

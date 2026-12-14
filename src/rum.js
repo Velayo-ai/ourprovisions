@@ -84,7 +84,7 @@ const CHROME_ALLOW_LIST = [
   '.board-photo-add',// Board afterglow (Photos slice 2, S4): "Add a meal photo" / "Adding…" — fixed copy (R6)
   '.rate-star',      // Cook rating stars (afterglow "How was it?" + "Your cooks"): no text content, aria-label "Rate N of 3" — fixed copy; the note input and the label are OFF this list
   '.deck-primary',   // Home on-deck card: "Add to list" / "Cooked it" / "✓ Cooked" / "Add a meal" (SPEC_home_v1_essentials)
-  '.deck-switch',    // Home on-deck card: "Switch"
+  '.deck-switch',    // Home on-deck card: "Change meal" (was "Switch")
   '.deck-x',         // Home on-deck card: × on a held night
   '.home-line-link', // Home list line: "Let's shop →" / "Start a list →"
   '.trip-reality-real',    // trip summary ask: "Real trip"     (SPEC_trip_qualification_v2 — these three ARE the D11 ask-rate metric)

@@ -1608,7 +1608,7 @@ export function OnDeckCard({
             <button type="button" className="deck-x" aria-label="Remove this night" disabled={busy} onClick={() => { if (!busy) onSkip(m.id, false); }}>×</button>
           )}
           {canSwitch && (
-            <button type="button" className="deck-switch" disabled={busy} onClick={() => { if (!busy) onSwitch(); }}>Switch</button>
+            <button type="button" className="deck-switch" disabled={busy} onClick={() => { if (!busy) onSwitch(); }}>Change meal</button>
           )}
         </div>
       )}
@@ -1668,7 +1668,7 @@ export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, 
       </div>
       <div className="deck-actions">
         <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); if (action === "add" && onAdd) onAdd(); else onOpen(); }}>{button}</button>
-        {more > 0 && <button type="button" className="home-line-link op-event-more" onClick={(e) => { e.stopPropagation(); onMore(); }}>+{more} more</button>}
+        {more > 0 && <button type="button" className="home-line-link op-event-more" onClick={(e) => { e.stopPropagation(); onMore(); }}>{more} more event{more === 1 ? "" : "s"}</button>}
       </div>
     </section>
   );
