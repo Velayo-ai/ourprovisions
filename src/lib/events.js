@@ -277,6 +277,20 @@ export function formatCardDay(s) {
   return p ? `${WEEKDAYS_LONG[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()]}, ${MONTHS_LONG[p.m - 1]} ${p.d}` : "";
 }
 
+// The card's date line (Dan's phone check of cae9fa8, 2026-12-14: on Day 2 of 3 the start date read as past). Before the
+// event: its first day ("Saturday, December 19"). A multi-day event from its first day until the day before its last:
+// "Through <its last day>"; on its last day: "Last day today". A one-day event on its day keeps its date. null outside
+// the card's window (after its last day; the card is gone then).
+export function eventCardDateLine(ev, today = localToday()) {
+  const s = parseDay(ev && ev.startsOn), t = parseDay(today);
+  if (!s || !t) return null;
+  const e = parseDay(ev.endsOn) || s;
+  const now = serial(t), first = serial(s), last = serial(e);
+  if (now > last) return null;
+  if (now < first || first === last) return formatCardDay(ev.startsOn);
+  return now < last ? `Through ${formatCardDay(ev.endsOn)}` : "Last day today";
+}
+
 // Days from today to the event's first day (negative once it has started); null without a date.
 export function daysUntilEvent(ev, today = localToday()) {
   const s = parseDay(ev && ev.startsOn), t = parseDay(today);

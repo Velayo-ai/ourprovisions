@@ -14,14 +14,18 @@ import path from "path";
 jest.mock("@splunk/otel-web", () => ({ __esModule: true, default: { init: () => {}, setGlobalAttributes: () => {} } }));
 jest.mock("@splunk/otel-web-session-recorder", () => ({ __esModule: true, default: { init: () => {} } }));
 const { EventCountdownCard, Home } = require("./App");
+const { formatCardDay } = require("./lib/events");
 
-const EV = { id: "e1", kind: "event", hostHouseholdId: "h1", name: "Christmas on the Cape", startsOn: "2026-12-24", endsOn: "2026-12-26" };
+const iso = (n) => { const t = new Date(); t.setHours(12, 0, 0, 0); t.setDate(t.getDate() + n); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
+// 10 days out, 3 days long (relative to today: the date line reads today's calendar day)
+const EV = { id: "e1", kind: "event", hostHouseholdId: "h1", name: "Christmas on the Cape", startsOn: iso(10), endsOn: iso(12) };
+const DAY = formatCardDay(EV.startsOn);
 const APP = fs.readFileSync(path.join(__dirname, "App.js"), "utf8");
 const noop = () => {};
 
-function card(count, more = 0) {
+function card(count, more = 0, ev = EV) {
   const h = { onOpen: jest.fn(), onMore: jest.fn() };
-  const utils = render(<EventCountdownCard ev={EV} countdown="In 5 days" count={count} more={more} onOpen={h.onOpen} onMore={h.onMore} />);
+  const utils = render(<EventCountdownCard ev={ev} countdown="In 10 days" count={count} more={more} onOpen={h.onOpen} onMore={h.onMore} />);
   const c = utils.container;
   const t = (s) => c.querySelector(s)?.textContent ?? null;
   return { c, h, title: t(".deck-title"), date: t(".op-event-date"), status: t(".op-event-status"), button: t(".deck-primary") };
@@ -31,7 +35,7 @@ describe("EventCountdownCard (E26, Home polish)", () => {
   test("empty list: the name, the date, \"Ready to start the list?\" on its own line, \"Start the list\"", () => {
     const { title, date, status, button } = card(0);
     expect(title).toBe("Christmas on the Cape");
-    expect(date).toBe("Thursday, December 24");
+    expect(date).toBe(DAY);
     expect(status).toBe("Ready to start the list?");
     expect(button).toBe("Start the list");
   });
@@ -42,9 +46,14 @@ describe("EventCountdownCard (E26, Home polish)", () => {
   });
   test("still reading the count: the date alone, \"Open list\"", () => {
     const { date, status, button } = card(undefined);
-    expect(date).toBe("Thursday, December 24");
+    expect(date).toBe(DAY);
     expect(status).toBe(null);
     expect(button).toBe("Open list");
+  });
+  test("while it runs: \"Through <its last day>\", then \"Last day today\"; a one-day event on its day keeps its date", () => {
+    expect(card(3, 0, { ...EV, startsOn: iso(-1), endsOn: iso(1) }).date).toBe(`Through ${formatCardDay(iso(1))}`);
+    expect(card(3, 0, { ...EV, startsOn: iso(-2), endsOn: iso(0) }).date).toBe("Last day today");
+    expect(card(3, 0, { ...EV, startsOn: iso(0), endsOn: iso(0) }).date).toBe(formatCardDay(iso(0)));
   });
   test("no \"at <host>\" anywhere on the card", () => {
     const { c } = card(3);
@@ -62,7 +71,6 @@ describe("EventCountdownCard (E26, Home polish)", () => {
 const DECK = { boardMeals: [], boardCards: [], placements: {}, rows: {}, mealById: {}, cookedIds: new Set(), busyMealId: null, switching: false,
   holdNight: false, onAdd: noop, onView: noop, onLockIn: noop, onCooked: noop, onSkip: noop, onSwitch: noop, onLeftovers: noop, onOut: noop, onOther: noop };
 const LIST = { total: 4, open: 4, checked: 0, onAdd: noop, onOpen: noop };
-const iso = (n) => { const t = new Date(); t.setHours(12, 0, 0, 0); t.setDate(t.getDate() + n); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
 const evIn = (n, id = "e1") => ({ ...EV, id, startsOn: iso(n), endsOn: iso(n) });
 const home = (ev, count) => <Home firstName="Dan" ready deck={DECK} list={{}} budget={null} listCard={LIST}
   eventCard={ev ? { ev, countdown: "In N days", count, onOpen: noop, onMore: noop } : null} />;

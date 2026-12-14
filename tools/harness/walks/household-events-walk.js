@@ -963,13 +963,16 @@ const a2Places = async (p) => {
       await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });
       const onList = (await rest("GET", `list_items?select=id&household_id=eq.${id1}&deleted_at=is.null&quantity=gt.0`)).length;
       const nLine = onList > 0 ? `${onList} thing${onList === 1 ? "" : "s"} to get` : "Ready to start the list?";
-      const cases = [[15, 16, null], [14, 15, "In 2 weeks"], [5, 6, "In 5 days"], [1, 2, "Tomorrow"], [0, 2, "Today"], [-1, 1, "Day 2 of 3"]];
+      const cases = [[15, 16, null], [14, 15, "In 2 weeks"], [5, 6, "In 5 days"], [1, 2, "Tomorrow"], [0, 2, "Today"], [-1, 1, "Day 2 of 3"], [-2, 0, "Day 3 of 3"], [0, 0, "Today"]];
+      // the date line (Dan's phone check of cae9fa8): its first day before it and on a one-day event's day; "Through <last
+      // day>" from a multi-day event's first day until the day before its last; "Last day today" on its last day
+      const dateWant = (a, b) => (a > 0 || a === b ? cardDay(plus(a)) : b > 0 ? `Through ${cardDay(plus(b))}` : "Last day today");
       const seen = [];
       for (const [a, b, want] of cases) {
         const sA = plus(a), sB = plus(b);
         const res = await rpc("update_event_dates", { p_household_id: id1, p_starts_on: sA, p_ends_on: sB }).catch((e) => `refused: ${String(e.message || e).slice(0, 80)}`);
         await go(A, "#/home");
-        const lineWant = `${cardDay(sA)} | ${nLine}`;
+        const lineWant = `${dateWant(a, b)} | ${nLine}`;
         const orderWant = a <= 2 || onList === 0 ? "event first" : "list first";
         // wait for the countdown AND the count line: the card can show before its count reads the add (the first-run miss, 2026-12-13)
         const c = want ? await waitFor(async () => { const s = await cardState(A); return s && s.countdown.toLowerCase() === want.toLowerCase() && s.line === lineWant ? s : null; }, 12000, 500) || await cardState(A)

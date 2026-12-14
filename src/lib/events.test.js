@@ -72,6 +72,20 @@ describe("E26: the countdown card (device's local day)", () => {
     expect(ev.formatCardDay("2027-01-02")).toBe("Saturday, January 2");
     expect(ev.formatCardDay(null)).toBe("");
   });
+  // The card's date line: Thursday Dec 24 – Saturday Dec 26 (xmas), and a one-day Thursday Dec 31 (oneDay).
+  test.each([
+    ["5 days out", xmas, "2026-12-19", "Thursday, December 24"],
+    ["tomorrow", xmas, "2026-12-23", "Thursday, December 24"],
+    ["day 1 of 3", xmas, "2026-12-24", "Through Saturday, December 26"],
+    ["day 2 of 3", xmas, "2026-12-25", "Through Saturday, December 26"],
+    ["day 3 of 3", xmas, "2026-12-26", "Last day today"],
+    ["a one-day event on its day", oneDay, "2026-12-31", "Thursday, December 31"],
+    ["the day after (no card)", xmas, "2026-12-27", null],
+    ["a one-day event, the day after (no card)", oneDay, "2027-01-01", null],
+  ])("the card's date line: %s", (_, e, today, want) => {
+    expect(ev.eventCardDateLine(e, today)).toBe(want);
+    expect(ev.eventCountdown(e, today) === null).toBe(want === null);   // the line and the card share one window
+  });
   test("Home's order: the event card first from 2 days out, or when its list is empty; else the list card", () => {
     expect(ev.daysUntilEvent(xmas, "2026-12-19")).toBe(5);
     expect(ev.homeEventCardFirst(xmas, 3, "2026-12-19")).toBe(false);   // 5 days out, 3 things → the list card first

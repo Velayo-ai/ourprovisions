@@ -78,7 +78,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, formatCardDay, countdownEvents, eventCardCountLine, homeEventCardFirst } from './lib/events';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardCountLine, homeEventCardFirst } from './lib/events';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -1646,7 +1646,8 @@ export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible 
 
 // E26 (SPEC_events rev 10, Dan 2026-12-09; prompt 81d72ec): the countdown card on a place's Home, for the nearest
 // event this place hosts, from 14 days out until it ends — the meal card's style, its eyebrow the countdown in the
-// events' teal. Then the event's name, its date ("Thursday, December 24") and its status on lines of their own:
+// events' teal. Then the event's name, its date line (lib/events eventCardDateLine: "Thursday, December 24" before it,
+// "Through <last day>" while a multi-day event runs, "Last day today" on its last day) and its status on lines of their own:
 // "<n> thing(s) to get" (the list card's words) or "Ready to start the list?" when its list is empty, with "Open list"
 // / "Start the list" (Home polish, prompt dc1e776 + its addendum: no "at <host>", it is always the place you're on); a
 // tap opens the event's list. More than one: "+N more" opens Places (rare inside 14 days).
@@ -1657,7 +1658,7 @@ export function EventCountdownCard({ ev, countdown, count, more = 0, onOpen, onM
       <div className="deck-eyebrow op-event-countdown">{countdown}</div>
       <div className="deck-body">
         <h3 className="deck-title op-name">{ev.name}</h3>
-        <p className="deck-status op-event-date">{formatCardDay(ev.startsOn)}</p>
+        <p className="deck-status op-event-date">{eventCardDateLine(ev)}</p>
         {status && <p className="deck-status op-event-status">{status}</p>}
       </div>
       <div className="deck-actions">
