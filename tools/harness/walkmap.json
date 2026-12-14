@@ -1260,11 +1260,11 @@
         "lines": "home-|[Hh]omeCard|greeting|deck-|ON DECK|OnDeck"
       },
       {
-        "why": "E26 the countdown card on Home: its line, its button, its place above or below the list card (Home polish, prompt dc1e776)",
+        "why": "E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14)",
         "walks": [
           "household-events-walk"
         ],
-        "lines": "EventCountdownCard|eventCard|op-event-card|op-event-countdown|op-event-more|eventCardFirst|eventCardCountLine|formatCardDay|cardEvents|cardCount"
+        "lines": "EventCountdownCard|eventCard|op-event-card|op-event-countdown|op-event-more|eventCardFirst|eventCardCountLine|eventCardCopy|eventCardState|cardShopped|shoppedAt|formatCardDay|cardEvents|cardCount"
       },
       {
         "why": "check-off / undo / the In cart tray",

@@ -298,13 +298,14 @@ export function daysUntilEvent(ev, today = localToday()) {
 }
 
 // Home's order — AN EXPERIMENT, not a fixed rule (Dan 2026-12-13; DECISIONS 2026-12-13, "Home is a reflection of your
-// life"): the countdown card goes above the list card from 2 days out, or when the event's list is empty; otherwise the
-// list card comes first. An unknown count (still reading) is not "empty". Home asks once per visit and freezes the
+// life"): the countdown card goes above the list card from 2 days out, or when the event's list was never started
+// (state "new", eventCardState; design review 2026-12-14: a shopped list, "shopped", doesn't move up); otherwise the
+// list card comes first. An unknown state (still reading) is not "new". Home asks once per visit and freezes the
 // answer (App.js Home): change the rule here and nowhere else.
 export const EVENT_CARD_FIRST_DAYS = 2;
-export function homeEventCardFirst(ev, count, today = localToday()) {
+export function homeEventCardFirst(ev, state, today = localToday()) {
   const until = daysUntilEvent(ev, today);
-  return (until !== null && until <= EVENT_CARD_FIRST_DAYS) || count === 0;
+  return (until !== null && until <= EVENT_CARD_FIRST_DAYS) || state === "new";
 }
 
 // The events a place's Home shows a card for, nearest first (then by name). [] with the flag off or no place.
@@ -315,9 +316,45 @@ export function countdownEvents(households, hostId, today = localToday(), events
     .sort((x, y) => (x.startsOn || "").localeCompare(y.startsOn || "") || (x.name || "").localeCompare(y.name || ""));
 }
 
-// The card's count, in the Home list card's words: "<n> thing(s) to get"; "Ready to start the list?" at 0; null while
-// unknown (the line is then the date alone).
-export function eventCardCountLine(n) {
-  if (typeof n !== "number") return null;
-  return n > 0 ? `${n} thing${n === 1 ? "" : "s"} to get` : "Ready to start the list?";
+// The card's state (design review 2026-12-14): "live" — its list has live rows (count > 0); "new" — never started: no
+// live rows and no closed trip for the event's household; "shopped" — no live rows and a closed trip (a
+// provision_cycles row with closed_at). `count` is the live rows (undefined while reading); `shoppedAt` the latest
+// closed_at (null: none; undefined while reading). null while unknown. A list with rows is "live" without the trip read.
+export function eventCardState(count, shoppedAt) {
+  if (typeof count !== "number") return null;
+  if (count > 0) return "live";
+  if (shoppedAt === undefined) return null;
+  return shoppedAt ? "shopped" : "new";
+}
+
+// "today" · "yesterday" · "Monday" (2 to 6 days ago) · "Dec 3" (older): by the device's calendar day. A time ahead
+// of the device's clock reads "today".
+export function shoppedWhen(at, now = new Date()) {
+  const d = at instanceof Date ? at : new Date(at);
+  if (Number.isNaN(d.getTime())) return null;
+  const day = (x) => serial({ y: x.getFullYear(), m: x.getMonth() + 1, d: x.getDate() });
+  const ago = day(now) - day(d);
+  if (ago <= 0) return "today";
+  if (ago === 1) return "yesterday";
+  if (ago <= 6) return WEEKDAYS_LONG[d.getDay()];
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+// The card's status line and button, by state:
+//   live     "<n> thing(s) to get"            · Open list
+//   new      "Ready to start the list?"       · Start the list    (before the event)
+//            "Anything you still need?"       · Add to the list   (while it runs: Today, Day N of M)
+//   shopped  "All set · shopped <when>"       · Add to the list
+//   unknown  no status line                   · Open list
+export function eventCardCopy(ev, count, shoppedAt, now = new Date()) {
+  const state = eventCardState(count, shoppedAt);
+  if (state === "live") return { state, status: `${count} thing${count === 1 ? "" : "s"} to get`, button: "Open list" };
+  if (state === "shopped") return { state, status: `All set · shopped ${shoppedWhen(shoppedAt, now)}`, button: "Add to the list" };
+  if (state === "new") {
+    const until = daysUntilEvent(ev, localToday(now));
+    return until !== null && until <= 0
+      ? { state, status: "Anything you still need?", button: "Add to the list" }
+      : { state, status: "Ready to start the list?", button: "Start the list" };
+  }
+  return { state: null, status: null, button: "Open list" };
 }

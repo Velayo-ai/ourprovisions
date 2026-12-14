@@ -78,7 +78,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardCountLine, homeEventCardFirst } from './lib/events';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst } from './lib/events';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -1364,16 +1364,17 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 // lib/events homeEventCardFirst): the event's card above or below the list card is decided when Home is shown (the app
 // opens, or the Home tab) and FROZEN while Home stays on screen — a poll, a list change or midnight never reorders the
 // cards under you; the new order shows the next time Home opens (Home mounts per visit). A different event card (another
-// place) is decided afresh. Until its list's count is known the event card waits (an appearing card is not a reorder),
-// at most HOME_ORDER_WAIT_MS, then it is placed as if not empty.
+// place) is decided afresh. Until its list's state is known (lib/events eventCardState: the count, and for an empty list
+// whether it was ever shopped) the event card waits (an appearing card is not a reorder), at most HOME_ORDER_WAIT_MS,
+// then it is placed as if started.
 const HOME_ORDER_WAIT_MS = 4000;
 export function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard = null }) {
   const evId = eventCard?.ev?.id || null;
-  const evCount = eventCard?.count;
-  const decidable = !!(ready && evId && (typeof evCount === "number" || homeEventCardFirst(eventCard.ev, undefined)));
+  const evState = eventCard ? eventCardState(eventCard.count, eventCard.shoppedAt) : null;
+  const decidable = !!(ready && evId && (evState !== null || homeEventCardFirst(eventCard.ev, null)));
   const [order, setOrder] = useState(null);   // { id, first } — this visit's decision for the event card shown
   const placed = order && order.id === evId ? order.first : null;
-  if (decidable && placed === null) setOrder({ id: evId, first: homeEventCardFirst(eventCard.ev, evCount) });   // before paint
+  if (decidable && placed === null) setOrder({ id: evId, first: homeEventCardFirst(eventCard.ev, evState) });   // before paint
   const waiting = !!(ready && evId && listCard && placed === null && !decidable);
   useEffect(() => {
     if (!waiting) return undefined;
@@ -1648,13 +1649,15 @@ export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible 
 // event this place hosts, from 14 days out until it ends — the meal card's style, its eyebrow the countdown in the
 // events' teal. Then the event's name, its date line (lib/events eventCardDateLine: "Thursday, December 24" before it,
 // "Through <last day>" while a multi-day event runs, "Last day today" on its last day) and its status on lines of their own:
-// "<n> thing(s) to get" (the list card's words) or "Ready to start the list?" when its list is empty, with "Open list"
-// / "Start the list" (Home polish, prompt dc1e776 + its addendum: no "at <host>", it is always the place you're on); a
-// tap opens the event's list. More than one: "+N more" opens Places (rare inside 14 days).
-export function EventCountdownCard({ ev, countdown, count, more = 0, onOpen, onMore }) {
-  const status = eventCardCountLine(count);
+// its status and button by the list's state (lib/events eventCardCopy; design review 2026-12-14): live rows "<n> thing(s)
+// to get" / Open list; never started "Ready to start the list?" / Start the list before it, "Anything you still need?" /
+// Add to the list while it runs; shopped "All set · shopped <when>" / Add to the list (Home polish, prompt dc1e776 + its
+// addendum: no "at <host>", it is always the place you're on). A tap opens the event's list. More than one: "+N more"
+// opens Places (rare inside 14 days).
+export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, onOpen, onMore }) {
+  const { state, status, button } = eventCardCopy(ev, count, shoppedAt);
   return (
-    <section className="deck op-event-card" aria-label="Event" data-event-id={ev.id} onClick={onOpen} style={{ cursor: "pointer" }}>
+    <section className="deck op-event-card" aria-label="Event" data-event-id={ev.id} data-state={state || undefined} onClick={onOpen} style={{ cursor: "pointer" }}>
       <div className="deck-eyebrow op-event-countdown">{countdown}</div>
       <div className="deck-body">
         <h3 className="deck-title op-name">{ev.name}</h3>
@@ -1662,7 +1665,7 @@ export function EventCountdownCard({ ev, countdown, count, more = 0, onOpen, onM
         {status && <p className="deck-status op-event-status">{status}</p>}
       </div>
       <div className="deck-actions">
-        <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{count === 0 ? "Start the list" : "Open list"}</button>
+        <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{button}</button>
         {more > 0 && <button type="button" className="home-line-link op-event-more" onClick={(e) => { e.stopPropagation(); onMore(); }}>+{more} more</button>}
       </div>
     </section>
@@ -7013,6 +7016,30 @@ function ProvisionsApp({ scrollRootRef }) {
   const cardCountOf = (id) => (hostedEvents.some((h) => h.id === id)
     ? (eventRowsReadFor.split(",").includes(id) ? (eventRows || []).filter((r) => r.householdId === id && (r.quantity || 0) > 0).length : undefined)
     : cardCounts[id]);
+  // The card's third state (design review 2026-12-14): an empty event list that was shopped ("All set · shopped <when>")
+  // vs one never started — the latest closed trip (provision_cycles.closed_at) of each card's event. Read each time Home
+  // opens, and again when a card's list empties while Home is on screen (a Wrap up elsewhere: the card turns "All set"
+  // without a remount). Until the first read lands the state is unknown (the card shows no status line, and Home's order
+  // waits). Host members read an event's cycles under is_member_of (094). Cleared on leaving Home, so the next visit
+  // never decides its order on a stale read.
+  const [cardShopped, setCardShopped] = useState({});
+  const cardIdsKey = cardEvents.map((e) => e.id).slice(0, 10).join(",");
+  const cardZeroKey = cardEvents.filter((e) => cardCountOf(e.id) === 0).map((e) => e.id).join(",");
+  useEffect(() => {
+    if (view !== "home") { setCardShopped((prev) => (Object.keys(prev).length ? {} : prev)); return undefined; }
+    if (!cardIdsKey || !supabase) return undefined;
+    let live = true;
+    const ids = cardIdsKey.split(",");
+    supabase.from("provision_cycles").select("household_id, closed_at").in("household_id", ids)
+      .not("closed_at", "is", null).is("deleted_at", null).order("closed_at", { ascending: false }).limit(200)
+      .then(({ data, error: tripErr }) => {
+        if (!live || tripErr || !Array.isArray(data)) return;
+        const n = Object.fromEntries(ids.map((id) => [id, null]));
+        data.forEach((r) => { if (n[r.household_id] === null) n[r.household_id] = r.closed_at; });
+        setCardShopped((prev) => ({ ...prev, ...n }));
+      });
+    return () => { live = false; };
+  }, [view, cardIdsKey, cardZeroKey, supabase]);
   // §Landing — has THIS load decided where it lands? True from the start when the
   // URL named a door (deep link, invite, bookmark: that hash wins, and while signed
   // out the kept `view` IS the pendingRoute — the Home welcome renders over it and
@@ -14464,7 +14491,7 @@ function ProvisionsApp({ scrollRootRef }) {
             // rule), on List, so Done lands on Our list.
             eventCard={cardEvents.length ? {
               ev: cardEvents[0], countdown: eventCountdown(cardEvents[0]),
-              count: cardCountOf(cardEvents[0].id), more: cardEvents.length - 1,
+              count: cardCountOf(cardEvents[0].id), shoppedAt: cardShopped[cardEvents[0].id], more: cardEvents.length - 1,
               onOpen: () => { switchHousehold(cardEvents[0].id); goToDoor("list"); },
               onMore: () => setShowHouseholdModal(true),
             } : null}

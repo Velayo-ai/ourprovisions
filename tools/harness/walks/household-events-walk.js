@@ -941,9 +941,12 @@ const a2Places = async (p) => {
 
     // ── E26 (prompt 81d72ec): the countdown card on the house's Home. The days are simulated by moving the event's dates
     // on the server (update_event_dates); the card reads this phone's calendar day. Home polish (prompt dc1e776 + its
-    // addendum): no "at <host>"; the date and the status on lines of their own — "<Weekday, Month D>", then "<n> thing(s)
-    // to get" + "Open list", or "Ready to start the list?" + "Start the list" when its list is empty; the card above the
-    // list card from 2 days out or when its list is empty, else below (decided when Home opens; each case reloads). ──
+    // addendum): no "at <host>"; the date and the status on lines of their own — "<Weekday, Month D>", then the state's
+    // status and button (design review 2026-12-14): live rows "<n> thing(s) to get" + "Open list"; never started (no live
+    // rows, no closed trip) "Ready to start the list?" + "Start the list" before it, "Anything you still need?" + "Add to
+    // the list" while it runs; shopped (a closed trip) "All set · shopped <when>" + "Add to the list". The card above the
+    // list card from 2 days out or when its list was never started, else below (decided when Home opens; each case
+    // reloads). The states are set on the server: B soft-deletes the event's closed trips, C closes one yesterday. ──
     {
       const WK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
       const MO = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -990,14 +993,26 @@ const a2Places = async (p) => {
       const cN = await waitFor(async () => { const s = await cardState(A); return s && s.line.endsWith(nLine) ? s : null; }, 12000, 500) || await cardState(A);
       check(`E26: with "Show on ${h.name}'s list" set to Never the card still shows, "${nLine}"`, !!cN && cN.countdown.toLowerCase() === "in 5 days" && cN.line.endsWith(nLine), JSON.stringify(cN));
       await setCv("auto");
-      // its list empty, 5 days out: "Ready to start the list?" + "Start the list", and the card above the list card
+      // B, never started, 5 days out: "Ready to start the list?" + "Start the list", and the card above the list card.
+      // (Wrap up from All closed the event's trip earlier in this walk: B needs none, so its closed trips are retired.)
       await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: -1 });
       const leftOn = (await rest("GET", `list_items?select=id&household_id=eq.${id1}&deleted_at=is.null&quantity=gt.0`)).length;
-      if (leftOn === 0) {
+      const retired = await rest("PATCH", `provision_cycles?household_id=eq.${id1}&closed_at=not.is.null&deleted_at=is.null`, { deleted_at: new Date().toISOString() }).catch((e) => `refused: ${String(e.message || e).slice(0, 80)}`);
+      const closedLeft = (await rest("GET", `provision_cycles?select=id&household_id=eq.${id1}&closed_at=not.is.null&deleted_at=is.null`)).length;
+      log(`NOTE  E26 B: ${Array.isArray(retired) ? retired.length : retired} closed trip(s) of ${name1} retired; ${closedLeft} left`);
+      if (leftOn === 0 && closedLeft === 0) {
+        // B while it runs (Today, 3 days long): "Anything you still need?" + "Add to the list"
+        await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(0), p_ends_on: plus(2) });
+        await go(A, "#/home");
+        const dWant = `Through ${cardDay(plus(2))} | Anything you still need?`;
+        const cD = await waitFor(async () => { const s = await cardState(A); return s && s.line === dWant ? s : null; }, 12000, 500) || await cardState(A);
+        check(`E26 B during: its list never started, Today → "${dWant}", "Add to the list", the card above the list card`,
+          !!cD && cD.line === dWant && cD.button === "Add to the list" && cD.order === "event first", JSON.stringify(cD));
+        await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(5), p_ends_on: plus(6) });
         await go(A, "#/home");
         const eWant = `${cardDay(plus(5))} | Ready to start the list?`;
         const cE = await waitFor(async () => { const s = await cardState(A); return s && s.line === eWant ? s : null; }, 12000, 500) || await cardState(A);
-        check(`E26: its list empty, 5 days out → "${eWant}", "Start the list", the card above the list card`,
+        check(`E26 B before: its list never started, 5 days out → "${eWant}", "Start the list", the card above the list card`,
           !!cE && cE.line === eWant && cE.button === "Start the list" && cE.order === "event first", JSON.stringify(cE));
         // the order is frozen while Home stays on screen: a poll brings 1 thing, the copy follows, the cards don't move
         await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });
@@ -1008,8 +1023,21 @@ const a2Places = async (p) => {
         await go(A, "#/home");
         const cG = await waitFor(async () => { const s = await cardState(A); return s && s.line === fWant ? s : null; }, 12000, 500) || await cardState(A);
         check("E26: … the next time Home opens, the new order: the list card first", !!cG && cG.order === "list first", JSON.stringify(cG));
+        // C, shopped: its list empty and a trip closed yesterday, 5 days out → "All set · shopped yesterday" + "Add to the
+        // list", and the card stays below the list card (a shopped list doesn't move up)
+        await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: -1 });
+        const yest = new Date(); yest.setHours(12, 0, 0, 0); yest.setDate(yest.getDate() - 1);
+        const before = new Date(yest.getTime() - 3600000);
+        const made = await rest("POST", "provision_cycles", { household_id: id1, cycle_type: "planned", started_at: before.toISOString(), closed_at: yest.toISOString() })
+          .catch((e) => `refused: ${String(e.message || e).slice(0, 80)}`);
+        await go(A, "#/home");
+        const cWant = `${cardDay(plus(5))} | All set · shopped yesterday`;
+        const cC = await waitFor(async () => { const s = await cardState(A); return s && s.line === cWant ? s : null; }, 12000, 500) || await cardState(A);
+        check(`E26 C: its list shopped (a trip closed yesterday), 5 days out → "${cWant}", "Add to the list", the card below the list card`,
+          !!cC && cC.line === cWant && cC.button === "Add to the list" && cC.order === "list first", JSON.stringify({ cC, made: typeof made === "string" ? made : undefined }));
+        await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });
       } else {
-        log(`SKIP  E26 empty-list case: ${leftOn} other row(s) on ${name1}'s list`);
+        log(`SKIP  E26 empty-list cases: ${leftOn} other row(s) on ${name1}'s list, ${closedLeft} closed trip(s) left`);
         await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });
       }
       // the card's tap opens the event's list
