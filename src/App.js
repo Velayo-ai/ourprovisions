@@ -1628,7 +1628,7 @@ export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible 
     // Empty: the highlight — the empty List's primary "Add items" treatment (light teal fill, teal border, a teal
     // button). With items: sand, like ON DECK. ON DECK is never highlighted, so Home has at most one.
     <section className={`deck home-list-card${empty ? " hl" : ""}`} aria-label="Our list">
-      <div className="deck-eyebrow">List</div>
+      <div className="deck-eyebrow">Shopping list</div>
       <div className="deck-body">
         <h3 className="deck-title">{title}</h3>
         {/* Empty: the meal card's subtitle style. The landscape tip (beside + Add items) takes its place when it shows. */}
