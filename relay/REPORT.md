@@ -1,17 +1,9 @@
-Reported: 2026-12-15 10:45 ET · dev 1c10209 · main 67d8019 · re: Dan 2026-12-15 — nightly status + the check-off comparison (checkoff-jump phone, 6cb3f51 / 67d8019 / 1c10209)
+Reported: 2026-12-15 11:02 ET · dev 1c10209 · main 67d8019 · re: Two small fixes on dev — the after-push mapped walks · prompt badb8ef
 
-**The 02:30 nightly did not run on dev 37f0d1c — no result for any build.** The laptop was asleep at 02:30; the task "OurProvisions nightly harness" has Wake to run OFF and Start when available OFF, so Windows skipped it (last run still 12-14 02:30, next 12-16 02:30). It will skip whenever the machine sleeps at 02:30; turning those two settings on is Dan's call.
-**The comparison job bjo7cqq81 (exit 4)** was not killed: exit 4 is its own "nightly not finished by 07:30 — run nothing" stop. The machine woke after 07:30, saw no 12-15 nightly, ran nothing. Its last log line didn't reach the file (not explained).
+**After the push (dev 37f0d1c → 1c10209): every mapped walk green, 31/31, no SLOW notes, no retries.** tier.js incubate plan for 37f0d1c..1c10209; local builds of 1c10209 (events main.7639ec44.js, one-add main.0a46229f.js, flag-off main.34d4c1bc.js); house lock held; Jest 1718/1718 × 3 modes before the push (not rerun).
+- **Events build, 9/9 (8.0 min):** list-scroll phone · header-top phone + desktop · checkoff-jump phone + desktop · wagon phone + desktop · ask-offline phone + desktop.
+- **One add build, 17/17 (5.9 min):** polish phone + desktop · feeder-rail · rail-swipe · aisle-sheet · vf-head · rail-desktop · return-add · search-rank · view-filter · picker-frame phone + desktop · sheet-frame phone + desktop (the sheet layout, both views) · landscape-tip phone + desktop · one-add.
+- **One add OFF build, 5/5 (2.6 min):** app-wide · empty-state · rotation · top-band · verify-walk.
+Nothing to fix forward. No main, no prod.
 
-**Check-off comparison (rerun today 09:45–10:45 ET, alone on the machine, house lock held throughout).** checkoff-jump · phone, One add build (Ask + one add on), local builds, 1 worker, alternating 6cb3f51 → 67d8019 → 1c10209, ×5. A miss = FAIL, or a PASS that needed runwalk's infra retry.
-
-| build | bundle | runs | misses | miss rate |
-|---|---|---|---|---|
-| 6cb3f51 (prod before 67d8019) | main.fd372f5b.js | 5 | 0 | 0/5 |
-| 67d8019 (prod now = dev 02c3a88's tree) | main.cd6eacb0.js | 5 | 0 | 0/5 |
-| 1c10209 (dev now) | main.0a46229f.js | 5 | 0 | 0/5 |
-
-Every run 15/15 ALL PASS on the first try, 3.8 min each, no SLOW notes. So alone on the machine none of the three misses; the miss in the 02c3a88 promotion's rerun (webkit undo #2, row drifted 67 px) came under a 4-worker full set — a load-timing flake, not a change between the builds. 1c10209's app = 6c004dd's (test-only diff after it).
-Note: the first attempt at 09:18 hung for 27 min before its first walk (a script bug: `$(serve …)` waited on the background server's pipe); stopped, the stale lease cleared, rerun from 09:45. No walk ran in the hung attempt.
-
-Next on the same lock: the mapped walks for the 37f0d1c..1c10209 push (own report), then New meal / New item / More asks pinned heads (dev 26cb4bf, local).
+Next (Dan's go, pushes dev when green): New meal, New item and More asks / Ask… get the same pinned head (dev-local 81b188e, 41a79dc, 26cb4bf); meal-head / item-head walks, first on 1c10209's build (expected to FAIL), then the 1c10209..26cb4bf plan.
