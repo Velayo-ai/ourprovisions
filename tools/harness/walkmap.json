@@ -1233,7 +1233,7 @@
         "walks": [
           "polish"
         ],
-        "lines": "wrapFreeze|aisleTitle|OTHER_AISLE_ICON|CUSTOM_AISLE_ICON|NoPhotoMark|op-nophoto|op-ratio|op-surface|OP_SURFACE_MS|op-wm-wrap|Trip wrapped|all-done-sub"
+        "lines": "wrapFreeze|aisleTitle|OTHER_AISLE_ICON|CATEGORY_GLYPH|categoryGlyph|NoPhotoMark|op-nophoto|op-ratio|op-surface|OP_SURFACE_MS|op-wm-wrap|Trip wrapped|all-done-sub"
       },
       {
         "why": "removal holds / quick taps (A1)",

@@ -119,11 +119,13 @@ const CATEGORY_ORDER = [
 ];
 // One add: "Other" is built in (the guess fallback, lib/oneAdd guessAisle), whatever its case or spacing.
 export const isBuiltInOther = (raw) => String(raw || "").trim().toLowerCase() === "other";
-// EVERY AISLE HEADER HAS AN ICON (2026-12-01): a built-in aisle its own (CATEGORY_DISPLAY), "Other" 🛒, a household's
-// own aisle 🏷️ ("🏷️ Asian Mexican"). Headers only — the rail's chips are unchanged. No picker or name-based guess yet.
+// EVERY AISLE HEADER HAS AN ICON (2026-12-01). ONE SOURCE (Dan 2026-12-15): the header's icon is categoryGlyph's, the
+// same one the aisle sheet, the rail and the picker show — a built-in aisle its own, "Other" 🛒 (OTHER_AISLE_ICON, in
+// CATEGORY_GLYPH), a household's own aisle the 📦 fallback ("📦 Asian Mexican"). The words: categoryLabel's
+// ("Bakery & Bread" for Bakery), so a built-in header reads exactly as CATEGORY_DISPLAY's. Called only at render
+// (categoryGlyph / categoryLabel are defined below).
 export const OTHER_AISLE_ICON = "🛒";
-export const CUSTOM_AISLE_ICON = "🏷️";
-export const aisleTitle = (raw) => CATEGORY_DISPLAY[raw] || `${isBuiltInOther(raw) ? OTHER_AISLE_ICON : CUSTOM_AISLE_ICON} ${raw}`;
+export const aisleTitle = (raw) => `${categoryGlyph(raw)} ${categoryLabel(raw)}`;
 
 // Category glyph lookup, keyed on the normalized (trim + lowercase) category value.
 // The 📦 fallback is REQUIRED, not defensive padding: `catalog_items.category` is an
@@ -139,6 +141,7 @@ const CATEGORY_GLYPH = {
   "bakery": "🍞",
   "bakery & bread": "🍞",
   "household": "🧹",
+  "other": OTHER_AISLE_ICON,   // the built-in Other (any case or spacing), 🛒 everywhere (2026-12-15)
 };
 // Web Speech API, resolved ONCE at module load. Support is genuinely uneven (Safari and
 // most iOS browsers have none), so this is a real branch, not defensive padding: when it
@@ -154,7 +157,7 @@ const CATEGORY_GLYPH_FALLBACK = "📦";
 // A "Showing only …" name: a category or Staples as text, or an ask ({ ask: label }) as
 // "Ask {Label}" with the name in .op-name (K3).
 const filterNameNode = (n) => (typeof n === "string" ? n : <>Ask <span className="op-name">{n.ask}</span></>);
-const categoryGlyph = (value) =>
+export const categoryGlyph = (value) =>
   CATEGORY_GLYPH[String(value ?? "").trim().toLowerCase()] || CATEGORY_GLYPH_FALLBACK;
 
 // Emoji-free category labels. The glyph renders separately in a fixed-width box,
