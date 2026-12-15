@@ -3,7 +3,7 @@
 // its own scroller with the ✕ and the title inside it, so a scroll carried them up under the sheet's top edge.
 // OP_SHEET_HEAD picks the sheet: "meal" (New meal, from the Meals feeder's "Create … as a new meal" row) or "item"
 // (New item, from the List feeder's "+ New item" row, no category: the category grid shows).
-// Phone view (390×560, so the body overflows), touch emulation, real CDP touch swipes:
+// Phone view (390×560 for New meal, 390×440 for New item, so the body overflows), touch emulation, real CDP touch swipes:
 //   - on open: the ✕ and the title wholly inside the sheet, below its top edge; the scroller at its top; ✕ ≥ 44 px
 //   - finger swipes scroll the body to its end; the ✕ and the title haven't moved and are still wholly inside the
 //     sheet, the ✕ on top at its centre; a tap on it closes the sheet
@@ -50,7 +50,9 @@ async function open(p) {
 
 (async () => {
   const b = await connect(); const p = await firstPage(b);
-  await p.setViewport({ width: 390, height: 560, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  // New item is short (≈450 px with its category grid): at 560 it fits, so its walk runs at 440 (about what is left
+  // over a phone keyboard), where the sheet's 0.88 × frame cap makes its body overflow.
+  await p.setViewport({ width: 390, height: WHICH === "item" ? 440 : 560, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const cdp = await p.createCDPSession();
   await p.goto(BASE + "#/home", { waitUntil: "networkidle2" }); await sleep(1500);
   const st = () => p.evaluate((SHEET) => {
