@@ -1,28 +1,38 @@
-Reported: 2026-12-14 18:19 ET · dev 687ec8b · main 6cb3f51 · re: Dan's answers after the Home polish promotion ("Add to the list" opens the add sheet: yes; sand ring on the header: no)
+Reported: 2026-12-14 20:36 ET · dev 0d0aaa4 · main 6cb3f51 · re: Home copy nits ("n more event(s)", "Change meal")
 
-**"Add to the list" opens the add picker on the event's list. It's on dev (687ec8b), not on prod.**
+**Two Home copy changes are on dev (0d0aaa4); prod is untouched (main 6cb3f51).**
 
-- **What changed:** the countdown card's "Add to the list" (never started while the event runs; shopped) now switches to the event and opens the add picker in the same tap, as the list card's "+ Add items" does.
-  - "Open list", "Start the list" and the card's own tap still open the event's list. "Start the list" lands on the empty list, which has its own start prompt.
-- **How:** `eventCardCopy` (src/lib/events.js) gains `action: "add" | "open"`, covered in its truth table. EventCountdownCard calls `onAdd` for "add". Home wires `onAdd` to switchHousehold → goToDoor("list") → openPicker("home").
-- **Header ring:** turquoise stays (3.07:1). No change.
+- **Countdown card:** the extra-events link reads "1 more event" / "2 more events" (was "+2 more").
+- **On Deck card:** the swap button reads "Change meal" (was "Switch"). It's the same button and does the same thing.
 
-**Tests on 687ec8b** (Incubate mode; a local Events build, main.143290c8.js; house lock held):
+No walk read the old text. meal-auto-add taps the On Deck button by its class, and household-events-walk only checks that the link is absent. Jest:
+- oneAdd.test.js now expects "Change meal" and checks that "Switch" is gone.
+- A new EventCountdownCard test covers 0, 1 and 2 extra events.
+- One code comment in rum.js was updated; it still tracks the button by its class.
 
-| Check | Result |
-|---|---|
-| Jest, Events off · Events on | 1688/1688 · 1688/1688 (one new test: the card's two actions) |
-| household-events-walk, phone | 119/119 |
-| events-walk, phone | 52/52 |
+**Checks (Incubate mode, phone view, local builds, house lock held and released):**
 
-The two new walk steps run from the house's Home, in the event's shopped state:
-- PASS: "Add to the list" switches to the event and opens the add picker on its list.
-- PASS: Broccoli picked there lands on the event's list (×1), and the house's list is unchanged (database read-back).
+| Build | Check | Result |
+|---|---|---|
+| Events (main.e7a36d4c.js) | Jest, Events off / on | 1689/1689 each |
+| | household-events-walk | 119/119 |
+| | events-walk | 52/52 |
+| One add (main.2d3210d2.js) | Jest, One add off / on | 1689/1689 each |
+| | meal-auto-add | 31/31 |
+| | home-card | 16/16 |
+| | polish | 17/17 |
+| | meal-sections | 15/15 |
+| | new-meal | 14/14 |
+| | meal-confirm-timing | 13/13 |
+| | week-card | 6/6 |
 
-The existing step "a tap on the card opens the event's list" still passes.
+**Deploy:**
+- Pushed dev 687ec8b → 0d0aaa4; the pre-push range showed only 0d0aaa4.
+- Vercel dpl_Disjdqk3z9nKTEwQn7xX9H3vpGMA is READY. dev.ourprovisions.velayo.ai serves main.d9210b0f.js.
+- What the served bundle contains:
+  - "Change meal" ×1 and " more event" ×1; no "Switch" button text.
+  - 0d0aaa4 ×2; op-events:on.
 
-**Deploy:** dev 2eef866 → 687ec8b (one commit, pushed on Dan's go). dev.ourprovisions.velayo.ai serves main.2967429e.js, which contains 687ec8b, `action:"add"` and op-events:on. main is unchanged at 6cb3f51.
-
-**Owed:** Dan's phone check. The one iOS question is whether the keyboard rises on the first tap, now that the tap switches the household and opens the picker together.
-
-**Process note:** at 18:04–18:06 ET, a stray recursive grep I ran (`grep -rlh … . ../../../AppData` from tools/harness) reached Dan's real Chrome profile, and Norton blocked it. I stopped it; its output was deleted unread. Standing rule from now on: searches stay inside the repo (git grep, or grep -r on a repo path, excluding tools/harness/profile*). tools/harness/profile* is gitignored: all 20 profile folders are ignored, and none is tracked.
+**Owed:**
+- Dan's phone check: whether "Change meal" fits beside the primary button or wraps.
+- Still open from earlier: the 687ec8b first-tap keyboard and the prod Home polish check.
