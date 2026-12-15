@@ -34,7 +34,8 @@ import { COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH } from "../nav";
 // NO DRAG LEAKS OUT OF THE VIEW (IMG_6891): a non-passive touchmove listener prevents the default unless the
 // touch started inside the list AND the list can scroll in the drag's direction — or the touch started in a
 // sideways scroller inside the view (a feeder's rail), the drag is mostly sideways, and that scroller can still
-// move that way.
+// move that way. An inner vertical scroller marked data-scroller="y" (the aisle sheet's list) counts as the
+// list for a drag that starts in it.
 
 // The visible area as the view's box, or null when it is the whole screen at the top.
 const visibleBox = () => {
@@ -131,7 +132,14 @@ export function ItemSearchView({ search, onClose, query, onQuery, label, input =
     let lastY = 0, lastX = 0, startX = 0, startY = 0;
     const onStart = (e) => {
       const t = e.touches && e.touches[0];
-      const inList = e.target && e.target.closest ? e.target.closest(".ask-search-list") : null;
+      // A MARKED INNER SCROLLER (2026-12-15, Dan's iPhone on prod: the aisle sheet's list wouldn't scroll, so the
+      // aisles below Beverages couldn't be reached). A vertical scroller drawn over the list (the overlay's aisle
+      // sheet) is neither the list nor a rail, so this guard cancelled every drag on it. It carries
+      // data-scroller="y" (marked, not matched by class), and a drag that starts in it follows the list's rule
+      // against it: allowed while it can still move that way, prevented at its ends so nothing chains out.
+      const closest = (sel) => (e.target && e.target.closest ? e.target.closest(sel) : null);
+      const inner = closest('[data-scroller="y"]');
+      const inList = inner && view.contains(inner) ? inner : closest(".ask-search-list");
       list = inList && view.contains(inList) ? inList : null;
       rail = null;
       for (let el = e.target; el && el !== view && el !== list && el.nodeType === 1; el = el.parentElement) {
