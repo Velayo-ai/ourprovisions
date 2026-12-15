@@ -133,6 +133,13 @@
       ],
       "mins": 0.6
     },
+    "aisle-sheet": {
+      "cmd": "local/aisle-sheet.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.8
+    },
     "rail-desktop": {
       "cmd": "local/rail-desktop.js",
       "builds": [
@@ -673,6 +680,7 @@
     "one-add": [
       "rail-desktop",
       "rail-swipe",
+      "aisle-sheet",
       "view-filter",
       "home-card",
       "landscape-tip:phone",
@@ -768,6 +776,7 @@
     "FEEDER": [
       "feeder-rail",
       "rail-swipe",
+      "aisle-sheet",
       "rail-desktop",
       "return-add",
       "search-rank",
