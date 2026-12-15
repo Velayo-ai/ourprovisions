@@ -15786,8 +15786,8 @@ function ProvisionsApp({ scrollRootRef }) {
       {/* "+N more" (C4.2): a row behaves exactly like its pill — it opens the run; the sheet then closes. */}
       {ASK_ENABLED && moreAsksOpen && (
         <div className="modal-overlay" onClick={() => setMoreAsksOpen(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="More asks" onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)", overflowY: "auto" }}>
+          <div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="More asks" onClick={(e) => e.stopPropagation()}
+            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>
             {ONE_ADD_ENABLED ? (
               <MoreAsksSheet
                 asks={orderedAsks}

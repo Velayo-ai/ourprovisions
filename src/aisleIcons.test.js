@@ -80,3 +80,14 @@ describe("New meal and New item: the same pinned head (2026-12-15)", () => {
     expect(APP).toMatch(/<div className="sheet-head">\s*<SheetClose onClose=\{closeAdd\} \/>\s*<h2>New item<\/h2>\s*<\/div>\s*<div className="sheet-body">/);
   });
 });
+
+describe("More asks / Ask… chooser: the same pinned head (2026-12-15)", () => {
+  const MORE = fs.readFileSync(path.join(__dirname, "components", "MoreAsksSheet.js"), "utf8");
+  test("the host is a pinned-head sheet that no longer scrolls itself", () => {
+    expect(APP).toContain('<div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="More asks"');
+    expect(APP).not.toContain('0.88)", overflowY: "auto" }}>');
+  });
+  test("the sheet's ✕ and title are .sheet-head and its rows .sheet-body (direct children of the host)", () => {
+    expect(MORE).toMatch(/<>\s*<div className="sheet-head">\s*\{closeButton\}\s*<h2>\{title\}<\/h2>\s*<\/div>\s*<div className="sheet-body more-asks">/);
+  });
+});
