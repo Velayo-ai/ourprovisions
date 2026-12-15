@@ -84,7 +84,7 @@ const CHROME_ALLOW_LIST = [
   '.board-photo-add',// Board afterglow (Photos slice 2, S4): "Add a meal photo" / "Adding…" — fixed copy (R6)
   '.rate-star',      // Cook rating stars (afterglow "How was it?" + "Your cooks"): no text content, aria-label "Rate N of 3" — fixed copy; the note input and the label are OFF this list
   '.deck-primary',   // Home on-deck card: "Add to list" / "Cooked it" / "✓ Cooked" / "Add a meal" (SPEC_home_v1_essentials)
-  '.deck-switch',    // Home on-deck card: "Change meal" (was "Switch")
+  '.deck-switch',    // Home on-deck card: "{meal 2} instead" / "Swap meals" (was "Change meal", "Switch") — the meal's title is .deck-switch-title, masked again by CHROME_MASK_RULES; click text reads "instead"
   '.deck-x',         // Home on-deck card: × on a held night
   '.home-line-link', // Home list line: "Let's shop →" / "Start a list →"
   '.trip-reality-real',    // trip summary ask: "Real trip"     (SPEC_trip_qualification_v2 — these three ARE the D11 ask-rate metric)
@@ -104,6 +104,13 @@ const CHROME_ALLOW_LIST = [
   '.gift-what',      // Gift card A3 (unknown or revoked): "What is OurProvisions?" — fixed copy, a link to the landing page
   '.gift-retry',     // Gift card, request failed: "Try again" — fixed copy
   '.op-chrome',      // chrome with no other stable class (the error toast's Dismiss)
+];
+
+// Household text INSIDE an allow-listed element (prod click text): masked again, listed after the allow-list (the
+// agent applies the last rule that matches, and a rule covers the element's descendants). Today one: the meal title
+// in Home's swap button, "{meal 2} instead" (Dan 2026-12-14). Never a selector that also names fixed chrome.
+const CHROME_MASK_RULES = [
+  { rule: 'mask', selector: '.deck-switch-title' },
 ];
 
 // The Clerk auth UI (login, password, MFA/OTP) is excluded UNCONDITIONALLY in
@@ -315,6 +322,7 @@ if (rumToken) {
       maskAllText: isProd,
       sensitivityRules: [
         ...(isProd ? CHROME_ALLOW_LIST.map((selector) => ({ rule: 'unmask', selector })) : []),
+        ...(isProd ? CHROME_MASK_RULES : []),
         ...CLERK_EXCLUDE_RULES,
         ...NAME_EXCLUDE_RULES,
       ],
