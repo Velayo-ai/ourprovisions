@@ -1,50 +1,34 @@
-Reported: 2026-12-14 21:34 ET · dev 02c3a88 · main 6cb3f51 · re: Home On Deck swap label ("{second meal} instead" / "Swap meals")
+Reported: 2026-12-14 23:49 ET · dev 02c3a88 · main 6cb3f51 · re: Promote tonight's three Home changes (dev 02c3a88) to prod · prompt db8826f
 
-**Home's On Deck swap button names the meal it brings in. It is on dev (4f60daf + 02c3a88); prod is untouched (main 6cb3f51).**
+**Stopped before main. The full set on 02c3a88 did not come back green in one run: run 1 had 1 failure, and the one labelled rerun had 2 different ones. None is in the code being shipped, but the prompt allows only one rerun, so the decision is Dan's. Nothing is pushed: main is still 6cb3f51 and dev is still 02c3a88.**
 
-- **Label:** "{second meal's title} instead", for example "Lemon Chicken instead". A held night reads "Leftovers instead".
-  - The title uses display casing, and is cut with an ellipsis on the main button's line. "instead" is never cut.
-- **No room:** when not even the first 4 letters fit beside the other buttons, the label is "Swap meals", which may wrap under them.
-  - The fit is measured against the button row, and again on every resize.
-- **aria-label:** "Swap {first} and {second} on the plan".
-- **Prod click text:** .deck-switch stays on the prod allow-list. The meal title (.deck-switch-title) is masked again by a rule placed after the allow-list, so click text reads "instead" or "Swap meals".
-  - The tracking agent builds click text from text nodes, never aria-label.
-  - Prod session replays still record attributes, so the aria-label carries meal names there. That matches the existing .lib-settype button.
+**Step 1 — what ships (6cb3f51 → 02c3a88, docs and tools left out):** 8 files in src, +249 −25: App.js, lib/events.js, rum.js and their tests (DeckSwitch, EventCountdownCard, events, oneAdd, rum). Nothing in supabase/ or migrations/. rum.js isn't in the prompt's list, but it belongs to the swap change: it adds the prod click-text mask for `.deck-switch-title`, which Step 4 checks.
 
-**Checks (Incubate mode, phone view as Dan asked, local builds, house lock held and released):**
+**Step 2 — the full set on 02c3a88.** Both runs: every build fresh on its own server, both views, 4 workers, the house lock held throughout ("promotion-02c3a88"). Jest passed 1700/1700 in every mode of every build, in both runs.
 
-| Build | Check | Result |
+| build · bundle | run 1 (21:49–22:50) | rerun 1, labelled "machine" (22:50–23:48) |
 |---|---|---|
-| Events (main.f42fafb7.js) | household-events-walk | 119/119 |
-| | events-walk | 52/52 |
-| | ask-offline | 31/31 |
-| | wagon | all pass |
-| One add (main.611748bb.js) | meal-auto-add | 36/36 (5 new) |
-| | polish | 17/17 |
-| | home-card | 16/16 |
-| | meal-sections | 15/15 |
-| | new-meal | 14/14 |
-| | meal-confirm-timing | 13/13 |
-| | week-card | 6/6 |
-| Jest on 02c3a88 | default, One add on, Events + One add + Ask on | 1700/1700 each |
+| events · main.79ba1809.js | 14/14 PASS | 14/14 PASS |
+| one-add · main.cd6eacb0.js | 43/43 PASS | 41/43: **sheet-frame · desktop 61/62**, **checkoff-jump · phone 14/15** |
+| flag-off · main.b68a21bd.js | 29/30: **shop-burst · desktop** | 30/30 PASS |
+| final house read-back (A–D) | PASS ×4 | PASS ×4 |
 
-- **meal-auto-add's 5 new checks (meal C now has a long name):**
-  - Long title beside "Add to list": cut, with an ellipsis, on one line.
-  - Row forced to 150 px: "Swap meals", aria-label unchanged.
-  - Room again: the named form returns.
-  - Long title alone on its row: still cut.
-  - After the swap: the short title is shown in full.
-- **Jest:** new src/DeckSwitch.test.js (the fit driven by stubbed widths, the CSS, the mask rule's order); oneAdd's On Deck test reads the new label.
-- **The first run's one Jest failure:** rum.test pinned prod's click-text rule order, and the new mask rule changed it. The test is updated in 02c3a88; that commit is test-only, so the walks didn't rerun.
-- **Desktop not run:** the tier plan asked for both views (a layout change). Dan asked for phone; desktop is offered.
+Each run rebuilt the same three bundles (identical hashes), so both runs tested the same code.
 
-**Deploy:**
-- Pushed dev 0d0aaa4 → 02c3a88; the pre-push range showed only 4f60daf and 02c3a88.
-- Vercel dpl_9okKLPodtTEZMQV1qi7tdBtNsZvA is READY. dev.ourprovisions.velayo.ai serves main.a1f049a5.js.
-- What the served bundle contains:
-  - "Swap meals" ×1, "on the plan" ×1, .deck-switch-measure CSS ×1.
-  - The mask rule `.deck-switch-title` ×1, 02c3a88 ×2; "Change meal" ×0.
+**The three failures:**
+1. Run 1 · flag-off · shop-burst · desktop (house D): the walk never started. Clearing the house before it timed out after 30 s waiting for the page. The same walk passed in the phone view, and D's next desktop walk passed. Called it the machine, so I ran the one labelled rerun, and this walk passed in it.
+2. Rerun · one-add · sheet-frame · desktop (house C), 04:19:25Z: "Give (gift): opens — fetch failed". That is a network request failing on this machine, not something on screen. The other 61 checks passed, and the walk passed 64/64 and 47/47 in run 1.
+3. Rerun · one-add · checkoff-jump · phone (house B), 04:19:40Z: in the webkit "undo #2" check, the page scrolled 160 px during the 3 s hold and the row moved 67 px (the limit is 8). The other 14 checks passed, and the walk passed 15/15 in both views in run 1, on the same bundle. This walk covers the List's check-off scroll. None of tonight's three changes touches the List; they are all on Home.
 
-**For Dan:**
-- A cut title can leave up to one letter's width of blank before "instead", where the browser places "…". Left as is.
-- Phone check owed: the label on your own meals. Also still owed: the 687ec8b first-tap keyboard and the prod Home polish check.
+Failures 2 and 3 started 15 s apart at about 04:19Z, two walks running side by side. They look like the same slowdown on the machine, but I can't prove that from the logs, and the timing in #3 is exactly what that walk is there to catch.
+
+**Step 3 — ready, not pushed.**
+- Main commit 67d8019 = the tree of 02c3a88, with parent 6cb3f51. `git diff 02c3a88 67d8019` is empty, and it is a fast-forward.
+- The rollback target, recorded now: dpl_DXEg3rqsMbzap3QqaDsr6j2aSVWo (main 6cb3f51, READY, rollback candidate).
+
+**What Dan decides:**
+(a) Promote now, judging all three as the machine.
+(b) Have me run checkoff-jump on its own (phone, a few times on the one-add build) before deciding. That would be outside the prompt's single-run rule.
+(c) Hold until the nightly run on 02c3a88 comes back green.
+
+Steps 4–5 (the checks on the deployed build, and the final report) haven't started.
