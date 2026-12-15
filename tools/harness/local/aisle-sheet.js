@@ -4,7 +4,7 @@
 // sideways rail. Fix: the sheet's list carries data-scroller="y", and the guard treats it as a list.
 // Phone view, touch emulation, real touch events through CDP Input.dispatchTouchEvent (never a wheel, never a JS
 // scrollTop). The keyboard is emulated as sheet-frame does (visualViewport wrapped, its height minus 380 px).
-//   A. keyboard down: the pill opens the sheet; a finger swipe up on its list scrolls it; a tap on the backdrop closes it
+//   A. keyboard down (a short phone, 390×560, so the aisles overflow): the pill opens the sheet; a finger swipe up on its list scrolls it; a tap on the backdrop closes it
 //   B. keyboard up: the field focused, a new name typed ("Gala apples …", guessed Produce), the pill opens the sheet
 //      - the sheet sits inside the visible area (its bottom at or above the keyboard's top) and its list overflows
 //      - finger swipes scroll the list to its end; the last aisle is Other (Dan 2026-12-15: always last), now wholly
@@ -80,7 +80,7 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
       behindTop: Math.round(behind.scrollTop), vvBottom: Math.round(vv.offsetTop + vv.height),
       sheet: r(sh), list: sr, mark: sl ? sl.getAttribute("data-scroller") : null,
       top: sl ? Math.round(sl.scrollTop) : null, max: sl ? sl.scrollHeight - sl.clientHeight : null,
-      n: opts.length, lastLabel: last ? last.textContent.replace("✓", "").trim() : null, lastBox: lr,
+      n: opts.length, lastLabel: last ? (last.querySelector(".pick-aisle-opt-label")?.textContent || "").trim() : null, lastBox: lr,
       lastVisible: !!lr && !!sr && lr.top >= sr.top - 1 && lr.bottom <= sr.bottom + 1,
       pill: v.querySelector(".pick-aisle-pill")?.textContent.replace("▾", "").replace(/\s+/g, " ").trim() || null,
       pillBox: r(v.querySelector(".pick-aisle-pill")), addBox: r(v.querySelector(".pick-add-new")),
@@ -98,7 +98,8 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
     let s = await state();
     check(`"${NAME}": the + Add row with its aisle pill, guessed Produce`, !!s.addBox && s.pill === "Produce", JSON.stringify({ pill: s.pill }));
 
-    // ── A. keyboard down ──
+    // ── A. keyboard down ── on a short phone (390×560), so the harness house's aisles overflow the sheet
+    await p.setViewport({ width: 390, height: 560, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(800);
     await p.evaluate(() => document.querySelector(".item-picker .pick-aisle-pill").click()); await sleep(500);
     let a = await state();
     check("A · keyboard down: the pill opens the sheet; its list is marked data-scroller=\"y\" and overflows", !!a.sheet && a.mark === "y" && a.max > 20, JSON.stringify({ n: a.n, max: a.max, mark: a.mark }));
@@ -110,6 +111,7 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
     }
     await p.touchscreen.tap(195, Math.max(20, (a.sheet ? a.sheet.top : 300) - 60)); await sleep(500);
     check("A · a tap on the backdrop closes the sheet", !(await p.$(".item-picker .pick-aisle-sheet")));
+    await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(800);
 
     // ── B. keyboard up ──
     await p.evaluate((sel) => document.querySelector(sel).focus(), field);
