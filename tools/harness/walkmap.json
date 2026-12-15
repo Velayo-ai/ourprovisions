@@ -140,6 +140,13 @@
       ],
       "mins": 0.8
     },
+    "vf-head": {
+      "cmd": "local/vf-head.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.7
+    },
     "rail-desktop": {
       "cmd": "local/rail-desktop.js",
       "builds": [
@@ -681,6 +688,7 @@
       "rail-desktop",
       "rail-swipe",
       "aisle-sheet",
+      "vf-head",
       "view-filter",
       "home-card",
       "landscape-tip:phone",
@@ -777,6 +785,7 @@
       "feeder-rail",
       "rail-swipe",
       "aisle-sheet",
+      "vf-head",
       "rail-desktop",
       "return-add",
       "search-rank",
