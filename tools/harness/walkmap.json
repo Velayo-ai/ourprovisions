@@ -147,6 +147,28 @@
       ],
       "mins": 0.7
     },
+    "meal-head": {
+      "cmd": "local/sheet-head.js",
+      "builds": [
+        "one-add"
+      ],
+      "env": {
+        "OP_SHEET_HEAD": "meal"
+      },
+      "mins": 0.6,
+      "note": "2026-12-15: New meal keeps its ✕ and title whole while its body scrolls (the pinned head)"
+    },
+    "item-head": {
+      "cmd": "local/sheet-head.js",
+      "builds": [
+        "one-add"
+      ],
+      "env": {
+        "OP_SHEET_HEAD": "item"
+      },
+      "mins": 0.5,
+      "note": "2026-12-15: New item keeps its ✕ and title whole while its body scrolls (the pinned head)"
+    },
     "rail-desktop": {
       "cmd": "local/rail-desktop.js",
       "builds": [
@@ -689,6 +711,8 @@
       "rail-swipe",
       "aisle-sheet",
       "vf-head",
+      "meal-head",
+      "item-head",
       "view-filter",
       "home-card",
       "landscape-tip:phone",
@@ -827,6 +851,9 @@
       "sheet-frame:phone",
       "sheet-frame:desktop",
       "picker-frame",
+      "vf-head",
+      "meal-head",
+      "item-head",
       "list-scroll:phone",
       "header-top:phone",
       "header-top:desktop",
