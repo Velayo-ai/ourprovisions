@@ -13291,7 +13291,8 @@ function ProvisionsApp({ scrollRootRef }) {
         .modal-overlay > .modal.op-anchor-top { margin: 0 auto auto; }
         /* A PINNED HEAD (2026-12-15, View & filter, Dan's IMG_7166): the sheet doesn't scroll; its head (✕ + title)
            stays put with the sheet's full top padding and its body is the one scroller, beneath it. */
-        .modal.op-pinned-head { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+        /* .modal-overlay > … so it outranks the desktop frame's .modal-overlay > .modal { overflow-y: auto }, which comes later. */
+        .modal-overlay > .modal.op-pinned-head { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
         .op-pinned-head > .sheet-head { flex: none; padding: 28px 24px 0; }
         .op-pinned-head > .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 24px 28px; }
         .modal { position: relative; background: #FAF4EC; border-radius: 12px; padding: 28px 24px; width: 100%; max-width: 420px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }

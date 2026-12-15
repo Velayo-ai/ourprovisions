@@ -64,7 +64,7 @@ describe("View & filter: a pinned head (Dan's IMG_7166, 2026-12-15)", () => {
     expect(APP).toContain('style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))" }}>');
   });
   test("the CSS: the sheet clips, the head keeps the sheet's full top padding, the body scrolls with overscroll contained", () => {
-    expect(APP).toContain(".modal.op-pinned-head { display: flex; flex-direction: column; overflow: hidden; padding: 0; }");
+    expect(APP).toContain(".modal-overlay > .modal.op-pinned-head { display: flex; flex-direction: column; overflow: hidden; padding: 0; }");
     expect(APP).toContain(".op-pinned-head > .sheet-head { flex: none; padding: 28px 24px 0; }");
     expect(APP).toContain(".op-pinned-head > .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;");
   });
