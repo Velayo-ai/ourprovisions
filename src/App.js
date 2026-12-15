@@ -5232,8 +5232,15 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
     // lands on the overlay as a click, and one of those used to throw away the whole
     // draft with no confirmation. The overlay is scenery now.
     <div className="modal-overlay">
-      <div className={fieldsHidden ? "modal op-anchor-top" : "modal"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)", overflowY: "auto" }}>
+      <div className={fieldsHidden ? "modal op-anchor-top op-pinned-head" : "modal op-pinned-head"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>
+        {/* PINNED HEAD (2026-12-15, as View & filter's): the ✕ and the title sit outside the scroller and stay whole
+            while the body scrolls (they used to scroll up under the sheet's top edge). The body is the scroller now,
+            so the Galley's scrollIntoView and iOS's focus scroll move it, not the sheet. */}
+        <div className="sheet-head">
         <SheetClose onClose={onCancel} disabled={saving || deleting} />
+        <h2 style={{ marginBottom: "20px" }}>{isEdit ? "Edit Meal" : "New Meal"}</h2>
+        </div>
+        <div className="sheet-body">
         {/* The fixed VERB halves of the ingredient rows' aria-labelledby names, rendered once,
             outside every button (2026-10-19, the library's 10-16 recipe). The item's half is the
             row's masked name, under an INDEX id — never catalog_item_id, which is
@@ -5246,7 +5253,6 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
         <span id="ing-verb-have" className="sr-only">I already have</span>
         <span id="ing-verb-have-tail" className="sr-only">— keep it in the meal but do not add it</span>
         <span id="ing-verb-added" className="sr-only">already added — add another</span>
-        <h2 style={{ marginBottom: "20px" }}>{isEdit ? "Edit Meal" : "New Meal"}</h2>
 
         {/* A received meal (Commit 3; 10-07 frame 6 with the SPEC's words): the banner, "Adding to {place}" when
             the person has more than one, and the giver's note as a quote — their words, not a field.
@@ -6050,6 +6056,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
             style={{ opacity: (!canSave || saving) ? 0.5 : 1, cursor: (!canSave || saving) ? "default" : "pointer" }}
             onClick={() => onCommit({ name, instructions, ingredients: rows, occasion, attribution })}
           >{saving ? "Saving…" : gift ? "Add to our meals" : "Save Meal"}</button>
+        </div>
         </div>
       </div>
     </div>
@@ -15440,10 +15447,14 @@ function ProvisionsApp({ scrollRootRef }) {
           category asked). Making an Ask is the full-screen New ask screen, not this sheet. */}
       {addSheet && (
         <div className="modal-overlay" onClick={closeAdd}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="New item" onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)", overflowY: "auto" }}>
+          <div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="New item" onClick={(e) => e.stopPropagation()}
+            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>
+            {/* PINNED HEAD (2026-12-15, as View & filter's): the ✕ and the title stay whole while the body scrolls. */}
+            <div className="sheet-head">
             <SheetClose onClose={closeAdd} />
             <h2>New item</h2>
+            </div>
+            <div className="sheet-body">
             {(
               <>
                 <div className="modal-field">
@@ -15510,6 +15521,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 </div>
               </>
             )}
+            </div>
           </div>
         </div>
       )}

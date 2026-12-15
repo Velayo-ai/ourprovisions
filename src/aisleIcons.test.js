@@ -69,3 +69,14 @@ describe("View & filter: a pinned head (Dan's IMG_7166, 2026-12-15)", () => {
     expect(APP).toContain(".op-pinned-head > .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;");
   });
 });
+
+describe("New meal and New item: the same pinned head (2026-12-15)", () => {
+  test("New meal (and Edit meal, the same sheet): ✕ and title in .sheet-head, the rest in .sheet-body; the sheet no longer scrolls itself", () => {
+    expect(APP).toContain('<div className={fieldsHidden ? "modal op-anchor-top op-pinned-head" : "modal op-pinned-head"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>');
+    expect(APP).toMatch(/<div className="sheet-head">\s*<SheetClose onClose=\{onCancel\} disabled=\{saving \|\| deleting\} \/>\s*<h2 style=\{\{ marginBottom: "20px" \}\}>\{isEdit \? "Edit Meal" : "New Meal"\}<\/h2>\s*<\/div>\s*<div className="sheet-body">/);
+  });
+  test("New item: ✕ and title in .sheet-head, the rest in .sheet-body; the sheet no longer scrolls itself", () => {
+    expect(APP).toMatch(/<div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="New item" onClick=\{\(e\) => e\.stopPropagation\(\)\}\s*style=\{\{ maxHeight: "calc\(var\(--op-frame-h, 100vh\) \* 0\.88\)" \}\}>/);
+    expect(APP).toMatch(/<div className="sheet-head">\s*<SheetClose onClose=\{closeAdd\} \/>\s*<h2>New item<\/h2>\s*<\/div>\s*<div className="sheet-body">/);
+  });
+});
