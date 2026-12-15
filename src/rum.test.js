@@ -50,12 +50,14 @@ describe("session recorder sensitivityRules", () => {
 });
 
 describe("click-text privacy block", () => {
-  test("production: allow-list unmasks, Clerk excludes, then the name block; no photo rule", () => {
+  test("production: allow-list unmasks, the title mask, Clerk excludes, then the name block; no photo rule", () => {
     const { web } = initWith("production");
     const rules = web.privacy.sensitivityRules;
     expect(web.privacy.maskAllText).toBe(true);
-    expect(rules.slice(-3)).toEqual([...CLERK, NAME]);
-    expect(rules.slice(0, -3).every((r) => r.rule === "unmask")).toBe(true);
+    // Household text inside an allow-listed button is masked again after the allow-list (Home's swap: "{meal 2} instead",
+    // Dan 2026-12-14) — the agent applies the last matching rule, so this order is the privacy.
+    expect(rules.slice(-4)).toEqual([{ rule: "mask", selector: ".deck-switch-title" }, ...CLERK, NAME]);
+    expect(rules.slice(0, -4).every((r) => r.rule === "unmask")).toBe(true);
     // 47 + .rv-photo-add, .rv-photo-remove, .rv-photo-remove-yes, .rv-photo-keep (Photos v1 slice 1) + .rv-photo-open,
     // .rv-viewer-close (photo hero) + .rv-photo-prev, .rv-photo-next, .rv-dot (desktop stepping) + .board-photo-add, .rate-star (slice 2)
     // = 58; SPEC_photo_menu (2026-10-25): out .rv-photo-remove-yes, .rv-photo-keep; in .rv-photo-replace, .rv-photo-details,
@@ -70,7 +72,7 @@ describe("click-text privacy block", () => {
     // .rv-stop-giving the give sheet's top-line button → 83; SPEC_ask_slice2 C1 adds no entry → 83;
     // SPEC_one_list Slice 2 (2026-11-26): in .item-search-done (the quick picker's Done) → 84;
     // Slice 3 (2026-11-27): in .list-guide-row, .list-welcome-ok → 86; the welcome retired (2026-12-07): out .list-welcome-ok → 85
-    expect(rules.slice(0, -3)).toHaveLength(85);
+    expect(rules.slice(0, -4)).toHaveLength(85);
     const sel = rules.map((r) => r.selector);
     [".rv-photo-replace", ".rv-photo-details", ".rv-photo-save", ".rv-photo-remove", ".rv-photo-confirm-remove", ".rv-photo-confirm-keep", ".rv-photo-placeholder",
       ".rv-photo-make-showcase", ".rv-photo-make-cook", ".rv-showcase-go", ".rv-showcase-cancel", ".rv-photo-full-ok", ".gift-add", ".gift-signin", ".gift-what", ".gift-retry",
