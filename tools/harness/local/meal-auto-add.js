@@ -9,8 +9,11 @@
 //             unchanged; This Week's card "Add ingredients to our list" · "2 meals ready to shop for" (N not counted);
 //             N reads "No ingredients yet" + "Add ingredients" (opens the recipe editor), never "Add to list"; one
 //             tap → Apples 1, Bananas 2, Carrots 2, no toast, the card gone; un-plan C → only C's own leave
-//   hint      "Drag meals into the order you want them." shows until the household's first reorder (Home's Switch),
+//   hint      "Drag meals into the order you want them." shows until the household's first reorder (Home's swap),
 //             then never — after a reload, and with this phone's memory of it cleared (the board's order says so)
+//   swap      Home's On Deck swap names the meal it brings in (Dan 2026-12-14): C's long title "… instead", cut with an
+//             ellipsis on "Add to list"'s line; the row too narrow for a few letters → "Swap meals", room again → named;
+//             after the swap B's short title whole. aria-label "Swap {1} and {2} on the plan" throughout
 //   skipped   E (Garlic, Lemons on hand) → "Add to list" → toast "Added 1 · 1 we already have" + Review; the card's
 //             quiet line "1 we already have · Review"; the toast's Review → the on-hand sheet (Lemons) → Buy it →
 //             Lemons on the list, the line gone. G (Eggs, Butter on hand) + H (Milk, Butter + Sugar on hand) by the
@@ -33,7 +36,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
 const tag = Date.now().toString(36).slice(-4);
 const A = `Auto Add ${tag}`;
 const B = `Auto Shared ${tag}`;
-const C = `Auto Three ${tag}`;
+const C = `Auto Three ${tag} with roasted garlic lemon and thyme`;   // long: Home's swap must cut it
 const N = `Auto Empty ${tag}`;
 const E = `Auto Review ${tag}`;
 const G = `Auto Gee ${tag}`;
@@ -134,6 +137,21 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
   const glowCards = () => p.evaluate(() => [...document.querySelectorAll(".board-card.op-arrive")].map((c) => c.querySelector(".board-card-title")?.textContent.trim()));
   const sheet = () => p.evaluate(() => { const m = document.querySelector('[role=dialog][aria-label="Already on hand"]'); return m && { lead: m.querySelector("strong")?.parentElement?.textContent.replace(/\s+/g, " ").trim(), items: [...m.querySelectorAll(".onhand-row")].map((r) => r.firstElementChild.textContent.trim()), confirm: m.querySelector(".modal-confirm")?.textContent.trim() }; });
   const bulk = () => p.evaluate(() => { const c = document.querySelector(".plan-bulk"); return c ? { title: c.querySelector(".plan-bulk-title")?.textContent, sub: c.querySelector(".plan-bulk-sub")?.textContent, chev: !!c.querySelector(".plan-bulk-chev") } : null; });
+  // Home's On Deck swap: its label, whether the title is cut (and by an ellipsis), on the primary's line, one line, inside the row
+  const deckSwitch = () => p.evaluate(() => {
+    const d = document.querySelector('.home section.deck[aria-label="On deck"]');
+    const b = d?.querySelector("button.deck-switch"); if (!b) return null;
+    const t = b.querySelector(".deck-switch-title"), pr = d.querySelector(".deck-primary");
+    const r = b.getBoundingClientRect(), row = d.querySelector(".deck-actions").getBoundingClientRect(), mid = (x) => x.top + x.height / 2;
+    return {
+      text: b.textContent.replace(/\u00a0/g, " "), title: t?.textContent || null, aria: b.getAttribute("aria-label"),
+      cut: !!t && t.scrollWidth > t.clientWidth + 1, ellipsis: t ? getComputedStyle(t).textOverflow : null, shown: t ? Math.round(t.clientWidth) : 0,
+      oneLine: r.height <= 46, inRow: r.left >= row.left - 1 && r.right <= row.right + 1,
+      primary: pr?.textContent.trim() || null, beside: pr ? Math.abs(mid(pr.getBoundingClientRect()) - mid(r)) < 4 : null,
+    };
+  });
+  const narrowDeck = async (w) => { await p.evaluate((w) => { const a = document.querySelector('.home section.deck[aria-label="On deck"] .deck-actions'); if (a) a.style.width = w; }, w); await sleep(500); };
+  const toHome = async () => { await p.evaluate(() => { location.hash = "#/home"; }); await sleep(1800); };
   const hint = () => p.evaluate(() => [...document.querySelectorAll(".plan-prompt")].some((e) => e.textContent.trim() === "Drag meals into the order you want them." && e.getBoundingClientRect().height > 0));
   const unplan = async (name) => {
     await openMeals();
@@ -215,6 +233,20 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     await p.screenshot({ path: SHOTS + "/week-bulk.png" });
     // the drag hint: 3 cards, never reordered
     check("the drag hint shows (3 cards, the household never reordered)", await hint());
+    // ── swap: Home's On Deck, B first ("Add to list"), C (long) second ──
+    await toHome();
+    let ds = await deckSwitch();
+    check(`Home's swap, long title: "${C} instead" cut with an ellipsis on "Add to list"'s line — one line, inside the card; aria-label "Swap B and C on the plan"`,
+      !!ds && ds.primary === "Add to list" && ds.title === C && ds.text === `${C} instead` && ds.cut && ds.ellipsis === "ellipsis" && ds.shown >= 30 && ds.beside && ds.oneLine && ds.inRow && ds.aria === `Swap ${B} and ${C} on the plan`, JSON.stringify(ds));
+    await p.screenshot({ path: SHOTS + "/home-swap-long.png" });
+    await narrowDeck("150px");
+    ds = await deckSwitch();
+    check("… the row too narrow for a few letters beside \"Add to list\": \"Swap meals\", the aria-label unchanged", !!ds && ds.text === "Swap meals" && !ds.title && ds.inRow && ds.aria === `Swap ${B} and ${C} on the plan`, JSON.stringify(ds));
+    await p.screenshot({ path: SHOTS + "/home-swap-narrow.png" });
+    await narrowDeck("");
+    ds = await deckSwitch();
+    check("… room again: the named form back", !!ds && ds.text === `${C} instead` && ds.cut && ds.beside, JSON.stringify(ds));
+    await toPlan();
     await sleep(2500);
     await p.click(".plan-bulk");
     for (let k = 0; k < 30 && (await bulk()); k++) await sleep(300);
@@ -226,11 +258,16 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     check("one tap: Apples 1, Bananas 2 (B + C), Carrots 2 (the person + C); nothing skipped → no toast", rows.Apples === 1 && rows.Bananas === 2 && rows.Carrots === 2 && !t, JSON.stringify({ rows, t }));
     check("… the bulk card is gone; both cards \"On the list\"", !bk && wb?.mark === "✓On the list" && wc?.mark === "✓On the list", JSON.stringify({ bk, wb, wc }));
     await sleep(2800);
-    // the first reorder: Home's Switch (cards 1 and 2 trade places)
-    await p.evaluate(() => { location.hash = "#/home"; }); await sleep(1800);
-    const sw = await p.evaluate(() => { const b = [...document.querySelectorAll(".home .deck-switch")][0]; b?.click(); return !!b; }); await sleep(2500);
+    // the first reorder: Home's swap (cards 1 and 2 trade places)
+    await toHome();
+    ds = await deckSwitch();
+    check(`Home's swap, B on the list (no primary): "${C} instead" alone on its row, still cut, one line`, !!ds && !ds.primary && ds.text === `${C} instead` && ds.cut && ds.oneLine && ds.inRow, JSON.stringify(ds));
+    const sw = await p.evaluate(() => { const b = [...document.querySelectorAll(".home button.deck-switch")][0]; b?.click(); return !!b; }); await sleep(2500);
+    ds = await deckSwitch();
+    check(`… after the swap, a short title: "${B} instead" whole, no ellipsis; aria-label "Swap C and B on the plan"`, !!ds && ds.text === `${B} instead` && !ds.cut && ds.oneLine && ds.aria === `Swap ${C} and ${B} on the plan`, JSON.stringify(ds));
+    await p.screenshot({ path: SHOTS + "/home-swap-short.png" });
     await toPlan();
-    check("after the first reorder (Home's Switch): no drag hint", sw && !(await hint()), JSON.stringify({ sw }));
+    check("after the first reorder (Home's swap): no drag hint", sw && !(await hint()), JSON.stringify({ sw }));
     await reload();
     check("… still none after a reload", !(await hint()));
     await p.evaluate(() => { try { localStorage.removeItem("op_one_add_reordered"); } catch {} });

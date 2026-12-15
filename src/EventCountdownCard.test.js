@@ -28,8 +28,8 @@ const noop = () => {};
 // shoppedAt: null = never shopped (the trip read landed, none closed); undefined = the trip read still out
 function card(count, more = 0, ev = EV, ...trip) {
   const shoppedAt = trip.length ? trip[0] : null;   // an explicit undefined stays undefined
-  const h = { onOpen: jest.fn(), onMore: jest.fn() };
-  const utils = render(<EventCountdownCard ev={ev} countdown="In 10 days" count={count} shoppedAt={shoppedAt} more={more} onOpen={h.onOpen} onMore={h.onMore} />);
+  const h = { onOpen: jest.fn(), onAdd: jest.fn(), onMore: jest.fn() };
+  const utils = render(<EventCountdownCard ev={ev} countdown="In 10 days" count={count} shoppedAt={shoppedAt} more={more} onOpen={h.onOpen} onAdd={h.onAdd} onMore={h.onMore} />);
   const c = utils.container;
   const t = (s) => c.querySelector(s)?.textContent ?? null;
   return { c, h, title: t(".deck-title"), date: t(".op-event-date"), status: t(".op-event-status"), button: t(".deck-primary"),
@@ -73,6 +73,22 @@ describe("EventCountdownCard (E26, Home polish)", () => {
     expect(card(3, 0, { ...EV, startsOn: iso(-1), endsOn: iso(1) }).date).toBe(`Through ${formatCardDay(iso(1))}`);
     expect(card(3, 0, { ...EV, startsOn: iso(-2), endsOn: iso(0) }).date).toBe("Last day today");
     expect(card(3, 0, { ...EV, startsOn: iso(0), endsOn: iso(0) }).date).toBe(formatCardDay(iso(0)));
+  });
+  test("Add to the list opens the add picker (onAdd); Open list, Start the list and the card's own tap open the list", () => {
+    const ago1 = (() => { const t = new Date(); t.setHours(12, 0, 0, 0); t.setDate(t.getDate() - 1); return t.toISOString(); })();
+    for (const [args, want] of [[[0, 0, EV, ago1], "add"], [[0, 0, { ...EV, startsOn: iso(0), endsOn: iso(1) }], "add"], [[3], "open"], [[0], "open"], [[0, 0, EV, undefined], "open"]]) {
+      const { c, h } = card(...args);
+      fireEvent.click(c.querySelector(".deck-primary"));
+      expect([h.onAdd.mock.calls.length, h.onOpen.mock.calls.length]).toEqual(want === "add" ? [1, 0] : [0, 1]);
+      fireEvent.click(c.querySelector(".op-event-card"));
+      expect(h.onOpen).toHaveBeenCalledTimes(want === "add" ? 1 : 2);
+    }
+    expect(APP).toMatch(/onAdd: \(\) => \{ switchHousehold\(cardEvents\[0\]\.id\); goToDoor\("list"\); openPicker\("home"\); \}/);
+  });
+  test("more events: \"1 more event\", \"2 more events\" (was \"+n more\", Dan 2026-12-14); none, no link", () => {
+    expect(card(3, 1).c.querySelector(".op-event-more").textContent).toBe("1 more event");
+    expect(card(3, 2).c.querySelector(".op-event-more").textContent).toBe("2 more events");
+    expect(card(3, 0).c.querySelector(".op-event-more")).toBe(null);
   });
   test("no \"at <host>\" anywhere on the card", () => {
     const { c } = card(3);

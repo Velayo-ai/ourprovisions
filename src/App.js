@@ -1462,10 +1462,11 @@ function HomeWelcome({ signUpInitialValues, ready }) {
 // disable while a write is in flight (the board's busyMealId pattern).
 // TEAL (#0D9488) appears ONLY on Cooked it / ✓ Cooked (D5) — teal means the
 // household finished something.
-// RUM: .deck-primary / .deck-switch / .deck-x are prod-unmasked and carry FIXED
-// copy only — meal names live in .deck-title / .deck-status, which are not on
-// the allow-list, and no allow-listed element has household text in its
-// aria-label either. The body tap target (.deck-body) is masked.
+// RUM: .deck-primary / .deck-switch / .deck-x are prod-unmasked — meal names live in .deck-title / .deck-status,
+// which are not on the allow-list. The one exception (Dan 2026-12-14): the switch names the meal it brings in, and
+// that title sits in .deck-switch-title, which rum.js masks again after the allow-list (click text reads
+// "instead" / "Swap meals"; the agent builds it from text nodes, never aria-label). The body tap target
+// (.deck-body) is masked.
 // ONE ADD — skipped on-hand items are never silent: the card's quiet line under its mark, "M we already have ·
 // Review" (the on-hand sheet) with × to dismiss, until reviewed or dismissed (App keeps that per placement). Its own
 // events stop at the line, so a tap never opens the recipe or starts a board drag (.onhand-note is a board control).
@@ -1505,6 +1506,51 @@ export function OnHandNote({ count, onReview, onDismiss }) {
       <button type="button" className="onhand-review" onClick={(e) => { e.stopPropagation(); onReview(); }}>Review</button>
       <button type="button" className="onhand-dismiss" aria-label="Dismiss" onClick={(e) => { e.stopPropagation(); onDismiss(); }}>×</button>
     </div>
+  );
+}
+// A card's title as the deck shows it: a meal's in display casing, a held night's its label.
+const deckTitle = (st) => (st.noShop ? st.title : displayTitle(st.title));
+// D8's swap, named (Dan 2026-12-14): it trades meals 1 and 2, so it reads "{meal 2} instead", the title cut with an
+// ellipsis to fit beside the card's other buttons; where not even its first few letters fit, "Swap meals" (which may
+// wrap under them). Measured against .deck-actions and again on resize (the AisleHead pattern): the space the other
+// buttons leave against the shortest named form, the hidden .deck-switch-measure. No layout (jsdom, a hidden card):
+// the named form. Screen readers get "Swap {meal 1} and {meal 2} on the plan" either way.
+export const DECK_SWITCH_MIN_CHARS = 4;
+export function deckSwitchMin(title) {
+  const cs = Array.from(title || "");
+  return cs.length > DECK_SWITCH_MIN_CHARS + 1 ? `${cs.slice(0, DECK_SWITCH_MIN_CHARS).join("")}…` : cs.join("");
+}
+function DeckSwitch({ first, second, busy, onSwitch }) {
+  const ref = useRef(null);
+  const [swap, setSwap] = useState(false);
+  useLayoutEffect(() => {
+    const btn = ref.current, row = btn && btn.parentElement;
+    if (!row) return undefined;
+    const fit = () => {
+      const measure = row.querySelector(".deck-switch-measure");
+      if (!measure || !row.clientWidth) return;
+      const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+      const used = [...row.children].filter((c) => c !== btn && c !== measure)
+        .reduce((w, c) => w + c.getBoundingClientRect().width + gap, 0);
+      setSwap(row.clientWidth - used < measure.getBoundingClientRect().width);
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(fit);
+    ro.observe(row);
+    [...row.children].forEach((c) => { if (c !== btn) ro.observe(c); });
+    return () => ro.disconnect();
+  }, [second]);
+  return (
+    <>
+      <button ref={ref} type="button" className={`deck-switch${swap ? " swap" : ""}`} aria-label={`Swap ${first} and ${second} on the plan`}
+        disabled={busy} onClick={() => { if (!busy) onSwitch(); }}>
+        {swap ? "Swap meals" : <><span className="deck-switch-title">{second}</span><span className="deck-switch-tail">{" instead"}</span></>}
+      </button>
+      <span className="deck-switch deck-switch-measure" aria-hidden="true">
+        <span className="deck-switch-title">{deckSwitchMin(second)}</span><span className="deck-switch-tail">{" instead"}</span>
+      </span>
+    </>
   );
 }
 // onHand (one add): { countFor(mealId) → M (0 = no line), onReview(mealId), onDismiss(mealId) }; onEdit (one add): the
@@ -1608,7 +1654,8 @@ export function OnDeckCard({
             <button type="button" className="deck-x" aria-label="Remove this night" disabled={busy} onClick={() => { if (!busy) onSkip(m.id, false); }}>×</button>
           )}
           {canSwitch && (
-            <button type="button" className="deck-switch" disabled={busy} onClick={() => { if (!busy) onSwitch(); }}>Switch</button>
+            <DeckSwitch first={deckTitle(st)} second={deckTitle(boardCardState(boardMeals[1], { placements, rows, mealById, cookedIds }))}
+              busy={busy} onSwitch={onSwitch} />
           )}
         </div>
       )}
@@ -1654,8 +1701,10 @@ export function HomeListCard({ total, open, checked, onAdd, onOpen, tipEligible 
 // Add to the list while it runs; shopped "All set · shopped <when>" / Add to the list (Home polish, prompt dc1e776 + its
 // addendum: no "at <host>", it is always the place you're on). A tap opens the event's list. More than one: "+N more"
 // opens Places (rare inside 14 days).
-export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, onOpen, onMore }) {
-  const { state, status, button } = eventCardCopy(ev, count, shoppedAt);
+export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, onOpen, onAdd, onMore }) {
+  const { state, status, button, action } = eventCardCopy(ev, count, shoppedAt);
+  // Add to the list opens the add picker on the event's list, inside this tap (the picker's keyboard rule); the
+  // card's own tap, and every other button, opens the list.
   return (
     <section className="deck op-event-card" aria-label="Event" data-event-id={ev.id} data-state={state || undefined} onClick={onOpen} style={{ cursor: "pointer" }}>
       <div className="deck-eyebrow op-event-countdown">{countdown}</div>
@@ -1665,8 +1714,8 @@ export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, 
         {status && <p className="deck-status op-event-status">{status}</p>}
       </div>
       <div className="deck-actions">
-        <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>{button}</button>
-        {more > 0 && <button type="button" className="home-line-link op-event-more" onClick={(e) => { e.stopPropagation(); onMore(); }}>+{more} more</button>}
+        <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); if (action === "add" && onAdd) onAdd(); else onOpen(); }}>{button}</button>
+        {more > 0 && <button type="button" className="home-line-link op-event-more" onClick={(e) => { e.stopPropagation(); onMore(); }}>{more} more event{more === 1 ? "" : "s"}</button>}
       </div>
     </section>
   );
@@ -12432,8 +12481,16 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck-primary.add { border-color: var(--op-add); background: var(--op-add); color: var(--op-add-ink); }
         .deck-primary.done, .deck-primary.done:disabled { border-color: #0D9488; background: transparent; color: #0A776D; opacity: 1; cursor: default; }
         .deck-primary:disabled { opacity: 0.5; cursor: default; }
-        .deck-switch { flex: none; min-height: 44px; padding: 0 4px; border: none; background: none; cursor: pointer; color: #6f5a45;
+        /* The named swap (Dan 2026-12-14): "{meal 2} instead" on the primary's line — a zero basis, so it never wraps
+           under it, grown to its own width at most; the title gives way with an ellipsis, "instead" never does. "Swap
+           meals" (.swap, when even a few letters won't fit) sizes to itself and may wrap. */
+        .deck-switch { flex: 1 1 0; min-width: 0; max-width: max-content; display: inline-flex; align-items: center; white-space: nowrap;
+                       min-height: 44px; padding: 0 4px; border: none; background: none; cursor: pointer; color: #6f5a45; text-align: left;
                        font-family: 'Lato', sans-serif; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); font-weight: 700; }
+        .deck-switch.swap { flex: none; max-width: 100%; }
+        .deck-switch-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .deck-switch-tail { flex: none; }
+        .deck-switch-measure { position: absolute; visibility: hidden; pointer-events: none; min-height: 0; }
         .deck-switch:disabled { opacity: 0.5; cursor: default; }
         .deck-x { flex: none; width: 36px; height: 36px; border-radius: 50%; border: none; background: transparent; color: #b5a58f; cursor: pointer;
                   font-family: 'Lato', sans-serif; font-size: 1.4rem; font-weight: 300; line-height: 1; padding: 0 0 3px; }
@@ -14501,6 +14558,8 @@ function ProvisionsApp({ scrollRootRef }) {
               ev: cardEvents[0], countdown: eventCountdown(cardEvents[0]),
               count: cardCountOf(cardEvents[0].id), shoppedAt: cardShopped[cardEvents[0].id], more: cardEvents.length - 1,
               onOpen: () => { switchHousehold(cardEvents[0].id); goToDoor("list"); },
+              // Add to the list: the event's list with the add picker open, as the list card's + Add items opens it.
+              onAdd: () => { switchHousehold(cardEvents[0].id); goToDoor("list"); openPicker("home"); },
               onMore: () => setShowHouseholdModal(true),
             } : null}
             listCard={ONE_ADD_ENABLED ? {

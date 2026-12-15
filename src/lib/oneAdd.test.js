@@ -391,8 +391,12 @@ describe("Home's ON DECK card: This Week's rule", () => {
     const a = deck(m("a", [1]));
     const b = deck(m("b", [1]), { rows: { b: { total: 2, bought: 0 } } });
     const c = deck(m("c", [1]), { placements: { c: { readyAt: "2026-11-28T00:00:00Z" } } });
-    expect(a).toContain(">Add to list</button>"); expect(a).toContain(">Switch</button>");
-    expect(b).toContain(">Switch</button>"); expect(c).toContain(">Switch</button>");
+    // Switch → "Change meal" → "{meal 2} instead" (Dan 2026-12-14; src/DeckSwitch.test.js has the fit)
+    const named = '<span class="deck-switch-title">Soup</span><span class="deck-switch-tail"> instead</span></button>';
+    expect(a).toContain(">Add to list</button>"); expect(a).toContain(named);
+    expect(b).toContain(named); expect(c).toContain(named);
+    expect(a).toContain('aria-label="Swap Tacos and Soup on the plan"');
+    expect(a).not.toContain(">Switch</button>"); expect(a).not.toContain(">Change meal</button>");
     if (ONE_ADD_ENABLED) {
       expect(a).not.toContain("Not on the list yet"); expect(a).not.toContain("deck-mark");
       expect(b).toContain("✓</span>On the list</div>"); expect(b).not.toContain("2 to buy");

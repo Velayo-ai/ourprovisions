@@ -1035,7 +1035,30 @@ const a2Places = async (p) => {
         const cC = await waitFor(async () => { const s = await cardState(A); return s && s.line === cWant ? s : null; }, 12000, 500) || await cardState(A);
         check(`E26 C: its list shopped (a trip closed yesterday), 5 days out → "${cWant}", "Add to the list", the card below the list card`,
           !!cC && cC.line === cWant && cC.button === "Add to the list" && cC.order === "list first", JSON.stringify({ cC, made: typeof made === "string" ? made : undefined }));
-        await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });
+        // "Add to the list" opens the add picker on the event's list (Dan 2026-12-14): from the house's Home, one tap
+        // switches to the event and opens the picker; an item picked there lands on the event's list, never the house's
+        const evQty = async () => ((await rest("GET", `list_items?select=quantity&household_id=eq.${id1}&catalog_item_id=eq.${hItem.id}&deleted_at=is.null`))[0] || {}).quantity || 0;
+        const houseRows = async () => (await rest("GET", `list_items?select=id,quantity&household_id=eq.${h.id}&deleted_at=is.null&quantity=gt.0`)).map((r) => `${r.id}:${r.quantity}`).sort().join(",");
+        const houseBefore = await houseRows();
+        await A.evaluate(() => document.querySelector(".op-event-card .deck-primary")?.click());
+        const pk = await waitFor(async () => { const open = await A.evaluate(() => !!document.querySelector(".item-picker.open")); const hd = await headerLabel(A); return open && has(hd, name1) ? { open, hd, hash: await A.evaluate(() => location.hash) } : null; }, 15000, 500);
+        check(`E26 C: "Add to the list" switches to ${name1} and opens the add picker on its list`, !!pk && /#\/(list|shop)/.test(pk.hash),
+          JSON.stringify(pk || { open: await A.evaluate(() => !!document.querySelector(".item-picker.open")), header: await headerLabel(A), hash: await A.evaluate(() => location.hash) }));
+        if (pk) {
+          await sleep(1500);   // the event's catalog loads under the open picker
+          await A.type('.item-picker.open input[name="list-pick-search"]', hItem.name).catch(() => {}); await sleep(1200);
+          const tapped = await A.evaluate((n) => { const row = [...document.querySelectorAll(".item-picker.open .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === n); (row?.querySelector(".pick-hit") || row)?.click(); return !!row; }, hItem.name);
+          const q = await waitFor(async () => { const v = await evQty(); return v >= 1 ? v : null; }, 10000, 400);
+          const houseAfter = await houseRows();
+          check(`E26 C: … ${hItem.name} picked there lands on ${name1}'s list (×1), the house's list unchanged`, tapped && q === 1 && houseAfter === houseBefore,
+            JSON.stringify({ tapped, q, houseSame: houseAfter === houseBefore }));
+          await A.evaluate(() => document.querySelector(".item-picker.open .item-search-done")?.click()); await sleep(900);
+        }
+        await openPlaces(A); await clickButton(A, new RegExp(`^${h.name}`, "i"));
+        await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000); await closePlaces(A);
+        await go(A, "#/home");
+        const qNow = await evQty();
+        if (qNow !== 1) await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 - qNow });   // ×1 for the tap below
       } else {
         log(`SKIP  E26 empty-list cases: ${leftOn} other row(s) on ${name1}'s list, ${closedLeft} closed trip(s) left`);
         await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });

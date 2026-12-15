@@ -136,7 +136,8 @@ describe("E26: the countdown card (device's local day)", () => {
     ["unknown: empty, the trip read not landed", xmas, 0, undefined, at(2026, 12, 19), null, null, "Open list"],
   ])("the card's state and copy: %s", (_, e, count, shoppedAt, now, state, status, button) => {
     expect(ev.eventCardState(count, shoppedAt)).toBe(state);
-    expect(ev.eventCardCopy(e, count, shoppedAt, now)).toEqual({ state, status, button });
+    // Add to the list opens the add picker; every other button opens the list.
+    expect(ev.eventCardCopy(e, count, shoppedAt, now)).toEqual({ state, status, button, action: button === "Add to the list" ? "add" : "open" });
   });
   test("shopped <when>: a time ahead of the device's clock reads today; a bad time reads nothing", () => {
     expect(ev.shoppedWhen(at(2026, 12, 19, 18).toISOString(), at(2026, 12, 19, 9))).toBe("today");
