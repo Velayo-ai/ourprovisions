@@ -127,10 +127,11 @@ export const isBuiltInOther = (raw) => String(raw || "").trim().toLowerCase() ==
 export const OTHER_AISLE_ICON = "🛒";
 export const aisleTitle = (raw) => `${categoryGlyph(raw)} ${categoryLabel(raw)}`;
 
-// Category glyph lookup, keyed on the normalized (trim + lowercase) category value.
-// The 📦 fallback is REQUIRED, not defensive padding: `catalog_items.category` is an
-// open set — users create their own — so an exhaustive map is a map that breaks on
-// the next user-created category.
+// Category glyph lookup, keyed on the normalized (trim + lowercase) category value. THE ONE SOURCE of an aisle's
+// icon (Dan 2026-12-15): headers (aisleTitle), the aisle sheet, the rail, the picker, View & filter's AISLES, Browse.
+// The 📦 fallback is REQUIRED, not defensive padding: `catalog_items.category` is an open set — users create their
+// own — so a household's own aisle is 📦 everywhere ("📦 Asian Mexican"); an exhaustive map would break on the next
+// user-created category. The built-in Other is 🛒 (OTHER_AISLE_ICON).
 const CATEGORY_GLYPH = {
   "staples": "⭐",
   "produce": "🥦",
@@ -13288,6 +13289,11 @@ function ProvisionsApp({ scrollRootRef }) {
         .modal-overlay > * { margin: auto; }
         /* New Meal while asking the Galley hides the fields: anchored at the top, never re-centred (2026-10-25). */
         .modal-overlay > .modal.op-anchor-top { margin: 0 auto auto; }
+        /* A PINNED HEAD (2026-12-15, View & filter, Dan's IMG_7166): the sheet doesn't scroll; its head (✕ + title)
+           stays put with the sheet's full top padding and its body is the one scroller, beneath it. */
+        .modal.op-pinned-head { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+        .op-pinned-head > .sheet-head { flex: none; padding: 28px 24px 0; }
+        .op-pinned-head > .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 24px 28px; }
         .modal { position: relative; background: #FAF4EC; border-radius: 12px; padding: 28px 24px; width: 100%; max-width: 420px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
         .modal h2 { font-family: 'Playfair Display', serif; font-size: calc(1.4rem * (1 + (var(--op-text-scale) - 1) * 0.5)); font-weight: 700; color: #2C1A0E; margin-bottom: 8px; padding-right: 40px; }
         /* Every sheet's Close (SheetClose): 44px target, top-right, the first VoiceOver stop. Backdrop + Cancel remain for sighted users. */
@@ -15476,7 +15482,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   {isSignedIn && newItemCategory && !newItemName.trim() && (
                     addModalResetDone ? (
                       <div style={{ fontSize: "12.5px", color: "#8A5F3A", fontStyle: "italic", marginTop: "6px" }}>
-                        ✓ {CATEGORY_DISPLAY[newItemCategory] || newItemCategory} items unhidden
+                        ✓ {aisleTitle(newItemCategory)} items unhidden
                       </div>
                     ) : hiddenCatalogItems.some(h => h.category === newItemCategory) ? (
                       <button
@@ -15487,7 +15493,7 @@ function ProvisionsApp({ scrollRootRef }) {
                         }}
                         style={{ background: "none", border: "none", borderBottom: "1px solid #C9A97A", color: "#8A5F3A", fontFamily: "'Lato', sans-serif", fontSize: ts(14, 0.8), padding: "0", marginTop: "6px", cursor: "pointer", display: "inline-block", textAlign: "left" }}
                       >
-                        Unhide {hiddenCatalogItems.filter(h => h.category === newItemCategory).length} hidden {CATEGORY_DISPLAY[newItemCategory] || newItemCategory} {hiddenCatalogItems.filter(h => h.category === newItemCategory).length === 1 ? "item" : "items"}
+                        Unhide {hiddenCatalogItems.filter(h => h.category === newItemCategory).length} hidden {aisleTitle(newItemCategory)} {hiddenCatalogItems.filter(h => h.category === newItemCategory).length === 1 ? "item" : "items"}
                       </button>
                     ) : null
                   )}
@@ -15521,14 +15527,20 @@ function ProvisionsApp({ scrollRootRef }) {
           scroller, and the page behind it is locked (useScrollLock). */}
       {browseFilterOpen && (
         <div className="modal-overlay" onClick={closeOrganize} style={{ zIndex: 1000, paddingTop: "calc(20px + var(--op-inset-top, 0px))", overflowY: "hidden" }}>
-          <div className="modal op-anchor-top" role="dialog" aria-modal="true" aria-label="View and organize" {...(ONE_ADD_ENABLED ? { "aria-label": "View and filter" } : {})} onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))", overflowY: "auto" }}>
+          <div className="modal op-anchor-top op-pinned-head" role="dialog" aria-modal="true" aria-label="View and organize" {...(ONE_ADD_ENABLED ? { "aria-label": "View and filter" } : {})} onClick={(e) => e.stopPropagation()}
+            style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))" }}>
+            {/* PINNED HEAD (2026-12-15, Dan's IMG_7166): the ✕ and the title sit OUTSIDE the scroller, so they stay
+                whole at the top with their full padding while the body scrolls beneath them (they used to scroll up
+                under the sheet's top edge). The body is new on every open, so it opens at its top. */}
+            <div className="sheet-head">
             <SheetClose onClose={closeOrganize} />
             {/* ONE ADD (R4): the feeder's ONE sheet, "View & filter" — Organize (By category / A–Z; list / grid is
                 the toolbar's toggle, not here) → Filter (Staples, aisles) → Manage (your categories, your asks,
                 + New item) → Clear / Show N items. Changes apply as they are made (as View & organize's always
                 have); Show closes. Flag off: View & organize as it was. */}
             {ONE_ADD_ENABLED ? <h2>View &amp; filter</h2> : <h2>View &amp; organize</h2>}
+            </div>
+            <div className="sheet-body">
             <div className="modal-field" style={{ marginTop: "18px" }}>
               {ONE_ADD_ENABLED
                 ? <span className="lib-sheet-lbl" id="browse-view" style={{ display: "block", marginTop: 0 }}>Organize</span>
@@ -15720,6 +15732,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 <button className="modal-confirm" onClick={closeOrganize}>Done</button>
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -15959,10 +15972,10 @@ function ProvisionsApp({ scrollRootRef }) {
             {/* Category (2026-11-05): custom items move aisle here; a standard item's is read-only. */}
             <EditItemCategoryField
               isCustom={editModalItem.isCustom}
-              options={editCategoryOptions(categories, CATEGORY_ORDER, CATEGORY_DISPLAY)}
+              options={editCategoryOptions(categories, CATEGORY_ORDER, Object.fromEntries(CATEGORY_ORDER.map((raw) => [raw, aisleTitle(raw)])))}
               value={editModalCategory}
               onChange={(rawName) => { setEditModalCategory(rawName); setEditModalError(null); }}
-              currentLabel={CATEGORY_DISPLAY[editModalItem.category] || editModalItem.category}
+              currentLabel={aisleTitle(editModalItem.category)}
             />
 
             {showPrices && (

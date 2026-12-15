@@ -24,6 +24,20 @@ describe("aisle icons: one source", () => {
     expect(icon(aisleTitle("Asian Mexican"))).toBe(categoryGlyph("Asian Mexican"));
     expect(APP).not.toMatch(/CUSTOM_AISLE_ICON|🏷/u);
   });
+  test("no 🏷️ (or CUSTOM_AISLE_ICON) left anywhere in src", () => {
+    const self = path.basename(__filename);
+    const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]));
+    const hits = walk(__dirname).filter((f) => /\.(js|css)$/.test(f) && path.basename(f) !== self)
+      .filter((f) => /CUSTOM_AISLE_ICON|🏷/u.test(fs.readFileSync(f, "utf8")));
+    expect(hits).toEqual([]);
+  });
+  test("the other aisle labels drawn in the app take their icon from aisleTitle too (New item's unhide lines, Edit item's category)", () => {
+    expect(APP).toContain("✓ {aisleTitle(newItemCategory)} items unhidden");
+    expect(APP).toContain("hidden {aisleTitle(newItemCategory)} {");
+    expect(APP).toContain("options={editCategoryOptions(categories, CATEGORY_ORDER, Object.fromEntries(CATEGORY_ORDER.map((raw) => [raw, aisleTitle(raw)])))}");
+    expect(APP).toContain("currentLabel={aisleTitle(editModalItem.category)}");
+    expect(APP).toMatch(/<span className="cat-em">\{categoryGlyph\(cat\.rawName\)\}<\/span>\{categoryRailLabel\(cat\.rawName\)\}/);   // View & filter's AISLES
+  });
   test("the built-in aisles' headers read exactly as before (icon and words)", () => {
     const before = {
       "Produce": "🥦 Produce", "Meat & Seafood": "🥩 Meat & Seafood", "Dairy": "🥛 Dairy", "Pantry": "🥫 Pantry",
@@ -39,5 +53,19 @@ describe("aisle icons: one source", () => {
     expect(APP).toContain('"other": OTHER_AISLE_ICON,');
     expect(APP).toMatch(/\.map\(\(cat\) => \(\{ rawName: cat\.rawName, label: categoryRailLabel\(cat\.rawName\), glyph: categoryGlyph\(cat\.rawName\) \}\)\),\n\s*\.\.\.\(categories\.some\(\(cat\) => cat\.rawName === "Other"\) \? \[\] : \[\{ rawName: "Other", label: "Other", glyph: categoryGlyph\("Other"\) \}\]\),/);
     expect(APP).toContain('<span className="cat-em" aria-hidden="true">{cat.glyph}</span><span className="pick-aisle-opt-label">{cat.label}</span>');
+  });
+});
+
+describe("View & filter: a pinned head (Dan's IMG_7166, 2026-12-15)", () => {
+  test("the ✕ and the title sit in .sheet-head, outside .sheet-body, the one scroller", () => {
+    expect(APP).toMatch(/<div className="modal op-anchor-top op-pinned-head" role="dialog" aria-modal="true" aria-label="View and organize"/);
+    expect(APP).toMatch(/<div className="sheet-head">\s*<SheetClose onClose=\{closeOrganize\} \/>[\s\S]{0,800}?\{ONE_ADD_ENABLED \? <h2>View &amp; filter<\/h2> : <h2>View &amp; organize<\/h2>\}\s*<\/div>\s*<div className="sheet-body">/);
+    // the sheet itself no longer scrolls (only its body does)
+    expect(APP).toContain('style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))" }}>');
+  });
+  test("the CSS: the sheet clips, the head keeps the sheet's full top padding, the body scrolls with overscroll contained", () => {
+    expect(APP).toContain(".modal.op-pinned-head { display: flex; flex-direction: column; overflow: hidden; padding: 0; }");
+    expect(APP).toContain(".op-pinned-head > .sheet-head { flex: none; padding: 28px 24px 0; }");
+    expect(APP).toContain(".op-pinned-head > .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;");
   });
 });
