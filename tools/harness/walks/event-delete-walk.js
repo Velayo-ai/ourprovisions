@@ -59,11 +59,13 @@ const editSheet = (p) => p.evaluate(() => {
   const del = [...sheet.querySelectorAll("button")].find((b) => /^Delete (event|place)/.test(b.innerText.trim()));
   return { title: title.textContent.trim(), name: input ? input.value : null, creator: (sheet.querySelector(".op-created-by")?.innerText || "").trim() || null, del: del ? del.innerText.trim() : null };
 });
-// The app-level notice (the system message) or a toast: any visible text naming the loss.
+// The app-level notice (the system message): the smallest visible element whose whole text is the loss line — never
+// a regex over the page (the first run caught the Plan board's text behind it).
 const notice = (p) => p.evaluate(() => {
-  const t = document.body.innerText.replace(/\s+/g, " ");
-  const m = t.match(/No longer a member of [^.]*\.|[^.]{0,80} was deleted(?: by [^.]+)?\./);
-  return m ? m[0].trim() : null;
+  const re = /^(No longer a member of .+\.|.+ was deleted(?: by .+)?\.)$/;
+  const hits = [...document.querySelectorAll("div")].filter((d) => d.offsetParent && re.test(d.innerText.replace(/\s+/g, " ").trim()))
+    .map((d) => d.innerText.replace(/\s+/g, " ").trim());
+  return hits.length ? hits.sort((a, b) => a.length - b.length)[0] : null;
 });
 
 async function pairPage(h) {
