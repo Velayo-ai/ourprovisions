@@ -78,7 +78,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst } from './lib/events';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst, creatorLine } from './lib/events';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -14430,6 +14430,17 @@ function ProvisionsApp({ scrollRootRef }) {
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.72rem", color: "#9a8a78", lineHeight: 1.5, margin: "12px 2px 0" }}>
                 {openEvent ? "Anyone aboard can change the photo, the name, the dates and the wordmark." : "Anyone in the place can change the photo, the name, and the wordmark."}
               </div>
+              {/* Who created it (Dan 2026-12-15): households.created_by / created_at, the first name masked (.op-name). */}
+              {(() => {
+                const cr = creatorLine({ isEvent: !!openEvent, createdBy: household?.created_by, createdAt: household?.created_at, myUserId: _internalUserId?.current, firstOf: firstNameOf });
+                if (!cr) return null;
+                return (
+                  <div className="op-created-by" style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.72rem", color: "#9a8a78", lineHeight: 1.5, margin: "4px 2px 0" }}>
+                    {cr.mine ? `You created this ${cr.noun} · ${cr.date}`
+                      : <>Created by <span className="op-name">{cr.first}</span> · {cr.date}. Only <span className="op-name">{cr.first}</span> can delete it.</>}
+                  </div>
+                );
+              })()}
 
               {/* Creator-only Delete danger zone (spec D3/D4) */}
               {isHouseholdCreator && (

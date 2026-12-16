@@ -361,3 +361,18 @@ export function eventCardCopy(ev, count, shoppedAt, now = new Date()) {
   }
   return { state: null, status: null, button: "Open list", action: "open" };
 }
+
+// Edit event / Edit place: who created it, under "Anyone aboard can change…" (Dan 2026-12-15). From the place's
+// households.created_by and created_at, the creator's first name from the same member lookup the rest of the app
+// uses. Mine: "You created this {event|place} · {Mon D}". Someone else's: "Created by {First} · {Mon D}. Only
+// {First} can delete it." (the name masked with .op-name where it renders). No creator or date read → nothing.
+export function creatorLine({ isEvent, createdBy, createdAt, myUserId, firstOf }) {
+  if (!createdBy || !createdAt) return null;
+  const d = new Date(createdAt);
+  if (Number.isNaN(d.getTime())) return null;
+  const date = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const noun = isEvent ? "event" : "place";
+  if (myUserId && createdBy === myUserId) return { mine: true, noun, date };
+  const first = (firstOf ? firstOf(createdBy) : "") || "";
+  return first ? { mine: false, noun, date, first } : null;
+}

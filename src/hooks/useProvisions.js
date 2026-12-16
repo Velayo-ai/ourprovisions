@@ -1353,7 +1353,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         // extended select errors on the missing column, and we fall back to the
         // base columns so the app degrades to today's espresso header instead of
         // hard-erroring. Once 024 is applied, the extended select succeeds.
-        const BANNER_COLS = "photo_path, photo_position_x, photo_position_y, photo_zoom, banner_wordmark, created_by";
+        const BANNER_COLS = "photo_path, photo_position_x, photo_position_y, photo_zoom, banner_wordmark, created_by, created_at";
         let hhData = null, hhErr = null, hhStatus = null;
         {
           const ext = await db
