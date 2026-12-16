@@ -103,7 +103,12 @@ describe("an empty household aisle in Add to our list", () => {
   test("its header is muted — icon and name in the secondary text colour — and its + New item stays", () => {
     expect(APP).toContain("empty={sec.items.length === 0} onNew={() => feeder.onNewItem(sec.rawName)} />");
     expect(APP).toContain('<div className={empty ? "pick-aisle is-empty" : "pick-aisle"} ref={ref}>');
-    expect(APP).toContain(".pick-aisle.is-empty .pick-aisle-name { color: transparent; text-shadow: 0 0 0 #8A5F3A; }");
+    expect(APP).toContain(".pick-aisle.is-empty .pick-aisle-name { color: #8A5F3A; }");
+    // the icon is the real emoji at 40%, never a shadow silhouette (it read as a brown hexagon, Dan 2026-12-16)
+    expect(APP).toContain(".pick-aisle.is-empty .pick-aisle-glyph { opacity: 0.4; }");
+    expect(APP).not.toContain("text-shadow: 0 0 0 #8A5F3A");
+    expect(APP).toContain("<AisleHead name={sec.name} glyph={categoryGlyph(sec.rawName)} long=");
+    expect(APP).toContain('? <><span className="pick-aisle-glyph">{glyph}</span>{name.slice(glyph.length)}</>');
     // the link is rendered for every aisle, empty or not
     expect(APP).toContain('<button type="button" className="pick-aisle-new" onClick={onNew}>{short ? shortLabel : long}</button>');
   });

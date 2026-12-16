@@ -939,7 +939,7 @@ function FeederProgress({ n, noun, arrival }) {
 // (that aisle prefilled), the Meals feeder's "+ New {type} meal" (that type prefilled) — or the short form
 // ("+ New item" / "+ New meal") when the long one would not fit beside the name on one line (measured, and
 // again on resize). An aisle with no items (empty) is muted: its icon and name in the secondary text colour.
-function AisleHead({ name, long, short: shortLabel, empty = false, onNew }) {
+function AisleHead({ name, glyph = null, long, short: shortLabel, empty = false, onNew }) {
   const ref = useRef(null);
   const [short, setShort] = useState(false);
   useLayoutEffect(() => {
@@ -958,7 +958,9 @@ function AisleHead({ name, long, short: shortLabel, empty = false, onNew }) {
   }, [name, long]);
   return (
     <div className={empty ? "pick-aisle is-empty" : "pick-aisle"} ref={ref}>
-      <span className="pick-aisle-name">{name}</span>
+      <span className="pick-aisle-name">{empty && glyph && name.startsWith(`${glyph} `)
+        ? <><span className="pick-aisle-glyph">{glyph}</span>{name.slice(glyph.length)}</>
+        : name}</span>
       <button type="button" className="pick-aisle-new" onClick={onNew}>{short ? shortLabel : long}</button>
       <span className="pick-aisle-new pick-aisle-measure" aria-hidden="true">{long}</span>
     </div>
@@ -1089,7 +1091,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
       ))
       : feeder.sections.map((sec) => (
         <div key={sec.rawName} className="pick-group">
-          <AisleHead name={sec.name} long={newItemLink(categoryRailLabel(sec.rawName))} short="＋ New item" empty={sec.items.length === 0} onNew={() => feeder.onNewItem(sec.rawName)} />
+          <AisleHead name={sec.name} glyph={categoryGlyph(sec.rawName)} long={newItemLink(categoryRailLabel(sec.rawName))} short="＋ New item" empty={sec.items.length === 0} onNew={() => feeder.onNewItem(sec.rawName)} />
           {rows(sec.items)}
         </div>
       ));
@@ -13046,9 +13048,11 @@ function ProvisionsApp({ scrollRootRef }) {
         .pick-aisle { position: relative; }
         .pick-aisle-measure { position: absolute; visibility: hidden; pointer-events: none; white-space: nowrap; left: 0; top: 0; }
         .pick-aisle-new { white-space: nowrap; }
-        /* An aisle with no items yet: the whole header muted, icon and name in the secondary text colour (#8A5F3A,
-           Text Size D5). An emoji ignores color, so the glyph is drawn as its shadow in that colour; its + New item stays. */
-        .pick-aisle.is-empty .pick-aisle-name { color: transparent; text-shadow: 0 0 0 #8A5F3A; }
+        /* An aisle with no items yet: the whole header muted. The name in the secondary text colour (#8A5F3A, Text
+           Size D5); the real emoji at 40% (an emoji ignores color, and its shadow silhouette read as a brown hexagon on
+           Dan's phone, 2026-12-16). Its + New item stays. */
+        .pick-aisle.is-empty .pick-aisle-name { color: #8A5F3A; }
+        .pick-aisle.is-empty .pick-aisle-glyph { opacity: 0.4; }
         /* The search create (one add): one line after the matches — the teal "+ Add “…”", and at its right end the
            guessed aisle as a small collapsed pill (tap: the aisles in a small sheet). */
         .pick-addcard { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; border-top: 1px solid #EADFCF; }
