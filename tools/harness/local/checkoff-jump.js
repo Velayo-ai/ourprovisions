@@ -134,6 +134,9 @@ async function signIn(p) {
         const first = mode === MODES[0] && t === 1 && process.env.OP_CJ_ANCHOR_FIRST !== "1";
         if (first) await p.evaluate(() => { const st = document.createElement("style"); st.id = "cj-noanchor"; st.textContent = "html, body, * { overflow-anchor: none !important; }"; document.head.appendChild(st); });
         const ih = await p.evaluate(() => { const v = window.__cjView(); return Math.round(v.bottom - v.top); });
+        // The List's rows must be drawn before the scroll means anything (2026-12-16, gate on ebbebca: poll #2 found no
+        // row in the band after goList's fixed 1.5 s on a loaded machine; nothing was tapped or measured).
+        await p.waitForFunction(() => document.querySelectorAll(".shop-row-in").length >= 20, null, { timeout: 15000 }).catch(() => {});
         await p.evaluate(() => { const c = window.__cjRoot(), v = window.__cjView(), y = Math.round((v.h - (v.bottom - v.top)) / 2); if (c) c.scrollTop = y; else window.scrollTo(0, y); });
         await sleep(700);
         // the unchecked row nearest 45% down the screen
