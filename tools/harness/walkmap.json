@@ -171,6 +171,15 @@
       "mins": 0.5,
       "note": "2026-12-15: New item keeps its ✕ and title whole while its body scrolls (the pinned head)"
     },
+    "sheet-keyboard": {
+      "cmd": "local/sheet-keyboard.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 1.5,
+      "timeout": 300,
+      "note": "2026-12-16: New item (5 own aisles) and New meal with the keyboard up (a stand-in visualViewport): capped to the visible area, the head at the top, only the body scrolls; the item name autocomplete=off"
+    },
     "rail-desktop": {
       "cmd": "local/rail-desktop.js",
       "builds": [
@@ -735,6 +744,7 @@
       "vf-head",
       "meal-head",
       "item-head",
+      "sheet-keyboard",
       "view-filter",
       "home-card",
       "landscape-tip:phone",
@@ -878,6 +888,7 @@
       "vf-head",
       "meal-head",
       "item-head",
+      "sheet-keyboard",
       "list-scroll:phone",
       "header-top:phone",
       "header-top:desktop",
@@ -1399,7 +1410,7 @@
       {
         "why": "sheets / modals / the desktop frame",
         "walks": "@SHEETS",
-        "lines": "\\.modal|modal-|[Ss]heet|SheetPanel|SheetClose|op-frame-h|phone-frame|DESKTOP_COLUMN_CSS|COLUMN_M"
+        "lines": "\\.modal|modal-|[Ss]heet|SheetPanel|SheetClose|op-frame-h|op-vv-h|KB_SHEET_MAX|phone-frame|DESKTOP_COLUMN_CSS|COLUMN_M"
       },
       {
         "why": "landscape",
