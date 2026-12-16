@@ -98,6 +98,9 @@ describe("New item and New meal stay above the keyboard (2026-12-16)", () => {
   test("the item name is not a contact field (no AutoFill Contact on iPhone)", () => {
     expect(APP).toContain('<input className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off"');
   });
+  test("the meal name is not a contact field either", () => {
+    expect(APP).toMatch(/<input\s+className="modal-input"\s+autoComplete="off"\s+value=\{name\}\s+onChange=\{\(e\) => \{ setName\(e\.target\.value\); setNameTouched\(true\); \}\}\s+placeholder="Taco Night"/);
+  });
 });
 
 describe("More asks / Ask… chooser: the same pinned head (2026-12-15)", () => {

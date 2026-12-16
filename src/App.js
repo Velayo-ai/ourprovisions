@@ -5306,9 +5306,11 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
           {/* NO autoFocus. On iOS an autofocused field opens the keyboard the instant
               the sheet mounts, which shoves the modal up and buries the fields it was
               meant to help with (Dan, iPhone walk 2026-09-02). Every field in this sheet
-              — name, ingredient search, AI request — focuses on touch and only on touch. */}
+              — name, ingredient search, AI request — focuses on touch and only on touch.
+              autoComplete off: a meal's name, not a person's — as New item's name (Dan 2026-12-16). */}
           <input
             className="modal-input"
+            autoComplete="off"
             value={name}
             onChange={(e) => { setName(e.target.value); setNameTouched(true); }}
             placeholder="Taco Night"

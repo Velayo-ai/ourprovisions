@@ -2,7 +2,7 @@
 // the keyboard up, the whole sheet scrolled and "New item" and its ✕ went off the top). The fix caps both sheets to the
 // visible area above the keyboard (KB_SHEET_MAX: --op-vv-h, which useKeyboardLift sets while a field in a scrim has
 // focus), so the scrim has nothing to scroll, the head stays at the top and only the body scrolls, as View & filter.
-// Also: New item's name field is autocomplete="off" (iPhone offered "AutoFill Contact" there).
+// Also: New item's name field is autocomplete="off" (iPhone offered "AutoFill Contact" there), and New meal's name.
 //
 // The keyboard is simulated: headless Chrome has no on-screen keyboard and never shrinks visualViewport, so before the
 // app loads the walk puts a stand-in window.visualViewport in place whose height is innerHeight minus a keyboard the
@@ -14,7 +14,7 @@
 //     scrim has nothing to scroll; the ✕ and the title are wholly inside the visible area at the sheet's top
 //   - the body scrolls to its end (the last button visible above the keyboard); the scrim still at 0; the head unmoved
 //   - keyboard down: the sheet's cap is the 88% it was (taller than with the keyboard)
-//   - New item: the name field is autocomplete="off"
+//   - New item: the name field is autocomplete="off"; New meal: the meal name field too
 // The 5 catalog items (one per own aisle) are made with the app's RPC and deleted at the end, read back; both sheets are
 // closed with ✕, never saved. Flag-on (one add) build, signed in; local or `remote`.
 const lib = require("../lib.js");
@@ -85,6 +85,10 @@ async function walkSheet(p, which) {
   if (o !== "ok" || !(await p.$(SHEET))) return;
   // the name field focused (New item autofocuses it; New meal has no autoFocus on iOS, so tap its first field)
   await p.evaluate((SHEET) => { const sh = document.querySelector(SHEET); const f = sh.querySelector(".sheet-body input, .sheet-body textarea"); if (f && document.activeElement !== f) f.focus(); }, SHEET);
+  if (which === "meal") {
+    const mac = await p.evaluate((SHEET) => document.querySelector(SHEET).querySelector('input[placeholder="Taco Night"]')?.getAttribute("autocomplete"), SHEET);
+    check("New meal: the meal name field is autocomplete=\"off\" (not a contact field)", mac === "off", `autocomplete=${mac}`);
+  }
   if (which === "item") {
     const ac = await p.evaluate((SHEET) => document.querySelector(SHEET).querySelector('input[placeholder="e.g. Kombucha"]')?.getAttribute("autocomplete"), SHEET);
     check("New item: the name field is autocomplete=\"off\" (not a contact field)", ac === "off", `autocomplete=${ac}`);
