@@ -72,12 +72,31 @@ describe("View & filter: a pinned head (Dan's IMG_7166, 2026-12-15)", () => {
 
 describe("New meal and New item: the same pinned head (2026-12-15)", () => {
   test("New meal (and Edit meal, the same sheet): ✕ and title in .sheet-head, the rest in .sheet-body; the sheet no longer scrolls itself", () => {
-    expect(APP).toContain('<div className={fieldsHidden ? "modal op-anchor-top op-pinned-head" : "modal op-pinned-head"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>');
+    expect(APP).toContain('<div className={fieldsHidden ? "modal op-anchor-top op-pinned-head" : "modal op-pinned-head"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: KB_SHEET_MAX }}>');
     expect(APP).toMatch(/<div className="sheet-head">\s*<SheetClose onClose=\{onCancel\} disabled=\{saving \|\| deleting\} \/>\s*<h2 style=\{\{ marginBottom: "20px" \}\}>\{isEdit \? "Edit Meal" : "New Meal"\}<\/h2>\s*<\/div>\s*<div className="sheet-body">/);
   });
   test("New item: ✕ and title in .sheet-head, the rest in .sheet-body; the sheet no longer scrolls itself", () => {
-    expect(APP).toMatch(/<div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="New item" onClick=\{\(e\) => e\.stopPropagation\(\)\}\s*style=\{\{ maxHeight: "calc\(var\(--op-frame-h, 100vh\) \* 0\.88\)" \}\}>/);
+    expect(APP).toMatch(/<div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="New item" onClick=\{\(e\) => e\.stopPropagation\(\)\}\s*style=\{\{ maxHeight: KB_SHEET_MAX \}\}>/);
     expect(APP).toMatch(/<div className="sheet-head">\s*<SheetClose onClose=\{closeAdd\} \/>\s*<h2>New item<\/h2>\s*<\/div>\s*<div className="sheet-body">/);
+  });
+});
+
+// New item / New meal with the keyboard up (Dan 2026-12-16, 4+ custom categories): the sheet is capped to the visible
+// area above the keyboard, so the scrim never scrolls and the pinned head stays at the top (as View & filter).
+describe("New item and New meal stay above the keyboard (2026-12-16)", () => {
+  test("one cap: 88% of the screen, or the visible area above the keyboard less the scrim's padding, whichever is smaller", () => {
+    expect(APP).toContain('export const KB_SHEET_MAX = "calc(min(var(--op-frame-h, 100vh) * 0.88, var(--op-vv-h, 100vh) - 40px))";');
+    // both sheets use it; neither keeps the full-screen-only cap
+    expect(APP.match(/style=\{\{ maxHeight: KB_SHEET_MAX \}\}/g)).toHaveLength(2);
+    expect(APP).not.toMatch(/aria-label="New item"[^>]*\s*style=\{\{ maxHeight: "calc\(var\(--op-frame-h, 100vh\) \* 0\.88\)" \}\}/);
+  });
+  test("--op-vv-h is the visible height that useKeyboardLift sets while a scrim's field has focus and the keyboard is up", () => {
+    const LIFT = fs.readFileSync(path.join(__dirname, "hooks", "useKeyboardLift.js"), "utf8");
+    expect(LIFT).toContain('root.style.setProperty("--op-vv-h", `${kb.height}px`);');
+    expect(LIFT).toContain('if (n.classList.contains("modal-overlay")');
+  });
+  test("the item name is not a contact field (no AutoFill Contact on iPhone)", () => {
+    expect(APP).toContain('<input className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off"');
   });
 });
 

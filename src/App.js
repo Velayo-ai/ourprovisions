@@ -825,6 +825,12 @@ function CatalogSearchBox({ value, onChange, onClear, placeholder = "Search your
   );
 }
 
+// A SHEET WITH A TEXT FIELD STAYS ABOVE THE KEYBOARD (Dan 2026-12-16, New item with 4+ custom categories): its cap is
+// the smaller of 88% of the screen and the VISIBLE area above the keyboard (--op-vv-h, set by useKeyboardLift while a
+// field in a scrim has focus; the scrim is fitted to that area too) less the scrim's 20px top and bottom. The sheet then
+// fits the visible area, so the scrim has nothing to scroll: the pinned head (✕ + title) stays at the top and only the
+// body scrolls, as View & filter. With no keyboard --op-vv-h is unset and the cap is the 88% it always was.
+export const KB_SHEET_MAX = "calc(min(var(--op-frame-h, 100vh) * 0.88, var(--op-vv-h, 100vh) - 40px))";
 // Eyebrow role (SPEC_global_text_size): 12.5 at the floor, k 1, #8A5F3A. Was 10px #C9A97A.
 const SEARCH_EYEBROW_STYLE = { padding: "0 0 8px", fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A" };
 
@@ -5235,7 +5241,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
     // lands on the overlay as a click, and one of those used to throw away the whole
     // draft with no confirmation. The overlay is scenery now.
     <div className="modal-overlay">
-      <div className={fieldsHidden ? "modal op-anchor-top op-pinned-head" : "modal op-pinned-head"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>
+      <div className={fieldsHidden ? "modal op-anchor-top op-pinned-head" : "modal op-pinned-head"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: KB_SHEET_MAX }}>
         {/* PINNED HEAD (2026-12-15, as View & filter's): the ✕ and the title sit outside the scroller and stay whole
             while the body scrolls (they used to scroll up under the sheet's top edge). The body is the scroller now,
             so the Galley's scrollIntoView and iOS's focus scroll move it, not the sheet. */}
@@ -15483,7 +15489,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {addSheet && (
         <div className="modal-overlay" onClick={closeAdd}>
           <div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="New item" onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>
+            style={{ maxHeight: KB_SHEET_MAX }}>
             {/* PINNED HEAD (2026-12-15, as View & filter's): the ✕ and the title stay whole while the body scrolls. */}
             <div className="sheet-head">
             <SheetClose onClose={closeAdd} />
@@ -15494,7 +15500,8 @@ function ProvisionsApp({ scrollRootRef }) {
               <>
                 <div className="modal-field">
                   <label className="modal-label">Item Name</label>
-                  <input className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus
+                  {/* autoComplete off: a grocery name, not a person's — iPhone offered "AutoFill Contact" here (Dan 2026-12-16). */}
+                  <input className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off"
                     onChange={(e) => setNewItemName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
                 {showPrices && (
