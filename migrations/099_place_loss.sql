@@ -29,6 +29,13 @@
 --   (one result-block error of mine first). Read back: which_db 7642734024280108049, body
 --   8acf5b78b8fa943c1a420652b566ce34 = this file's, ACL authenticated=EXECUTE only, secdef, search_path=public, one
 --   overload. Ledger 20261216053620 099_place_loss. NOT ON PROD.
+--
+-- APPLIED ON PROD 2026-12-16 13:00 UTC (prompt b404039, on Dan's go, after the full set went green in one run on
+--   ebbebca's app tree; Claude Code through `npx -y supabase@3.6.0 db query --remote=parpauldmbetptkmdwbd --yes -f`,
+--   the repo still linked to dev). Prod copy = this file with the preflight narrowed to 7606130613603586966 only; LF,
+--   no CR; the ledger insert left commented (prod's ledger is not kept by these applies). Read back: which_db
+--   7606130613603586966, body 8acf5b78b8fa943c1a420652b566ce34 = this file's, ACL authenticated=EXECUTE (plus the
+--   owner's own), secdef, search_path=public, one overload (p_household_id uuid). Applied before the client promotion.
 
 begin;
 
