@@ -79,6 +79,7 @@ import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER } from './lib/featureFlags';
 import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst, creatorLine } from './lib/events';
+import { editTargetLost, editTargetIsOpen, lossNotice } from './lib/placeLoss';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -8570,6 +8571,9 @@ function ProvisionsApp({ scrollRootRef }) {
   const [showHouseholdModal, setShowHouseholdModal] = useState(false);
   // ── Edit household sheet (OurBanner) — draft state, committed on Save ──
   const [showEditHousehold, setShowEditHousehold] = useState(false);
+  // The id the sheet opened for (Dan 2026-12-16). The sheet is bound to it, never to the active household: if the
+  // lens moves off it (the place deleted, or access lost, while the sheet is open) the sheet closes and the draft goes.
+  const [edTargetId, setEdTargetId] = useState(null);
   const [edName, setEdName] = useState("");
   const [edNameErr, setEdNameErr] = useState(false);   // one add: "Place needs a name." under the field, not a toast
   const [edPhotoPath, setEdPhotoPath] = useState(null); // existing stored path; null = none/removed
@@ -10686,7 +10690,9 @@ function ProvisionsApp({ scrollRootRef }) {
   };
 
   const handleDeleteHousehold = async () => {
-    const deletedId = activeHouseholdId;
+    // Bound to the id the sheet opened for (Dan 2026-12-16), never the lens alone: never delete another place.
+    const deletedId = edTargetId;
+    if (!editTargetIsOpen(deletedId, household?.id, activeHouseholdId)) { closeEditHousehold(); return; }
     const noun = openEvent ? "event" : "place";   // read before the delete: the event leaves myHouseholds after it
     beginDeliberateLoss();                     // BEFORE the RPC — closes the watchdog gap
     try {
@@ -10742,6 +10748,7 @@ function ProvisionsApp({ scrollRootRef }) {
     // Events (openEvent is null with the flag off and on a home): seed the dates
     setEdStartsOn(openEvent?.startsOn || ""); setEdEndsOn(openEvent?.endsOn || ""); setEdDatesErr("");
     setEdHostPending(null);
+    setEdTargetId(household?.id || null);
     setShowEditHousehold(true);
   };
 
@@ -10750,7 +10757,14 @@ function ProvisionsApp({ scrollRootRef }) {
     setEdFile(null); setEdLocalUrl(null);
     setEdDeleteConfirm(false);
     setShowEditHousehold(false);
+    setEdTargetId(null);
   };
+  // Bound to the id it opened for: the place gone from my places (deleted, or access lost), or the loaded place / the
+  // lens no longer it → close, the draft discarded (the notice comes from the households poll). Never re-target.
+  const edTargetLost = showEditHousehold && editTargetLost(edTargetId, { myHouseholds, loadedId: household?.id, activeId: activeHouseholdId });
+  useEffect(() => {
+    if (edTargetLost) closeEditHousehold();
+  }, [edTargetLost]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onEdPickFile = (e) => {
     const file = e.target.files && e.target.files[0];
@@ -10847,6 +10861,9 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const saveEditHousehold = async () => {
     if (edSaving) return;
+    // Bound to the id it opened for (Dan 2026-12-16): never save onto another place.
+    const target = edTargetId;
+    if (!editTargetIsOpen(target, household?.id, activeHouseholdId)) { closeEditHousehold(); return; }
     if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast(openEvent ? "Event needs a name" : "Place needs a name"); return; }
     // Edit event: both days, the end on or after the start (update_event_dates repeats the check)
     const datesProblem = openEvent ? createEventProblem(edName, edStartsOn, edEndsOn) : null;
@@ -10856,7 +10873,7 @@ function ProvisionsApp({ scrollRootRef }) {
       // Edit event: the dates first, through update_event_dates (the column lock refuses a direct PATCH); the server
       // moves any open invite's expiry to the new end.
       if (openEvent && (edStartsOn !== openEvent.startsOn || edEndsOn !== openEvent.endsOn)) {
-        const { error: datesErr } = await supabase.rpc("update_event_dates", { p_household_id: household.id, p_starts_on: edStartsOn, p_ends_on: edEndsOn });
+        const { error: datesErr } = await supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: edStartsOn, p_ends_on: edEndsOn });
         if (datesErr) {
           console.error("update_event_dates failed:", datesErr.message);
           showToast("Couldn't save the dates. Try again.", null, PROBLEM);
@@ -10867,7 +10884,7 @@ function ProvisionsApp({ scrollRootRef }) {
       let removedPath = null;
       if (edFile) {
         // New/replacement photo: normalize + upload, then commit path + framing.
-        const path = await uploadHouseholdPhoto(edFile);
+        const path = await uploadHouseholdPhoto(edFile, target);
         if (!path) {
           // The hook already logged the exact failing stage; make it visible.
           showToast("Couldn't save the photo. Please try again.", null, PROBLEM);
@@ -10884,7 +10901,7 @@ function ProvisionsApp({ scrollRootRef }) {
         // Existing photo kept: persist any reframing.
         patch.photo_position_x = edX; patch.photo_position_y = edY; patch.photo_zoom = edZoom;
       }
-      const ok = await updateHouseholdBanner(patch);
+      const ok = await updateHouseholdBanner(patch, target);
       if (!ok) { setEdSaving(false); return; }
       if (removedPath) {
         try { await supabase.storage.from("household-photos").remove([removedPath]); } catch (_e) {}
@@ -14194,7 +14211,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
       {/* Edit household sheet (OurBanner) — photo framing + wordmark + name, then
           the creator-only Delete danger zone. One Save commits everything. */}
-      {showEditHousehold && (
+      {showEditHousehold && !edTargetLost && (
         <div
           onClick={closeEditHousehold}
           style={{
@@ -16555,10 +16572,12 @@ export default function ShoppingListApp() {
     if (systemMsgTimerRef.current) clearTimeout(systemMsgTimerRef.current);
   }, []);
 
-  const onRemoval = useCallback((householdName, provisioned) => {
+  // lost: { name, kind, deleted, deleterFirst } from the households context (or a bare name from an older caller).
+  // A deleted event reads "<event> was deleted by <First>."; any other loss "No longer a member of <place>." (Dan 2026-12-16)
+  const onRemoval = useCallback((lost, provisioned) => {
     postSystemMessage({
       kind: 'info',
-      householdName,
+      notice: lossNotice(typeof lost === 'object' && lost !== null ? lost : { name: lost }),
       subtext: provisioned ? "We've set you up with a fresh place." : undefined,
       durationMs: 30000,
       dismissible: true,
@@ -16609,10 +16628,17 @@ export default function ShoppingListApp() {
             <span style={{ fontSize: '18px', color: '#5fd8c9', flexShrink: 0, lineHeight: '1.3' }}>ⓘ</span>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: '13.5px', fontWeight: 400, lineHeight: '1.4', color: '#FAF4EC' }}>
-                No longer a member of{' '}
-                <strong style={{ color: '#5fd8c9', fontWeight: 700 }}>
-                  {systemMessage.householdName ?? 'that place'}
-                </strong>.
+                {systemMessage.notice?.kind === 'deleted' ? (<>
+                  <strong style={{ color: '#5fd8c9', fontWeight: 700 }}>{systemMessage.notice.lead}</strong>
+                  {systemMessage.notice.who
+                    ? <> was deleted by <span className="op-name">{systemMessage.notice.who}</span>.</>
+                    : ' was deleted.'}
+                </>) : (<>
+                  No longer a member of{' '}
+                  <strong style={{ color: '#5fd8c9', fontWeight: 700 }}>
+                    {systemMessage.notice?.name ?? 'that place'}
+                  </strong>.
+                </>)}
               </div>
               {systemMessage.subtext && (
                 <div style={{ fontSize: '12px', marginTop: '4px', lineHeight: '1.4', color: 'rgba(250,244,236,0.8)' }}>

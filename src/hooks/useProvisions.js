@@ -4206,13 +4206,17 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   //   caller commits path + framing + name together via
   //   updateHouseholdBanner (one Save, per spec D8).
   // ─────────────────────────────────────────────────────────────
-  const uploadHouseholdPhoto = useCallback(async (file) => {
+  // expectId (Dan 2026-12-16): the place the Edit sheet opened for. The write goes to householdRef — the LOADED place —
+  // so if the lens has moved since (the place was deleted, or access lost, under an open sheet), refuse rather than
+  // write another place's photo.
+  const uploadHouseholdPhoto = useCallback(async (file, expectId) => {
     const db = supabaseRef.current;
     const hh = householdRef.current;
     if (!db || !hh || !file) {
       console.error("[photo upload] aborted before start:", { hasDb: !!db, hasHousehold: !!hh, hasFile: !!file });
       return null;
     }
+    if (expectId && hh.id !== expectId) { console.error("[photo upload] refused: the loaded place is not the one the sheet opened for"); return null; }
     // Stage 1 — EXIF-normalize + downscale (client-side canvas work). This is the
     // step most likely to throw on browser-support gaps, so it's isolated with its
     // own label; a throw here means the .upload() below is never reached (no
@@ -4244,10 +4248,12 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // photo_path change) in one update. Pass only the fields to change;
   // `photo_path: null` removes the photo. Re-resolves the signed URL and
   // updates household state so the header swaps without a reload.
-  const updateHouseholdBanner = useCallback(async (patch) => {
+  // expectId: as uploadHouseholdPhoto's — never rename or reframe a place other than the one the sheet opened for.
+  const updateHouseholdBanner = useCallback(async (patch, expectId) => {
     const db = supabaseRef.current;
     const hh = householdRef.current;
     if (!db || !hh) return false;
+    if (expectId && hh.id !== expectId) { console.error("[banner] refused: the loaded place is not the one the sheet opened for"); return false; }
     // Only send known banner/name columns.
     const allowed = ["name", "photo_path", "photo_position_x", "photo_position_y", "photo_zoom", "banner_wordmark"];
     const update = {};

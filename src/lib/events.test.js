@@ -252,7 +252,7 @@ describe("Edit event (the Edit place sheet on an event; flag off and homes uncha
     expect(APP).toContain('setEdStartsOn(openEvent?.startsOn || ""); setEdEndsOn(openEvent?.endsOn || ""); setEdDatesErr("");');
     expect(APP).toContain("const datesProblem = openEvent ? createEventProblem(edName, edStartsOn, edEndsOn) : null;");
     expect(APP).toContain("if (openEvent && (edStartsOn !== openEvent.startsOn || edEndsOn !== openEvent.endsOn)) {");
-    expect(APP).toContain('supabase.rpc("update_event_dates", { p_household_id: household.id, p_starts_on: edStartsOn, p_ends_on: edEndsOn })');
+    expect(APP).toContain('supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: edStartsOn, p_ends_on: edEndsOn })');
   });
 });
 
