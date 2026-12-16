@@ -15,7 +15,7 @@ import { WrapUpBar } from './components/WrapUpBar';
 import { SheetPanel } from './components/SheetPanel';
 import { QtyPicker } from './components/QtyPicker';
 import { ItemSearchView, useItemSearch, keepFocus } from './components/ItemSearchView';
-import { pickerItems, pickerSections, filterItems, letterGroups, itemStatus, hiddenMatchFor, PICKER_COPY } from './lib/listPicker';
+import { pickerItems, pickerSections, newItemLink, filterItems, letterGroups, itemStatus, hiddenMatchFor, PICKER_COPY } from './lib/listPicker';
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded } from './lib/listTelemetry';
 import { CategorySelect } from './components/CategorySelect';
 import { defaultMoveTarget, deleteCategoryLabel, runCategoryDelete, categoryCountText, renameInSet } from './lib/deleteCategory';
@@ -937,8 +937,8 @@ function FeederProgress({ n, noun, arrival }) {
 // A feeder's section header (one add): the section's name and its link — the List's "+ New {aisle} item"
 // (that aisle prefilled), the Meals feeder's "+ New {type} meal" (that type prefilled) — or the short form
 // ("+ New item" / "+ New meal") when the long one would not fit beside the name on one line (measured, and
-// again on resize).
-function AisleHead({ name, long, short: shortLabel, onNew }) {
+// again on resize). An aisle with no items (empty) is muted: its icon and name in the secondary text colour.
+function AisleHead({ name, long, short: shortLabel, empty = false, onNew }) {
   const ref = useRef(null);
   const [short, setShort] = useState(false);
   useLayoutEffect(() => {
@@ -956,7 +956,7 @@ function AisleHead({ name, long, short: shortLabel, onNew }) {
     return () => ro.disconnect();
   }, [name, long]);
   return (
-    <div className="pick-aisle" ref={ref}>
+    <div className={empty ? "pick-aisle is-empty" : "pick-aisle"} ref={ref}>
       <span className="pick-aisle-name">{name}</span>
       <button type="button" className="pick-aisle-new" onClick={onNew}>{short ? shortLabel : long}</button>
       <span className="pick-aisle-new pick-aisle-measure" aria-hidden="true">{long}</span>
@@ -1088,7 +1088,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
       ))
       : feeder.sections.map((sec) => (
         <div key={sec.rawName} className="pick-group">
-          <AisleHead name={sec.name} long={`＋ New ${categoryRailLabel(sec.rawName)} item`} short="＋ New item" onNew={() => feeder.onNewItem(sec.rawName)} />
+          <AisleHead name={sec.name} long={newItemLink(categoryRailLabel(sec.rawName))} short="＋ New item" empty={sec.items.length === 0} onNew={() => feeder.onNewItem(sec.rawName)} />
           {rows(sec.items)}
         </div>
       ));
@@ -9153,7 +9153,7 @@ function ProvisionsApp({ scrollRootRef }) {
     // Append empty household categories (created but no items yet)
     householdCategories.forEach(catKey => {
       if (!sorted.find(c => c.rawName === catKey)) {
-        sorted.push({ name: catKey, rawName: catKey, items: [] });
+        sorted.push({ name: aisleTitle(catKey), rawName: catKey, items: [] });
       }
     });
     return sorted;
@@ -13029,6 +13029,9 @@ function ProvisionsApp({ scrollRootRef }) {
         .pick-aisle { position: relative; }
         .pick-aisle-measure { position: absolute; visibility: hidden; pointer-events: none; white-space: nowrap; left: 0; top: 0; }
         .pick-aisle-new { white-space: nowrap; }
+        /* An aisle with no items yet: the whole header muted, icon and name in the secondary text colour (#8A5F3A,
+           Text Size D5). An emoji ignores color, so the glyph is drawn as its shadow in that colour; its + New item stays. */
+        .pick-aisle.is-empty .pick-aisle-name { color: transparent; text-shadow: 0 0 0 #8A5F3A; }
         /* The search create (one add): one line after the matches — the teal "+ Add “…”", and at its right end the
            guessed aisle as a small collapsed pill (tap: the aisles in a small sheet). */
         .pick-addcard { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; border-top: 1px solid #EADFCF; }

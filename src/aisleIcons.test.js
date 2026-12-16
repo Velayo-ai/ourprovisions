@@ -91,3 +91,32 @@ describe("More asks / Ask… chooser: the same pinned head (2026-12-15)", () => 
     expect(MORE).toMatch(/<>\s*<div className="sheet-head">\s*\{closeButton\}\s*<h2>\{title\}<\/h2>\s*<\/div>\s*<div className="sheet-body more-asks">/);
   });
 });
+
+// Two small fixes in Add to our list (Dan 2026-12-15): an empty household aisle gets its icon like every other aisle
+// and a muted header; an aisle whose label starts with "New" gets the short link, never "New New item".
+describe("an empty household aisle in Add to our list", () => {
+  test("it is titled by aisleTitle (📦 for a household's own), like every other aisle", () => {
+    expect(APP).toContain("sorted.push({ name: aisleTitle(catKey), rawName: catKey, items: [] });");
+    expect(APP).not.toContain("sorted.push({ name: catKey, rawName: catKey, items: [] });");
+    expect(aisleTitle("Camping")).toBe("📦 Camping");
+  });
+  test("its header is muted — icon and name in the secondary text colour — and its + New item stays", () => {
+    expect(APP).toContain("empty={sec.items.length === 0} onNew={() => feeder.onNewItem(sec.rawName)} />");
+    expect(APP).toContain('<div className={empty ? "pick-aisle is-empty" : "pick-aisle"} ref={ref}>');
+    expect(APP).toContain(".pick-aisle.is-empty .pick-aisle-name { color: transparent; text-shadow: 0 0 0 #8A5F3A; }");
+    // the link is rendered for every aisle, empty or not
+    expect(APP).toContain('<button type="button" className="pick-aisle-new" onClick={onNew}>{short ? shortLabel : long}</button>');
+  });
+});
+
+describe("an aisle whose label starts with New", () => {
+  const { newItemLink } = require("./lib/listPicker");
+  test("gets the short + New item (any case); every other aisle keeps + New {aisle} item", () => {
+    expect(newItemLink("New")).toBe("＋ New item");
+    expect(newItemLink("new stuff")).toBe("＋ New item");
+    expect(newItemLink("  NEW  ")).toBe("＋ New item");
+    expect(newItemLink("Produce")).toBe("＋ New Produce item");
+    expect(newItemLink("Bakery")).toBe("＋ New Bakery item");
+    expect(APP).toContain("long={newItemLink(categoryRailLabel(sec.rawName))}");
+  });
+});

@@ -148,7 +148,7 @@ describe("the List feeder's search create (flag on)", () => {
     expect(APP).toContain("const guessed = offerAdd ? guessAisle(q, items, { skip: [STAPLES_CATEGORY] }) : null;");
     expect(APP).toContain("onSubmit={feeder ? submit : null}");
     expect(APP).toContain("createSlot={feeder ? addCard : (");
-    expect(APP).toContain("long={`＋ New ${categoryRailLabel(sec.rawName)} item`} short=\"＋ New item\"");
+    expect(APP).toContain("long={newItemLink(categoryRailLabel(sec.rawName))} short=\"＋ New item\"");
     expect(APP).toContain("{short ? shortLabel : long}");
     expect(APP).toContain("const res = await addSearchedItem(rawCategory || \"Other\", text, pickOpts(flag));");
     expect(APP).toContain("createSlot={feeder ? addCard : (");   // the feeder's + Add row after the matches; flag off its create row
