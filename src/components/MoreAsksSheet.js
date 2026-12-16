@@ -11,11 +11,16 @@ import { AskIcon } from "./AskIcon";
 //
 // Privacy: each label is text inside .op-name (K3), never an attribute or a key — rows key on the
 // ask's id.
+// PINNED HEAD (2026-12-15, as View & filter's): the ✕ and the title are .sheet-head and the rows .sheet-body, direct
+// children of the host's .modal.op-pinned-head, so with many asks the rows scroll and the ✕ and title stay whole.
 export function MoreAsksSheet({ asks, activeAskId = null, onOpen, closeButton, title = "More asks", onNew = null }) {
   return (
-    <div className="more-asks">
+    <>
+    <div className="sheet-head">
       {closeButton}
       <h2>{title}</h2>
+    </div>
+    <div className="sheet-body more-asks">
       <div className="more-asks-list">
         {asks.map((ask) => (
           <button key={ask.id} type="button" className={`cat-pill people-pill more-asks-row${activeAskId === ask.id ? " on" : ""}`}
@@ -32,6 +37,7 @@ export function MoreAsksSheet({ asks, activeAskId = null, onOpen, closeButton, t
       </div>
       <style>{MORE_ASKS_CSS}</style>
     </div>
+    </>
   );
 }
 

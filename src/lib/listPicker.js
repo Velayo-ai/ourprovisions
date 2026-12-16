@@ -31,6 +31,13 @@ export function pickerSections(blocks, catalogMap) {
   }));
 }
 
+// An aisle header's long link: "＋ New {aisle} item" — or the short "＋ New item" when the aisle's label already
+// starts with "New" (any case), so an aisle called "New" never reads "New New item".
+export function newItemLink(label) {
+  const l = String(label ?? "").trim();
+  return /^new/i.test(l) ? "＋ New item" : `＋ New ${l} item`;
+}
+
 // Typed text → the matching items (a substring, case-insensitive), or every item for no text.
 export function filterItems(items, query) {
   const q = (query || "").trim().toLowerCase();

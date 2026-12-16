@@ -15,7 +15,7 @@ import { WrapUpBar } from './components/WrapUpBar';
 import { SheetPanel } from './components/SheetPanel';
 import { QtyPicker } from './components/QtyPicker';
 import { ItemSearchView, useItemSearch, keepFocus } from './components/ItemSearchView';
-import { pickerItems, pickerSections, filterItems, letterGroups, itemStatus, hiddenMatchFor, PICKER_COPY } from './lib/listPicker';
+import { pickerItems, pickerSections, newItemLink, filterItems, letterGroups, itemStatus, hiddenMatchFor, PICKER_COPY } from './lib/listPicker';
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded } from './lib/listTelemetry';
 import { CategorySelect } from './components/CategorySelect';
 import { defaultMoveTarget, deleteCategoryLabel, runCategoryDelete, categoryCountText, renameInSet } from './lib/deleteCategory';
@@ -78,7 +78,8 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst } from './lib/events';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst, creatorLine } from './lib/events';
+import { editTargetLost, editTargetIsOpen, lossNotice } from './lib/placeLoss';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
@@ -119,16 +120,19 @@ const CATEGORY_ORDER = [
 ];
 // One add: "Other" is built in (the guess fallback, lib/oneAdd guessAisle), whatever its case or spacing.
 export const isBuiltInOther = (raw) => String(raw || "").trim().toLowerCase() === "other";
-// EVERY AISLE HEADER HAS AN ICON (2026-12-01): a built-in aisle its own (CATEGORY_DISPLAY), "Other" 🛒, a household's
-// own aisle 🏷️ ("🏷️ Asian Mexican"). Headers only — the rail's chips are unchanged. No picker or name-based guess yet.
+// EVERY AISLE HEADER HAS AN ICON (2026-12-01). ONE SOURCE (Dan 2026-12-15): the header's icon is categoryGlyph's, the
+// same one the aisle sheet, the rail and the picker show — a built-in aisle its own, "Other" 🛒 (OTHER_AISLE_ICON, in
+// CATEGORY_GLYPH), a household's own aisle the 📦 fallback ("📦 Asian Mexican"). The words: categoryLabel's
+// ("Bakery & Bread" for Bakery), so a built-in header reads exactly as CATEGORY_DISPLAY's. Called only at render
+// (categoryGlyph / categoryLabel are defined below).
 export const OTHER_AISLE_ICON = "🛒";
-export const CUSTOM_AISLE_ICON = "🏷️";
-export const aisleTitle = (raw) => CATEGORY_DISPLAY[raw] || `${isBuiltInOther(raw) ? OTHER_AISLE_ICON : CUSTOM_AISLE_ICON} ${raw}`;
+export const aisleTitle = (raw) => `${categoryGlyph(raw)} ${categoryLabel(raw)}`;
 
-// Category glyph lookup, keyed on the normalized (trim + lowercase) category value.
-// The 📦 fallback is REQUIRED, not defensive padding: `catalog_items.category` is an
-// open set — users create their own — so an exhaustive map is a map that breaks on
-// the next user-created category.
+// Category glyph lookup, keyed on the normalized (trim + lowercase) category value. THE ONE SOURCE of an aisle's
+// icon (Dan 2026-12-15): headers (aisleTitle), the aisle sheet, the rail, the picker, View & filter's AISLES, Browse.
+// The 📦 fallback is REQUIRED, not defensive padding: `catalog_items.category` is an open set — users create their
+// own — so a household's own aisle is 📦 everywhere ("📦 Asian Mexican"); an exhaustive map would break on the next
+// user-created category. The built-in Other is 🛒 (OTHER_AISLE_ICON).
 const CATEGORY_GLYPH = {
   "staples": "⭐",
   "produce": "🥦",
@@ -139,6 +143,7 @@ const CATEGORY_GLYPH = {
   "bakery": "🍞",
   "bakery & bread": "🍞",
   "household": "🧹",
+  "other": OTHER_AISLE_ICON,   // the built-in Other (any case or spacing), 🛒 everywhere (2026-12-15)
 };
 // Web Speech API, resolved ONCE at module load. Support is genuinely uneven (Safari and
 // most iOS browsers have none), so this is a real branch, not defensive padding: when it
@@ -154,7 +159,7 @@ const CATEGORY_GLYPH_FALLBACK = "📦";
 // A "Showing only …" name: a category or Staples as text, or an ask ({ ask: label }) as
 // "Ask {Label}" with the name in .op-name (K3).
 const filterNameNode = (n) => (typeof n === "string" ? n : <>Ask <span className="op-name">{n.ask}</span></>);
-const categoryGlyph = (value) =>
+export const categoryGlyph = (value) =>
   CATEGORY_GLYPH[String(value ?? "").trim().toLowerCase()] || CATEGORY_GLYPH_FALLBACK;
 
 // Emoji-free category labels. The glyph renders separately in a fixed-width box,
@@ -933,8 +938,8 @@ function FeederProgress({ n, noun, arrival }) {
 // A feeder's section header (one add): the section's name and its link — the List's "+ New {aisle} item"
 // (that aisle prefilled), the Meals feeder's "+ New {type} meal" (that type prefilled) — or the short form
 // ("+ New item" / "+ New meal") when the long one would not fit beside the name on one line (measured, and
-// again on resize).
-function AisleHead({ name, long, short: shortLabel, onNew }) {
+// again on resize). An aisle with no items (empty) is muted: its icon and name in the secondary text colour.
+function AisleHead({ name, long, short: shortLabel, empty = false, onNew }) {
   const ref = useRef(null);
   const [short, setShort] = useState(false);
   useLayoutEffect(() => {
@@ -952,7 +957,7 @@ function AisleHead({ name, long, short: shortLabel, onNew }) {
     return () => ro.disconnect();
   }, [name, long]);
   return (
-    <div className="pick-aisle" ref={ref}>
+    <div className={empty ? "pick-aisle is-empty" : "pick-aisle"} ref={ref}>
       <span className="pick-aisle-name">{name}</span>
       <button type="button" className="pick-aisle-new" onClick={onNew}>{short ? shortLabel : long}</button>
       <span className="pick-aisle-new pick-aisle-measure" aria-hidden="true">{long}</span>
@@ -1084,7 +1089,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
       ))
       : feeder.sections.map((sec) => (
         <div key={sec.rawName} className="pick-group">
-          <AisleHead name={sec.name} long={`＋ New ${categoryRailLabel(sec.rawName)} item`} short="＋ New item" onNew={() => feeder.onNewItem(sec.rawName)} />
+          <AisleHead name={sec.name} long={newItemLink(categoryRailLabel(sec.rawName))} short="＋ New item" empty={sec.items.length === 0} onNew={() => feeder.onNewItem(sec.rawName)} />
           {rows(sec.items)}
         </div>
       ));
@@ -1147,7 +1152,8 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
     <div className="pick-aisle-sheet-back" onMouseDown={keepFocus} onClick={() => setAislePick(false)}>
       <div className="pick-aisle-sheet" role="dialog" aria-label="Choose an aisle" onClick={(e) => e.stopPropagation()}>
         <div className="pick-aisle-sheet-head">Add “{q}” to</div>
-        <div className="pick-aisle-sheet-list">
+        {/* data-scroller="y": ItemSearchView's no-leak guard lets a vertical drag scroll this list (2026-12-15). */}
+        <div className="pick-aisle-sheet-list" data-scroller="y">
           {(feeder.aisles || []).map((cat) => (
             <button key={cat.rawName} type="button" className={`pick-aisle-opt${cat.rawName === aisleNow ? " on" : ""}`} aria-pressed={cat.rawName === aisleNow}
               onMouseDown={keepFocus} onClick={() => { setPickedAisle(cat.rawName); setAislePick(false); }}>
@@ -5227,8 +5233,15 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
     // lands on the overlay as a click, and one of those used to throw away the whole
     // draft with no confirmation. The overlay is scenery now.
     <div className="modal-overlay">
-      <div className={fieldsHidden ? "modal op-anchor-top" : "modal"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)", overflowY: "auto" }}>
+      <div className={fieldsHidden ? "modal op-anchor-top op-pinned-head" : "modal op-pinned-head"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>
+        {/* PINNED HEAD (2026-12-15, as View & filter's): the ✕ and the title sit outside the scroller and stay whole
+            while the body scrolls (they used to scroll up under the sheet's top edge). The body is the scroller now,
+            so the Galley's scrollIntoView and iOS's focus scroll move it, not the sheet. */}
+        <div className="sheet-head">
         <SheetClose onClose={onCancel} disabled={saving || deleting} />
+        <h2 style={{ marginBottom: "20px" }}>{isEdit ? "Edit Meal" : "New Meal"}</h2>
+        </div>
+        <div className="sheet-body">
         {/* The fixed VERB halves of the ingredient rows' aria-labelledby names, rendered once,
             outside every button (2026-10-19, the library's 10-16 recipe). The item's half is the
             row's masked name, under an INDEX id — never catalog_item_id, which is
@@ -5241,7 +5254,6 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
         <span id="ing-verb-have" className="sr-only">I already have</span>
         <span id="ing-verb-have-tail" className="sr-only">— keep it in the meal but do not add it</span>
         <span id="ing-verb-added" className="sr-only">already added — add another</span>
-        <h2 style={{ marginBottom: "20px" }}>{isEdit ? "Edit Meal" : "New Meal"}</h2>
 
         {/* A received meal (Commit 3; 10-07 frame 6 with the SPEC's words): the banner, "Adding to {place}" when
             the person has more than one, and the giver's note as a quote — their words, not a field.
@@ -6045,6 +6057,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
             style={{ opacity: (!canSave || saving) ? 0.5 : 1, cursor: (!canSave || saving) ? "default" : "pointer" }}
             onClick={() => onCommit({ name, instructions, ingredients: rows, occasion, attribution })}
           >{saving ? "Saving…" : gift ? "Add to our meals" : "Save Meal"}</button>
+        </div>
         </div>
       </div>
     </div>
@@ -8558,6 +8571,9 @@ function ProvisionsApp({ scrollRootRef }) {
   const [showHouseholdModal, setShowHouseholdModal] = useState(false);
   // ── Edit household sheet (OurBanner) — draft state, committed on Save ──
   const [showEditHousehold, setShowEditHousehold] = useState(false);
+  // The id the sheet opened for (Dan 2026-12-16). The sheet is bound to it, never to the active household: if the
+  // lens moves off it (the place deleted, or access lost, while the sheet is open) the sheet closes and the draft goes.
+  const [edTargetId, setEdTargetId] = useState(null);
   const [edName, setEdName] = useState("");
   const [edNameErr, setEdNameErr] = useState(false);   // one add: "Place needs a name." under the field, not a toast
   const [edPhotoPath, setEdPhotoPath] = useState(null); // existing stored path; null = none/removed
@@ -9141,7 +9157,7 @@ function ProvisionsApp({ scrollRootRef }) {
     // Append empty household categories (created but no items yet)
     householdCategories.forEach(catKey => {
       if (!sorted.find(c => c.rawName === catKey)) {
-        sorted.push({ name: catKey, rawName: catKey, items: [] });
+        sorted.push({ name: aisleTitle(catKey), rawName: catKey, items: [] });
       }
     });
     return sorted;
@@ -10674,7 +10690,9 @@ function ProvisionsApp({ scrollRootRef }) {
   };
 
   const handleDeleteHousehold = async () => {
-    const deletedId = activeHouseholdId;
+    // Bound to the id the sheet opened for (Dan 2026-12-16), never the lens alone: never delete another place.
+    const deletedId = edTargetId;
+    if (!editTargetIsOpen(deletedId, household?.id, activeHouseholdId)) { closeEditHousehold(); return; }
     const noun = openEvent ? "event" : "place";   // read before the delete: the event leaves myHouseholds after it
     beginDeliberateLoss();                     // BEFORE the RPC — closes the watchdog gap
     try {
@@ -10730,6 +10748,7 @@ function ProvisionsApp({ scrollRootRef }) {
     // Events (openEvent is null with the flag off and on a home): seed the dates
     setEdStartsOn(openEvent?.startsOn || ""); setEdEndsOn(openEvent?.endsOn || ""); setEdDatesErr("");
     setEdHostPending(null);
+    setEdTargetId(household?.id || null);
     setShowEditHousehold(true);
   };
 
@@ -10738,7 +10757,14 @@ function ProvisionsApp({ scrollRootRef }) {
     setEdFile(null); setEdLocalUrl(null);
     setEdDeleteConfirm(false);
     setShowEditHousehold(false);
+    setEdTargetId(null);
   };
+  // Bound to the id it opened for: the place gone from my places (deleted, or access lost), or the loaded place / the
+  // lens no longer it → close, the draft discarded (the notice comes from the households poll). Never re-target.
+  const edTargetLost = showEditHousehold && editTargetLost(edTargetId, { myHouseholds, loadedId: household?.id, activeId: activeHouseholdId });
+  useEffect(() => {
+    if (edTargetLost) closeEditHousehold();
+  }, [edTargetLost]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onEdPickFile = (e) => {
     const file = e.target.files && e.target.files[0];
@@ -10835,6 +10861,9 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const saveEditHousehold = async () => {
     if (edSaving) return;
+    // Bound to the id it opened for (Dan 2026-12-16): never save onto another place.
+    const target = edTargetId;
+    if (!editTargetIsOpen(target, household?.id, activeHouseholdId)) { closeEditHousehold(); return; }
     if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast(openEvent ? "Event needs a name" : "Place needs a name"); return; }
     // Edit event: both days, the end on or after the start (update_event_dates repeats the check)
     const datesProblem = openEvent ? createEventProblem(edName, edStartsOn, edEndsOn) : null;
@@ -10844,7 +10873,7 @@ function ProvisionsApp({ scrollRootRef }) {
       // Edit event: the dates first, through update_event_dates (the column lock refuses a direct PATCH); the server
       // moves any open invite's expiry to the new end.
       if (openEvent && (edStartsOn !== openEvent.startsOn || edEndsOn !== openEvent.endsOn)) {
-        const { error: datesErr } = await supabase.rpc("update_event_dates", { p_household_id: household.id, p_starts_on: edStartsOn, p_ends_on: edEndsOn });
+        const { error: datesErr } = await supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: edStartsOn, p_ends_on: edEndsOn });
         if (datesErr) {
           console.error("update_event_dates failed:", datesErr.message);
           showToast("Couldn't save the dates. Try again.", null, PROBLEM);
@@ -10855,7 +10884,7 @@ function ProvisionsApp({ scrollRootRef }) {
       let removedPath = null;
       if (edFile) {
         // New/replacement photo: normalize + upload, then commit path + framing.
-        const path = await uploadHouseholdPhoto(edFile);
+        const path = await uploadHouseholdPhoto(edFile, target);
         if (!path) {
           // The hook already logged the exact failing stage; make it visible.
           showToast("Couldn't save the photo. Please try again.", null, PROBLEM);
@@ -10872,7 +10901,7 @@ function ProvisionsApp({ scrollRootRef }) {
         // Existing photo kept: persist any reframing.
         patch.photo_position_x = edX; patch.photo_position_y = edY; patch.photo_zoom = edZoom;
       }
-      const ok = await updateHouseholdBanner(patch);
+      const ok = await updateHouseholdBanner(patch, target);
       if (!ok) { setEdSaving(false); return; }
       if (removedPath) {
         try { await supabase.storage.from("household-photos").remove([removedPath]); } catch (_e) {}
@@ -13017,6 +13046,9 @@ function ProvisionsApp({ scrollRootRef }) {
         .pick-aisle { position: relative; }
         .pick-aisle-measure { position: absolute; visibility: hidden; pointer-events: none; white-space: nowrap; left: 0; top: 0; }
         .pick-aisle-new { white-space: nowrap; }
+        /* An aisle with no items yet: the whole header muted, icon and name in the secondary text colour (#8A5F3A,
+           Text Size D5). An emoji ignores color, so the glyph is drawn as its shadow in that colour; its + New item stays. */
+        .pick-aisle.is-empty .pick-aisle-name { color: transparent; text-shadow: 0 0 0 #8A5F3A; }
         /* The search create (one add): one line after the matches — the teal "+ Add “…”", and at its right end the
            guessed aisle as a small collapsed pill (tap: the aisles in a small sheet). */
         .pick-addcard { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; border-top: 1px solid #EADFCF; }
@@ -13035,7 +13067,7 @@ function ProvisionsApp({ scrollRootRef }) {
           box-shadow: 0 -6px 24px rgba(44,26,14,0.18); padding: 14px 16px 10px; }
         .pick-aisle-sheet-head { font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60; margin: 0 0 6px;
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .pick-aisle-sheet-list { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+        .pick-aisle-sheet-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
         .pick-aisle-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 4px; border: none;
           border-bottom: 1px solid #EADFCF; background: none; cursor: pointer; text-align: left;
           font: 400 calc(15px * var(--op-text-scale)) 'Lato', sans-serif; color: #2C1A0E; }
@@ -13284,6 +13316,12 @@ function ProvisionsApp({ scrollRootRef }) {
         .modal-overlay > * { margin: auto; }
         /* New Meal while asking the Galley hides the fields: anchored at the top, never re-centred (2026-10-25). */
         .modal-overlay > .modal.op-anchor-top { margin: 0 auto auto; }
+        /* A PINNED HEAD (2026-12-15, View & filter, Dan's IMG_7166): the sheet doesn't scroll; its head (✕ + title)
+           stays put with the sheet's full top padding and its body is the one scroller, beneath it. */
+        /* .modal-overlay > … so it outranks the desktop frame's .modal-overlay > .modal { overflow-y: auto }, which comes later. */
+        .modal-overlay > .modal.op-pinned-head { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+        .op-pinned-head > .sheet-head { flex: none; padding: 28px 24px 0; }
+        .op-pinned-head > .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 24px 28px; }
         .modal { position: relative; background: #FAF4EC; border-radius: 12px; padding: 28px 24px; width: 100%; max-width: 420px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
         .modal h2 { font-family: 'Playfair Display', serif; font-size: calc(1.4rem * (1 + (var(--op-text-scale) - 1) * 0.5)); font-weight: 700; color: #2C1A0E; margin-bottom: 8px; padding-right: 40px; }
         /* Every sheet's Close (SheetClose): 44px target, top-right, the first VoiceOver stop. Backdrop + Cancel remain for sighted users. */
@@ -14173,7 +14211,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
       {/* Edit household sheet (OurBanner) — photo framing + wordmark + name, then
           the creator-only Delete danger zone. One Save commits everything. */}
-      {showEditHousehold && (
+      {showEditHousehold && !edTargetLost && (
         <div
           onClick={closeEditHousehold}
           style={{
@@ -14409,6 +14447,17 @@ function ProvisionsApp({ scrollRootRef }) {
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.72rem", color: "#9a8a78", lineHeight: 1.5, margin: "12px 2px 0" }}>
                 {openEvent ? "Anyone aboard can change the photo, the name, the dates and the wordmark." : "Anyone in the place can change the photo, the name, and the wordmark."}
               </div>
+              {/* Who created it (Dan 2026-12-15): households.created_by / created_at, the first name masked (.op-name). */}
+              {(() => {
+                const cr = creatorLine({ isEvent: !!openEvent, createdBy: household?.created_by, createdAt: household?.created_at, myUserId: _internalUserId?.current, firstOf: firstNameOf });
+                if (!cr) return null;
+                return (
+                  <div className="op-created-by" style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.72rem", color: "#9a8a78", lineHeight: 1.5, margin: "4px 2px 0" }}>
+                    {cr.mine ? `You created this ${cr.noun} · ${cr.date}`
+                      : <>Created by <span className="op-name">{cr.first}</span> · {cr.date}. Only <span className="op-name">{cr.first}</span> can delete it.</>}
+                  </div>
+                );
+              })()}
 
               {/* Creator-only Delete danger zone (spec D3/D4) */}
               {isHouseholdCreator && (
@@ -15429,10 +15478,14 @@ function ProvisionsApp({ scrollRootRef }) {
           category asked). Making an Ask is the full-screen New ask screen, not this sheet. */}
       {addSheet && (
         <div className="modal-overlay" onClick={closeAdd}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="New item" onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)", overflowY: "auto" }}>
+          <div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="New item" onClick={(e) => e.stopPropagation()}
+            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>
+            {/* PINNED HEAD (2026-12-15, as View & filter's): the ✕ and the title stay whole while the body scrolls. */}
+            <div className="sheet-head">
             <SheetClose onClose={closeAdd} />
             <h2>New item</h2>
+            </div>
+            <div className="sheet-body">
             {(
               <>
                 <div className="modal-field">
@@ -15472,7 +15525,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   {isSignedIn && newItemCategory && !newItemName.trim() && (
                     addModalResetDone ? (
                       <div style={{ fontSize: "12.5px", color: "#8A5F3A", fontStyle: "italic", marginTop: "6px" }}>
-                        ✓ {CATEGORY_DISPLAY[newItemCategory] || newItemCategory} items unhidden
+                        ✓ {aisleTitle(newItemCategory)} items unhidden
                       </div>
                     ) : hiddenCatalogItems.some(h => h.category === newItemCategory) ? (
                       <button
@@ -15483,7 +15536,7 @@ function ProvisionsApp({ scrollRootRef }) {
                         }}
                         style={{ background: "none", border: "none", borderBottom: "1px solid #C9A97A", color: "#8A5F3A", fontFamily: "'Lato', sans-serif", fontSize: ts(14, 0.8), padding: "0", marginTop: "6px", cursor: "pointer", display: "inline-block", textAlign: "left" }}
                       >
-                        Unhide {hiddenCatalogItems.filter(h => h.category === newItemCategory).length} hidden {CATEGORY_DISPLAY[newItemCategory] || newItemCategory} {hiddenCatalogItems.filter(h => h.category === newItemCategory).length === 1 ? "item" : "items"}
+                        Unhide {hiddenCatalogItems.filter(h => h.category === newItemCategory).length} hidden {aisleTitle(newItemCategory)} {hiddenCatalogItems.filter(h => h.category === newItemCategory).length === 1 ? "item" : "items"}
                       </button>
                     ) : null
                   )}
@@ -15499,6 +15552,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 </div>
               </>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -15517,14 +15571,20 @@ function ProvisionsApp({ scrollRootRef }) {
           scroller, and the page behind it is locked (useScrollLock). */}
       {browseFilterOpen && (
         <div className="modal-overlay" onClick={closeOrganize} style={{ zIndex: 1000, paddingTop: "calc(20px + var(--op-inset-top, 0px))", overflowY: "hidden" }}>
-          <div className="modal op-anchor-top" role="dialog" aria-modal="true" aria-label="View and organize" {...(ONE_ADD_ENABLED ? { "aria-label": "View and filter" } : {})} onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))", overflowY: "auto" }}>
+          <div className="modal op-anchor-top op-pinned-head" role="dialog" aria-modal="true" aria-label="View and organize" {...(ONE_ADD_ENABLED ? { "aria-label": "View and filter" } : {})} onClick={(e) => e.stopPropagation()}
+            style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))" }}>
+            {/* PINNED HEAD (2026-12-15, Dan's IMG_7166): the ✕ and the title sit OUTSIDE the scroller, so they stay
+                whole at the top with their full padding while the body scrolls beneath them (they used to scroll up
+                under the sheet's top edge). The body is new on every open, so it opens at its top. */}
+            <div className="sheet-head">
             <SheetClose onClose={closeOrganize} />
             {/* ONE ADD (R4): the feeder's ONE sheet, "View & filter" — Organize (By category / A–Z; list / grid is
                 the toolbar's toggle, not here) → Filter (Staples, aisles) → Manage (your categories, your asks,
                 + New item) → Clear / Show N items. Changes apply as they are made (as View & organize's always
                 have); Show closes. Flag off: View & organize as it was. */}
             {ONE_ADD_ENABLED ? <h2>View &amp; filter</h2> : <h2>View &amp; organize</h2>}
+            </div>
+            <div className="sheet-body">
             <div className="modal-field" style={{ marginTop: "18px" }}>
               {ONE_ADD_ENABLED
                 ? <span className="lib-sheet-lbl" id="browse-view" style={{ display: "block", marginTop: 0 }}>Organize</span>
@@ -15716,6 +15776,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 <button className="modal-confirm" onClick={closeOrganize}>Done</button>
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -15756,8 +15817,8 @@ function ProvisionsApp({ scrollRootRef }) {
       {/* "+N more" (C4.2): a row behaves exactly like its pill — it opens the run; the sheet then closes. */}
       {ASK_ENABLED && moreAsksOpen && (
         <div className="modal-overlay" onClick={() => setMoreAsksOpen(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="More asks" onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)", overflowY: "auto" }}>
+          <div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="More asks" onClick={(e) => e.stopPropagation()}
+            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>
             {ONE_ADD_ENABLED ? (
               <MoreAsksSheet
                 asks={orderedAsks}
@@ -15955,10 +16016,10 @@ function ProvisionsApp({ scrollRootRef }) {
             {/* Category (2026-11-05): custom items move aisle here; a standard item's is read-only. */}
             <EditItemCategoryField
               isCustom={editModalItem.isCustom}
-              options={editCategoryOptions(categories, CATEGORY_ORDER, CATEGORY_DISPLAY)}
+              options={editCategoryOptions(categories, CATEGORY_ORDER, Object.fromEntries(CATEGORY_ORDER.map((raw) => [raw, aisleTitle(raw)])))}
               value={editModalCategory}
               onChange={(rawName) => { setEditModalCategory(rawName); setEditModalError(null); }}
-              currentLabel={CATEGORY_DISPLAY[editModalItem.category] || editModalItem.category}
+              currentLabel={aisleTitle(editModalItem.category)}
             />
 
             {showPrices && (
@@ -16511,10 +16572,12 @@ export default function ShoppingListApp() {
     if (systemMsgTimerRef.current) clearTimeout(systemMsgTimerRef.current);
   }, []);
 
-  const onRemoval = useCallback((householdName, provisioned) => {
+  // lost: { name, kind, deleted, deleterFirst } from the households context (or a bare name from an older caller).
+  // A deleted event reads "<event> was deleted by <First>."; any other loss "No longer a member of <place>." (Dan 2026-12-16)
+  const onRemoval = useCallback((lost, provisioned) => {
     postSystemMessage({
       kind: 'info',
-      householdName,
+      notice: lossNotice(typeof lost === 'object' && lost !== null ? lost : { name: lost }),
       subtext: provisioned ? "We've set you up with a fresh place." : undefined,
       durationMs: 30000,
       dismissible: true,
@@ -16565,10 +16628,17 @@ export default function ShoppingListApp() {
             <span style={{ fontSize: '18px', color: '#5fd8c9', flexShrink: 0, lineHeight: '1.3' }}>ⓘ</span>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: '13.5px', fontWeight: 400, lineHeight: '1.4', color: '#FAF4EC' }}>
-                No longer a member of{' '}
-                <strong style={{ color: '#5fd8c9', fontWeight: 700 }}>
-                  {systemMessage.householdName ?? 'that place'}
-                </strong>.
+                {systemMessage.notice?.kind === 'deleted' ? (<>
+                  <strong style={{ color: '#5fd8c9', fontWeight: 700 }}>{systemMessage.notice.lead}</strong>
+                  {systemMessage.notice.who
+                    ? <> was deleted by <span className="op-name">{systemMessage.notice.who}</span>.</>
+                    : ' was deleted.'}
+                </>) : (<>
+                  No longer a member of{' '}
+                  <strong style={{ color: '#5fd8c9', fontWeight: 700 }}>
+                    {systemMessage.notice?.name ?? 'that place'}
+                  </strong>.
+                </>)}
               </div>
               {systemMessage.subtext && (
                 <div style={{ fontSize: '12px', marginTop: '4px', lineHeight: '1.4', color: 'rgba(250,244,236,0.8)' }}>

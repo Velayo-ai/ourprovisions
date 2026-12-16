@@ -92,11 +92,12 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
   const onRemovalRef = useRef(onRemoval);
   onRemovalRef.current = onRemoval;
 
-  // Sticky name ref — updates only when the active household is positively resolvable;
-  // retains the last known name across refreshHouseholds calls that drop the departed household.
+  // Sticky ref — the last place the lens was positively resolvable on, { id, name, kind }; kept across
+  // refreshHouseholds calls that drop the departed household. Keyed by id (Dan 2026-12-16): a loss is only ever
+  // labelled from the entry of the place actually lost, never from whatever the lens rests on now.
   const activeHouseholdNameRef = useRef(null);
-  const activeHouseholdNameResolved = myHouseholds.find((h) => h.id === activeHouseholdId)?.name;
-  if (activeHouseholdNameResolved) activeHouseholdNameRef.current = activeHouseholdNameResolved;
+  const activeHouseholdResolved = myHouseholds.find((h) => h.id === activeHouseholdId);
+  if (activeHouseholdResolved?.name) activeHouseholdNameRef.current = { id: activeHouseholdResolved.id, name: activeHouseholdResolved.name, kind: activeHouseholdResolved.kind };
 
   // Cached client — created once per session; createSupabaseClient closes over getToken as a
   // function so every request fetches a fresh token. Re-creating per call stacks GoTrueClients.
@@ -286,20 +287,28 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
   // survivor or auto-provisions a fresh household, with provisioningRef guarding against races.
   // notifyRemoval=false when the caller is the actor who voluntarily deleted (owner path);
   // true when the caller is checkPresence reacting to an external removal.
-  const resolveAfterHouseholdLoss = useCallback(async (lostId, notifyRemoval, lostName) => {
+  // lost (Dan 2026-12-16): what the notice says — a name string (older callers) or { name, kind, deleted,
+  // deleterFirst } (checkPresence, from the list it last saw the place in and get_place_loss, 099).
+  const resolveAfterHouseholdLoss = useCallback(async (lostId, notifyRemoval, lost) => {
     if (provisioningRef.current) return;
     if (resolvingRef.current) return;      // re-entrancy guard
     resolvingRef.current = true;           // set synchronously, before any await
     try {
       await refreshHouseholds(); // populates myHouseholdsRef.current with the authoritative list
       const remaining = myHouseholdsRef.current.filter((h) => h.id !== lostId);
-      // Name the household actually lost; fall back to the sticky ref if the caller didn't supply one.
-      const lostLabel = lostName ?? activeHouseholdNameRef.current;
+      // Name the household actually lost. The sticky ref only when it is that household (by id): it used to be read
+      // whatever the lens rested on, so a loss resolved after the lens had moved named the wrong place.
+      const sticky = activeHouseholdNameRef.current;
+      const info = typeof lost === "object" && lost !== null ? lost
+        : { name: lost ?? (sticky && sticky.id === lostId ? sticky.name : null), kind: sticky && sticky.id === lostId ? sticky.kind : undefined };
+      // The lens already moved off the lost place to one I keep (another path got there first): notice, no switch.
+      const lensElsewhere = activeHouseholdIdRef.current && activeHouseholdIdRef.current !== lostId
+        && remaining.some((h) => h.id === activeHouseholdIdRef.current);
       if (remaining.length >= 1) {
-        if (notifyRemoval) onRemovalRef.current?.(lostLabel, false);
-        switchHousehold(remaining[0].id);
+        if (notifyRemoval) onRemovalRef.current?.(info, false);
+        if (!lensElsewhere) switchHousehold(remaining[0].id);
       } else {
-        if (notifyRemoval) onRemovalRef.current?.(lostLabel, true);
+        if (notifyRemoval) onRemovalRef.current?.(info, true);
         provisioningRef.current = true;
         try {
           const db = getDb();
@@ -333,17 +342,17 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
       if (!isPollingOpen()) return;
       try {
         const db = getDb();
+        // The place this check is about and its entry in the list we last saw it in, captured BEFORE any await
+        // (Dan 2026-12-16): a refresh or the lens moving during the read must not change which place is lost or
+        // what it is called.
+        const watchedId = activeHouseholdIdRef.current;
+        const lostEntry = myHouseholdsRef.current.find((h) => h.id === watchedId) || null;
         const { data, error } = await db.rpc("get_my_households");
         // Transient guard: only a failed fetch (error) or null data holds position.
         // A successful empty result (error=null, data=[]) is a legitimate removal signal —
         // the user was removed from their last household. Let it through.
         if (error || !data) return;
-        // Capture the departing household's name from the list we last saw it in,
-        // BEFORE overwriting myHouseholdsRef below — so the banner names the household
-        // actually lost, not a stale sticky ref.
-        const lostName = myHouseholdsRef.current.find(
-          (h) => h.id === activeHouseholdIdRef.current
-        )?.name;
+        const lostName = lostEntry?.name;
         const households = data.map((row) => householdFromRow(row));
         myHouseholdsRef.current = households;
         setMyHouseholds(households);
@@ -358,7 +367,9 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
           if (households.length > 0) switchHousehold(pickActiveHousehold(clerkId, households));
           return;
         }
-        if (households.some((h) => h.id === activeHouseholdIdRef.current)) return;
+        // The lens moved during the read: this check is stale; the next one judges the new place.
+        if (activeHouseholdIdRef.current !== watchedId) return;
+        if (households.some((h) => h.id === watchedId)) return;
         // Active household vanished from a healthy list — user was removed (or left).
 
         // ── RUM instrumentation (2026-08-25). INSTRUMENTATION ONLY — no behaviour
@@ -371,7 +382,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
         // member while get_my_households said we are not — a contradiction that means
         // false positive. Unreadable means the removal is real. Best-effort and fully
         // guarded: telemetry must never be able to break the notice it observes.
-        const lostId = activeHouseholdIdRef.current;
+        const lostId = watchedId;
         let deletedAt = null;
         let rowReadable = false;
         let createdAt = null;
@@ -409,7 +420,19 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
           span.end();
         } catch (rumErr) { /* never let telemetry break the notice */ }
 
-        await resolveAfterHouseholdLoss(activeHouseholdIdRef.current, true, lostName);
+        // Why it left (099 get_place_loss): deleted — and by whom: only its creator can delete — or access lost. A
+        // failed call (or no 099 on this database) reads as access lost: "No longer a member of …", as before.
+        let why = null;
+        try {
+          const { data: loss } = await db.rpc("get_place_loss", { p_household_id: lostId });
+          why = Array.isArray(loss) ? loss[0] || null : null;
+        } catch (lossErr) { /* access lost */ }
+        await resolveAfterHouseholdLoss(lostId, true, {
+          name: lostName ?? null,
+          kind: lostEntry?.kind || why?.kind || undefined,
+          deleted: why?.deleted === true,
+          deleterFirst: why?.deleted && !why.creator_is_me ? why.creator_first || null : null,
+        });
       } catch (err) {
         // transient — hold position
       }

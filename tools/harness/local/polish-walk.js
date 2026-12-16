@@ -7,7 +7,7 @@
 //                shopping?" while All done) → Wrap up trip → no modal of any kind; the List resets in place to its empty
 //                state; a light, self-dismissing "Trip wrapped" toast.
 //   aisles   B3  every aisle header has an icon — the List's aisles and the feeder's — with "Other" → 🛒 and a household's
-//                own aisle (Asian Mexican) → 🏷️.
+//                own aisle (Asian Mexican) → 📦 (one source, categoryGlyph's fallback: 2026-12-15; was 🏷️).
 //   meals    B4  Plan › Add to this week: every card's image area is the same height across a row (photo or not), and no
 //                placeholder is the 🍽️ emoji (the line cloche, .op-nophoto); a photo-less meal's own page shows the cloche.
 const lib = require("../lib.js");
@@ -143,7 +143,7 @@ const startsWithIcon = (t) => /^[^\p{L}\p{N}\s]/u.test((t || "").trim());
       await p.evaluate(() => [...document.querySelectorAll(".shop-seg button")].find((x) => /aisle/i.test(x.textContent))?.click()); await sleep(800);
       const heads = await p.evaluate(() => [...document.querySelectorAll(".list-cat-title")].map((e) => e.textContent.trim()));
       check("aisles: every aisle header on the List has an icon", heads.length >= 3 && heads.every(startsWithIcon), JSON.stringify(heads));
-      check(`aisles: "Other" → 🛒, ${CUSTOM_AISLE} → 🏷️`, heads.includes("🛒 Other") && heads.includes(`🏷️ ${CUSTOM_AISLE}`), JSON.stringify(heads));
+      check(`aisles: "Other" → 🛒, ${CUSTOM_AISLE} → 📦`, heads.includes("🛒 Other") && heads.includes(`📦 ${CUSTOM_AISLE}`), JSON.stringify(heads));
       await nav.openFeeder(p, BASE);
       await p.evaluate(() => [...document.querySelectorAll(".item-picker button")].find((x) => /^aisles?$/i.test(x.textContent.trim()))?.click()); await sleep(800);
       const fheads = await p.evaluate(() => [...document.querySelectorAll(".item-picker .pick-aisle-name")].map((e) => e.textContent.trim()));

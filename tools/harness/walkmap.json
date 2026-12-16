@@ -91,7 +91,9 @@
         "events-walk:phone",
         "events-walk:desktop",
         "household-events-walk:phone",
+        "event-delete:phone",
         "household-events-walk:desktop",
+        "event-delete:desktop",
         "list-scroll:phone",
         "header-top:phone",
         "header-top:desktop",
@@ -132,6 +134,42 @@
         "one-add"
       ],
       "mins": 0.6
+    },
+    "aisle-sheet": {
+      "cmd": "local/aisle-sheet.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.8
+    },
+    "vf-head": {
+      "cmd": "local/vf-head.js",
+      "builds": [
+        "one-add"
+      ],
+      "mins": 0.7
+    },
+    "meal-head": {
+      "cmd": "local/sheet-head.js",
+      "builds": [
+        "one-add"
+      ],
+      "env": {
+        "OP_SHEET_HEAD": "meal"
+      },
+      "mins": 0.6,
+      "note": "2026-12-15: New meal keeps its ✕ and title whole while its body scrolls (the pinned head)"
+    },
+    "item-head": {
+      "cmd": "local/sheet-head.js",
+      "builds": [
+        "one-add"
+      ],
+      "env": {
+        "OP_SHEET_HEAD": "item"
+      },
+      "mins": 0.5,
+      "note": "2026-12-15: New item keeps its ✕ and title whole while its body scrolls (the pinned head)"
     },
     "rail-desktop": {
       "cmd": "local/rail-desktop.js",
@@ -587,6 +625,25 @@
       "note": "flag-on only, worker 1 (the pair A2), 094 on the database: a household event hosted by the pool house (A2 aboard with no invite), Places Hosting + the member groups, a fresh guest (first name + place only, no host email anywhere, 0 house rows), the combined view (filters, one poll, check-offs on their own list, one session, Wrap up closes both), Staples follow the selection, E19 attach / detach, a host member removed from the house; it deletes its events and puts A2 back in the house; E23 + E25 (prompt 712506b): one merged row in All (the name rule, Apple ≠ Apples, the same catalog item), a check and an uncheck on both rows' own household_id, the split steppers, the event pill with no tag, \"Added by <first name> · <event>\" in the details, the event's own list read by a host member and the guest, an offline merged check replayed once per row.",
       "timeout": 1100
     },
+    "event-delete": {
+      "cmd": "walks/event-delete-walk.js",
+      "tee": true,
+      "needsPair": true,
+      "builds": [
+        "events"
+      ],
+      "views": {
+        "phone": {
+          "OP_VIEW": "phone"
+        },
+        "desktop": {
+          "OP_VIEW": "desktop"
+        }
+      },
+      "mins": 2,
+      "note": "flag-on only, worker 1 (the pair A2): A2 creates a household event hosted by the pool house; A opens its Edit event sheet; A2 (its creator) deletes it. A, no reload: the sheet closes (never re-targeted to the fallback place), the notice reads \"<event> was deleted by <A2>.\" (never \"No longer a member of\"), and every place A keeps is unchanged by database read-back. It never presses Save or Delete. Dan 2026-12-16 (Test2 deleted under DH open Edit sheet).",
+      "timeout": 300
+    },
     "header-top": {
       "cmd": "local/header-top.js",
       "tee": true,
@@ -648,7 +705,8 @@
     "flag-off-note": "the spec names the one-add smoke only; this flag-off smoke (for a hotfix on main) is Claude Code's proposal",
     "events": [
       "events-walk:phone",
-      "household-events-walk:phone"
+      "household-events-walk:phone",
+      "event-delete:phone"
     ]
   },
   "smokeIf": [
@@ -673,6 +731,10 @@
     "one-add": [
       "rail-desktop",
       "rail-swipe",
+      "aisle-sheet",
+      "vf-head",
+      "meal-head",
+      "item-head",
       "view-filter",
       "home-card",
       "landscape-tip:phone",
@@ -751,7 +813,9 @@
       "events-walk:phone",
       "events-walk:desktop",
       "household-events-walk:phone",
+      "event-delete:phone",
       "household-events-walk:desktop",
+      "event-delete:desktop",
       "list-scroll:phone",
       "header-top:phone",
       "header-top:desktop",
@@ -768,6 +832,8 @@
     "FEEDER": [
       "feeder-rail",
       "rail-swipe",
+      "aisle-sheet",
+      "vf-head",
       "rail-desktop",
       "return-add",
       "search-rank",
@@ -809,6 +875,9 @@
       "sheet-frame:phone",
       "sheet-frame:desktop",
       "picker-frame",
+      "vf-head",
+      "meal-head",
+      "item-head",
       "list-scroll:phone",
       "header-top:phone",
       "header-top:desktop",
@@ -834,7 +903,8 @@
     ],
     "EVENTS": [
       "events-walk",
-      "household-events-walk"
+      "household-events-walk",
+      "event-delete"
     ]
   },
   "rules": [
@@ -882,6 +952,15 @@
       ],
       "files": [
         "src/lib/events.js"
+      ]
+    },
+    {
+      "why": "the Edit place / Edit event sheet bound to the place it opened for; a place lost while it is open (deleted, or access lost): the sheet closes, the notice names it (Dan 2026-12-16)",
+      "walks": [
+        "event-delete"
+      ],
+      "files": [
+        "src/lib/placeLoss.js"
       ]
     },
     {
@@ -1224,7 +1303,7 @@
         "walks": [
           "polish"
         ],
-        "lines": "wrapFreeze|aisleTitle|OTHER_AISLE_ICON|CUSTOM_AISLE_ICON|NoPhotoMark|op-nophoto|op-ratio|op-surface|OP_SURFACE_MS|op-wm-wrap|Trip wrapped|all-done-sub"
+        "lines": "wrapFreeze|aisleTitle|OTHER_AISLE_ICON|CATEGORY_GLYPH|categoryGlyph|NoPhotoMark|op-nophoto|op-ratio|op-surface|OP_SURFACE_MS|op-wm-wrap|Trip wrapped|all-done-sub"
       },
       {
         "why": "removal holds / quick taps (A1)",

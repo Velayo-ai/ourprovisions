@@ -252,7 +252,7 @@ describe("Edit event (the Edit place sheet on an event; flag off and homes uncha
     expect(APP).toContain('setEdStartsOn(openEvent?.startsOn || ""); setEdEndsOn(openEvent?.endsOn || ""); setEdDatesErr("");');
     expect(APP).toContain("const datesProblem = openEvent ? createEventProblem(edName, edStartsOn, edEndsOn) : null;");
     expect(APP).toContain("if (openEvent && (edStartsOn !== openEvent.startsOn || edEndsOn !== openEvent.endsOn)) {");
-    expect(APP).toContain('supabase.rpc("update_event_dates", { p_household_id: household.id, p_starts_on: edStartsOn, p_ends_on: edEndsOn })');
+    expect(APP).toContain('supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: edStartsOn, p_ends_on: edEndsOn })');
   });
 });
 
@@ -461,5 +461,31 @@ describe("slice 2: household events (E5, E14, E17, E19, E20)", () => {
     expect(APP).toContain("{!isMe && m.role !== 'owner' && !m.viaHost && (");
     // a refused combined read (an event no longer reachable) reads the home alone and never holds the polls
     expect(HOOK).toContain('if (plural && plural.error && (plural.error.code === "42501" || plural.status === 403)) {');
+  });
+});
+
+describe("Edit event / Edit place: who created it (Dan 2026-12-15)", () => {
+  const noon = "2026-12-11T17:00:00Z";
+  const firstOf = (uid) => ({ u2: "Evie" }[uid] || "");
+  test("mine: You created this {event|place} · {Mon D}", () => {
+    expect(ev.creatorLine({ isEvent: true, createdBy: "u1", createdAt: noon, myUserId: "u1", firstOf })).toEqual({ mine: true, noun: "event", date: "Dec 11" });
+    expect(ev.creatorLine({ isEvent: false, createdBy: "u1", createdAt: noon, myUserId: "u1", firstOf })).toEqual({ mine: true, noun: "place", date: "Dec 11" });
+  });
+  test("someone else's: their first name and the date; no name, no date or no creator read → nothing", () => {
+    expect(ev.creatorLine({ isEvent: true, createdBy: "u2", createdAt: noon, myUserId: "u1", firstOf })).toEqual({ mine: false, noun: "event", date: "Dec 11", first: "Evie" });
+    expect(ev.creatorLine({ isEvent: true, createdBy: "u9", createdAt: noon, myUserId: "u1", firstOf })).toBeNull();
+    expect(ev.creatorLine({ isEvent: true, createdBy: null, createdAt: noon, myUserId: "u1", firstOf })).toBeNull();
+    expect(ev.creatorLine({ isEvent: true, createdBy: "u2", createdAt: null, myUserId: "u1", firstOf })).toBeNull();
+  });
+  test("it renders under the footer, the name masked; the household read carries created_by and created_at", () => {
+    const at = APP.indexOf('"Anyone in the place can change the photo, the name, and the wordmark."}');
+    const line = APP.indexOf("const cr = creatorLine({ isEvent: !!openEvent, createdBy: household?.created_by, createdAt: household?.created_at, myUserId: _internalUserId?.current, firstOf: firstNameOf });");
+    expect(at).toBeGreaterThan(0);
+    expect(line).toBeGreaterThan(at);
+    expect(line).toBeLessThan(APP.indexOf("{/* Creator-only Delete danger zone (spec D3/D4) */}"));
+    expect(APP).toContain("{cr.mine ? `You created this ${cr.noun} · ${cr.date}`");
+    expect(APP).toContain(': <>Created by <span className="op-name">{cr.first}</span> · {cr.date}. Only <span className="op-name">{cr.first}</span> can delete it.</>}');
+    const PROV = fs.readFileSync(path.join(__dirname, "..", "hooks", "useProvisions.js"), "utf8");
+    expect(PROV).toContain('const BANNER_COLS = "photo_path, photo_position_x, photo_position_y, photo_zoom, banner_wordmark, created_by, created_at";');
   });
 });

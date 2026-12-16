@@ -1,0 +1,122 @@
+// AISLE ICONS, ONE SOURCE (Dan 2026-12-15): the List's aisle headers (aisleTitle) and the aisle sheet, rail and picker
+// (categoryGlyph) used to disagree: headers showed Other 🛒 and a household's own aisle 🏷️, the rest fell back to 📦.
+// Now categoryGlyph is the one source: "other" → 🛒 (OTHER_AISLE_ICON), 📦 for any aisle not in its table, and
+// aisleTitle builds its icon from it.
+jest.mock("@splunk/otel-web", () => ({ __esModule: true, default: { init: () => {}, setGlobalAttributes: () => {} } }));
+jest.mock("@splunk/otel-web-session-recorder", () => ({ __esModule: true, default: { init: () => {} } }));
+const fs = require("fs");
+const path = require("path");
+const { aisleTitle, categoryGlyph, OTHER_AISLE_ICON } = require("./App");
+
+const APP = fs.readFileSync(path.join(__dirname, "App.js"), "utf8");
+const icon = (title) => title.split(" ")[0];
+
+describe("aisle icons: one source", () => {
+  test("Other is 🛒 in a header and in the glyph the aisle sheet shows, whatever its case or spacing", () => {
+    expect(OTHER_AISLE_ICON).toBe("🛒");
+    for (const raw of ["Other", " other ", "OTHER"]) expect(categoryGlyph(raw)).toBe("🛒");
+    expect(aisleTitle("Other")).toBe("🛒 Other");
+    expect(icon(aisleTitle("Other"))).toBe(categoryGlyph("Other"));
+  });
+  test("a household's own aisle is 📦 in a header and in the aisle sheet (no 🏷️ anywhere)", () => {
+    expect(categoryGlyph("Asian Mexican")).toBe("📦");
+    expect(aisleTitle("Asian Mexican")).toBe("📦 Asian Mexican");
+    expect(icon(aisleTitle("Asian Mexican"))).toBe(categoryGlyph("Asian Mexican"));
+    expect(APP).not.toMatch(/CUSTOM_AISLE_ICON|🏷/u);
+  });
+  test("no 🏷️ (or CUSTOM_AISLE_ICON) left anywhere in src", () => {
+    const self = path.basename(__filename);
+    const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]));
+    const hits = walk(__dirname).filter((f) => /\.(js|css)$/.test(f) && path.basename(f) !== self)
+      .filter((f) => /CUSTOM_AISLE_ICON|🏷/u.test(fs.readFileSync(f, "utf8")));
+    expect(hits).toEqual([]);
+  });
+  test("the other aisle labels drawn in the app take their icon from aisleTitle too (New item's unhide lines, Edit item's category)", () => {
+    expect(APP).toContain("✓ {aisleTitle(newItemCategory)} items unhidden");
+    expect(APP).toContain("hidden {aisleTitle(newItemCategory)} {");
+    expect(APP).toContain("options={editCategoryOptions(categories, CATEGORY_ORDER, Object.fromEntries(CATEGORY_ORDER.map((raw) => [raw, aisleTitle(raw)])))}");
+    expect(APP).toContain("currentLabel={aisleTitle(editModalItem.category)}");
+    expect(APP).toMatch(/<span className="cat-em">\{categoryGlyph\(cat\.rawName\)\}<\/span>\{categoryRailLabel\(cat\.rawName\)\}/);   // View & filter's AISLES
+  });
+  test("the built-in aisles' headers read exactly as before (icon and words)", () => {
+    const before = {
+      "Produce": "🥦 Produce", "Meat & Seafood": "🥩 Meat & Seafood", "Dairy": "🥛 Dairy", "Pantry": "🥫 Pantry",
+      "Beverages": "🧃 Beverages", "Household": "🧹 Household", "Bakery": "🍞 Bakery & Bread",
+    };
+    for (const [raw, title] of Object.entries(before)) {
+      expect(aisleTitle(raw)).toBe(title);
+      expect(icon(aisleTitle(raw))).toBe(categoryGlyph(raw));
+    }
+  });
+  test("every header icon comes from categoryGlyph, and the aisle sheet's aisles (Other included) take theirs from it too", () => {
+    expect(APP).toContain("export const aisleTitle = (raw) => `${categoryGlyph(raw)} ${categoryLabel(raw)}`;");
+    expect(APP).toContain('"other": OTHER_AISLE_ICON,');
+    expect(APP).toMatch(/\.map\(\(cat\) => \(\{ rawName: cat\.rawName, label: categoryRailLabel\(cat\.rawName\), glyph: categoryGlyph\(cat\.rawName\) \}\)\),\n\s*\.\.\.\(categories\.some\(\(cat\) => cat\.rawName === "Other"\) \? \[\] : \[\{ rawName: "Other", label: "Other", glyph: categoryGlyph\("Other"\) \}\]\),/);
+    expect(APP).toContain('<span className="cat-em" aria-hidden="true">{cat.glyph}</span><span className="pick-aisle-opt-label">{cat.label}</span>');
+  });
+});
+
+describe("View & filter: a pinned head (Dan's IMG_7166, 2026-12-15)", () => {
+  test("the ✕ and the title sit in .sheet-head, outside .sheet-body, the one scroller", () => {
+    expect(APP).toMatch(/<div className="modal op-anchor-top op-pinned-head" role="dialog" aria-modal="true" aria-label="View and organize"/);
+    expect(APP).toMatch(/<div className="sheet-head">\s*<SheetClose onClose=\{closeOrganize\} \/>[\s\S]{0,800}?\{ONE_ADD_ENABLED \? <h2>View &amp; filter<\/h2> : <h2>View &amp; organize<\/h2>\}\s*<\/div>\s*<div className="sheet-body">/);
+    // the sheet itself no longer scrolls (only its body does)
+    expect(APP).toContain('style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))" }}>');
+  });
+  test("the CSS: the sheet clips, the head keeps the sheet's full top padding, the body scrolls with overscroll contained", () => {
+    expect(APP).toContain(".modal-overlay > .modal.op-pinned-head { display: flex; flex-direction: column; overflow: hidden; padding: 0; }");
+    expect(APP).toContain(".op-pinned-head > .sheet-head { flex: none; padding: 28px 24px 0; }");
+    expect(APP).toContain(".op-pinned-head > .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;");
+  });
+});
+
+describe("New meal and New item: the same pinned head (2026-12-15)", () => {
+  test("New meal (and Edit meal, the same sheet): ✕ and title in .sheet-head, the rest in .sheet-body; the sheet no longer scrolls itself", () => {
+    expect(APP).toContain('<div className={fieldsHidden ? "modal op-anchor-top op-pinned-head" : "modal op-pinned-head"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>');
+    expect(APP).toMatch(/<div className="sheet-head">\s*<SheetClose onClose=\{onCancel\} disabled=\{saving \|\| deleting\} \/>\s*<h2 style=\{\{ marginBottom: "20px" \}\}>\{isEdit \? "Edit Meal" : "New Meal"\}<\/h2>\s*<\/div>\s*<div className="sheet-body">/);
+  });
+  test("New item: ✕ and title in .sheet-head, the rest in .sheet-body; the sheet no longer scrolls itself", () => {
+    expect(APP).toMatch(/<div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="New item" onClick=\{\(e\) => e\.stopPropagation\(\)\}\s*style=\{\{ maxHeight: "calc\(var\(--op-frame-h, 100vh\) \* 0\.88\)" \}\}>/);
+    expect(APP).toMatch(/<div className="sheet-head">\s*<SheetClose onClose=\{closeAdd\} \/>\s*<h2>New item<\/h2>\s*<\/div>\s*<div className="sheet-body">/);
+  });
+});
+
+describe("More asks / Ask… chooser: the same pinned head (2026-12-15)", () => {
+  const MORE = fs.readFileSync(path.join(__dirname, "components", "MoreAsksSheet.js"), "utf8");
+  test("the host is a pinned-head sheet that no longer scrolls itself", () => {
+    expect(APP).toContain('<div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="More asks"');
+    expect(APP).not.toContain('0.88)", overflowY: "auto" }}>');
+  });
+  test("the sheet's ✕ and title are .sheet-head and its rows .sheet-body (direct children of the host)", () => {
+    expect(MORE).toMatch(/<>\s*<div className="sheet-head">\s*\{closeButton\}\s*<h2>\{title\}<\/h2>\s*<\/div>\s*<div className="sheet-body more-asks">/);
+  });
+});
+
+// Two small fixes in Add to our list (Dan 2026-12-15): an empty household aisle gets its icon like every other aisle
+// and a muted header; an aisle whose label starts with "New" gets the short link, never "New New item".
+describe("an empty household aisle in Add to our list", () => {
+  test("it is titled by aisleTitle (📦 for a household's own), like every other aisle", () => {
+    expect(APP).toContain("sorted.push({ name: aisleTitle(catKey), rawName: catKey, items: [] });");
+    expect(APP).not.toContain("sorted.push({ name: catKey, rawName: catKey, items: [] });");
+    expect(aisleTitle("Camping")).toBe("📦 Camping");
+  });
+  test("its header is muted — icon and name in the secondary text colour — and its + New item stays", () => {
+    expect(APP).toContain("empty={sec.items.length === 0} onNew={() => feeder.onNewItem(sec.rawName)} />");
+    expect(APP).toContain('<div className={empty ? "pick-aisle is-empty" : "pick-aisle"} ref={ref}>');
+    expect(APP).toContain(".pick-aisle.is-empty .pick-aisle-name { color: transparent; text-shadow: 0 0 0 #8A5F3A; }");
+    // the link is rendered for every aisle, empty or not
+    expect(APP).toContain('<button type="button" className="pick-aisle-new" onClick={onNew}>{short ? shortLabel : long}</button>');
+  });
+});
+
+describe("an aisle whose label starts with New", () => {
+  const { newItemLink } = require("./lib/listPicker");
+  test("gets the short + New item (any case); every other aisle keeps + New {aisle} item", () => {
+    expect(newItemLink("New")).toBe("＋ New item");
+    expect(newItemLink("new stuff")).toBe("＋ New item");
+    expect(newItemLink("  NEW  ")).toBe("＋ New item");
+    expect(newItemLink("Produce")).toBe("＋ New Produce item");
+    expect(newItemLink("Bakery")).toBe("＋ New Bakery item");
+    expect(APP).toContain("long={newItemLink(categoryRailLabel(sec.rawName))}");
+  });
+});
