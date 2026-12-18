@@ -25,6 +25,160 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-12-16] — [Cross] — Empty aisles, who created a place, a deleted event under an open sheet (099), promotion 5271d0d; New item / New meal stay above the keyboard on dev (`eaa1429`) (design handoff `981d748` merged, carrying `f3894d0` + `c5944c5`)
+**Goal:** Close what Dan's phone found on dev on 12-15/16 (empty aisles, who can delete an event, the Edit sheet re-targeting after a delete) and take dev to prod. Claude Code's session ran 2026-12-14 → 12-17 (its last SESSION END was 12-13), carried prompts `db8826f`, `0a39b6c`, `badb8ef` and `b404039`, then fixed New item and New meal under the keyboard from Dan's phone.
+**Completed:**
+- Ruled the **empty household aisle**: it keeps its icon (every aisle header has one) and is muted, with the real emoji at 40%, not a silhouette (Dan's phone: the silhouette read as a brown hexagon). A label already starting with "New" gets "＋ New item", so an aisle called "New" no longer reads "New New item". `1448f57`, then `5866476` on dev (Jest only, relay `03ebe7f`), held there for the next promotion: cosmetic, and a promotion is an hour of the machine.
+- Ruled **attribution on Edit place / Edit event**: "You created this {place|event} · {Mon D}", or "Created by {First} · {Mon D}. Only {First} can delete it." Only the creator can delete, so others need to know who to ask (`d88ab33`).
+- Found a **data-trust bug** on Dan's two-account walk: Test Dan deleted the event Test2 while DH had its Edit sheet open, and DH's sheet re-targeted to the fallback place (Save would have renamed Sacandaga_Dev, Delete would have deleted it). Ruled **★ an edit sheet belongs to the id it opened for, never to the active place**: if that id is lost, the sheet closes and the draft is discarded; Save, Delete and the photo upload refuse any other id. The cause of the wrong name in the notice was a race (the lens moved during two awaits); the place is now captured before any await.
+- Ruled the **honest notice for a deleted event**: "{Event} was deleted by {First}." ("… was deleted." when unknown or me), with "No longer a member of {place}." kept for lost access. Dan chose the server answer over a client guess: **migration 099 `get_place_loss`**, read-only SECURITY DEFINER, for someone who was aboard. On dev (proofs 13/13) and prod.
+- Promoted dev to prod: **main `5271d0d`** (dev `ebbebca`'s tree + the 099 addendum), 099 on prod first (13:00 UTC, md5 `8acf5b78…` = dev), the gate 93/93 green on the one labelled rerun of the whole set (run 0's checkoff-jump miss was a fixed 1.5 s wait, walk fix `d464358`). Rollback `dpl_6vcHSPSw…` (main `67d8019`). Dan walked the event-delete fix on dev; on prod he saw the empty aisles.
+- Mapped the **road after this promotion** for Dan: paperwork, then gratitude, debt round 1, recipe quantities, store ordering, the receipt engine, Expo; in parallel the privacy policy and support page, account deletion, billing, the receipt spike; and watching families use it.
+- Fixed **New item and New meal under the keyboard** (Dan's phone, dev `5866476`: with 4+ own aisles and the keyboard up, the whole sheet scrolled and its title and ✕ went off the top). Both sheets cap at `KB_SHEET_MAX` = min(88% of the frame, `--op-vv-h` − 40px), the visible area `useKeyboardLift` already publishes, so the scrim has nothing to scroll and only the body scrolls, as View & filter (`b5b1160`). The item name and the meal name are `autocomplete="off"` (iPhone offered "AutoFill Contact", `b5b1160` + `eaa1429`). New walk **sheet-keyboard** (a stand-in 380 px keyboard on a 390×844 phone, 5 own aisles; `ec9b61a`): 19/27 on the old dev, 28/28 after. Jest 1749 in both one-add modes; 21 mapped walks green on `ec9b61a`, the meal walks green on `eaa1429`; pushed dev `5866476` → `eaa1429` on Dan's yes (bundle `main.a82105d4.js`, relay `b9c72eb`).
+
+**Unfinished:**
+- Dan's full prod check of `5271d0d`: he confirmed the empty aisles on prod; the New item / New meal pinned heads and the creator line on prod are not yet confirmed.
+- 099 answers anyone ever aboard a place (a guest removed months ago could learn it was deleted, and its creator's first name). Low risk; tighten to a few days after the loss if wanted.
+- An old ESLint warning in `src/aisleIcons.test.js` line 52 (a test file; doesn't block Vercel). Debt round 1.
+- **On dev only, riding the next promotion:** the faded-icon fix (`5866476`) and the keyboard cap + autocomplete off (`b5b1160`, `eaa1429`; walk `ec9b61a`).
+- **Dan's phone check of the keyboard fix:** New item with 4+ own aisles and New meal, keyboard up. If iPhone still offers AutoFill Contact, the next step is the "Item Name" label (iOS reads the word "Name" too).
+- **Prompt `5ad43b1` (BUILD `SPEC_household_categories`, migration 100) is on `origin/handoff`, not taken.** Its spec is filed to `docs/specs/active/` by this SESSION END (Dan's call; it wasn't in the handoff's file list).
+- **The nightly's Wake to run / Start when available:** still Dan's call, unanswered.
+- **"Searches stay inside the repo"** (ruled 12-14 for CLAUDE.md) is in Claude Code's memory and the DECISIONS LOG, not yet in CLAUDE.md.
+- Harness: `tier.js --only` filters the planned walks rather than adding to them (meal-head and sheet-keyboard needed a second pass on `eaa1429`). Worth an `--add` or a note.
+
+**Next session:**
+SESSION START
+Goal: Take prompt `5ad43b1`: BUILD `SPEC_household_categories` on dev (Step 0, migration 100 on dev read back with grants exact, the client, the full set; stop at dev). `SPEC_fast_dev_push` (the design chat's planned next) and gratitude Part A + slice 1 stay queued behind it unless Dan reorders.
+State:
+- Prod is main `5271d0d` (dev `ebbebca`'s tree + the 099 addendum; `dpl_B3fPp2Vp…`, `main.f1b2d24a.js`), 099 on prod, next migration 100. Rollback `dpl_6vcHSPSw…` (main `67d8019`; safe with 099 present). Dan's full phone check of prod is owed.
+- Dev is `eaa1429` (prod + the faded aisle emoji + New item / New meal above the keyboard), Dan's phone check owed.
+- `SPEC_gratitude_moments`, `SPEC_harness_setup_retry` and `SPEC_household_categories` are in `docs/specs/active/`.
+Done when: migration 100 is on dev and read back, the household-categories client is on dev with its walks mapped, the full set is green, the relay report is in, and it stops at dev for Dan's phone walk.
+**Files updated:** handoff/PROMPT.md (`b8818b0` swipe-Undo promotion, `c5944c5` re-carry, `db8826f`, `b404039` the `ebbebca` promotion). Claude Code: src/App.js, src/aisleIcons.test.js (keyboard cap + autocomplete), src/lib/placeLoss.js (+ test), src/contexts/ActiveHouseholdContext.js, src/hooks/useProvisions.js, src/lib/events.js, src/aisleIcons.test.js, migrations/099_* , tools/harness (event-delete walk, sheet-keyboard walk, walkmap.json, checkoff-jump wait `d464358`). SESSION END: docs/SESSION_LOG.md, docs/ROADMAP.md, docs/ARCHITECTURE.md, docs/specs/active/ (+ SPEC_gratitude_moments, SPEC_harness_setup_retry, SPEC_household_categories).
+**DB changes:** 099 `get_place_loss` on dev (ledger `20261216053620`) and prod (2026-12-16 13:00 UTC, read-back only).
+
+### [2026-12-16] — [Cross] — Gratitude moments settled; prod's aisle sheet fixed; one icon per aisle; pinned sheet heads; the direction for faster dev pushes (design handoff `f3894d0`, carried by `981d748`; merged 2026-12-17)
+**Goal:** Settle `SPEC_gratitude_moments.md`, see the `02c3a88` promotion through, and fix what Dan's phone found on prod that night.
+**Completed:**
+- Settled **`SPEC_gratitude_moments.md`**:
+  - **Part A, the honest done state:** after a wrap-up, "All set. / Shopped {when}", no highlight, for 7 days.
+  - **Part B, the rule:** deterministic, no DB; one moment per household day; ordinary wrap-ups 1 in 4 with a 3-day cooldown; first ever, first after a 10-day gap, and event shopped always qualify. A moment shows only on a card in its done state, keeps the card's button, and has no modal.
+  - **Dan's lines:** 2 per moment.
+- Promoted `02c3a88` → main `67d8019` as a **named exception** to "green in one run" (Dan, 23:52). The only check that broke was checkoff-jump, on List scrolling the diff doesn't touch, and it passed on the same bundle in run 1. The follow-up comparison found **0/5 misses on each of `6cb3f51`, `67d8019` and `1c10209`**, so it wasn't the code.
+- Found and fixed **prod's aisle sheet that wouldn't scroll** (Dan's iPhone, 00:05). It predated the promotion: ItemSearchView's no-leak guard cancelled every drag on the sheet's list. The fix is a `data-scroller="y"` inner scroller (`bdf46e1`, walk `aisle-sheet`). **Other always stays last** in the chooser (Dan).
+- Ruled **one icon per aisle, everywhere:** Other 🛒, a household's own aisles 📦 (🏷️ retired), with `categoryGlyph` the one source (`badb8ef`).
+- Fixed View & filter's ✕ and title scrolling out of the sheet with a **pinned sheet head**. The same fix went to New meal, New item and More asks (on dev `b2369da`).
+- Wrote **`SPEC_harness_setup_retry.md`**: a miss before a walk's first check gets the existing one retry; setup waits for readiness (60 s ceiling); every setup step is timed; more than 3 retries in a run prints SETUP UNSTABLE. Debt round 1, item 1.
+- Agreed the **direction for faster dev pushes** (Dan, 00:28–00:31), tried on prompt `4133c85`:
+  - push first, prove after: Jest + smoke + the closest walks, then push dev, and the rest in the background;
+  - auto-push to dev when green, with guardrails;
+  - either chat may recommend the slow path, with a reason, for new features and big changes;
+  - prod rides a green nightly.
+
+**Unfinished:**
+- **`SPEC_fast_dev_push.md` is not written yet.** The direction is agreed (ROADMAP_DECISIONS); the spec and the CLAUDE.md run-policy change are owed. The fast order was asked for twice: on the scroll fix, Claude Code still ran the whole mapped set before the push; on `badb8ef`, it followed the fast order.
+- **Gratitude isn't built:** Part A (the done state, which also fixes the tone bug) and slice 1. Slice 2 (Cooked it) waits for the On Deck placement design.
+- **`SPEC_harness_setup_retry` isn't built.** Note: on 12-16, run 0 of the `ebbebca` gate missed checkoff-jump on a fixed 1.5 s wait (walk fix `d464358`), the same class of miss.
+- **The nightly skips whenever the laptop sleeps at 02:30.** The task has Wake to run OFF and Start when available OFF, so 12-15 had no nightly. Turning those on is Dan's call. A rule that leans on "a green nightly" needs it.
+- **Prod `5271d0d` (from the other chat's promotion) stopped for Dan's phone check on prod.** Confirm it was done.
+- Carried from c5944c5:
+  - the Windows nightly's Events build red, undiagnosed;
+  - the reload question;
+  - Browse's press-and-hold remove onto Undo;
+  - the weak-signal Undo;
+  - `add_meal_to_list` contributors;
+  - the dead `removeFromList`;
+  - the npm Supabase CLI on the Mac;
+  - Harness B and C sign-in at the preview;
+  - `SPEC_events` rev 11.
+
+**Next session:**
+SESSION START
+Goal: Settle **`SPEC_fast_dev_push.md`** in chat:
+- before a dev push: Jest + a fixed smoke set + the closest walks (~10 min);
+- auto-push to dev on green or near-green, with guardrails;
+- the rest of the mapped walks after the push, against dev;
+- the slow path required for migrations, data, RLS, auth and sync, and recommendable for big changes;
+- prod on a green nightly or a gate run;
+- the nightly's wake settings.
+
+Then debt round 1 builds it alongside `SPEC_harness_setup_retry`.
+State:
+- Prod is main `5271d0d`: dev `ebbebca`'s tree with 099. That includes the aisle-sheet scroll fix, one aisle icon, the pinned sheet heads and the event-delete fix. It's pending Dan's phone check; rollback per relay `f453fdd`.
+- Dev is `5866476` (the empty-aisle emoji at 40%).
+- Both gratitude and setup-retry specs are on the handoff branch.
+
+Done when: `SPEC_fast_dev_push.md` is on the handoff branch with Dan's yes. Its CLAUDE.md run-policy text is ready for Claude Code to merge, and the smoke set is named.
+After it: build gratitude Part A + slice 1.
+**Files updated:** handoff/SPEC_gratitude_moments.md, handoff/SPEC_harness_setup_retry.md, handoff/PROMPT.md (`4fef5fd`/`0a39b6c`/`4133c85` the aisle-sheet fix, `badb8ef` icons + View & filter). Claude Code: ItemSearchView.js (+ test), App.js and its CSS (aisle sheet, `categoryGlyph`/`aisleTitle`, pinned sheet heads), askRail.test.js, tools/harness (walks aisle-sheet, vf-head, meal-head, item-head; walkmap.json).
+**DB changes:** None (from this chat).
+
+### [2026-12-14] — [Cross] — Home polish to prod, three small Home changes on dev, and the gratitude direction (design handoff `c5944c5`, carried by `f3894d0` → `981d748`; merged 2026-12-17)
+**Goal:** Refine Home's look and language from an outside design review, ship it, and set the direction for "rewarding on completion".
+**Completed:**
+- Shipped **Home polish** to prod (main `6cb3f51`, `dpl_DXEg3rqs…`; the full set green on the one allowed rerun of the whole set). It covers:
+  - lighter deck buttons;
+  - one focus ring app-wide;
+  - the countdown card's date line and its three states;
+  - SHOPPING LIST on the list card;
+  - the card order.
+- Ruled the **countdown card's three states** after Dan caught a wrapped-up event reading "Ready to start the list?": live / never started / **shopped ("All set · shopped {when}")**. Also its date line, which moves from the start date to "Through {last day}" and then "Last day today".
+- Ruled **card order as an experiment, not a decision** (Dan, on Control): the event card goes above the Shopping list card from 2 days out, or when the event's list was never started. A shopped event doesn't move up. The order is frozen while Home is on screen.
+- Built and verified on Dan's iPhone, on dev `02c3a88`; **promotion prompt `db8826f` started**:
+  - "Add to the list" opens the event's list with the add picker, and the keyboard comes up on the first tap;
+  - "{n} more event(s)";
+  - the On Deck swap reads "**{next meal} instead**", with a "Swap meals" fallback.
+- Adopted six Velayo design principles (ROADMAP_DECISIONS), and opened **gratitude moments** as a 1.0 direction: celebrate the life behind the task, now and again, not every time.
+- Decided **meal photos on Home are 2.0**: they need native photo capture, and only the family's own photos are used, never stock.
+- Traced a Norton alert: a stray `grep -r` from tools/harness reached Dan's real Chrome profile (blocked; nothing read). Ruled that **searches stay inside the repo**, for CLAUDE.md.
+
+**Unfinished:**
+- **The promotion of dev `02c3a88` (prompt `db8826f`) is in progress.**
+  - The full set is running in the background; main waits for Dan's go, then the deployed-build checks and Dan's phone check on prod.
+  - **Claude Code's SESSION END should wait until that promotion is done.**
+  - The design chat's orphan commit re-carries `handoff/PROMPT.md` (the `db8826f` text, unchanged) so the force-push doesn't delete it. **If it was already taken, don't take it again.**
+- **A tone bug on Home's Shopping list card:** right after a wrap-up, with nothing left, it reads "**Let's build our list.**" and is highlighted, as if no one had shopped. It needs an honest done state on every wrap-up (e.g. "All set · shopped today"), whether or not gratitude shows.
+- **The gratitude design is open:**
+  - how rare "now and again" is;
+  - which moments qualify, leaning towards meaningful ones (the first trip after a gap, the shop before an event);
+  - the Cooked it placement on On Deck;
+  - what the button says during a moment;
+  - the final lines.
+  - Assumed, Dan to confirm: Ask picks come later, after the first three moments; the design chat drafts 4–5 lines per moment and Dan keeps 2–3.
+- **The Windows nightly's Events build is still red and undiagnosed** (12-13: 8/13; 12-14: 10/14). The Mac gates on the same code are green.
+- **The wagon walk's setup waits** have caused three first-run misses in two days (H1 phone; the add picker on desktop at 15 s).
+- Owed: Dan's prod glance at Home polish (`6cb3f51`).
+- Carried from 12-13:
+  - the reload question (can it drop unsaved adds?);
+  - Browse's press-and-hold remove onto the Undo path;
+  - the weak-signal Undo;
+  - `add_meal_to_list` contributors;
+  - the dead `removeFromList`;
+  - the npm Supabase CLI on the Mac;
+  - Harness B and C sign-in at the preview;
+  - `SPEC_events` rev 11.
+
+**Next session:**
+SESSION START
+Goal: Design **gratitude moments** in chat and settle them into `SPEC_gratitude_moments.md`:
+- the honest done state for the Shopping list card after a wrap-up (ships whether or not gratitude shows);
+- the "now and again" rule (how rare; per household and per day, so every phone agrees; never two in a day);
+- which moments, and in what order (shopping wrapped, Cooked it, event shopped; Ask picks later);
+- where each one shows and what its button says;
+- the lines (the design chat drafts 4–5 per moment; Dan keeps 2–3).
+
+First: read the relay for the `db8826f` promotion and give the go for main if the set is green.
+State:
+- Prod is main `6cb3f51` (Home polish; swipe-Undo and 098; Events, Ask, One add and the "where am I" bar on). Rollback is `dpl_BqoqWjDQ…`.
+- Dev is `02c3a88` (+ the add picker, "1 more event", "{meal} instead"), all verified on Dan's iPhone, with the promotion in progress.
+Done when:
+- `SPEC_gratitude_moments.md` is pushed to the handoff branch with the frequency rule, the moments, the placements, the lines Dan picked, and the honest done state;
+- the `02c3a88` promotion is live on prod and phone-checked.
+After it: debt round 1 (the Windows nightly's red, the reload question, Browse's Undo, the wagon walk's waits).
+**Files updated:** handoff/PROMPT.md (dc1e776 Home polish, c07fc13 Home polish promotion, db8826f the three-change promotion). Claude Code: src/App.js, its CSS, src/lib/events.js (+ tests), src/DeckSwitch.test.js, rum rules, tools/harness walks and walkmap.json.
+**DB changes:** None.
+
 ### [2026-12-13] — [Cross] — Three touch and Undo fixes to prod: the Ask cart's swipe (main `67585c7`), the Places sheet stays open (`8387958`), swipe-to-remove with Undo + 098 `undo_list_removal` (`6ba6f55`); ★ an Undo is not a revive; the pre-launch sequence locked (design handoff `3e87143` merged)
 **Goal:** Fix the Ask cart's swipe right on a real finger and take it to prod. The session grew into the Places sheet tap, swipe-to-remove with Undo, and an Undo that isn't a revive (098). Design chat 2026-12-12 13:20 → 2026-12-13 15:15 ET (design handoff `3e87143` on `origin/handoff`). Claude Code ran prompts `9df83c2`, `80ba927`, `96b75cd`, `89b6597`, `84072bd` and `b8818b0` (relays `28cca49` → `f401f75`).
 **Completed:**
