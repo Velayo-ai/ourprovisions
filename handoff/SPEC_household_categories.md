@@ -46,6 +46,8 @@ The 06-12 ruling "revisit only on user friction" and the 11-10 prune were interi
   - the New item category pills;
   - the Edit item category picker;
   - the delete confirm's "move to" picker.
+- **Order everywhere:** the standard set in `CATEGORY_ORDER`, then the household's own categories A to Z, ignoring case. Dan saw Test, Test3, Test2, Test4 in the quick-add chooser on 12-17.
+- **The standard set is always offered in every picker, even when the household has no item in it.** Dan's "My Test Household" on 12-17 had no Bakery in View & filter's Aisles or in the quick-add chooser, so a new item couldn't be filed in Bakery. In Add to our list, an empty standard aisle follows the 12-16 faded empty-aisle rule.
 - The saved categories load with the catalog and refresh on the catalog poll (every 20 s, plus a tick on reconnect). A category made on Dan's phone shows on Helen's within one poll.
 - **Remove the 11-10 prune** and the session-only set it pruned.
 
@@ -139,6 +141,8 @@ The 06-12 ruling "revisit only on user friction" and the 11-10 prune were interi
 5. Every path that writes `catalog_items.category`, to confirm the trigger covers them.
 6. The next free migration number (expected 100).
 7. The household lock 085 uses, and its exact call.
+8. Why "My Test Household" (dev) shows no Bakery in View & filter's Aisles or in the quick-add "Add '…' to" chooser. Are its Bakery items hidden or deleted, and is the list built from items even for standard categories? Name every picker that drops an empty standard category.
+9. The quick-add row's category chip: why "Test" showed **Other ▾** and "Hh" showed no chip (Dan, 12-17 21:00). Report the rule. Don't change it in this build.
 
 **Stop and report** if #2 finds anything, or if #4/#5 shows a path the trigger can't cover.
 
@@ -155,6 +159,7 @@ The 06-12 ruling "revisit only on user friction" and the 11-10 prune were interi
 | 7 | Trash a category with items | The move picker is required; the items land in the target, and none are deleted |
 | 8 | Rename on A | B shows the new name with its items; nothing is left under the old name |
 | 9 | Create "test2" next to "Test2", or "Dairy" | No duplicate; "Dairy" is refused |
+| 9a | Open the quick-add chooser, Edit item and New item in a household with no Bakery item | Every standard category is offered, Bakery included, then the household's own A to Z |
 | 10 | A non-member calls the RPCs or reads the table | `42501` / zero rows (proofs) |
 
 - Jest covers the client list (H2), the optimistic create and its roll-back, and the empty-delete Undo.
