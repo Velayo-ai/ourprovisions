@@ -14,6 +14,7 @@
 //      no old name, within one poll
 //   7  trash a category with items → the confirm's move picker is required; the item lands in Pantry, nothing deleted
 //   9  "dairy" is refused (the built-in error line); a case variant of CAT makes no second row
+//   9b "bakery & BREAD", Bakery's on-screen label, is refused the same way (migration 101)
 // The walk's item is made through the app's New item sheet and deleted the app's way at the end (read back), and every
 // category it made is deleted through the RPC (read back). Flag-on (one add) build, signed in; local or `remote`.
 const lib = require("../lib.js");
@@ -182,6 +183,12 @@ async function openPair(HH, rpc) {
     await createInSheet(p, "dairy");
     s = await readSheet(p);
     check('9: "dairy" is refused — the built-in error line, no row', s.error === "That's one of the built-in categories." && !s.rows.some((x) => /^dairy$/i.test(x.name)), JSON.stringify({ error: s.error }));
+    // 101 (Dan 2026-12-18): a built-in's on-screen label is refused too, any case
+    const rowsBefore = s.rows.map((x) => x.name);
+    await createInSheet(p, "bakery & BREAD");
+    s = await readSheet(p);
+    const labelSaved = (await saved()).filter((n) => n.trim().toLowerCase() === "bakery & bread");
+    check('9b: "bakery & BREAD" (Bakery\'s label) is refused — the built-in error line, no new row, nothing saved', s.error === "That's one of the built-in categories." && JSON.stringify(s.rows.map((x) => x.name)) === JSON.stringify(rowsBefore) && labelSaved.length === 0, JSON.stringify({ error: s.error, labelSaved }));
     await createInSheet(p, CAT.toLowerCase());
     s = await readSheet(p);
     const dupes = (await saved()).filter((n) => n.toLowerCase() === CAT.toLowerCase());
