@@ -9,7 +9,7 @@ import { NAV_DOORS, COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH, useScrollCompact, WRAP_U
 import { ActiveHouseholdProvider, useActiveHousehold } from './contexts/ActiveHouseholdContext';
 import { ConnectivityProvider } from './contexts/ConnectivityContext';
 import { HarborLight, OfflineLines, OfflineNote } from './components/OfflineMode';
-import { NOTE_MS, noteDue, readNoteShownAt, writeNoteShownAt, clearNoteShownAt, APP_ROW_STATUS } from './lib/offlineMode';
+import { NOTE_MS, noteDue, readNoteShownAt, writeNoteShownAt, clearNoteShownAt, APP_ROW_STATUS, needsSignalLine } from './lib/offlineMode';
 import { HeaderAction } from './components/HeaderAction';
 import { WrapUpBar } from './components/WrapUpBar';
 import { SheetPanel } from './components/SheetPanel';
@@ -18,7 +18,8 @@ import { ItemSearchView, useItemSearch, keepFocus } from './components/ItemSearc
 import { pickerItems, pickerSections, newItemLink, filterItems, letterGroups, itemStatus, hiddenMatchFor, PICKER_COPY } from './lib/listPicker';
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded } from './lib/listTelemetry';
 import { CategorySelect } from './components/CategorySelect';
-import { defaultMoveTarget, deleteCategoryLabel, runCategoryDelete, categoryCountText, renameInSet } from './lib/deleteCategory';
+import { defaultMoveTarget, deleteCategoryLabel, categoryCountText, categoryDeletePlan, renameInSet } from './lib/deleteCategory';
+import { buildCategoryList, categoryWriteError, CATEGORY_COPY } from './lib/householdCategories';
 import { editCategoryOptions, saveItemEdits } from './lib/itemCategory';
 import { EditItemCategoryField } from './components/EditItemCategoryField';
 import { AskScreen } from './components/AskScreen';
@@ -4643,9 +4644,9 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
   };
 
   // Submitting the new-category field lands in the SAME place a category tap
-  // does — createCatalogItem with the typed string, then stage. Registering the
-  // name mirrors Browse; it is local state only (no DB write), so a cancelled
-  // draft leaves nothing behind but a category name in this session's picker.
+  // does — createCatalogItem with the typed string, then stage. The item's insert
+  // saves the name for the household (migration 100's trigger), so App passes no
+  // onRegisterCategory any more; a cancelled draft leaves nothing behind.
   const commitNewCategory = () => {
     const newCat = newCatInput.trim();
     if (!newCat || adding) return;
@@ -6587,7 +6588,6 @@ function ProvisionsApp({ scrollRootRef }) {
     household,
     householdMembers,
     catalogMap,
-    setCatalogMap,
     listRows,
     loading,
     householdReady,
@@ -6615,7 +6615,10 @@ function ProvisionsApp({ scrollRootRef }) {
     toggleStaple: toggleStapleUnguarded,
     renameItem,
     setItemCategory,
-    refreshCatalog,
+    savedCategories,
+    createHouseholdCategory,
+    renameHouseholdCategory,
+    deleteHouseholdCategory,
     fetchMeals,
     createMeal: createMealUnguarded,
     updateMeal,
@@ -6666,7 +6669,6 @@ function ProvisionsApp({ scrollRootRef }) {
     supabase,
     _supabase,
     _household,
-    _clerkId,
     _internalUserId,
   } = useProvisions({
     getToken,
@@ -8621,20 +8623,9 @@ function ProvisionsApp({ scrollRootRef }) {
   const [deleteMoveTarget, setDeleteMoveTarget] = useState("");
   // Manage categories & asks (Dan, 2026-11-10): "+ New category" reveals the name field.
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
-  const [householdCategories, setHouseholdCategories] = useState(new Set());
-  // A created-but-empty category lives only in householdCategories; when View & organize opens, the
-  // ones that still have no item are let go, so they don't linger until a reload (Dan, 2026-11-10).
-  // The catalog is read through a ref: the prune is on open only, never on every catalog change.
-  const catalogForPruneRef = useRef(catalogMap);
-  catalogForPruneRef.current = catalogMap;
-  useEffect(() => {
-    if (!browseFilterOpen) return;
-    const items = Object.values(catalogForPruneRef.current);
-    setHouseholdCategories(prev => {
-      const kept = new Set([...prev].filter(c => items.some(i => i.category === c)));
-      return kept.size === prev.size ? prev : kept;
-    });
-  }, [browseFilterOpen]);
+  // A household's categories are SAVED (migration 100, SPEC_household_categories, Dan 2026-12-17): the hook reads them
+  // with the catalog (savedCategories) and every write is an RPC. The 11-10 session-only set and its prune on View &
+  // organize's open are gone: an empty category now survives a reload and shows on every member's phone.
   const [stapleFilter, setStapleFilter] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState(new Set());
   const [searchQuery, setSearchQuery] = useState("");
@@ -9126,52 +9117,20 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const budgetNum = household?.budget_goal ? parseFloat(household.budget_goal) : null;
 
-  // Build categories from live Supabase catalog
+  // THE ONE CATEGORY LIST (SPEC_household_categories H2, lib/householdCategories): the standard set in CATEGORY_ORDER
+  // always (an empty one too: a household with no Bakery item can still file one there), one add's built-in Other,
+  // then the household's own A to Z ignoring case — its saved categories (migration 100) and any custom category still
+  // on an item. Every picker, chip row and aisle list reads this one list.
   const categories = useMemo(() => {
     // Reverse lookup: display name → raw name (handles legacy emoji-named catalog rows)
     const displayToRaw = {};
     Object.entries(CATEGORY_DISPLAY).forEach(([raw, display]) => {
       displayToRaw[display] = raw;
     });
-
-    const catMap = {};
-    Object.values(catalogMap).forEach(item => {
-      let cat = item.category || "Household";
-      // Normalize: if the stored category is an emoji display name, map it back to raw
-      if (displayToRaw[cat]) cat = displayToRaw[cat];
-      if (!catMap[cat]) catMap[cat] = [];
-      catMap[cat].push({ name: item.name });
+    return buildCategoryList({
+      catalogMap, saved: savedCategories, standard: CATEGORY_ORDER, withOther: ONE_ADD_ENABLED, displayToRaw, title: aisleTitle,
     });
-
-    // Sort categories: known order first, then custom
-    const sorted = [];
-    CATEGORY_ORDER.forEach(catKey => {
-      if (catMap[catKey]) {
-        sorted.push({
-          name: aisleTitle(catKey),
-          rawName: catKey,
-          items: catMap[catKey].sort((a, b) => a.name.localeCompare(b.name)),
-        });
-      }
-    });
-    // Append any unknown categories (custom items etc)
-    Object.keys(catMap).forEach(catKey => {
-      if (!CATEGORY_ORDER.includes(catKey)) {
-        sorted.push({
-          name: aisleTitle(catKey),
-          rawName: catKey,
-          items: catMap[catKey].sort((a, b) => a.name.localeCompare(b.name)),
-        });
-      }
-    });
-    // Append empty household categories (created but no items yet)
-    householdCategories.forEach(catKey => {
-      if (!sorted.find(c => c.rawName === catKey)) {
-        sorted.push({ name: aisleTitle(catKey), rawName: catKey, items: [] });
-      }
-    });
-    return sorted;
-  }, [catalogMap, householdCategories]);
+  }, [catalogMap, savedCategories]);
 
   const displayCategories = useMemo(() => {
     // Layer 1 — Staples is a cross-cutting filter applied first
@@ -9956,79 +9915,54 @@ function ProvisionsApp({ scrollRootRef }) {
     setNewItemName(""); setNewItemPrice(""); setAddError(""); setAddSheet(null);
   };
 
-  const createCategory = (name) => {
+  // ── A household's categories (migration 100, SPEC_household_categories H6): every write is an RPC, so a category is
+  // saved for the whole household. The error line (categoryError) never carries the category's name.
+  // Create: needs a connection — off grid, the calm notice and nothing queued (nobody makes categories in a shop). The
+  // name shows at once (the hook's optimistic add) and goes again, with the error line, if the call fails.
+  const createCategory = async (name) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    setHouseholdCategories(prev => new Set([...prev, trimmed]));
     setNewCategoryName("");
+    setCategoryError(null);
+    if (!(await canReach())) { showToast(needsSignalLine("category"), null, HEADSUP); return; }
+    const r = await createHouseholdCategory(trimmed);
+    if (!r.ok && r.error) setCategoryError(categoryWriteError(r.error, "create"));
   };
 
+  // Rename: one server call (D5) — the saved name and every item under it, in one transaction. Seed items never sit in
+  // a household's own category (Step 0 #2, 2026-12-17), so the old copy-and-hide loop is gone.
   const renameCategory = async (oldRawName, newName) => {
     const trimmed = newName.trim();
     if (!trimmed || trimmed === oldRawName) return;
-    const db = _supabase.current;
-    const hh = _household.current;
-    if (!db || !hh) return;
-
-    const itemsInCat = Object.values(catalogMap).filter(i => i.category === oldRawName);
-    const globalItems = itemsInCat.filter(i => i.is_global);
-    const householdItems = itemsInCat.filter(i => !i.is_global);
-
-    for (const item of globalItems) {
-      const { error: insertErr } = await db
-        .from("catalog_items")
-        .insert({
-          name: item.name,
-          category: trimmed,
-          is_global: false,
-          household_id: hh.id,
-          created_by: _internalUserId.current,
-        })
-        .select().single();
-      if (insertErr) { setCategoryError(`Could not copy item: ${insertErr.message}`); return; }
-      await db.from("user_hidden_items").insert({
-        clerk_id: _clerkId.current,
-        catalog_item_id: item.id,
-      }).select();
-    }
-
-    if (householdItems.length > 0) {
-      const { error: updateErr } = await db
-        .from("catalog_items")
-        .update({ category: trimmed })
-        .eq("household_id", hh.id)
-        .eq("category", oldRawName)
-        .is("deleted_at", null);
-      if (updateErr) { setCategoryError(`Could not rename: ${updateErr.message}`); return; }
-    }
-
-    await refreshCatalog();
-    // The old name leaves every set that held it (renameInSet), so no stale "0 items" row is left behind.
-    setHouseholdCategories(prev => renameInSet(prev, oldRawName, trimmed));
+    setCategoryError(null);
+    const r = await renameHouseholdCategory(oldRawName, trimmed);
+    if (!r.ok) { if (r.error) setCategoryError(categoryWriteError(r.error, "rename")); return; }
+    // The old name leaves the Browse filter (renameInSet), so no stale selection is left behind.
     setSelectedCategories(prev => renameInSet(prev, oldRawName, trimmed));
     setRenamingCategory(null);
   };
 
-  // Never deletes items (2026-11-05, src/lib/deleteCategory.js): a category with items is
-  // moved-and-deleted or nothing happens; the old no-target branch ran deleteItem per item.
+  // Delete with items (the confirm): never deletes items (D4, src/lib/deleteCategory.js) — the move target is required
+  // and the server moves them, then drops the name. No Undo.
   const deleteCategory = async (rawName, moveTo) => {
-    if (!supabase || !household) return;
     const itemCount = Object.values(catalogMap).filter(i => i.category === rawName).length;
-    const { plan, error: moveErr } = await runCategoryDelete(supabase, household.id, rawName, moveTo, itemCount);
-    if (plan === "refuse" || moveErr) return;
-    if (plan === "move") {
-      setCatalogMap(prev => {
-        const updated = {};
-        Object.entries(prev).forEach(([k, v]) => {
-          updated[k] = v.category === rawName ? { ...v, category: moveTo } : v;
-        });
-        return updated;
-      });
-    }
-    setHouseholdCategories(prev => { const s = new Set(prev); s.delete(rawName); return s; });
-    setSelectedCategories(prev => { const s = new Set(prev); s.delete(rawName); return s; });
+    if (categoryDeletePlan(itemCount, moveTo) === "refuse") return;
+    setCategoryError(null);
     setDeletingCategory(null);
     setDeleteMoveTarget("");
+    const r = await deleteHouseholdCategory(rawName, itemCount > 0 ? moveTo : null);
+    if (!r.ok) { if (r.error) setCategoryError(categoryWriteError(r.error, "delete")); return; }
+    setSelectedCategories(prev => { if (!prev.has(rawName)) return prev; const s = new Set(prev); s.delete(rawName); return s; });
+  };
+
+  // Delete an EMPTY category (H6): at once, with an Undo toast as swipe-remove has (fixed text, never the name). Undo
+  // makes it again with the same name.
+  const deleteEmptyCategory = async (rawName) => {
+    setCategoryError(null);
+    const r = await deleteHouseholdCategory(rawName, null);
+    if (!r.ok) { if (r.error) setCategoryError(categoryWriteError(r.error, "delete")); return; }
+    setSelectedCategories(prev => { if (!prev.has(rawName)) return prev; const s = new Set(prev); s.delete(rawName); return s; });
+    showToast(CATEGORY_COPY.deleted, { label: "Undo", onClick: () => { createCategory(rawName); } }, { ms: 6000 });
   };
 
   const openBudgetModal = () => {
@@ -15415,7 +15349,6 @@ function ProvisionsApp({ scrollRootRef }) {
           onCommit={commitMealSheet}
           onDelete={commitMealDelete}
           onCreateCatalogItem={createCatalogItem}
-          onRegisterCategory={(cat) => setHouseholdCategories((prev) => new Set([...prev, cat]))}
           onRequestSuggestion={requestMealSuggestion}
           onRequestImport={requestRecipeImport}
           isSignedIn={isSignedIn}
@@ -15686,19 +15619,36 @@ function ProvisionsApp({ scrollRootRef }) {
                           </div>
                         ) : (
                           <>
-                            {/* The row itself opens the rename (Dan 2026-11-10): tap to edit, trash to delete, as the ask rows. */}
-                            <button type="button" aria-label="Rename this category" onClick={() => { setRenamingCategory(cat.rawName); setRenameValue(cat.rawName); }}
-                              style={{ flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "2px", textAlign: "left",
-                                padding: "10px 4px", border: "none", background: "transparent", fontFamily: "'Lato', sans-serif", color: "#2C1A0E", cursor: "pointer" }}>
-                              <span style={{ fontSize: "0.95rem", fontWeight: 700, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cat.name}</span>
-                              <span style={{ fontSize: "12.5px", color: "#8A5F3A" }}>{categoryCountText(n)}</span>
-                            </button>
+                            {/* The row itself opens the rename (Dan 2026-11-10): tap to edit, trash to delete, as the ask rows.
+                                An EMPTY category's row reads "0 items · + Add item" (SPEC_household_categories H6): the link
+                                opens New item with this category picked. It sits beside the rename button, never inside it,
+                                and its aria-label is fixed text, never the category's name. */}
+                            <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "stretch" }}>
+                              <button type="button" aria-label="Rename this category" onClick={() => { setRenamingCategory(cat.rawName); setRenameValue(cat.rawName); }}
+                                style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "2px", textAlign: "left",
+                                  padding: n === 0 ? "10px 4px 2px" : "10px 4px", border: "none", background: "transparent", fontFamily: "'Lato', sans-serif", color: "#2C1A0E", cursor: "pointer" }}>
+                                <span style={{ fontSize: "0.95rem", fontWeight: 700, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cat.name}</span>
+                                {n > 0 && <span style={{ fontSize: "12.5px", color: "#8A5F3A" }}>{categoryCountText(n)}</span>}
+                              </button>
+                              {n === 0 && (
+                                <span className="cat-empty-line" style={{ display: "flex", alignItems: "center", gap: "4px", padding: "0 4px 8px", fontFamily: "'Lato', sans-serif", fontSize: "12.5px", color: "#8A5F3A" }}>
+                                  {categoryCountText(0)} ·
+                                  <button type="button" className="cat-add-item" aria-label={CATEGORY_COPY.addItemLabel}
+                                    onClick={() => { setBrowseFilterOpen(false); openAddItem({ category: cat.rawName }); }}
+                                    style={{ border: "none", background: "transparent", padding: "4px 2px", margin: "-4px 0", fontFamily: "inherit", fontSize: "inherit", fontWeight: 700, color: "#0A776D", cursor: "pointer" }}>
+                                    {CATEGORY_COPY.addItem}
+                                  </button>
+                                </span>
+                              )}
+                            </div>
                             <button type="button" aria-label="Delete this category" style={iconButton}
                               onClick={() => {
                                 setDeleteAskId(null);
+                                // Empty: deleted at once, with Undo (H6). With items: the confirm and its required move
+                                // picker (Pantry preselected; no "delete all items" choice).
+                                if (n === 0) { deleteEmptyCategory(cat.rawName); return; }
                                 setDeletingCategory({ rawName: cat.rawName, name: cat.name, itemCount: n });
-                                // The move picker is required: preselected, no "delete all items" choice.
-                                setDeleteMoveTarget(n > 0 ? defaultMoveTarget(categories, cat.rawName, CATEGORY_ORDER) : "");
+                                setDeleteMoveTarget(defaultMoveTarget(categories, cat.rawName, CATEGORY_ORDER));
                               }}>
                               <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                                 <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />

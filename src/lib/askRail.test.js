@@ -162,7 +162,7 @@ test("the funnel opens View & organize: Organize items, Your categories, Asks, i
   // edit + delete per ask, + New ask.
   expect(sheet).toContain('aria-label="Rename this category"');
   expect(sheet).toContain('aria-label="Delete this category"');
-  expect(sheet).toContain("setDeleteMoveTarget(n > 0 ? defaultMoveTarget(categories, cat.rawName, CATEGORY_ORDER) : \"\");");
+  expect(sheet).toContain("setDeleteMoveTarget(defaultMoveTarget(categories, cat.rawName, CATEGORY_ORDER));");   // with items (empty deletes at once, 2026-12-17)
   expect(sheet).toContain('<span className="cat-em">+</span>New category');
   expect(sheet).toContain('aria-label="Edit this ask"');
   expect(sheet).toContain("<span>{row.summary}</span>");                           // "Pick {n} of {count} · {look}" (askManage.manageRow)

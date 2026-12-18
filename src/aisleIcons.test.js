@@ -118,7 +118,9 @@ describe("More asks / Ask… chooser: the same pinned head (2026-12-15)", () => 
 // and a muted header; an aisle whose label starts with "New" gets the short link, never "New New item".
 describe("an empty household aisle in Add to our list", () => {
   test("it is titled by aisleTitle (📦 for a household's own), like every other aisle", () => {
-    expect(APP).toContain("sorted.push({ name: aisleTitle(catKey), rawName: catKey, items: [] });");
+    // One list (SPEC_household_categories H2, 2026-12-17): every entry, empty or not, is titled by the title function App
+    // passes — aisleTitle.
+    expect(APP).toMatch(/buildCategoryList\(\{[^}]*title: aisleTitle/);
     expect(APP).not.toContain("sorted.push({ name: catKey, rawName: catKey, items: [] });");
     expect(aisleTitle("Camping")).toBe("📦 Camping");
   });

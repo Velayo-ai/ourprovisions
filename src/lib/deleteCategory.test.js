@@ -2,7 +2,7 @@
    the select's options are read as raw DOM (count, text, selected). */
 import { render } from "@testing-library/react";
 import { CategorySelect } from "../components/CategorySelect";
-import { defaultMoveTarget, deleteCategoryLabel, categoryCountText, categoryDeletePlan, runCategoryDelete, renameInSet } from "./deleteCategory";
+import { defaultMoveTarget, deleteCategoryLabel, categoryCountText, categoryDeletePlan, renameInSet } from "./deleteCategory";
 
 // Manage Categories → Delete never deletes items (2026-11-05). CATEGORY_ORDER is read from App.js
 // itself, so the preselect is tested against the list that ships.
@@ -13,19 +13,6 @@ const CATEGORY_ORDER = JSON.parse(`[${APP.match(/const CATEGORY_ORDER = \[([^\]]
 
 const cat = (rawName) => ({ rawName, name: rawName, items: [] });
 const CATS = [...CATEGORY_ORDER.map(cat), cat("Snacks"), cat("Party")];
-
-// A supabase stand-in that records every call in the chain.
-function fakeDb(result = { error: null }) {
-  const calls = [];
-  const chain = {
-    update: (v) => { calls.push(["update", v]); return chain; },
-    eq: (k, v) => { calls.push(["eq", k, v]); return chain; },
-    is: (k, v) => { calls.push(["is", k, v]); return Promise.resolve(result); },
-    delete: () => { calls.push(["delete"]); return chain; },
-  };
-  const db = { from: jest.fn((t) => { calls.push(["from", t]); return chain; }) };
-  return { db, calls };
-}
 
 describe("the move picker: required, preselected, no delete-all", () => {
   test("Pantry is today's default", () => {
@@ -84,45 +71,20 @@ describe("the button only moves and deletes", () => {
   });
 });
 
-describe("runCategoryDelete", () => {
-  test("items and no target: refuses and touches nothing", async () => {
-    const { db, calls } = fakeDb();
-    await expect(runCategoryDelete(db, "hh1", "Snacks", null, 2)).resolves.toEqual({ plan: "refuse", error: null });
-    expect(db.from).not.toHaveBeenCalled();
-    expect(calls).toEqual([]);
-  });
-
-  test("the move re-homes the household's live items to the target, and deletes no row", async () => {
-    const { db, calls } = fakeDb();
-    await expect(runCategoryDelete(db, "hh1", "Snacks", "Produce", 2)).resolves.toEqual({ plan: "move", error: null });
-    expect(calls).toEqual([
-      ["from", "catalog_items"],
-      ["update", { category: "Produce" }],
-      ["eq", "household_id", "hh1"],
-      ["eq", "category", "Snacks"],
-      ["is", "deleted_at", null],
-    ]);
-    expect(calls.some(([op]) => op === "delete")).toBe(false);
-  });
-
-  test("a failed move reports its error (the caller then keeps the category)", async () => {
-    const { db } = fakeDb({ error: { message: "nope" } });
-    await expect(runCategoryDelete(db, "hh1", "Snacks", "Produce", 2)).resolves.toEqual({ plan: "move", error: { message: "nope" } });
-  });
-
-  test("an empty category deletes directly: no database write", async () => {
-    const { db } = fakeDb();
-    await expect(runCategoryDelete(db, "hh1", "Party", null, 0)).resolves.toEqual({ plan: "delete", error: null });
-    expect(db.from).not.toHaveBeenCalled();
-  });
-});
-
 describe("App wiring", () => {
-  test("deleteCategory runs the plan and has no item-deleting branch", () => {
+  test("deleteCategory runs the plan, then the server's delete (migration 100); no item-deleting branch", () => {
     const body = APP.slice(APP.indexOf("const deleteCategory = async"), APP.indexOf("const openBudgetModal"));
-    expect(body).toContain("runCategoryDelete(supabase, household.id, rawName, moveTo, itemCount)");
-    expect(body).toContain('if (plan === "refuse" || moveErr) return;');
+    expect(body).toContain('if (categoryDeletePlan(itemCount, moveTo) === "refuse") return;');
+    expect(body).toContain("await deleteHouseholdCategory(rawName, itemCount > 0 ? moveTo : null)");
     expect(body).not.toMatch(/await deleteItem\(/);
+    expect(body).not.toMatch(/from\("catalog_items"\)/);   // the server moves the items, never the client
+  });
+
+  test("an empty category's trash deletes at once with an Undo toast (fixed text); one with items opens the confirm", () => {
+    const body = APP.slice(APP.indexOf("const deleteEmptyCategory = async"), APP.indexOf("const openBudgetModal"));
+    expect(body).toContain("await deleteHouseholdCategory(rawName, null)");
+    expect(body).toContain('showToast(CATEGORY_COPY.deleted, { label: "Undo", onClick: () => { createCategory(rawName); } }, { ms: 6000 });');
+    expect(APP).toContain("if (n === 0) { deleteEmptyCategory(cat.rawName); return; }");
   });
 
   test("standard categories are not listed and nothing says so (Dan, 2026-11-10); nothing names a category in a form", () => {
@@ -157,17 +119,18 @@ describe("App wiring", () => {
   });
 
   test("one confirmation at a time: opening either delete confirm closes the other (2026-11-14)", () => {
-    expect(APP).toContain("setDeleteAskId(null);\n                                setDeletingCategory({ rawName: cat.rawName, name: cat.name, itemCount: n });".replace(/\n/g, APP.includes("\r\n") ? "\r\n" : "\n"));
+    const trash = APP.slice(APP.indexOf('aria-label="Delete this category"'), APP.indexOf('aria-label="Delete this category"') + 900);
+    expect(trash).toContain("setDeleteAskId(null);");
+    expect(trash.indexOf("setDeleteAskId(null);")).toBeLessThan(trash.indexOf("setDeletingCategory({ rawName: cat.rawName, name: cat.name, itemCount: n });"));
     expect(APP).toContain("onClick={() => { setDeletingCategory(null); setDeleteAskFailed(false); setDeleteAskId(row.id); }}");
     // Each confirm is one piece of state (an id / one object), so a second tap of the same kind replaces, never stacks.
     expect(APP.match(/\{ASK_ENABLED && deleteAskId && \(\(\) =>/g)).toHaveLength(1);
     expect(APP.match(/\{deletingCategory && \(/g)).toHaveLength(1);
   });
 
-  test("empty created categories are let go when View & organize opens, on open only", () => {
-    const body = APP.slice(APP.indexOf("const catalogForPruneRef"), APP.indexOf("}, [browseFilterOpen]);"));
-    expect(body).toContain("if (!browseFilterOpen) return;");
-    expect(body).toContain("items.some(i => i.category === c)");
+  test("no prune: an empty category is saved (migration 100), so nothing lets it go on open (SPEC_household_categories H2)", () => {
+    expect(APP).not.toContain("catalogForPruneRef");
+    expect(APP).not.toContain("setHouseholdCategories");
     expect(APP).not.toMatch(/aria-label=\{`(Rename|Delete) \$\{cat\./);
   });
 });
@@ -181,9 +144,10 @@ describe("rename leaves no stale name", () => {
     expect(s.has("Flagoff Cat")).toBe(true);                        // not mutated
     expect(renameInSet(s, "Nope", "X")).toBe(s);
   });
-  test("App's renameCategory renames the name in the created categories and the Browse filter", () => {
+  test("App's renameCategory is one server call (D5), then renames the name in the Browse filter", () => {
     const body = APP.slice(APP.indexOf("const renameCategory = async"), APP.indexOf("const deleteCategory = async"));
-    expect(body).toContain("setHouseholdCategories(prev => renameInSet(prev, oldRawName, trimmed));");
+    expect(body).toContain("await renameHouseholdCategory(oldRawName, trimmed)");
     expect(body).toContain("setSelectedCategories(prev => renameInSet(prev, oldRawName, trimmed));");
+    expect(body).not.toMatch(/from\("catalog_items"\)/);   // no client loop, no copy-and-hide of seed items
   });
 });

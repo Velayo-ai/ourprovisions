@@ -19,6 +19,7 @@ import { inviteFailureNotice } from "../lib/inviteFailure";
 import { readHeld, clearHeld, heldStore, INVITE_KEY, REF_KEY, INVITE_MAX_AGE_MS, REF_MAX_AGE_MS } from "../lib/preRum";
 import { inviteConsumedAttributes, inviteWorkflowName } from "../lib/inviteLink";
 import { updateItemCategory, applyItemCategory } from "../lib/itemCategory";
+import { createSavedCategoriesStore, createCategoryRpc, renameCategoryRpc, deleteCategoryRpc } from "../lib/householdCategories";
 import { useConnectivity } from "../contexts/ConnectivityContext";
 import { normalizeHouseholdPhoto, renderMealPhoto, mealPhotoPaths } from "../lib/image";
 import { trace } from "@opentelemetry/api";
@@ -130,6 +131,13 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // rather than composing a naked URL, which D8 forbids outright.
   const [referralCode, setReferralCode] = useState(null);
   const [catalogMap, setCatalogMap] = useState({});
+  // The household's saved categories (migration 100, SPEC_household_categories H2): names only, read with the catalog
+  // and on its poll. What this phone shows is the server's list merged with its own writes in flight, and a read that
+  // started before a write of ours is dropped (lib/householdCategories createSavedCategoriesStore), so a poll never
+  // undoes a fresh create.
+  const [savedCategories, setSavedCategories] = useState([]);
+  const catsRef = useRef(null);
+  if (!catsRef.current) catsRef.current = createSavedCategoriesStore();
   const [listRows, setListRows] = useState([]); // raw surviving RPC rows — source of truth for the SHOP list
   // Events slice 2, E5 (flag on): the rows of the live household events the open home hosts, read on the same poll
   // (get_list_items_for_households). Each keeps its own household_id; they never enter listRows, quantities or
@@ -450,6 +458,22 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       .select("catalog_item_id")
       .eq("household_id", householdId);
     return new Set((data || []).map((r) => r.catalog_item_id));
+  }
+
+  // The household's saved categories (migration 100), read with the catalog (boot and the 20 s poll). Best-effort: a
+  // failed read (offline, or a database without 100) keeps what this phone already shows, and the list still has the
+  // standard set and every category found on an item. A read that a write of ours overtook is dropped.
+  function showSavedCategories() {
+    setSavedCategories(catsRef.current.shown());
+  }
+  async function fetchSavedCategories(db, householdId) {
+    const startedAt = catsRef.current.readStarted();
+    const { data, error } = await db
+      .from("household_categories")
+      .select("name")
+      .eq("household_id", householdId);
+    if (error || householdRef.current?.id !== householdId) return;
+    if (catsRef.current.applyRead((data || []).map((r) => r.name), startedAt)) showSavedCategories();
   }
 
   // Tray attribution — who last checked each bought row, read back from the
@@ -1207,6 +1231,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     hiddenIdsRef.current = new Set();
     setCatalogMap({});
     catalogRef.current = {};
+    catsRef.current.reset();
+    setSavedCategories([]);
     setPrices({});
     setCategoryAvgPrices({});
     setActiveCycle(null);
@@ -1500,6 +1526,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         });
         setCatalogMap(cMap);
         catalogRef.current = cMap;
+        await fetchSavedCategories(db, hh.id);
+        if (cancelled) return;
         setCatalogLoadedFor(hh.id);
         const hintPrices = {};
         Object.values(cMap).forEach(item => {
@@ -4008,6 +4036,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     // instead of the shared catalog_items.is_staple column — is what makes a
     // global-item staple PERSIST across the poll instead of reverting to grey.
     const stapleSet = await fetchStapleSet(db, hh.id);
+    // The saved categories ride the same tick (H2: another member's new category shows within one poll).
+    await fetchSavedCategories(db, hh.id);
 
     const next = {};
     (catalog || []).forEach((item) => {
@@ -4038,11 +4068,61 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       catalogRef.current = next;
       setCatalogMap(next);
     }
+  // fetchSavedCategories reads only refs and a state setter (stable), as fetchStapleSet does.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reportTransientFailure, reportSuccess, failWith, clearErrorFrom]);
 
   // Keep the ref pointing at the latest refreshCatalog so the boot-effect
   // catalog poll can call it without taking it as an effect dependency.
   refreshCatalogRef.current = refreshCatalog;
+
+  // ── Saved categories: the three writes (migration 100's RPCs; SPEC_household_categories H3, H6) ──────────────────
+  // Each answers { ok, value, error }. Create is optimistic: the name shows at once and goes again if the call fails
+  // (App says why). Delete takes the name off at once, back if refused. Rename waits for the server (it re-labels
+  // items), then re-reads the catalog. A poll read already in flight when a write starts or ends is dropped.
+  const createHouseholdCategory = useCallback(async (name) => {
+    const db = supabaseRef.current;
+    const hh = householdRef.current;
+    const trimmed = String(name ?? "").trim();
+    if (!db || !hh || !trimmed) return { ok: false, value: null, error: null };
+    const store = catsRef.current;
+    store.beginAdd(trimmed);
+    showSavedCategories();
+    const r = await createCategoryRpc(db, hh.id, trimmed);
+    if (householdRef.current?.id !== hh.id) return r;   // switched away mid-call: that household's store was reset
+    store.endAdd(trimmed, r);
+    showSavedCategories();
+    return r;
+  }, []);
+
+  const renameHouseholdCategory = useCallback(async (oldName, newName) => {
+    const db = supabaseRef.current;
+    const hh = householdRef.current;
+    const trimmed = String(newName ?? "").trim();
+    if (!db || !hh || !trimmed) return { ok: false, value: null, error: null };
+    const r = await renameCategoryRpc(db, hh.id, oldName, trimmed);
+    if (r.ok && householdRef.current?.id === hh.id) {
+      catsRef.current.renamed(oldName, trimmed);
+      showSavedCategories();
+      await refreshCatalog();
+    }
+    return r;
+  }, [refreshCatalog]);
+
+  const deleteHouseholdCategory = useCallback(async (name, moveTo) => {
+    const db = supabaseRef.current;
+    const hh = householdRef.current;
+    if (!db || !hh || !name) return { ok: false, value: null, error: null };
+    const store = catsRef.current;
+    store.beginRemove(name);
+    showSavedCategories();
+    const r = await deleteCategoryRpc(db, hh.id, name, moveTo);
+    if (householdRef.current?.id !== hh.id) return r;
+    store.endRemove(name, r);
+    showSavedCategories();
+    if (r.ok && r.value > 0) await refreshCatalog();   // the moved items, under their new aisle
+    return r;
+  }, [refreshCatalog]);
 
   // (assigned below, after refreshMembers) — the catch-up and the member-count trigger call it through the ref
   const refreshMembers = useCallback(async () => {
@@ -6038,6 +6118,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     queuedChecks: shown.queuedChecks, queuedWrap, needsSignal, clearNeedsSignal,
     landAskPicks, asks, fetchAsks, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, fetchListRemovals, itemPhotos, setItemPhoto,
     hideItem, deleteItem, removeFromList, createInvite, acceptInvite, restoreHiddenByCategory, unhideItem, toggleStaple, renameItem, setItemCategory, refreshCatalog,
+    savedCategories, createHouseholdCategory, renameHouseholdCategory, deleteHouseholdCategory,
     createHousehold, renameHousehold, refreshMembers,
     referralCode, joinHouseholdByCode, discardUnclaimedHousehold,
     fetchMeals, createMeal, updateMeal, setMealOccasion, deleteMeal, requestMealSuggestion, requestRecipeImport, removeMealFromList, decrementMealBatch, createCatalogItem, materializePendingIngredients, createCatalogItemNow, addMealToList, fetchMealProvenance, onListChangedRef, onItemAddedRef,
