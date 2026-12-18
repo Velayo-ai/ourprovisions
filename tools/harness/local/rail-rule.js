@@ -24,6 +24,8 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
       askOn: rail.some((e) => e.classList.contains("people-pill") && e.classList.contains("on")),
       cats: rail.filter((e) => !e.classList.contains("people-pill") && !/Staples/.test(e.textContent)).map(label),
       sections: [...document.querySelectorAll(".item-picker .pick-aisle-name")].map((e) => e.textContent.replace(/^\S+\s/, "").trim()),
+      // the aisles with items in them: the standard set is always listed, an empty one too (2026-12-17, migration 100)
+      filled: [...document.querySelectorAll(".item-picker .pick-group")].filter((g) => g.querySelector(".pick-row")).map((g) => (g.querySelector(".pick-aisle-name")?.textContent || "").replace(/^\S+\s/, "").trim()),
       rows: [...document.querySelectorAll(".item-picker .pick-group .pick-row")].map((r) => ({ name: r.querySelector(".pick-name")?.textContent.trim(), star: !!r.querySelector(".pick-star") })),
       note: document.querySelector(".item-picker .pick-empty-note .pick-empty")?.textContent.trim() || null,
       link: document.querySelector(".item-picker .pick-empty-link")?.textContent.trim() || null,
@@ -44,11 +46,13 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     check(`another category switches (${c2}), never both`, s.on.length === 1 && s.on[0].endsWith(c2) && s.sections.length === 1, JSON.stringify({ on: s.on, sections: s.sections }));
     await tap(c2); await sleep(400); s = await state();
     check("the selected one again clears it: every aisle back", s.on.length === 0 && s.sections.length > 1, JSON.stringify({ on: s.on, sections: s.sections.length }));
+    const filled = s.filled;
 
     // Staples + a category: the intersection; find an aisle with staples and one without
     await tap("Staples"); await sleep(400); s = await state();
     const withStaples = s.sections;
-    const without = s.cats.find((c) => !withStaples.includes(c));
+    // an aisle with items but no staples (an empty aisle — Bakery in a house with no Bakery item — has no "Show all" rows)
+    const without = s.cats.find((c) => !withStaples.includes(c) && filled.includes(c));
     check("★ Staples toggles on and combines (only starred rows)", s.on.some((t) => /Staples/.test(t)) && s.rows.length > 0 && s.rows.every((r) => r.star), JSON.stringify({ on: s.on, rows: s.rows.length }));
     if (withStaples[0]) {
       await tap(withStaples[0]); await sleep(400); s = await state();
