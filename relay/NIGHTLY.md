@@ -1,7 +1,389 @@
 # Nightly harness run
 
-**Last run: 2026-12-16 02:30 ET** · DESKTOP-G2T4FIC · dev ebbebca · main 67d8019 (main is never tested here: dev DB only)
+**Last run: 2026-12-18 02:30 ET** · DESKTOP-G2T4FIC · dev 0d0c996 · main 5271d0d (main is never tested here: dev DB only)
 
-## Not run — house lock: HELD by gate-ebbebca on DESKTOP-G2T4FIC, since 2026-12-16 07:21:39Z (lease to 08:51:39Z) — the harness houses are in use; not resetting them
+## exp/one-add preview — 20005be · 12 PASS, 37 FAIL
+
+**Tier: FULL SET** · build one-add · target remote (https://ourprovisions-git-exp-one-add-dan-valeyos-projects.vercel.app/) · no diff · 4 workers
+Why: requested (--full: a promotion, the nightly run or "full set")
+
+| # | walk | view | Chrome | why chosen |
+|---|---|---|---|---|
+| 1 | rail-desktop | — | desktop | the full set |
+| 2 | rail-swipe | — | usual | the full set |
+| 3 | aisle-sheet | — | usual | the full set |
+| 4 | vf-head | — | usual | the full set |
+| 5 | meal-head | — | usual | the full set |
+| 6 | item-head | — | usual | the full set |
+| 7 | sheet-keyboard | — | usual | the full set |
+| 8 | view-filter | — | usual | the full set |
+| 9 | home-card | — | usual | the full set |
+| 10 | landscape-tip | phone | usual | the full set |
+| 11 | landscape-tip | desktop | desktop | the full set |
+| 12 | search-rank | — | usual | the full set |
+| 13 | return-add | — | usual | the full set |
+| 14 | meal-auto-add | — | usual | the full set |
+| 15 | feeder-rail | — | desktop | the full set |
+| 16 | done-count | — | usual | the full set |
+| 17 | week-card | — | usual | the full set |
+| 18 | new-meal | — | usual | the full set |
+| 19 | meal-sections | — | usual | the full set |
+| 20 | rail-rule | — | usual | the full set |
+| 21 | results-titles | — | usual | the full set |
+| 22 | one-add | — | usual | the full set |
+| 23 | toasts | — | usual | the full set |
+| 24 | others | — | usual | the full set |
+| 25 | wagon | phone | usual | the full set |
+| 26 | ask-offline | phone | usual | the full set |
+| 27 | sync-order | — | usual | the full set |
+| 28 | shop-burst | phone | usual | the full set |
+| 29 | undo-loop | phone | usual | the full set |
+| 30 | idle-tap | — | usual | the full set |
+| 31 | cold-shop | — | usual | the full set |
+| 32 | picker-frame | phone | usual | the full set |
+| 33 | sheet-frame | phone | usual | the full set |
+| 34 | list-scroll | phone | usual | the full set |
+| 35 | wagon | desktop | desktop | the full set |
+| 36 | ask-offline | desktop | desktop | the full set |
+| 37 | shop-burst | desktop | desktop | the full set |
+| 38 | undo-loop | desktop | desktop | the full set |
+| 39 | picker-frame | desktop | desktop | the full set |
+| 40 | sheet-frame | desktop | desktop | the full set |
+| 41 | polish | phone | usual | the full set |
+| 42 | polish | desktop | desktop | the full set |
+| 43 | meal-confirm-timing | — | usual | the full set |
+| 44 | header-top | phone | usual | the full set |
+| 45 | header-top | desktop | desktop | the full set |
+| 46 | checkoff-jump | phone | usual | the full set |
+| 47 | checkoff-jump | desktop | desktop | the full set |
+| 48 | swipe-undo | — | usual | the full set |
+| 49 | categories-persist | — | usual | the full set |
+
+**Ran 49 walks in 17.2 min on 4 workers (their summed walk time 54.5 min) — 12 PASS, 37 FAIL.**
+
+| walk | worker · house | Chrome | result | summary | retry | speed | time |
+|---|---|---|---|---|---|---|---|
+| rail-desktop | w4 · Harness D | desktop | PASS | 12/12 ALL PASS |  | ok | 0.5 min |
+| rail-swipe | w4 · Harness D | usual | PASS | 10/10 ALL PASS |  | ok | 0.8 min |
+| aisle-sheet | w3 · Harness C | usual | FAIL | FAIL (reset) — 07:40:39 reset: FAIL  Waiting failed: 30000ms exceeded |  |  | 3.1 min |
+| vf-head | w1 · Harness A | usual | FAIL | 7/12 FAIL |  | ok | 0.5 min |
+| meal-head | w2 · Harness B | usual | FAIL | 6/10 FAIL |  | ok | 0.4 min |
+| item-head | w2 · Harness B | usual | FAIL | 7/10 FAIL |  | ok | 0.4 min |
+| sheet-keyboard | w3 · Harness C | usual | FAIL | 8/13 FAIL |  | ok | 0.4 min |
+| view-filter | w4 · Harness D | usual | FAIL | 1/2 FAIL |  | ok | 0.4 min |
+| home-card | w2 · Harness B | usual | FAIL |  |  | ok | 0.5 min |
+| landscape-tip · phone | w2 · Harness B | usual | FAIL | 10/12 FAIL |  |  | 0.9 min |
+| landscape-tip · desktop | w3 · Harness C | desktop | PASS | 3/3 ALL PASS |  |  | 0.4 min |
+| search-rank | w1 · Harness A | usual | PASS | 17/17 ALL PASS |  | ok | 1.6 min |
+| return-add | w1 · Harness A | usual | FAIL | 19/20 FAIL |  | ok | 0.6 min |
+| meal-auto-add | w2 · Harness B | usual | FAIL |  |  |  | 0.8 min |
+| feeder-rail | w4 · Harness D | desktop | PASS | 17/17 ALL PASS |  | ok | 0.7 min |
+| done-count | w4 · Harness D | usual | FAIL |  |  | ok | 0.4 min |
+| week-card | w1 · Harness A | usual | PASS | 6/6 ALL PASS |  | ok | 1 min |
+| new-meal | w2 · Harness B | usual | FAIL | 1/2 FAIL |  |  | 0.6 min |
+| meal-sections | w3 · Harness C | usual | PASS | 15/15 ALL PASS |  | ok | 1 min |
+| rail-rule | w2 · Harness B | usual | PASS | 12/12 ALL PASS |  | ok | 0.6 min |
+| results-titles | w1 · Harness A | usual | FAIL |  |  | ok | 0.5 min |
+| one-add | w3 · Harness C | usual | PASS | DONE 35/35 passed |  |  | 0.9 min |
+| toasts | w4 · Harness D | usual | FAIL | 4/5 FAIL |  | ok | 0.7 min |
+| others | w1 · Harness A | usual | FAIL | FAIL (reset) — 07:31:18 reset: FAIL  SIGNED OUT — the harness browser has no Clerk session at this origin (node signin.js) |  |  | 0.2 min |
+| wagon · phone | w2 · Harness B | usual | FAIL |  |  | ok | 0.9 min |
+| ask-offline · phone | w3 · Harness C | usual | FAIL |  |  | ok | 0.5 min |
+| sync-order | w3 · Harness C | usual | FAIL | 1/2 FAIL |  | ok | 0.6 min |
+| shop-burst · phone | w1 · Harness A | usual | FAIL |  |  | ok | 0.8 min |
+| undo-loop · phone | w4 · Harness D | usual | FAIL |  |  | ok | 2.4 min |
+| idle-tap | w3 · Harness C | usual | FAIL | 2/3 FAIL |  | ok | 0.8 min |
+| cold-shop | w4 · Harness D | usual | PASS | 4/4 ALL PASS |  |  | 0.7 min |
+| picker-frame · phone | w2 · Harness B | usual | PASS | 8/8 ALL PASS |  | ok | 0.3 min |
+| sheet-frame · phone | w4 · Harness D | usual | FAIL | 34/44 FAIL |  | ok | 3.1 min |
+| list-scroll · phone | w3 · Harness C | usual | FAIL | 0/1 FAIL |  |  | 0.6 min |
+| wagon · desktop | w4 · Harness D | desktop | FAIL |  |  | ok | 1.4 min |
+| ask-offline · desktop | w4 · Harness D | desktop | FAIL |  |  |  | 0.4 min |
+| shop-burst · desktop | w2 · Harness B | desktop | FAIL |  |  | ok | 1.4 min |
+| undo-loop · desktop | w3 · Harness C | desktop | FAIL |  |  | ok | 2.6 min |
+| picker-frame · desktop | w1 · Harness A | desktop | PASS | 4/4 ALL PASS |  | ok | 0.9 min |
+| sheet-frame · desktop | w3 · Harness C | desktop | FAIL | 24/30 FAIL |  | ok | 2.7 min |
+| polish · phone | w2 · Harness B | usual | FAIL | 4/5 FAIL |  |  | 0.5 min |
+| polish · desktop | w4 · Harness D | desktop | FAIL | 4/5 FAIL |  |  | 0.5 min |
+| meal-confirm-timing | w1 · Harness A | usual | FAIL | 12/13 FAIL |  |  | 2.4 min |
+| header-top · phone | w2 · Harness B | usual | FAIL | 10/11 FAIL |  |  | 1 min |
+| header-top · desktop | w4 · Harness D | desktop | FAIL | 7/12 FAIL |  |  | 0.9 min |
+| checkoff-jump · phone | w2 · Harness B | usual | FAIL | 0/15 FAIL |  |  | 4.8 min |
+| checkoff-jump · desktop | w1 · Harness A | desktop | FAIL | 0/15 FAIL |  |  | 4.1 min |
+| swipe-undo | w1 · Harness A | usual | FAIL |  |  |  | 0.9 min |
+| categories-persist | w1 · Harness A | usual | FAIL | 2/14 FAIL |  | ok | 2 min |
+
+Waits with no baseline for remote one-add (not judged for speed; `--baseline`): vf-head:phone .item-picker.open, meal-head:phone .meals-feeder.open, item-head:phone .item-picker.open, sheet-keyboard:phone .item-picker.open, done-count:phone L62 sub "3 items added", done-count:phone L65 sub "2 items added", sync-order:phone .item-picker.open, shop-burst:phone .item-picker.open, shop-burst:phone L77 server has the top-up, undo-loop:phone .item-picker.open, undo-loop:phone L77 server has the top-up, shop-burst:desktop .item-picker.open, shop-burst:desktop L77 server has the top-up, undo-loop:desktop .item-picker.open, undo-loop:desktop L77 server has the top-up, categories-persist:phone .item-picker.open, categories-persist:phone [role=dialog][aria-label="View and filter"], categories-persist:phone [role=dialog][aria-label="View and filter"] input[aria-label="New category name"], categories-persist:phone [role=dialog][aria-label="New item"] input.modal-input
+
+**Final read-back (a reset per house):**
+
+- w1 · 07:46:37 reset: PASS  Harness A bed555d7… at ourprovisions-git-exp-one-add-dan-valeyos-projects.vercel.app — the app shows "HARNESS A" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five",
+- w2 · 07:46:48 reset: PASS  Harness B c5efe7a7… at ourprovisions-git-exp-one-add-dan-valeyos-projects.vercel.app — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five",
+- w3 · 07:46:58 reset: PASS  Harness C 8a80f811… at ourprovisions-git-exp-one-add-dan-valeyos-projects.vercel.app — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five",
+- w4 · 07:47:08 reset: PASS  Harness D 83258dab… at ourprovisions-git-exp-one-add-dan-valeyos-projects.vercel.app — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five",
+
+## dev 0d0c996, built locally, Events (Ask + one add + Events on), both views — 13 PASS, 4 FAIL
+
+**Tier: FULL SET** · build events · target local · no diff · 4 workers · Jest
+Why: requested (--full: a promotion, the nightly run or "full set")
+
+| # | walk | view | Chrome | why chosen |
+|---|---|---|---|---|
+| 1 | events-walk | phone | usual | the full set |
+| 2 | events-walk | desktop | desktop | the full set |
+| 3 | household-events-walk | phone | usual | the full set |
+| 4 | event-delete | phone | usual | the full set |
+| 5 | household-events-walk | desktop | desktop | the full set |
+| 6 | event-delete | desktop | desktop | the full set |
+| 7 | list-scroll | phone | usual | the full set |
+| 8 | header-top | phone | usual | the full set |
+| 9 | header-top | desktop | desktop | the full set |
+| 10 | checkoff-jump | phone | usual | the full set |
+| 11 | checkoff-jump | desktop | desktop | the full set |
+| 12 | wagon | phone | usual | the full set |
+| 13 | wagon | desktop | desktop | the full set |
+| 14 | ask-offline | phone | usual | the full set |
+| 15 | ask-offline | desktop | desktop | the full set |
+| 16 | swipe-undo | — | usual | the full set |
+| 17 | categories-persist | — | usual | the full set |
+
+**Jest on 0d0c996:** events off PASS (Test Suites: 103 passed, 103 total · Tests:       1767 passed, 1767 total) · events on PASS (Test Suites: 103 passed, 103 total · Tests:       1767 passed, 1767 total)
+
+**Ran 17 walks in 11.6 min on 4 workers (their summed walk time 35.7 min) — 13 PASS, 4 FAIL.**
+
+| walk | worker · house | Chrome | result | summary | retry | speed | time |
+|---|---|---|---|---|---|---|---|
+| events-walk · phone | w4 · Harness D | usual | FAIL | 30/31 FAIL |  |  | 1.2 min |
+| events-walk · desktop | w4 · Harness D | desktop | FAIL | 30/31 FAIL |  |  | 1.1 min |
+| household-events-walk · phone | w1 · Harness A | usual | FAIL | 18/19 FAIL |  |  | 1.4 min |
+| event-delete · phone | w1 · Harness A | usual | PASS | 12/12 PASS |  |  | 0.4 min |
+| household-events-walk · desktop | w1 · Harness A | desktop | FAIL | 18/19 FAIL |  |  | 1.2 min |
+| event-delete · desktop | w1 · Harness A | desktop | PASS | 12/12 PASS |  |  | 0.5 min |
+| list-scroll · phone | w3 · Harness C | usual | PASS | 18/18 ALL PASS |  |  | 2.7 min |
+| header-top · phone | w4 · Harness D | usual | PASS | 18/18 ALL PASS |  |  | 1.6 min |
+| header-top · desktop | w3 · Harness C | desktop | PASS | 19/19 ALL PASS |  |  | 1.6 min |
+| checkoff-jump · phone | w4 · Harness D | usual | PASS | 15/15 ALL PASS |  |  | 3.8 min |
+| checkoff-jump · desktop | w2 · Harness B | desktop | PASS | 15/15 ALL PASS |  |  | 4.3 min |
+| wagon · phone | w4 · Harness D | usual | PASS | ALL PASS |  | ok | 1.6 min |
+| wagon · desktop | w1 · Harness A | desktop | PASS | ALL PASS |  | ok | 1.3 min |
+| ask-offline · phone | w2 · Harness B | usual | PASS | 31/31 PASS |  | ok | 4.4 min |
+| ask-offline · desktop | w3 · Harness C | desktop | PASS | 31/31 PASS |  | ok | 4.4 min |
+| swipe-undo | w1 · Harness A | usual | PASS | 60/60 ALL PASS |  |  | 2.4 min |
+| categories-persist | w1 · Harness A | usual | PASS | 27/27 ALL PASS |  | ok | 1.8 min |
+
+Waits with no baseline for local events (not judged for speed; `--baseline`): wagon:phone .item-picker.open, wagon:phone .ask-finale, wagon:desktop .item-picker.open, wagon:desktop .ask-finale, ask-offline:phone .item-picker.open, ask-offline:phone L201, ask-offline:phone L377, ask-offline:desktop .item-picker.open, ask-offline:desktop L201, ask-offline:desktop L377, categories-persist:phone .item-picker.open, categories-persist:phone [role=dialog][aria-label="View and filter"], categories-persist:phone [role=dialog][aria-label="View and filter"] input[aria-label="New category name"], categories-persist:phone [role=dialog][aria-label="New item"] input.modal-input, categories-persist:phone [role=dialog][aria-label="Edit item"] select, categories-persist:phone [role=dialog][aria-label="New item"], categories-persist:phone [role=dialog][aria-label="View and filter"] input[aria-label="Category name"], categories-persist:phone #delete-category-title
+
+**Final read-back (a reset per house):**
+
+- w1 · 07:58:52 reset: PASS  Harness A bed555d7… at localhost:3000 — the app shows "HARNESS A" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
+- w2 · 07:59:04 reset: PASS  Harness B c5efe7a7… at localhost:3000 — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
+- w3 · 07:59:15 reset: PASS  Harness C 8a80f811… at localhost:3000 — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
+- w4 · 07:59:24 reset: PASS  Harness D 83258dab… at localhost:3000 — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
+
+## dev 0d0c996, built locally, One add (Ask + one add on), both views — 48 PASS, 1 FAIL
+
+**Tier: FULL SET** · build one-add · target local · no diff · 4 workers · Jest
+Why: requested (--full: a promotion, the nightly run or "full set")
+
+| # | walk | view | Chrome | why chosen |
+|---|---|---|---|---|
+| 1 | rail-desktop | — | desktop | the full set |
+| 2 | rail-swipe | — | usual | the full set |
+| 3 | aisle-sheet | — | usual | the full set |
+| 4 | vf-head | — | usual | the full set |
+| 5 | meal-head | — | usual | the full set |
+| 6 | item-head | — | usual | the full set |
+| 7 | sheet-keyboard | — | usual | the full set |
+| 8 | view-filter | — | usual | the full set |
+| 9 | home-card | — | usual | the full set |
+| 10 | landscape-tip | phone | usual | the full set |
+| 11 | landscape-tip | desktop | desktop | the full set |
+| 12 | search-rank | — | usual | the full set |
+| 13 | return-add | — | usual | the full set |
+| 14 | meal-auto-add | — | usual | the full set |
+| 15 | feeder-rail | — | desktop | the full set |
+| 16 | done-count | — | usual | the full set |
+| 17 | week-card | — | usual | the full set |
+| 18 | new-meal | — | usual | the full set |
+| 19 | meal-sections | — | usual | the full set |
+| 20 | rail-rule | — | usual | the full set |
+| 21 | results-titles | — | usual | the full set |
+| 22 | one-add | — | usual | the full set |
+| 23 | toasts | — | usual | the full set |
+| 24 | others | — | usual | the full set |
+| 25 | wagon | phone | usual | the full set |
+| 26 | ask-offline | phone | usual | the full set |
+| 27 | sync-order | — | usual | the full set |
+| 28 | shop-burst | phone | usual | the full set |
+| 29 | undo-loop | phone | usual | the full set |
+| 30 | idle-tap | — | usual | the full set |
+| 31 | cold-shop | — | usual | the full set |
+| 32 | picker-frame | phone | usual | the full set |
+| 33 | sheet-frame | phone | usual | the full set |
+| 34 | list-scroll | phone | usual | the full set |
+| 35 | wagon | desktop | desktop | the full set |
+| 36 | ask-offline | desktop | desktop | the full set |
+| 37 | shop-burst | desktop | desktop | the full set |
+| 38 | undo-loop | desktop | desktop | the full set |
+| 39 | picker-frame | desktop | desktop | the full set |
+| 40 | sheet-frame | desktop | desktop | the full set |
+| 41 | polish | phone | usual | the full set |
+| 42 | polish | desktop | desktop | the full set |
+| 43 | meal-confirm-timing | — | usual | the full set |
+| 44 | header-top | phone | usual | the full set |
+| 45 | header-top | desktop | desktop | the full set |
+| 46 | checkoff-jump | phone | usual | the full set |
+| 47 | checkoff-jump | desktop | desktop | the full set |
+| 48 | swipe-undo | — | usual | the full set |
+| 49 | categories-persist | — | usual | the full set |
+
+**Jest on 0d0c996:** one add off PASS (Test Suites: 103 passed, 103 total · Tests:       1767 passed, 1767 total) · one add on PASS (Test Suites: 103 passed, 103 total · Tests:       1767 passed, 1767 total)
+
+**Ran 49 walks in 22.2 min on 4 workers (their summed walk time 69.9 min) — 48 PASS, 1 FAIL.**
+
+| walk | worker · house | Chrome | result | summary | retry | speed | time |
+|---|---|---|---|---|---|---|---|
+| rail-desktop | w2 · Harness B | desktop | PASS | 12/12 ALL PASS |  | ok | 0.5 min |
+| rail-swipe | w1 · Harness A | usual | PASS | 10/10 ALL PASS |  | ok | 0.6 min |
+| aisle-sheet | w4 · Harness D | usual | PASS | 16/16 ALL PASS |  | ok | 0.6 min |
+| vf-head | w1 · Harness A | usual | PASS | 12/12 ALL PASS |  | ok | 0.5 min |
+| meal-head | w2 · Harness B | usual | PASS | 10/10 ALL PASS |  | ok | 0.4 min |
+| item-head | w4 · Harness D | usual | PASS | 10/10 ALL PASS |  | ok | 0.4 min |
+| sheet-keyboard | w3 · Harness C | usual | PASS | 28/28 ALL PASS |  | ok | 0.6 min |
+| view-filter | w1 · Harness A | usual | PASS | 18/18 ALL PASS |  | ok | 0.6 min |
+| home-card | w2 · Harness B | usual | PASS | 16/16 ALL PASS |  | ok | 0.6 min |
+| landscape-tip · phone | w3 · Harness C | usual | PASS | 12/12 ALL PASS |  |  | 0.9 min |
+| landscape-tip · desktop | w4 · Harness D | desktop | PASS | 3/3 ALL PASS |  |  | 0.4 min |
+| search-rank | w4 · Harness D | usual | PASS | 17/17 ALL PASS |  | ok | 1.6 min |
+| return-add | w3 · Harness C | usual | PASS | 20/20 ALL PASS |  | ok | 0.6 min |
+| meal-auto-add | w2 · Harness B | usual | PASS | 36/36 ALL PASS |  | ok | 4.2 min |
+| feeder-rail | w2 · Harness B | desktop | PASS | 17/17 ALL PASS |  | ok | 0.7 min |
+| done-count | w1 · Harness A | usual | PASS | 7/7 ALL PASS |  | ok | 0.5 min |
+| week-card | w3 · Harness C | usual | PASS | 6/6 ALL PASS |  | ok | 0.8 min |
+| new-meal | w4 · Harness D | usual | PASS | 14/14 ALL PASS |  | ok | 0.7 min |
+| meal-sections | w4 · Harness D | usual | PASS | 15/15 ALL PASS |  | ok | 0.4 min |
+| rail-rule | w2 · Harness B | usual | PASS | 12/12 ALL PASS |  | ok | 0.6 min |
+| results-titles | w4 · Harness D | usual | PASS | 9/9 ALL PASS |  | ok | 0.6 min |
+| one-add | w2 · Harness B | usual | PASS | DONE 35/35 passed |  |  | 0.9 min |
+| toasts | w1 · Harness A | usual | PASS | 14/14 ALL PASS |  | ok | 1.2 min |
+| others | w1 · Harness A | usual | PASS | 20/20 ALL PASS |  | ok | 3.8 min |
+| wagon · phone | w1 · Harness A | usual | PASS | ALL PASS |  | ok | 1.6 min |
+| ask-offline · phone | w3 · Harness C | usual | PASS | 31/31 PASS |  | ok | 3.8 min |
+| sync-order | w1 · Harness A | usual | PASS | 9/9 ALL PASS |  | ok | 1.7 min |
+| shop-burst · phone | w4 · Harness D | usual | PASS | ALL PASS |  | ok | 0.9 min |
+| undo-loop · phone | w3 · Harness C | usual | PASS | ALL PASS |  | ok | 2.5 min |
+| idle-tap | w3 · Harness C | usual | PASS | 5/5 ALL PASS |  | ok | 1.1 min |
+| cold-shop | w3 · Harness C | usual | PASS | 4/4 ALL PASS |  |  | 0.7 min |
+| picker-frame · phone | w1 · Harness A | usual | PASS | 8/8 ALL PASS |  | ok | 0.3 min |
+| sheet-frame · phone | w4 · Harness D | usual | PASS | 47/47 ALL PASS |  | ok | 2.7 min |
+| list-scroll · phone | w2 · Harness B | usual | PASS | 10/10 ALL PASS |  |  | 1.5 min |
+| wagon · desktop | w2 · Harness B | desktop | PASS | ALL PASS |  | ok | 1.3 min |
+| ask-offline · desktop | w4 · Harness D | desktop | PASS | 31/31 PASS |  | ok | 3.8 min |
+| shop-burst · desktop | w3 · Harness C | desktop | PASS | ALL PASS |  | ok | 0.9 min |
+| undo-loop · desktop | w1 · Harness A | desktop | PASS | ALL PASS |  | ok | 2.5 min |
+| picker-frame · desktop | w2 · Harness B | desktop | PASS | 4/4 ALL PASS |  | ok | 0.3 min |
+| sheet-frame · desktop | w3 · Harness C | desktop | PASS | 64/64 ALL PASS |  | ok | 3.8 min |
+| polish · phone | w2 · Harness B | usual | PASS | 17/17 ALL PASS |  | ok | 1.2 min |
+| polish · desktop | w3 · Harness C | desktop | PASS | 17/17 ALL PASS |  | ok | 1.1 min |
+| meal-confirm-timing | w1 · Harness A | usual | FAIL | 11/13 FAIL |  |  | 2.9 min |
+| header-top · phone | w4 · Harness D | usual | PASS | 11/11 ALL PASS |  |  | 1 min |
+| header-top · desktop | w2 · Harness B | desktop | PASS | 12/12 ALL PASS |  |  | 1 min |
+| checkoff-jump · phone | w2 · Harness B | usual | PASS | 15/15 ALL PASS |  |  | 3.8 min |
+| checkoff-jump · desktop | w4 · Harness D | desktop | PASS | 15/15 ALL PASS |  |  | 3.7 min |
+| swipe-undo | w1 · Harness A | usual | PASS | 44/44 ALL PASS |  |  | 1.7 min |
+| categories-persist | w1 · Harness A | usual | PASS | 27/27 ALL PASS |  | ok | 1.8 min |
+
+Waits with no baseline for local one-add (not judged for speed; `--baseline`): rail-desktop:desktop .item-picker.open, rail-desktop:desktop .meals-feeder.open, rail-swipe:phone .item-picker.open, rail-swipe:phone .meals-feeder.open, aisle-sheet:phone .item-picker.open, vf-head:phone .item-picker.open, meal-head:phone .meals-feeder.open, item-head:phone .item-picker.open, sheet-keyboard:phone .item-picker.open, sheet-keyboard:phone .meals-feeder.open, view-filter:phone .item-picker.open, view-filter:phone .meals-feeder.open, home-card:phone .item-picker.open, search-rank:phone .item-picker.open, search-rank:phone .meals-feeder.open, search-rank:phone .rv-edit, return-add:phone .item-picker.open, meal-auto-add:phone .meals-feeder.open, meal-auto-add:phone .item-picker.open, meal-auto-add:phone .item-picker .item-search-field input, meal-auto-add:phone L286 toast ^Added, meal-auto-add:phone L305 toast ^Added, meal-auto-add:phone L327 toast ^We already have, meal-auto-add:phone .rv-edit, feeder-rail:desktop .item-picker.open, feeder-rail:desktop .meals-feeder.open, done-count:phone .item-picker.open, done-count:phone L62 sub "3 items added", done-count:phone L65 sub "2 items added", done-count:phone L80 sub "1 item added", done-count:phone L82 sub "What do we need?", week-card:phone .meals-feeder.open, week-card:phone .rv-edit, new-meal:phone .meals-feeder.open, new-meal:phone .rv-edit, meal-sections:phone .meals-feeder.open, rail-rule:phone .item-picker.open, rail-rule:phone .meals-feeder.open, results-titles:phone .item-picker.open, toasts:phone .item-picker.open, others:phone .item-picker.open, others:phone L196, others:phone L203, others:phone L210, others:phone L219, others:phone L228, others:phone L230, others:phone L249, others:phone L258, wagon:phone .item-picker.open, wagon:phone .ask-finale, ask-offline:phone .item-picker.open, ask-offline:phone L201, ask-offline:phone L377, sync-order:phone .item-picker.open, shop-burst:phone .item-picker.open, shop-burst:phone L77 server has the top-up, undo-loop:phone .item-picker.open, undo-loop:phone L77 server has the top-up, idle-tap:phone .item-picker.open, idle-tap:phone .meals-feeder.open, idle-tap:phone .rv-edit, picker-frame:phone .item-picker.open, sheet-frame:phone .meals-feeder.open, sheet-frame:phone .rv-edit, sheet-frame:phone .item-picker.open, wagon:desktop .item-picker.open, wagon:desktop .ask-finale, ask-offline:desktop .item-picker.open, ask-offline:desktop L201, ask-offline:desktop L377, shop-burst:desktop .item-picker.open, shop-burst:desktop L77 server has the top-up, undo-loop:desktop .item-picker.open, undo-loop:desktop L77 server has the top-up, picker-frame:desktop .item-picker.open, sheet-frame:desktop .meals-feeder.open, sheet-frame:desktop .rv-edit, sheet-frame:desktop .item-picker.open, polish:phone .item-picker.open, polish:phone .meals-feeder.open, polish:desktop .item-picker.open, polish:desktop .meals-feeder.open, categories-persist:phone .item-picker.open, categories-persist:phone [role=dialog][aria-label="View and filter"], categories-persist:phone [role=dialog][aria-label="View and filter"] input[aria-label="New category name"], categories-persist:phone [role=dialog][aria-label="New item"] input.modal-input, categories-persist:phone [role=dialog][aria-label="Edit item"] select, categories-persist:phone [role=dialog][aria-label="New item"], categories-persist:phone [role=dialog][aria-label="View and filter"] input[aria-label="Category name"], categories-persist:phone #delete-category-title
+
+**Final read-back (a reset per house):**
+
+- w1 · 08:21:33 reset: PASS  Harness A bed555d7… at localhost:3000 — the app shows "HARNESS A" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
+- w2 · 08:21:43 reset: PASS  Harness B c5efe7a7… at localhost:3000 — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
+- w3 · 08:21:53 reset: PASS  Harness C 8a80f811… at localhost:3000 — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
+- w4 · 08:22:02 reset: PASS  Harness D 83258dab… at localhost:3000 — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
+
+## dev 0d0c996, built locally, one add OFF — 30 PASS, 0 FAIL
+
+**Tier: FULL SET** · build flag-off · target local · no diff · 4 workers · Jest
+Why: requested (--full: a promotion, the nightly run or "full set")
+
+| # | walk | view | Chrome | why chosen |
+|---|---|---|---|---|
+| 1 | one-list-walk | — | usual | the full set |
+| 2 | picker-frame | phone | usual | the full set |
+| 3 | cold-shop | — | usual | the full set |
+| 4 | idle-tap | — | usual | the full set |
+| 5 | wagon | phone | usual | the full set |
+| 6 | ask-offline | phone | usual | the full set |
+| 7 | shop-burst | phone | usual | the full set |
+| 8 | undo-loop | phone | usual | the full set |
+| 9 | offline-walk | — | usual | the full set |
+| 10 | see-walk | — | usual | the full set |
+| 11 | qty-burst | — | usual | the full set |
+| 12 | qty-race | — | usual | the full set |
+| 13 | version-walk | — | usual | the full set |
+| 14 | app-wide | — | usual | the full set |
+| 15 | empty-state | — | usual | the full set |
+| 16 | rotation | — | usual | the full set |
+| 17 | top-band | — | usual | the full set |
+| 18 | verify-walk | — | usual | the full set |
+| 19 | sheet-frame | phone | usual | the full set |
+| 20 | list-scroll | phone | usual | the full set |
+| 21 | picker-frame | desktop | desktop | the full set |
+| 22 | wagon | desktop | desktop | the full set |
+| 23 | ask-offline | desktop | desktop | the full set |
+| 24 | shop-burst | desktop | desktop | the full set |
+| 25 | undo-loop | desktop | desktop | the full set |
+| 26 | sheet-frame | desktop | desktop | the full set |
+| 27 | header-top | phone | usual | the full set |
+| 28 | header-top | desktop | desktop | the full set |
+| 29 | checkoff-jump | phone | usual | the full set |
+| 30 | checkoff-jump | desktop | desktop | the full set |
+
+**Jest on 0d0c996:** Ask off PASS (Test Suites: 103 passed, 103 total · Tests:       1767 passed, 1767 total) · Ask on PASS (Test Suites: 103 passed, 103 total · Tests:       1767 passed, 1767 total)
+
+**Ran 30 walks in 15.5 min on 4 workers (their summed walk time 52.7 min) — 30 PASS, 0 FAIL.**
+
+| walk | worker · house | Chrome | result | summary | retry | speed | time |
+|---|---|---|---|---|---|---|---|
+| one-list-walk | w4 · Harness D | usual | PASS | 80/80 PASS |  | ok | 2.7 min |
+| picker-frame · phone | w2 · Harness B | usual | PASS | 8/8 ALL PASS |  | ok | 0.3 min |
+| cold-shop | w3 · Harness C | usual | PASS | 4/4 ALL PASS |  |  | 0.7 min |
+| idle-tap | w2 · Harness B | usual | PASS | 5/5 ALL PASS |  | ok | 0.8 min |
+| wagon · phone | w1 · Harness A | usual | PASS | ALL PASS |  | ok | 1.5 min |
+| ask-offline · phone | w1 · Harness A | usual | PASS | 31/31 PASS |  | ok | 3.6 min |
+| shop-burst · phone | w3 · Harness C | usual | PASS | ALL PASS |  | ok | 0.8 min |
+| undo-loop · phone | w4 · Harness D | usual | PASS | ALL PASS |  | ok | 2.4 min |
+| offline-walk | w3 · Harness C | usual | PASS | 60/60 PASS |  | ok | 3.5 min |
+| see-walk | w1 · Harness A | usual | PASS | ALL PASS |  |  | 1.6 min |
+| qty-burst | w3 · Harness C | usual | PASS | ALL PASS: 20 bursts |  |  | 1.5 min |
+| qty-race | w4 · Harness D | usual | PASS | ALL PASS: 0 losses in 80 rounds |  |  | 0.6 min |
+| version-walk | w2 · Harness B | usual | PASS | 20/20 PASS |  | ok | 0.7 min |
+| app-wide | w3 · Harness C | usual | PASS | DONE 27/27 passed |  | ok | 1.3 min |
+| empty-state | w1 · Harness A | usual | PASS | DONE 7/7 passed |  |  | 0.3 min |
+| rotation | w4 · Harness D | usual | PASS | DONE 105/105 passed |  |  | 1.5 min |
+| top-band | w2 · Harness B | usual | PASS | DONE 19/19 passed |  |  | 1.2 min |
+| verify-walk | w4 · Harness D | usual | PASS | DONE 48/48 passed |  |  | 1.1 min |
+| sheet-frame · phone | w4 · Harness D | usual | PASS | 47/47 ALL PASS |  | ok | 2.8 min |
+| list-scroll · phone | w2 · Harness B | usual | PASS | 10/10 ALL PASS |  |  | 1.6 min |
+| picker-frame · desktop | w2 · Harness B | desktop | PASS | 4/4 ALL PASS |  | ok | 0.3 min |
+| wagon · desktop | w2 · Harness B | desktop | PASS | ALL PASS |  | ok | 1.3 min |
+| ask-offline · desktop | w2 · Harness B | desktop | PASS | 31/31 PASS |  | ok | 3.6 min |
+| shop-burst · desktop | w4 · Harness D | desktop | PASS | ALL PASS |  | ok | 0.8 min |
+| undo-loop · desktop | w1 · Harness A | desktop | PASS | ALL PASS |  | ok | 2.5 min |
+| sheet-frame · desktop | w3 · Harness C | desktop | PASS | 64/64 ALL PASS |  | ok | 4.1 min |
+| header-top · phone | w3 · Harness C | usual | PASS | 13/13 ALL PASS |  |  | 1.2 min |
+| header-top · desktop | w4 · Harness D | desktop | PASS | 14/14 ALL PASS |  |  | 1.1 min |
+| checkoff-jump · phone | w2 · Harness B | usual | PASS | 15/15 ALL PASS |  |  | 3.7 min |
+| checkoff-jump · desktop | w1 · Harness A | desktop | PASS | 15/15 ALL PASS |  |  | 3.8 min |
+
+Waits with no baseline for local flag-off (not judged for speed; `--baseline`): one-list-walk:phone L267, one-list-walk:phone L277, one-list-walk:phone L287, one-list-walk:phone L297, one-list-walk:phone L318, one-list-walk:phone L336, one-list-walk:phone L338, one-list-walk:phone L375, one-list-walk:phone L388, one-list-walk:phone L403, one-list-walk:phone L493, shop-burst:phone L77 server has the top-up, undo-loop:phone L77 server has the top-up, offline-walk:phone L306, offline-walk:phone L346, offline-walk:phone L375, offline-walk:phone L434, offline-walk:phone L477, version-walk:phone .ask-run, version-walk:phone L91 notice shows, version-walk:phone L93 notice hides, version-walk:phone L95 notice shows, version-walk:phone L100 notice hides, version-walk:phone L120 notice shows, app-wide:phone L75 sideways add on the List, shop-burst:desktop L77 server has the top-up, undo-loop:desktop L77 server has the top-up
+
+**Final read-back (a reset per house):**
+
+- w1 · 08:37:29 reset: PASS  Harness A bed555d7… at localhost:3000 — the app shows "HARNESS A" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
+- w2 · 08:37:37 reset: PASS  Harness B c5efe7a7… at localhost:3000 — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
+- w3 · 08:37:46 reset: PASS  Harness C 8a80f811… at localhost:3000 — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
+- w4 · 08:37:54 reset: PASS  Harness D 83258dab… at localhost:3000 — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38 (kept) · sto
 
 _Skip rule: a head green on its last nightly is skipped, but every target runs at least weekly. Logs: /c/users/mr_dh/op-nightly/tools/harness/out/nightly on DESKTOP-G2T4FIC._
