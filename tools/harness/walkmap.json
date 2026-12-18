@@ -1,6 +1,6 @@
 {
   "about": "Which walks a push runs (SPEC_parallel_testing; policy ruled by Dan 2026-11-30). THE POLICY: a push changing src/, migrations/, supabase/, public/, the package files, the Vercel config or tools/harness/ runs Jest + the FULL SET (every walk of the build, both views, 4 workers); a docs- and tests-only push runs Jest only; a file the policy names nowhere runs the full set (fail safe) and gets named here in the same round. Several close pushes: one run of the newest head (tier.js --branch), the report lists the shas it covers. The smoke / rules / lineRules below are the MANUAL tier only (tier.js --tier). Keep it current: a new walk goes in walks and full.",
-  "updated": "2026-12-10",
+  "updated": "2026-12-17",
   "policy": {
     "mode": "incubate",
     "modeAbout": "Dan 2026-12-10: \"incubate\" until the App Store launch, then \"scale\". incubate = tier.js --incubate is the default for a diff (per prompt: Jest + the mapped walks on policy.incubate.build, one view unless layout; the full set nightly, before any promotion and on \"full test\"). scale = close mode is the default, as before. --full, --quick, --events-round and --close plan as before in either mode.",
@@ -211,6 +211,18 @@
         "one-add"
       ],
       "mins": 0.5
+    },
+    "categories-persist": {
+      "cmd": "local/categories-persist.js",
+      "builds": [
+        "one-add",
+        "events"
+      ],
+      "timeout": 900,
+      "tee": true,
+      "mins": 4,
+      "needsPair": true,
+      "note": "SPEC_household_categories (migration 100, 2026-12-17): a category is saved for the household. Rows 1–9a of the spec: create in View & filter, close / reopen / reload (still there, the faded empty aisle), the pair sees it within one poll, Edit item offers every standard category + the own ones, the last item moved out keeps it, \"+ Add item\", empty delete + Undo, rename (the pair follows), delete with items (the move picker), refused and duplicate names. Two sessions: always the worker whose house has a pair (Harness A + harness-a2)"
     },
     "search-rank": {
       "cmd": "local/search-rank.js",
@@ -785,7 +797,8 @@
       "header-top:desktop",
       "checkoff-jump:phone",
       "checkoff-jump:desktop",
-      "swipe-undo"
+      "swipe-undo",
+      "categories-persist"
     ],
     "flag-off": [
       "one-list-walk",
@@ -835,7 +848,8 @@
       "wagon:desktop",
       "ask-offline:phone",
       "ask-offline:desktop",
-      "swipe-undo"
+      "swipe-undo",
+      "categories-persist"
     ]
   },
   "groups": {
@@ -1046,14 +1060,16 @@
       "walks": [
         "view-filter",
         "feeder-rail",
-        "rail-rule"
+        "rail-rule",
+        "categories-persist"
       ],
       "files": [
         "src/components/CategoryHeader.js",
         "src/components/CategorySelect.js",
         "src/components/EditItemCategoryField.js",
         "src/lib/itemCategory.js",
-        "src/lib/deleteCategory.js"
+        "src/lib/deleteCategory.js",
+        "src/lib/householdCategories.js"
       ]
     },
     {
