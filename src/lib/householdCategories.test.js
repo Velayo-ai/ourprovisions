@@ -4,6 +4,7 @@
 import {
   buildCategoryList, compareCategoryNames, categoryKey, mergeSavedCategories, createSavedCategoriesStore,
   categoryWriteError, createCategoryRpc, renameCategoryRpc, deleteCategoryRpc, CATEGORY_COPY,
+  isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE,
 } from "./householdCategories";
 import { needsSignalLine } from "./offlineMode";
 
@@ -186,5 +187,50 @@ describe("the three RPCs (migration 100)", () => {
     const x = db({ data: null, error: { code: "22023" } });
     await expect(deleteCategoryRpc(x, "h1", "A", undefined)).resolves.toEqual({ ok: false, value: null, error: { code: "22023" } });
     expect(x.rpc).toHaveBeenCalledWith("delete_household_category", { p_household_id: "h1", p_name: "A", p_move_to: null });
+  });
+});
+
+// Migration 101 (Dan 2026-12-18): a household's own category can't take a built-in's raw name or its on-screen label.
+describe("built-in names: raw names and on-screen labels (101)", () => {
+  // App's CATEGORY_ORDER and CATEGORY_LABEL, read from the source that ships
+  const order = JSON.parse(APP.match(/const CATEGORY_ORDER = (\[[^\]]*\])/)[1].replace(/\s+/g, " "));
+  const labelBlock = APP.match(/const CATEGORY_LABEL = \{([^}]*)\}/)[1];
+  const labels = Object.fromEntries([...labelBlock.matchAll(/"([^"]+)":\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
+  const opts = { standard: order, labels };
+
+  test("the label 'Bakery & Bread' is built in, any case or spacing; the raw names and Other too", () => {
+    ["Bakery & Bread", "  bakery & BREAD ", "Bakery", "dairy", " Meat & Seafood", "Other", "OTHER "].forEach((n) =>
+      expect(isBuiltInCategoryName(n, opts)).toBe(true));
+  });
+
+  test("a household's own names are not: Breads, Bakery and Bread, Bread & Dessert, Frozen", () => {
+    ["Breads", "Bakery and Bread", "Bread & Dessert", "Frozen", "", "   "].forEach((n) =>
+      expect(isBuiltInCategoryName(n, opts)).toBe(false));
+  });
+
+  test("the client's set is exactly 101's is_standard_category list (raw names, labels, other)", () => {
+    const sql = fs.readFileSync(path.join(__dirname, "..", "..", "migrations", "101_builtin_category_labels.sql"), "utf8");
+    const fn = sql.slice(sql.indexOf("create or replace function public.is_standard_category"));
+    const list = fn.slice(fn.indexOf(" in"), fn.indexOf(");")).match(/'([^']+)'/g).map((q) => q.slice(1, -1));
+    const client = new Set(["other", ...order.map(categoryKey), ...Object.values(labels).map(categoryKey)]);
+    expect(new Set(list)).toEqual(client);
+    list.forEach((k) => expect(isBuiltInCategoryName(k, opts)).toBe(true));
+  });
+
+  test("App: create and rename refuse a built-in name before any call, with the built-in line", () => {
+    const create = APP.slice(APP.indexOf("const createCategory = async"), APP.indexOf("const renameCategory = async"));
+    const check = "if (isBuiltInName(trimmed)) { setCategoryError(BUILT_IN_CATEGORY_LINE); return; }";
+    expect(create.indexOf(check)).toBeGreaterThan(-1);
+    expect(create.indexOf(check)).toBeLessThan(create.indexOf("canReach()"));
+    expect(create.indexOf(check)).toBeLessThan(create.indexOf("createHouseholdCategory("));
+    const rename = APP.slice(APP.indexOf("const renameCategory = async"), APP.indexOf("const deleteCategory = async"));
+    expect(rename.indexOf(check)).toBeGreaterThan(-1);
+    expect(rename.indexOf(check)).toBeLessThan(rename.indexOf("renameHouseholdCategory("));
+    expect(APP).toContain("isBuiltInCategoryName(n, { standard: CATEGORY_ORDER, labels: CATEGORY_LABEL })");
+  });
+
+  test("the server's refusal reads the same line, and the line never carries a name", () => {
+    expect(categoryWriteError({ code: "22023", message: "that is a built-in category" }, "rename")).toBe(BUILT_IN_CATEGORY_LINE);
+    expect(BUILT_IN_CATEGORY_LINE).toBe("That's one of the built-in categories.");
   });
 });

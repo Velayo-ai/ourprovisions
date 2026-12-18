@@ -93,12 +93,25 @@ export function createSavedCategoriesStore() {
   };
 }
 
+// A built-in's name (Dan 2026-12-18, migration 101): a household's own category can't take any built-in's raw name
+// or its on-screen label ("Bakery & Bread" for Bakery), ignoring case and surrounding spaces, nor "Other" (refused
+// whether or not one add is on, as the server does). standard: CATEGORY_ORDER; labels: raw → on-screen label
+// (App's CATEGORY_LABEL). The same set as is_standard_category's in 101 (householdCategories.test.js pins the two).
+// The client checks first, so a refused name never flashes into the list and the line shows even off grid.
+export function isBuiltInCategoryName(name, { standard = [], labels = {} } = {}) {
+  const k = categoryKey(name);
+  if (!k) return false;
+  if (k === "other") return true;
+  return standard.some((raw) => categoryKey(raw) === k || (labels[raw] != null && categoryKey(labels[raw]) === k));
+}
+
 // A refused write, said plainly. The server's 22023 reasons (migration 100) become the sheet's error line; the name
 // is never in it (category names are household data).
+export const BUILT_IN_CATEGORY_LINE = "That's one of the built-in categories.";
 export function categoryWriteError(error, verb) {
   const msg = String(error?.message || "");
   if (/already exists/i.test(msg)) return "There's already a category with that name.";
-  if (/built-in/i.test(msg)) return "That's one of the built-in categories.";
+  if (/built-in/i.test(msg)) return BUILT_IN_CATEGORY_LINE;
   if (/1 to 40/i.test(msg)) return "A category name is 1 to 40 characters.";
   if (/somewhere to move/i.test(msg)) return "It has items in it now. Delete it again to choose where they go.";
   if (/not found/i.test(msg)) return "That category is already gone.";

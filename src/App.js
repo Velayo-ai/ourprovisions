@@ -19,7 +19,7 @@ import { pickerItems, pickerSections, newItemLink, filterItems, letterGroups, it
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded } from './lib/listTelemetry';
 import { CategorySelect } from './components/CategorySelect';
 import { defaultMoveTarget, deleteCategoryLabel, categoryCountText, categoryDeletePlan, renameInSet } from './lib/deleteCategory';
-import { buildCategoryList, categoryWriteError, CATEGORY_COPY } from './lib/householdCategories';
+import { buildCategoryList, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE } from './lib/householdCategories';
 import { editCategoryOptions, saveItemEdits } from './lib/itemCategory';
 import { EditItemCategoryField } from './components/EditItemCategoryField';
 import { AskScreen } from './components/AskScreen';
@@ -9919,11 +9919,15 @@ function ProvisionsApp({ scrollRootRef }) {
   // saved for the whole household. The error line (categoryError) never carries the category's name.
   // Create: needs a connection — off grid, the calm notice and nothing queued (nobody makes categories in a shop). The
   // name shows at once (the hook's optimistic add) and goes again, with the error line, if the call fails.
+  // A built-in's raw name or on-screen label ("Bakery & Bread") is refused here first (migration 101 refuses it too),
+  // so it never flashes into the list, and the line shows off grid as well.
+  const isBuiltInName = (n) => isBuiltInCategoryName(n, { standard: CATEGORY_ORDER, labels: CATEGORY_LABEL });
   const createCategory = async (name) => {
     const trimmed = name.trim();
     if (!trimmed) return;
     setNewCategoryName("");
     setCategoryError(null);
+    if (isBuiltInName(trimmed)) { setCategoryError(BUILT_IN_CATEGORY_LINE); return; }
     if (!(await canReach())) { showToast(needsSignalLine("category"), null, HEADSUP); return; }
     const r = await createHouseholdCategory(trimmed);
     if (!r.ok && r.error) setCategoryError(categoryWriteError(r.error, "create"));
@@ -9935,6 +9939,7 @@ function ProvisionsApp({ scrollRootRef }) {
     const trimmed = newName.trim();
     if (!trimmed || trimmed === oldRawName) return;
     setCategoryError(null);
+    if (isBuiltInName(trimmed)) { setCategoryError(BUILT_IN_CATEGORY_LINE); return; }
     const r = await renameHouseholdCategory(oldRawName, trimmed);
     if (!r.ok) { if (r.error) setCategoryError(categoryWriteError(r.error, "rename")); return; }
     // The old name leaves the Browse filter (renameInSet), so no stale selection is left behind.
