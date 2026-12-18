@@ -44,7 +44,8 @@ const readSheet = (p) => p.evaluate((SHEET) => {
     text: r.innerText.replace(/\s+/g, " ").trim(),
     addLabel: r.querySelector("button.cat-add-item")?.getAttribute("aria-label") || null,
   }));
-  const chips = [...d.querySelectorAll('[role=group][aria-labelledby="feeder-aisles"] button')].map((b) => b.textContent.replace(/^\S+/, "").trim());
+  // a chip is the glyph (.cat-em) then the label, with no space between them
+  const chips = [...d.querySelectorAll('[role=group][aria-labelledby="feeder-aisles"] button')].map((b) => b.textContent.replace(b.querySelector(".cat-em")?.textContent || "", "").trim());
   const error = d.querySelector(".modal-error")?.textContent.trim() || null;
   return { rows, chips, error };
 }, SHEET);
