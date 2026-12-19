@@ -19,7 +19,7 @@ import { pickerItems, pickerSections, newItemLink, filterItems, letterGroups, it
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded } from './lib/listTelemetry';
 import { CategorySelect } from './components/CategorySelect';
 import { defaultMoveTarget, deleteCategoryLabel, categoryCountText, categoryDeletePlan, renameInSet } from './lib/deleteCategory';
-import { buildCategoryList, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE } from './lib/householdCategories';
+import { buildCategoryList, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, typedCategoryName } from './lib/householdCategories';
 import { editCategoryOptions, saveItemEdits } from './lib/itemCategory';
 import { EditItemCategoryField } from './components/EditItemCategoryField';
 import { AskScreen } from './components/AskScreen';
@@ -176,6 +176,8 @@ const CATEGORY_LABEL = {
   "Bakery": "Bakery & Bread",
 };
 const categoryLabel = (raw) => CATEGORY_LABEL[raw] || String(raw ?? "");
+// A category typed onto an item files a built-in under its raw name ("bakery & bread" → "Bakery"; Dan 2026-12-19).
+const typedCategory = (name) => typedCategoryName(name, { standard: CATEGORY_ORDER, labels: CATEGORY_LABEL });
 
 // Rail-only shortening — the row is space-constrained. Display string ONLY;
 // the stored category value never changes.
@@ -4640,11 +4642,15 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
 
   // Tapping a category commits create-and-add in ONE motion — no separate
   // confirm button, matching Browse's live no-results panel exactly.
+  // Every new item this sheet makes goes through here: a tapped aisle, the typed "Name the new category", and a
+  // Galley / import / gift draft's category. A built-in typed in any case or as its label ("bakery & bread", "OTHER")
+  // files under its raw name, so the item lands in that aisle, never one of its own (Dan 2026-12-19).
+  const createItem = (itemName, category) => onCreateCatalogItem(itemName, typedCategory(category));
   const createAndStage = async (rawCategory) => {
     if (adding) return;
     setAdding(true);
     try {
-      const item = await onCreateCatalogItem(trimmedQuery, rawCategory);
+      const item = await createItem(trimmedQuery, rawCategory);
       if (item) stageItem(item, { isNew: true });
     } finally {
       setAdding(false);
@@ -4656,7 +4662,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
   // saves the name for the household (migration 100's trigger), so App passes no
   // onRegisterCategory any more; a cancelled draft leaves nothing behind.
   const commitNewCategory = () => {
-    const newCat = newCatInput.trim();
+    const newCat = typedCategory(newCatInput);
     if (!newCat || adding) return;
     if (onRegisterCategory) onRegisterCategory(newCat);
     createAndStage(newCat);
@@ -4826,7 +4832,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
       // an existing row that was never in catalogMap, and the badge should still
       // say where it went. Asked beforehand or the answer drifts.
       const wasKnown = known.has(norm(ing.name));
-      const item = await onCreateCatalogItem(ing.name, ing.category);
+      const item = await createItem(ing.name, ing.category);
       if (!item) continue;   // resolver failed and said why; keep the rest
       // Whole numbers only — the stepper cannot hold anything else. The Edge
       // Function already rounds up; this is the client-side floor, not a repeat.

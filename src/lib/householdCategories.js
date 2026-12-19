@@ -98,11 +98,27 @@ export function createSavedCategoriesStore() {
 // whether or not one add is on, as the server does). standard: CATEGORY_ORDER; labels: raw → on-screen label
 // (App's CATEGORY_LABEL). The same set as is_standard_category's in 101 (householdCategories.test.js pins the two).
 // The client checks first, so a refused name never flashes into the list and the line shows even off grid.
-export function isBuiltInCategoryName(name, { standard = [], labels = {} } = {}) {
+export function isBuiltInCategoryName(name, opts) {
+  return builtInCategoryFor(name, opts) !== null;
+}
+
+// The built-in a name means, as its raw name ("bakery & bread" → "Bakery", " DAIRY " → "Dairy", "OTHER" → "Other"),
+// or null when it isn't one. Same set and same key (trim + lower, as 101's lower(btrim(…))) as isBuiltInCategoryName.
+export function builtInCategoryFor(name, { standard = [], labels = {} } = {}) {
   const k = categoryKey(name);
-  if (!k) return false;
-  if (k === "other") return true;
-  return standard.some((raw) => categoryKey(raw) === k || (labels[raw] != null && categoryKey(labels[raw]) === k));
+  if (!k) return null;
+  if (k === "other") return "Other";
+  return standard.find((raw) => categoryKey(raw) === k || (labels[raw] != null && categoryKey(labels[raw]) === k)) ?? null;
+}
+
+// A category TYPED onto an item (Dan 2026-12-19: MealSheet's "Name the new category", a Galley or import draft's
+// category): a built-in's raw name or label, in any case, files under the built-in's raw name, so the item lands in
+// that aisle and never shows as an aisle of its own ("Bakery & Bread" beside Bakery). A household's own name passes
+// through trimmed and otherwise as typed ("Breads", "Bread & Desserts"). Empty → null (the caller's default stands).
+export function typedCategoryName(name, opts) {
+  const s = String(name ?? "").trim();
+  if (!s) return null;
+  return builtInCategoryFor(s, opts) ?? s;
 }
 
 // A refused write, said plainly. The server's 22023 reasons (migration 100) become the sheet's error line; the name

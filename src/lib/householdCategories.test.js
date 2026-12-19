@@ -4,7 +4,7 @@
 import {
   buildCategoryList, compareCategoryNames, categoryKey, mergeSavedCategories, createSavedCategoriesStore,
   categoryWriteError, createCategoryRpc, renameCategoryRpc, deleteCategoryRpc, CATEGORY_COPY,
-  isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE,
+  isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, builtInCategoryFor, typedCategoryName,
 } from "./householdCategories";
 import { needsSignalLine } from "./offlineMode";
 
@@ -227,6 +227,43 @@ describe("built-in names: raw names and on-screen labels (101)", () => {
     expect(rename.indexOf(check)).toBeGreaterThan(-1);
     expect(rename.indexOf(check)).toBeLessThan(rename.indexOf("renameHouseholdCategory("));
     expect(APP).toContain("isBuiltInCategoryName(n, { standard: CATEGORY_ORDER, labels: CATEGORY_LABEL })");
+  });
+
+  test("typed onto an item: every built-in's raw name and its label, any case or spacing, files under the raw name (Dan 2026-12-19)", () => {
+    for (const raw of order) {
+      const label = labels[raw] || raw;
+      [raw, raw.toLowerCase(), raw.toUpperCase(), `  ${raw}  `, label, label.toLowerCase(), ` ${label.toUpperCase()}\t`]
+        .forEach((n) => expect(typedCategoryName(n, opts)).toBe(raw));
+    }
+    ["Other", "other", "OTHER", "  oThEr "].forEach((n) => expect(typedCategoryName(n, opts)).toBe("Other"));
+    expect(typedCategoryName("Bakery & Bread", opts)).toBe("Bakery");
+    expect(typedCategoryName("  bakery & BREAD ", opts)).toBe("Bakery");
+    expect(typedCategoryName("dairy", opts)).toBe("Dairy");
+  });
+
+  test("typed onto an item: a household's own name passes through, trimmed, its case kept; empty is null", () => {
+    expect(typedCategoryName("Breads", opts)).toBe("Breads");
+    expect(typedCategoryName("Bread & Desserts", opts)).toBe("Bread & Desserts");
+    expect(typedCategoryName("  Pet Supplies ", opts)).toBe("Pet Supplies");
+    expect(typedCategoryName("bakery and bread", opts)).toBe("bakery and bread");
+    expect(typedCategoryName("Bakery  &  Bread", opts)).toBe("Bakery  &  Bread");   // inner spaces count, as 101's lower(btrim(…))
+    ["", "   ", null, undefined].forEach((n) => expect(typedCategoryName(n, opts)).toBeNull());
+  });
+
+  test("builtInCategoryFor and isBuiltInCategoryName agree on every name the tests use", () => {
+    ["Bakery & Bread", "dairy", "OTHER", "Breads", "Bread & Desserts", "Frozen", ""].forEach((n) =>
+      expect(builtInCategoryFor(n, opts) !== null).toBe(isBuiltInCategoryName(n, opts)));
+  });
+
+  test("MealSheet: every item it makes goes through typedCategory — the typed field, a tapped aisle, Galley / import / gift drafts", () => {
+    expect(APP).toContain("const typedCategory = (name) => typedCategoryName(name, { standard: CATEGORY_ORDER, labels: CATEGORY_LABEL });");
+    const sheet = APP.slice(APP.indexOf("export function MealSheet("), APP.indexOf("export function MealSheet(") + 60000);
+    expect(sheet).toContain("const createItem = (itemName, category) => onCreateCatalogItem(itemName, typedCategory(category));");
+    expect(sheet).toContain("const item = await createItem(trimmedQuery, rawCategory);");
+    expect(sheet).toContain("const item = await createItem(ing.name, ing.category);");
+    expect(sheet).toContain("const newCat = typedCategory(newCatInput);");
+    // the only call of the prop is createItem's
+    expect((sheet.match(/onCreateCatalogItem\(/g) || []).length).toBe(1);
   });
 
   test("the server's refusal reads the same line, and the line never carries a name", () => {
