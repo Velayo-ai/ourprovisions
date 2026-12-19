@@ -51,7 +51,7 @@ describe("aisle icons: one source", () => {
   test("every header icon comes from categoryGlyph, and the aisle sheet's aisles (Other included) take theirs from it too", () => {
     expect(APP).toContain("export const aisleTitle = (raw) => `${categoryGlyph(raw)} ${categoryLabel(raw)}`;");
     expect(APP).toContain('"other": OTHER_AISLE_ICON,');
-    expect(APP).toMatch(/\.map\(\(cat\) => \(\{ rawName: cat\.rawName, label: categoryRailLabel\(cat\.rawName\), glyph: categoryGlyph\(cat\.rawName\) \}\)\),\n\s*\.\.\.\(categories\.some\(\(cat\) => cat\.rawName === "Other"\) \? \[\] : \[\{ rawName: "Other", label: "Other", glyph: categoryGlyph\("Other"\) \}\]\),/);
+    expect(APP).toMatch(/\.map\(\(cat\) => \(\{ rawName: cat\.rawName, label: categoryLabel\(cat\.rawName\), glyph: categoryGlyph\(cat\.rawName\) \}\)\),\n\s*\.\.\.\(categories\.some\(\(cat\) => cat\.rawName === "Other"\) \? \[\] : \[\{ rawName: "Other", label: "Other", glyph: categoryGlyph\("Other"\) \}\]\),/);
     expect(APP).toContain('<span className="cat-em" aria-hidden="true">{cat.glyph}</span><span className="pick-aisle-opt-label">{cat.label}</span>');
   });
 });
