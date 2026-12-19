@@ -84,7 +84,7 @@ import { editTargetLost, editTargetIsOpen, lossNotice } from './lib/placeLoss';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
-  onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved, ARRIVE_MS } from './lib/oneAdd';
+  onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved, ARRIVE_MS, STAPLES_EMPTY_NOTE } from './lib/oneAdd';
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
@@ -1113,9 +1113,11 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
           </div>
         ) : <div className="pick-empty">Nothing here yet.</div>)}
         {groups}
-        <button type="button" className="pick-row pick-create" onClick={() => feeder.onNewItem(null)}>
-          <span className="pick-main"><span className="pick-name">+ New item</span></span>
-        </button>
+        {!(groups.length === 0 && feeder.emptyNote?.noCreate) && (
+          <button type="button" className="pick-row pick-create" onClick={() => feeder.onNewItem(null)}>
+            <span className="pick-main"><span className="pick-name">+ New item</span></span>
+          </button>
+        )}
       </>
     );
   };
@@ -10472,6 +10474,12 @@ function ProvisionsApp({ scrollRootRef }) {
     text: `No ${categoryRailLabel(railOneCat[0].rawName)} staples yet. Star one to keep it up front.`,
     link: `Show all ${categoryRailLabel(railOneCat[0].rawName)}`,
     onLink: () => setStapleFilter(false),
+  } : ONE_ADD_ENABLED && stapleFilter && categoryBlocks.length === 0 ? {
+    // Staples on and nothing at all (Dan 2026-12-19): why, and "Show everything" (Staples off). No "+ New item"
+    // here (noCreate): a new item isn't a staple, so it would vanish from this view the moment it was made.
+    ...STAPLES_EMPTY_NOTE,
+    onLink: () => setStapleFilter(false),
+    noCreate: true,
   } : null;
   const feeder = ONE_ADD_ENABLED ? {
     sections: feederSections,

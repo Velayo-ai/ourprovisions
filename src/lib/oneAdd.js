@@ -42,6 +42,9 @@ export const STAPLES_HINT_VISITS = 3;
 export const STAPLES_HINT = "Swipe an item to star what you always buy. We'll keep them up front.";
 export const STAPLES_HINT_DESK = "Drag an item left to star what you always buy. We'll keep them up front.";
 export const staplesHintFor = (coarse) => (coarse ? STAPLES_HINT : STAPLES_HINT_DESK);
+// The Add view with ★ Staples on and nothing in it (Dan 2026-12-19): why it's empty, and the way out (Staples off).
+// Fixed text, no names. The intersection with one aisle keeps its own line ("No Dairy staples yet. …").
+export const STAPLES_EMPTY_NOTE = { text: "No staples yet. Tap ★ on anything you always buy.", link: "Show everything" };
 export function staplesHintVisit(storage) {
   try {
     const seen = parseInt(storage.getItem(STAPLES_HINT_KEY) || "0", 10) || 0;
