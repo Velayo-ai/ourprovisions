@@ -1132,7 +1132,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
   const guessed = offerAdd ? guessAisle(q, items, { skip: [STAPLES_CATEGORY] }) : null;
   const showPill = offerAdd && q.length >= AISLE_PILL_MIN;
   const aisleNow = offerAdd ? ((showPill && pickedAisle) || guessed) : null;
-  const aisleOf = (raw) => (feeder?.aisles || []).find((c) => c.rawName === raw) || { rawName: raw, label: categoryRailLabel(raw), glyph: categoryGlyph(raw) };
+  const aisleOf = (raw) => (feeder?.aisles || []).find((c) => c.rawName === raw) || { rawName: raw, label: categoryLabel(raw), glyph: categoryGlyph(raw) };
   const cleared = () => { setQuery(""); setPickedAisle(null); setAislePick(false); };
   const done = (r) => { answer(r); if (r && (r.kind === "added" || r.kind === "renewed" || r.kind === "revealed")) cleared(); };
   const addTyped = () => { const text = q; const cat = aisleNow; once(`new:${text}`, async () => done(await onCreate(text, cat))); };
@@ -1142,6 +1142,10 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
     if (exact) { if (statusOf(exact.id) !== "on") once(exact.id, async () => done(await onAdd(exact, statusOf(exact.id)))); return; }
     if (hidden) once(hidden.item.id, async () => done(await onReveal(hidden, q)));
   };
+  // Opening the aisles puts the keyboard away (Dan 2026-12-18): choosing one needs no typing, and with the keyboard
+  // up the sheet had half the screen and its "Add “…” to" title was clipped. It stays away after a pick or a cancel;
+  // a tap on the field brings it back.
+  const openAislePick = () => { search?.inputRef?.current?.blur(); setAislePick(true); };
   const addCard = offerAdd && (
     <div className="pick-addcard">
       <button type="button" className="pick-row pick-add-new" onMouseDown={keepFocus} onClick={addTyped}>
@@ -1150,13 +1154,14 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
       </button>
       {showPill && (
         <button type="button" className="pick-aisle-pill" aria-haspopup="dialog" aria-expanded={aislePick} onMouseDown={keepFocus}
-          aria-label={`Aisle: ${aisleOf(aisleNow).label}. Change the aisle`} onClick={() => setAislePick(true)}>
+          aria-label={`Aisle: ${aisleOf(aisleNow).label}. Change the aisle`} onClick={openAislePick}>
           <span className="pick-aisle-pill-label">{aisleOf(aisleNow).label}</span><span className="pick-aisle-caret" aria-hidden="true">▾</span>
         </button>
       )}
     </div>
   );
-  // The aisle choices: a small sheet over the feeder (above the keyboard — the view follows the visible area).
+  // The aisle choices: a small sheet over the feeder, the keyboard away (openAislePick). Built-ins read in full here
+  // ("Bakery & Bread", as New item and Edit item do); the short label is the chip rail's alone.
   const aisleSheet = showPill && aislePick && (
     <div className="pick-aisle-sheet-back" onMouseDown={keepFocus} onClick={() => setAislePick(false)}>
       <div className="pick-aisle-sheet" role="dialog" aria-label="Choose an aisle" onClick={(e) => e.stopPropagation()}>
@@ -10470,7 +10475,8 @@ function ProvisionsApp({ scrollRootRef }) {
     // The search create's aisle pills: every household aisle (the Ask create card's set), plus "Other" (the
     // guess's fallback) when the household has none of that name.
     aisles: [
-      ...categories.filter((cat) => cat.rawName !== STAPLES_CATEGORY).map((cat) => ({ rawName: cat.rawName, label: categoryRailLabel(cat.rawName), glyph: categoryGlyph(cat.rawName) })),
+      // the full label ("Bakery & Bread"), as New item and Edit item show it; the rail keeps the short one (Dan 2026-12-18)
+      ...categories.filter((cat) => cat.rawName !== STAPLES_CATEGORY).map((cat) => ({ rawName: cat.rawName, label: categoryLabel(cat.rawName), glyph: categoryGlyph(cat.rawName) })),
       ...(categories.some((cat) => cat.rawName === "Other") ? [] : [{ rawName: "Other", label: "Other", glyph: categoryGlyph("Other") }]),
     ],
     rail: feederRail,

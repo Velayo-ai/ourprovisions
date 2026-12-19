@@ -671,6 +671,20 @@ describe("the feeders' search layout (flag on)", () => {
     expect(APP).not.toContain('aria-label="Aisle for the new item"');
     expect(APP).not.toContain(".pick-addcard .cat-grid");
   });
+  test("the aisle sheet opens with the keyboard away: the pill blurs the field first (Dan 2026-12-18)", () => {
+    expect(APP).toContain("const openAislePick = () => { search?.inputRef?.current?.blur(); setAislePick(true); };");
+    expect(APP).toContain("aria-label={`Aisle: ${aisleOf(aisleNow).label}. Change the aisle`} onClick={openAislePick}>");
+    expect(APP).not.toContain("onClick={() => setAislePick(true)}");
+  });
+  test("the aisle sheet and its pill read built-ins in full (\"Bakery & Bread\"); the short label is the rail's alone", () => {
+    const aisles = APP.slice(APP.indexOf("    aisles: ["), APP.indexOf("    rail: feederRail,"));
+    expect(aisles).toContain("label: categoryLabel(cat.rawName)");
+    expect(aisles).not.toContain("categoryRailLabel");
+    expect(APP).toContain("|| { rawName: raw, label: categoryLabel(raw), glyph: categoryGlyph(raw) };");
+    // the rail keeps the short one
+    expect(APP).toContain('const CATEGORY_RAIL_SHORT = { "Bakery & Bread": "Bakery" };');
+    expect(APP).toMatch(/"Bakery": "Bakery & Bread",/);
+  });
   test("both feeders: the rail steps away while the query is non-empty; Meals searches the whole library, create after the matches", () => {
     expect(APP).toContain("tools={feeder && !q ? <>{feeder.rail}{feeder.hint}</> : null}");
     expect(APP).toContain('q ? null : <div className="feeder-rail meals-rail">{activeChips}{rail}</div>,');
