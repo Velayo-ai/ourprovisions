@@ -1168,7 +1168,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
   const aisleSheet = showPill && aislePick && (
     <div className="pick-aisle-sheet-back" onMouseDown={keepFocus} onClick={() => setAislePick(false)}>
       <div className="pick-aisle-sheet" role="dialog" aria-label="Choose an aisle" onClick={(e) => e.stopPropagation()}>
-        <div className="pick-aisle-sheet-head">Add “{q}” to</div>
+        <div className="pick-aisle-sheet-head">Add <span className="pick-aisle-sheet-name">“{q}”</span> to</div>
         {/* data-scroller="y": ItemSearchView's no-leak guard lets a vertical drag scroll this list (2026-12-15). */}
         <div className="pick-aisle-sheet-list" data-scroller="y">
           {(feeder.aisles || []).map((cat) => (
@@ -13027,6 +13027,7 @@ function ProvisionsApp({ scrollRootRef }) {
           box-shadow: 0 -6px 24px rgba(44,26,14,0.18); padding: 14px 16px 10px; }
         .pick-aisle-sheet-head { font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60; margin: 0 0 6px;
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pick-aisle-sheet-name { color: #2C1A0E; } /* the item's name in the primary ink, the rest muted; same size (Dan 2026-12-19) */
         .pick-aisle-sheet-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
         .pick-aisle-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 4px; border: none;
           border-bottom: 1px solid #EADFCF; background: none; cursor: pointer; text-align: left;

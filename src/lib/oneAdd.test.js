@@ -683,6 +683,12 @@ describe("the feeders' search layout (flag on)", () => {
     expect(APP).toContain('{showPill && <span id="pick-aisle-hint" className="sr-only">Change the aisle</span>}');
     expect(APP).toMatch(/\.sr-only \{ position: absolute; width: 1px; height: 1px;/);
   });
+  test("the aisle sheet's title: the item's name in the primary ink, the rest muted, no size change (Dan 2026-12-19)", () => {
+    expect(APP).toContain('<div className="pick-aisle-sheet-head">Add <span className="pick-aisle-sheet-name">“{q}”</span> to</div>');
+    expect(APP).toContain(".pick-aisle-sheet-head { font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60;");
+    const rule = APP.slice(APP.indexOf(".pick-aisle-sheet-name {"), APP.indexOf("}", APP.indexOf(".pick-aisle-sheet-name {")) + 1);
+    expect(rule).toBe(".pick-aisle-sheet-name { color: #2C1A0E; }");
+  });
   test("no aria-label anywhere is built from a category or an aisle's label", () => {
     const src = ["App.js", "components/AskRun.js", "components/NewShelfSheet.js", "components/ItemSearchView.js", "components/SheetPanel.js", "components/HeaderAction.js"]
       .map((f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")).join("\n");
