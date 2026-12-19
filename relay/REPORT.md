@@ -1,31 +1,34 @@
-Reported: 2026-12-18 19:35 ET · dev 1ff602d · main 5271d0d · re: quick-add's "Add '…' to" chooser: keyboard away, built-in labels in full
+Reported: 2026-12-19 11:17 ET · dev 03b5662 (local; origin/dev 1ff602d) · main 5271d0d · re: the aisle pill's aria-label (no category name) + the chooser title's name in the primary ink
 
-# Quick-add aisle chooser: keyboard away, full labels. NOT PUSHED
+**Pushed first, on Dan's yes:** dev 12ebb69..1ff602d (the chooser's keyboard-away + full labels). Vercel dpl_8YeWv6qr7R2eyWMgXAUwZgArkFPC READY; dev serves main.e87840b8.js.
 
-Three local commits sit on origin/dev 12ebb69. Main and prod are untouched. No migration.
+**Three new commits, local, not pushed** (main and prod untouched, no migration):
 
-## What changed
-- **4e151f0, app:**
-  - Tapping the aisle pill blurs the search field (search.inputRef) before the "Add “…” to" sheet opens. The keyboard goes away, the view has the whole screen, and the sheet's title is no longer clipped. The keyboard stays away after a pick or a cancel; a tap on the field brings it back.
-  - feeder.aisles uses categoryLabel instead of categoryRailLabel. The sheet now reads "🍞 Bakery & Bread", as New item and Edit item do. The pill on the + Add row uses the same list, so it reads "Bakery & Bread" too. The chip rail keeps the short "Bakery" (CATEGORY_RAIL_SHORT is unchanged).
-- **3aa0dd0, harness (aisle-sheet):**
-  - The keyboard emulation now drops the keyboard when the field blurs, as iOS does.
-  - Part B now expects: the field blurred when the sheet opens, the view full height, and the title wholly visible and unclipped.
-  - New checks: the sheet reads "Bakery & Bread" (never the bare "Bakery"), and the rail (before typing) reads "Bakery". A pick leaves the keyboard away.
-  - The swipe check runs only when the full-height list overflows; part A, on a short phone, still covers the scroll.
-- **1ff602d, test:** aisleIcons.test.js pinned the old categoryRailLabel line; it now pins categoryLabel.
+- **5198fa7, aisle pill accessibility.** The pill no longer has an aria-label. Its accessible name is its visible text (the aisle), and "Change the aisle" is a fixed, visually hidden hint linked by aria-describedby. A household's category name no longer sits in an attribute.
+  Search across App.js and the components: the pill was the only aria-label built from a category name. The others are fixed text, item names, the household or host name, or counts. A Jest guard now fails if any dynamic aria-label there mentions a category or aisle. Checked that the guard catches the old pill line.
+- **b76b3a2, chooser title.** In "Add “…” to", the quoted name is in the primary ink and "Add" / "to" stay muted (#8a7a60), at the same font and size.
+  **Colour note:** the prompt named #2B1D14, which appears nowhere in the app. The app's primary text colour is #2C1A0E (95 uses), so I used that. They're near-identical. Say if you want #2B1D14 exactly.
+- **03b5662, harness.** aisle-sheet checks that the pill has no aria-label and that its hint reads "Change the aisle". It also checks the title: the name computes to rgb(44, 26, 14), the rest to rgb(138, 122, 96), one font size.
 
-## Tests
-- **Jest**, four modes: 1774/1774 each. New: the pill blurs before opening, and the sheet uses the full label while the rail keeps the short one. ESLint is clean, and both builds passed with CI=true.
-- **Mapped walks** (tier.js, Incubate, local builds of this head):
-  - **one-add:** 14/14 PASS. aisle-sheet 18/18; the full-height list fit without scrolling, so the B swipe check was skipped and part A covered the scroll. Also polish, feeder-rail, rail-swipe, vf-head, rail-desktop, return-add, search-rank, view-filter, picker-frame, sheet-frame, meal-head, item-head and sheet-keyboard.
-  - **events:** list-scroll, header-top and checkoff-jump (phone), 3/3 PASS.
+**Tests:**
+- Jest: 1776/1776 after the aria commit, 1777/1777 after the title, each in all four modes. App.js lints clean; both builds pass with CI=true.
+- One-add, mapped walks: 13/13 PASS.
+  - sheet-frame:phone 47/47
+  - picker-frame:phone 8/8
+  - vf-head 12/12
+  - meal-head 10/10
+  - item-head 10/10
+  - sheet-keyboard 28/28
+  - feeder-rail 17/17
+  - rail-swipe 10/10
+  - **aisle-sheet 20/20** (the two new checks)
+  - rail-desktop 12/12
+  - return-add 20/20
+  - search-rank 17/17
+  - view-filter 18/18
+- Events, mapped walks: list-scroll 18/18, header-top 18/18, checkoff-jump 15/15.
+- No reruns. All four houses' read-backs were clean.
 
-## For Dan's phone walk
-On a real iPhone: tap the pill and the keyboard should drop with the whole "Add “…” to" title in view. Pick Bakery & Bread, then tap + Add.
-
-## Noted, not changed
-The pill's aria-label is "Aisle: <label>. Change the aisle". For a household's own category, that puts its name in an aria-label, which the categories spec's privacy rule doesn't allow. This was already there before this change.
-
-## Push
-`git log origin/dev..dev`: 4e151f0, 3aa0dd0, 1ff602d. Waiting for Dan's yes to push dev.
+**For Dan's phone walk:**
+- In the chooser, the item's name reads darker than "Add" / "to".
+- With VoiceOver on, the pill reads its aisle name, then "Change the aisle".
