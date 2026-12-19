@@ -6,10 +6,12 @@
 // scrollTop). The keyboard is emulated as sheet-frame does (visualViewport wrapped, its height minus 380 px).
 //   A. keyboard down (a short phone, 390×560, so the aisles overflow): the pill opens the sheet; a finger swipe up on its list scrolls it; a tap on the backdrop closes it
 //   B. keyboard up: the field focused, a new name typed ("Gala apples …", guessed Produce), the pill opens the sheet
-//      - the sheet sits inside the visible area (its bottom at or above the keyboard's top) and its list overflows
-//      - finger swipes scroll the list to its end; the last aisle is Other (Dan 2026-12-15: always last), now wholly
-//        visible; one more swipe at the end moves nothing behind it
-//      - a tap on Other closes the sheet, the pill reads Other, the field keeps the focus
+//      - the pill puts the keyboard away (Dan 2026-12-18: the field blurs; the emulation drops the keyboard on blur,
+//        as iOS does): the view has the whole screen, and the sheet's "Add “…” to" title is wholly visible
+//      - built-ins read in full in the sheet ("Bakery & Bread"); the rail, before typing, keeps the short "Bakery"
+//      - finger swipes scroll the list to its end (when it overflows); the last aisle is Other (Dan 2026-12-15:
+//        always last), wholly visible; one more swipe at the end moves nothing behind it
+//      - a tap on Other closes the sheet, the pill reads Other, the keyboard stays away
 //      - the + Add row adds it: catalog row in Other, on the list
 //      - all along, the page behind never moved (window.scrollY, the view's top, the list behind's scrollTop)
 // Tidy: the new item off the list and deleted (remove_list_item / delete_custom_catalog_item), read back.
@@ -61,6 +63,8 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
     };
     Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
     window.__opKb = (px) => { kb = px; et.dispatchEvent(new Event("resize")); };
+    // iOS puts the keyboard away when the focused field blurs
+    document.addEventListener("focusout", (e) => { if (kb && e.target && e.target.tagName === "INPUT") { kb = 0; et.dispatchEvent(new Event("resize")); } }, true);
   });
   const type = async (text) => {
     await p.evaluate((sel) => { const i = document.querySelector(sel); i.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, ""); i.dispatchEvent(new Event("input", { bubbles: true })); }, field);
@@ -80,6 +84,10 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
       behindTop: Math.round(behind.scrollTop), vvBottom: Math.round(vv.offsetTop + vv.height),
       sheet: r(sh), list: sr, mark: sl ? sl.getAttribute("data-scroller") : null,
       top: sl ? Math.round(sl.scrollTop) : null, max: sl ? sl.scrollHeight - sl.clientHeight : null,
+      labels: opts.map((o) => (o.querySelector(".pick-aisle-opt-label")?.textContent || "").trim()),
+      head: r(sh?.querySelector(".pick-aisle-sheet-head")), headText: (sh?.querySelector(".pick-aisle-sheet-head")?.textContent || "").trim(),
+      headClipped: (() => { const h = sh?.querySelector(".pick-aisle-sheet-head"); return !h || h.scrollWidth > h.clientWidth + 1 || h.scrollHeight > h.clientHeight + 1; })(),
+      rail: [...v.querySelectorAll(".feeder-rail .cat-pill.txt")].map((x) => x.textContent.trim()),
       n: opts.length, lastLabel: last ? (last.querySelector(".pick-aisle-opt-label")?.textContent || "").trim() : null, lastBox: lr,
       lastVisible: !!lr && !!sr && lr.top >= sr.top - 1 && lr.bottom <= sr.bottom + 1,
       pill: v.querySelector(".pick-aisle-pill")?.textContent.replace("▾", "").replace(/\s+/g, " ").trim() || null,
@@ -94,6 +102,8 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
     // a fresh load, so the keyboard emulation is on this document
     await p.goto(BASE + "#/home", { waitUntil: "networkidle2" }); await p.reload({ waitUntil: "networkidle2" }); await sleep(1500);
     await nav.openFeeder(p, BASE);
+    const r0 = await state();
+    check('the rail (before typing) keeps the short "Bakery", never "Bakery & Bread"', r0.rail.includes("Bakery") && !r0.rail.includes("Bakery & Bread"), JSON.stringify(r0.rail));
     await type(NAME);
     let s = await state();
     check(`"${NAME}": the + Add row with its aisle pill, guessed Produce`, !!s.addBox && s.pill === "Produce", JSON.stringify({ pill: s.pill }));
@@ -120,9 +130,11 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
     check(`B · keyboard up (${KB_PX} px): the view follows the visible area`, z.focused && Math.abs(z.viewTop + z.viewH - z.vvBottom) <= 2, JSON.stringify({ viewTop: z.viewTop, viewH: z.viewH, vvBottom: z.vvBottom, focused: z.focused }));
     await p.touchscreen.tap(z.pillBox.x, z.pillBox.y); await sleep(600);
     let s0 = await state();
-    check("B · a tap on the pill opens the sheet, the field keeps the focus", !!s0.sheet && s0.focused, JSON.stringify({ sheet: !!s0.sheet, focused: s0.focused }));
-    check("B · the sheet ends above the keyboard (inside the visible area)", !!s0.sheet && s0.sheet.bottom <= s0.vvBottom + 1 && s0.sheet.top >= 0, JSON.stringify({ sheet: s0.sheet, vvBottom: s0.vvBottom }));
-    check("B · its list overflows: Other, the last aisle, is out of sight", s0.max > 20 && !s0.lastVisible, JSON.stringify({ n: s0.n, max: s0.max, last: s0.lastLabel, lastBox: s0.lastBox, list: s0.list }));
+    check("B · a tap on the pill opens the sheet and puts the keyboard away (the field blurred)", !!s0.sheet && !s0.focused, JSON.stringify({ sheet: !!s0.sheet, focused: s0.focused }));
+    check("B · the keyboard away: the view has the whole screen", s0.vvBottom === 844 && Math.abs(s0.viewTop + s0.viewH - s0.vvBottom) <= 2, JSON.stringify({ viewTop: s0.viewTop, viewH: s0.viewH, vvBottom: s0.vvBottom }));
+    check(`B · the sheet's title "Add “…” to" is wholly visible, not clipped`, !!s0.head && s0.head.top >= Math.max(0, s0.sheet.top) && s0.head.bottom <= s0.vvBottom && !s0.headClipped && s0.headText.startsWith("Add “") && s0.headText.endsWith("” to"), JSON.stringify({ head: s0.head, sheet: s0.sheet, clipped: s0.headClipped, text: s0.headText.length }));
+    check("B · the sheet sits inside the visible area", !!s0.sheet && s0.sheet.bottom <= s0.vvBottom + 1 && s0.sheet.top >= 0, JSON.stringify({ sheet: s0.sheet, vvBottom: s0.vvBottom }));
+    check('B · built-ins read in full in the sheet: "Bakery & Bread", never the short "Bakery"', s0.labels.includes("Bakery & Bread") && !s0.labels.includes("Bakery"), JSON.stringify(s0.labels));
     // swipe up until the end (at most 8 swipes)
     let s1 = s0, first = null;
     for (let i = 0; i < 8 && s1.top < s1.max - 1; i++) {
@@ -132,14 +144,15 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
       if (nx.top === s1.top) { s1 = nx; break; }
       s1 = nx;
     }
-    check("B · a finger swipe up scrolls the sheet's list", first !== null && first > s0.top + 20, `scrollTop ${s0.top} → ${first}`);
+    if (s0.max > 20) check("B · a finger swipe up scrolls the sheet's list", first !== null && first > s0.top + 20, `scrollTop ${s0.top} → ${first}`);
+    else log(`(B · the list fits the full-height sheet: ${s0.n} aisles, nothing to scroll; A covers the scroll)`);
     check("B · swiped to its end, the last aisle is Other, wholly visible", s1.top >= s1.max - 1 && s1.lastLabel === "Other" && s1.lastVisible, JSON.stringify({ top: s1.top, max: s1.max, last: s1.lastLabel, lastBox: s1.lastBox, list: s1.list }));
     await swipe(cdp, s1.list.x, s1.list.bottom - 10, s1.list.x, s1.list.top + 10);
     const s2 = await state();
     check("B · one more swipe at its end: nothing behind moves (no chain out)", s2.top === s1.top && still(s0, s2), `${where(s0)} → ${where(s2)} · sheet ${s1.top} → ${s2.top}`);
     await p.touchscreen.tap(s2.lastBox.x, s2.lastBox.y); await sleep(600);
     const s3 = await state();
-    check("B · a tap on Other closes the sheet; the pill reads Other; the field keeps the focus", !s3.sheet && s3.pill === "Other" && s3.focused, JSON.stringify({ sheet: !!s3.sheet, pill: s3.pill, focused: s3.focused }));
+    check("B · a tap on Other closes the sheet; the pill reads Other; the keyboard stays away", !s3.sheet && s3.pill === "Other" && !s3.focused && s3.vvBottom === 844, JSON.stringify({ sheet: !!s3.sheet, pill: s3.pill, focused: s3.focused }));
     await p.touchscreen.tap(s3.addBox.x, s3.addBox.y); await sleep(2800);
     made = await catalogRow(NAME);
     check("B · the + Add row adds it in Other, on the list", !!made && made.category === "Other" && !made.is_global && await onList(made.id), JSON.stringify(made));
