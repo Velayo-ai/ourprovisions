@@ -1152,12 +1152,15 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
         <span className="pick-mark on" aria-hidden="true">+</span>
         <span className="pick-main"><span className="pick-name">Add <b>“{q}”</b></span></span>
       </button>
+      {/* No aria-label: the visible text names the aisle, so a household's category name never sits in an
+          attribute (the categories spec's privacy rule; Dan 2026-12-19). The hint is fixed text. */}
       {showPill && (
         <button type="button" className="pick-aisle-pill" aria-haspopup="dialog" aria-expanded={aislePick} onMouseDown={keepFocus}
-          aria-label={`Aisle: ${aisleOf(aisleNow).label}. Change the aisle`} onClick={openAislePick}>
+          aria-describedby="pick-aisle-hint" onClick={openAislePick}>
           <span className="pick-aisle-pill-label">{aisleOf(aisleNow).label}</span><span className="pick-aisle-caret" aria-hidden="true">▾</span>
         </button>
       )}
+      {showPill && <span id="pick-aisle-hint" className="sr-only">Change the aisle</span>}
     </div>
   );
   // The aisle choices: a small sheet over the feeder, the keyboard away (openAislePick). Built-ins read in full here

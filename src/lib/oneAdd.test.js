@@ -673,8 +673,22 @@ describe("the feeders' search layout (flag on)", () => {
   });
   test("the aisle sheet opens with the keyboard away: the pill blurs the field first (Dan 2026-12-18)", () => {
     expect(APP).toContain("const openAislePick = () => { search?.inputRef?.current?.blur(); setAislePick(true); };");
-    expect(APP).toContain("aria-label={`Aisle: ${aisleOf(aisleNow).label}. Change the aisle`} onClick={openAislePick}>");
+    expect(APP).toContain('aria-describedby="pick-aisle-hint" onClick={openAislePick}>');
     expect(APP).not.toContain("onClick={() => setAislePick(true)}");
+  });
+  test("the pill's name is its visible text, never an aria-label built from the category; the hint is fixed text (Dan 2026-12-19)", () => {
+    const pill = APP.slice(APP.indexOf('className="pick-aisle-pill"'), APP.indexOf("</button>", APP.indexOf('className="pick-aisle-pill"')));
+    expect(pill).not.toContain("aria-label");
+    expect(pill).toContain('<span className="pick-aisle-pill-label">{aisleOf(aisleNow).label}</span>');
+    expect(APP).toContain('{showPill && <span id="pick-aisle-hint" className="sr-only">Change the aisle</span>}');
+    expect(APP).toMatch(/\.sr-only \{ position: absolute; width: 1px; height: 1px;/);
+  });
+  test("no aria-label anywhere is built from a category or an aisle's label", () => {
+    const src = ["App.js", "components/AskRun.js", "components/NewShelfSheet.js", "components/ItemSearchView.js", "components/SheetPanel.js", "components/HeaderAction.js"]
+      .map((f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")).join("\n");
+    const dynamic = src.match(/aria-label=\{[^}]*\}/g) || [];
+    expect(dynamic.length).toBeGreaterThan(10);
+    for (const a of dynamic) expect(a).not.toMatch(/cat(egory)?\b|\.rawName|aisle|categoryLabel|categoryRailLabel/i);
   });
   test("the aisle sheet and its pill read built-ins in full (\"Bakery & Bread\"); the short label is the rail's alone", () => {
     const aisles = APP.slice(APP.indexOf("    aisles: ["), APP.indexOf("    rail: feederRail,"));
