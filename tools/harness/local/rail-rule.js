@@ -2,7 +2,9 @@
 // List feeder: a category chip is single-select (another switches, the selected one clears); ★ Staples toggles
 // and combines with the category as the INTERSECTION (that aisle's staples only); an empty intersection says
 // "No {aisle} staples yet. Star one to keep it up front." with "Show all {aisle}", which clears Staples; the
-// Ask pill never shows selected. Meals feeder: the occasion chips follow the same single-select rule.
+// Ask pill never shows selected. Staples alone with no staples (Dan 2026-12-19, the staples read faked empty): "No
+// staples yet. Tap ★ on anything you always buy." with "Show everything" (Staples off, every aisle back), and no
+// "+ New item" until then. Meals feeder: the occasion chips follow the same single-select rule.
 // Flag-on build, signed in; local or `remote`.
 const lib = require("../lib.js");
 const nav = require("../oneadd-nav.js");
@@ -29,6 +31,8 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
       rows: [...document.querySelectorAll(".item-picker .pick-group .pick-row")].map((r) => ({ name: r.querySelector(".pick-name")?.textContent.trim(), star: !!r.querySelector(".pick-star") })),
       note: document.querySelector(".item-picker .pick-empty-note .pick-empty")?.textContent.trim() || null,
       link: document.querySelector(".item-picker .pick-empty-link")?.textContent.trim() || null,
+      create: !!document.querySelector(".item-picker .pick-create"),
+      plain: [...document.querySelectorAll(".item-picker .pick-empty")].some((e) => !e.closest(".pick-empty-note")),
     };
   });
   const tap = (text) => p.evaluate((text) => [...document.querySelectorAll(".item-picker .feeder-rail .cat-pill")].find((e) => e.textContent.replace(/\s+/g, " ").trim().endsWith(text))?.click(), text);
@@ -82,6 +86,29 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
       await p.evaluate(() => document.querySelector(".item-picker .pick-empty-link")?.click()); await sleep(400); s = await state();
       check(`"Show all ${c1}" clears Staples and shows that aisle`, !s.on.some((t) => /Staples/.test(t)) && s.sections.length === 1 && s.sections[0] === c1 && s.rows.length > 0, JSON.stringify({ on: s.on, sections: s.sections, rows: s.rows.length }));
       await tap(c1); await sleep(300);
+      await nav.closeFeeder(p);
+      p.off("request", onStaples); await p.setRequestInterception(false);
+      await p.reload({ waitUntil: "networkidle2" }); await sleep(2000);   // the real staples again
+    }
+
+    // Staples ALONE with no staples (Dan 2026-12-19): this tab's staples READ faked empty (writes aborted)
+    {
+      await p.setRequestInterception(true);
+      const onStaples = (r) => { if (!/\/rest\/v1\/household_staples\?/.test(r.url()) || r.method() === "OPTIONS") return r.continue(); if (r.method() !== "GET") return r.abort(); r.respond({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: "[]" }); };
+      p.on("request", onStaples);
+      await p.goto(BASE + "#/home", { waitUntil: "networkidle2" }); await p.reload({ waitUntil: "networkidle2" }); await sleep(2500);
+      await nav.openFeeder(p, BASE);
+      s = await state();
+      if (s.on.length) { for (const t of s.on) await tap(t); await sleep(300); s = await state(); }
+      check("Staples alone (none yet): before the tap, every aisle and \"+ New item\"", s.sections.length > 1 && s.create && !s.note, JSON.stringify({ sections: s.sections.length, create: s.create, note: s.note }));
+      await tap("Staples"); await sleep(500); s = await state();
+      check('Staples alone, none yet: "No staples yet. Tap ★ on anything you always buy." + "Show everything", no "+ New item", not "Nothing here yet."',
+        s.on.some((t) => /Staples/.test(t)) && s.sections.length === 0 && s.note === "No staples yet. Tap ★ on anything you always buy." && s.link === "Show everything" && !s.create && !s.plain,
+        JSON.stringify({ on: s.on, sections: s.sections, note: s.note, link: s.link, create: s.create, plain: s.plain }));
+      const aria = await p.evaluate(() => [...document.querySelectorAll(".item-picker .pick-empty-note, .item-picker .pick-empty-note *")].map((e) => e.getAttribute("aria-label")).filter(Boolean));
+      check("… the note and its link carry no aria-label (they read as their text)", aria.length === 0, JSON.stringify(aria));
+      await p.evaluate(() => document.querySelector(".item-picker .pick-empty-link")?.click()); await sleep(400); s = await state();
+      check('"Show everything" turns Staples off: every aisle back, "+ New item" back, no note', !s.on.some((t) => /Staples/.test(t)) && s.sections.length > 1 && s.create && !s.note, JSON.stringify({ on: s.on, sections: s.sections.length, create: s.create, note: s.note }));
       await nav.closeFeeder(p);
       p.off("request", onStaples); await p.setRequestInterception(false);
       await p.reload({ waitUntil: "networkidle2" }); await sleep(2000);   // the real staples again
