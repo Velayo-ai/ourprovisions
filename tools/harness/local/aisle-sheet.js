@@ -8,6 +8,8 @@
 //   B. keyboard up: the field focused, a new name typed ("Gala apples …", guessed Produce), the pill opens the sheet
 //      - the pill puts the keyboard away (Dan 2026-12-18: the field blurs; the emulation drops the keyboard on blur,
 //        as iOS does): the view has the whole screen, and the sheet's "Add “…” to" title is wholly visible
+//      - the title's name in the primary ink (#2C1A0E), the rest muted, one size; the pill has no aria-label (its text
+//        names the aisle), only the fixed hint "Change the aisle" (Dan 2026-12-19)
 //      - built-ins read in full in the sheet ("Bakery & Bread"); the rail, before typing, keeps the short "Bakery"
 //      - finger swipes scroll the list to its end (when it overflows); the last aisle is Other (Dan 2026-12-15:
 //        always last), wholly visible; one more swipe at the end moves nothing behind it
@@ -92,6 +94,11 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
       lastVisible: !!lr && !!sr && lr.top >= sr.top - 1 && lr.bottom <= sr.bottom + 1,
       pill: v.querySelector(".pick-aisle-pill")?.textContent.replace("▾", "").replace(/\s+/g, " ").trim() || null,
       pillBox: r(v.querySelector(".pick-aisle-pill")), addBox: r(v.querySelector(".pick-add-new")),
+      pillAria: v.querySelector(".pick-aisle-pill")?.getAttribute("aria-label") ?? null,
+      pillHint: (() => { const id = v.querySelector(".pick-aisle-pill")?.getAttribute("aria-describedby"); return id ? (document.getElementById(id)?.textContent || "").trim() : null; })(),
+      nameInk: (() => { const e = sh?.querySelector(".pick-aisle-sheet-name"); return e ? getComputedStyle(e).color : null; })(),
+      headInk: (() => { const e = sh?.querySelector(".pick-aisle-sheet-head"); return e ? getComputedStyle(e).color : null; })(),
+      nameSize: (() => { const e = sh?.querySelector(".pick-aisle-sheet-name"), h = sh?.querySelector(".pick-aisle-sheet-head"); return e && h ? [getComputedStyle(e).fontSize, getComputedStyle(h).fontSize] : null; })(),
       focused: document.activeElement === document.querySelector(fieldSel), value: document.querySelector(fieldSel)?.value,
     };
   }, field);
@@ -107,6 +114,7 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
     await type(NAME);
     let s = await state();
     check(`"${NAME}": the + Add row with its aisle pill, guessed Produce`, !!s.addBox && s.pill === "Produce", JSON.stringify({ pill: s.pill }));
+    check("the pill has no aria-label (its visible text names the aisle); its hint is the fixed \"Change the aisle\"", s.pillAria === null && s.pillHint === "Change the aisle", JSON.stringify({ aria: s.pillAria, hint: s.pillHint }));
 
     // ── A. keyboard down ── on a short phone (390×560), so the harness house's aisles overflow the sheet
     await p.setViewport({ width: 390, height: 560, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(800);
@@ -133,6 +141,7 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
     check("B · a tap on the pill opens the sheet and puts the keyboard away (the field blurred)", !!s0.sheet && !s0.focused, JSON.stringify({ sheet: !!s0.sheet, focused: s0.focused }));
     check("B · the keyboard away: the view has the whole screen", s0.vvBottom === 844 && Math.abs(s0.viewTop + s0.viewH - s0.vvBottom) <= 2, JSON.stringify({ viewTop: s0.viewTop, viewH: s0.viewH, vvBottom: s0.vvBottom }));
     check(`B · the sheet's title "Add “…” to" is wholly visible, not clipped`, !!s0.head && s0.head.top >= Math.max(0, s0.sheet.top) && s0.head.bottom <= s0.vvBottom && !s0.headClipped && s0.headText.startsWith("Add “") && s0.headText.endsWith("” to"), JSON.stringify({ head: s0.head, sheet: s0.sheet, clipped: s0.headClipped, text: s0.headText.length }));
+    check("B · the title: the item's name in the primary ink (#2C1A0E), the rest muted (#8a7a60), same size", s0.nameInk === "rgb(44, 26, 14)" && s0.headInk === "rgb(138, 122, 96)" && !!s0.nameSize && s0.nameSize[0] === s0.nameSize[1], JSON.stringify({ name: s0.nameInk, head: s0.headInk, size: s0.nameSize }));
     check("B · the sheet sits inside the visible area", !!s0.sheet && s0.sheet.bottom <= s0.vvBottom + 1 && s0.sheet.top >= 0, JSON.stringify({ sheet: s0.sheet, vvBottom: s0.vvBottom }));
     check('B · built-ins read in full in the sheet: "Bakery & Bread", never the short "Bakery"', s0.labels.includes("Bakery & Bread") && !s0.labels.includes("Bakery"), JSON.stringify(s0.labels));
     // swipe up until the end (at most 8 swipes)
