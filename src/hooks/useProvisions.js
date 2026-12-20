@@ -36,6 +36,7 @@ import { ASK_ENABLED, ONE_ADD_ENABLED, EVENTS_ENABLED } from "../lib/featureFlag
 import { mergeHostMembers, hostedLiveEvents } from "../lib/events";
 import { unknownContributors, catchUpDue, contributorName, memberCountDisagrees } from "../lib/memberCatchUp";
 import { ensureTripSession } from "../lib/tripSession";
+import { readPlacements } from "../lib/placementsRead";
 
 // RUM custom events ride the provider SplunkOtelWeb.init() registers in src/rum.js
 // (same module-level pattern as ActiveHouseholdContext). @splunk/otel-web 3.0.0
@@ -5496,8 +5497,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // ─────────────────────────────────────────────────────────────
   // Plan board placements (migration 047). Three pieces:
   //
-  // loadPlacements / refreshPlacements — the household's rows as a
-  //   meal_id → sort_order map. Only sets state when the map actually changed,
+  // loadPlacements / refreshPlacements — the board's rows as a meal_id →
+  //   placement map: open placements on live meals plus the last day's cooks
+  //   (lib/placementsRead, ff32fda — never every row the household ever had;
+  //   skipped and older cooked rows stay on the server). Only sets state when the map actually changed,
   //   so the 2s Plan poll does not re-render the board on every tick.
   //   refreshPlacements is the polled entry point and skips while a reorder
   //   write is in flight.
@@ -5582,10 +5585,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
 
   async function loadPlacements(db, hh) {
     const mark = readMark(placementHoldsRef.current);   // A1: this read is older than any hold settled after now
-    const { data, error: err, status: plStatus } = await db
-      .from("meal_placements")
-      .select("meal_id, sort_order, ready_at, cooked_at, skipped_at, planned_at")
-      .eq("household_id", hh.id);
+    // The open read, paged (ff32fda): a reply of exactly 1000 rows is never taken as the whole board.
+    const { data, error: err, status: plStatus, truncated } = await readPlacements(db, hh.id);
     if (err) {
       if (stopOnAuthFailure(err, plStatus)) return;
       const b = placementsBackoffRef.current;
@@ -5598,7 +5599,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     if (householdRef.current?.id !== hh.id) return;   // switched households mid-read
     if (!freshRead(placementHoldsRef.current, mark)) return;   // a read sent later is already on screen (A1)
     placementsLoadedForRef.current = hh.id;
-    const read = {};
+    // Truncated (MAX_PAGES full pages; the read_truncated span has gone): what came back updates the map and
+    // nothing is dropped for being absent, since absent may only mean cut.
+    const read = truncated ? { ...placementsRef.current } : {};
     (data || []).forEach((r) => { read[r.meal_id] = rowToPlacement(r); });
     // A placement shown before its write landed stays until a read sent after the write settled (pendingHolds).
     const next = applyHoldsToMap(read, placementHoldsRef.current, mark);
@@ -5629,8 +5632,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   }, []);
 
   // THE CONFIRMATION FIX (2026-12-02): the ✓ / "This week" shows at the tap, not after two round trips. The next
-  // sort_order comes from the placements already read (every row, closed ones too — the same max the old read
-  // found); only before the first read of this household does it still ask the server. The placement is shown and
+  // sort_order comes from the placements already read (the open ones and the last day's cooks, ff32fda: max+1
+  // over them still lands after every open card, and the server's max over all rows, below, is never lower); only before the first read of this household does it still ask the server. The placement is shown and
   // HELD (pendingHolds) before the upsert is sent, settled when it lands, and on a failure released with the old
   // entry put back — the caller's error says why. Nothing in the order changed: the same row is written.
   async function appendPlacement(db, hh, mealId) {

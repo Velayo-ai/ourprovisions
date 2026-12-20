@@ -7232,8 +7232,9 @@ function ProvisionsApp({ scrollRootRef }) {
   // it (the library's Plan, or a partner's arriving by poll) and the placement
   // reopens (cookedAt null), so the id drops out here and the card is a
   // planned card again — no reload. A plain cook keeps its ✓ Cooked, as before:
-  // the placements map holds closed rows with their stamp (loadPlacements has
-  // no cooked/skipped filter; markCooked's optimistic write keeps the entry).
+  // the placements map holds the last day's cooked rows with their stamp (the
+  // open read keeps cooks of the last 24 h, lib/placementsRead, ff32fda;
+  // markCooked's optimistic write keeps the entry until then).
   const afterglowIds = useMemo(() => {
     if (cookedHere.size === 0) return cookedHere;
     const next = new Set();
@@ -8044,9 +8045,42 @@ function ProvisionsApp({ scrollRootRef }) {
   const rvMealId = recipeView?.mealId || null;
   const rvCookCount = rvMealId ? (cooks[rvMealId]?.count || 0) : 0;
   const rvLastCookedAt = rvMealId ? (cooks[rvMealId]?.lastCookedAt || null) : null;
-  // THE ANCHOR (A2-R correction, 063): the open placement's planned_at — stamped by the plan
+  // THE ANCHOR (A2-R correction, 063): the placement's planned_at — stamped by the plan
   // upsert on every plan or re-plan; the meal's last cook is the backstop for rows older than 063.
-  const rvPlannedAt = rvMealId ? (placements[rvMealId]?.plannedAt || null) : null;
+  // The board's read carries only open placements and the last day's cooks (lib/placementsRead,
+  // ff32fda), so a meal whose placement is closed (skipped, or cooked before that) reads ITS OWN row
+  // here: one row by key, the anchor it had before. Until that answers, the last planned_at this
+  // view saw for the meal stands in (a card skipped with the view open keeps its anchor, no flicker);
+  // with neither, the tags wait (rvPlanKnown), as they wait for the cook reduce.
+  const rvHasPlacement = !!(rvMealId && placements[rvMealId]);
+  const rvSeenPlanRef = useRef(null);   // { mealId, plannedAt }: the last open placement's stamp this view saw
+  if (rvHasPlacement) rvSeenPlanRef.current = { mealId: rvMealId, plannedAt: placements[rvMealId].plannedAt || null };
+  const [rvClosedPlan, setRvClosedPlan] = useState(null);   // { mealId, plannedAt } read for a closed placement
+  useEffect(() => {
+    if (!rvMealId || rvHasPlacement) return undefined;
+    let cancelled = false;
+    (async () => {
+      const db = _supabase.current;
+      const hh = _household.current;
+      if (!db || !hh) return;
+      const { data, error: err } = await db
+        .from("meal_placements")
+        .select("planned_at")
+        .eq("household_id", hh.id)
+        .eq("meal_id", rvMealId)
+        .maybeSingle();
+      if (cancelled) return;
+      if (err) console.warn("recipe plan (non-fatal):", err.message);   // then the last cook anchors, as for a pre-063 row
+      setRvClosedPlan({ mealId: rvMealId, plannedAt: data?.planned_at || null });
+    })();
+    return () => { cancelled = true; };
+  }, [rvMealId, rvHasPlacement, _supabase, _household]);
+  const rvSeenPlan = rvSeenPlanRef.current?.mealId === rvMealId ? rvSeenPlanRef.current : null;
+  const rvReadPlan = rvClosedPlan?.mealId === rvMealId ? rvClosedPlan : null;
+  const rvPlanKnown = !rvMealId || rvHasPlacement || !!rvReadPlan || !!rvSeenPlan;
+  const rvPlannedAt = !rvMealId ? null
+    : rvHasPlacement ? (placements[rvMealId].plannedAt || null)
+    : (rvReadPlan || rvSeenPlan)?.plannedAt || null;
   const rvAnchor = planAnchor(rvPlannedAt, rvLastCookedAt);
   useEffect(() => {
     if (!rvMealId) { setRecipeCooks(null); return undefined; }
@@ -8274,7 +8308,8 @@ function ProvisionsApp({ scrollRootRef }) {
   useEffect(() => {
     // Not before the household's cook reduce has loaded (2026-10-18 correction): the window's
     // anchor is the meal's last cook, and "no entry" only means "never cooked" once it is read.
-    if (!rvMealId || !cooksLoaded) { setRecipeLinks(null); return undefined; }
+    // And not before the anchor's planned_at is known (a closed placement reads its own row, ff32fda).
+    if (!rvMealId || !cooksLoaded || !rvPlanKnown) { setRecipeLinks(null); return undefined; }
     let cancelled = false;
     (async () => {
       const db = _supabase.current;
@@ -8323,7 +8358,7 @@ function ProvisionsApp({ scrollRootRef }) {
       setRecipeLinks({ mealId: rvMealId, byCatalog, addedThisPlan: wasAddedThisPlan((links || []).map((l) => ({ linkCreatedAt: l.created_at })), rvAnchor) });
     })();
     return () => { cancelled = true; };
-  }, [rvMealId, rvAnchor, cooksLoaded, mealProvenance, _supabase, _household]);
+  }, [rvMealId, rvAnchor, rvPlanKnown, cooksLoaded, mealProvenance, _supabase, _household]);
   const rvMeal = rvMealId ? mealById[rvMealId] : null;
   // GIVE THIS MEAL (SPEC_meal_sharing_phase_a_client Commit 2). The open meal's live gifts decide whether
   // the give sheet's top line offers "Stop giving"; re-read after Give and after Stop. The code never enters state here —
