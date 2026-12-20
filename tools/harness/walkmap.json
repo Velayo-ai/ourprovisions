@@ -1248,7 +1248,8 @@
         "src/hooks/useSheetDrag.js",
         "src/hooks/useScrollLock.js",
         "src/hooks/useKeyboardInset.js",
-        "src/hooks/useKeyboardLift.js"
+        "src/hooks/useKeyboardLift.js",
+        "src/components/KbDebug.js"
       ]
     },
     {

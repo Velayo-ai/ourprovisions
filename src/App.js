@@ -27,6 +27,7 @@ import { AskScreen } from './components/AskScreen';
 import { AskRun } from './components/AskRun';
 import { VersionNotice } from './components/VersionNotice';
 import { BuildTag, BUILD_TAG_ON } from './components/BuildTag';
+import { KbDebug, KB_DEBUG_ON } from './components/KbDebug';
 import { useVersionCheck } from './hooks/useVersionCheck';
 import { ShelfPhotoStrip } from './components/ShelfPhotoStrip';
 import { manageRow, shelfNote, saveOutcome } from './lib/askManage';
@@ -11557,6 +11558,8 @@ function ProvisionsApp({ scrollRootRef }) {
           got in. */}
       {/* Dev only: which build this is (SPEC_app_version_check V3), under the Helm. Out of the prod bundle. */}
       {BUILD_TAG_ON && <BuildTag />}
+      {/* Dev only: the keyboard readout (?kbdebug=1, or a 1 s hold on a sheet's title; 2026-12-20, prompt 7e108cb). Out of the prod bundle. */}
+      {KB_DEBUG_ON && <KbDebug />}
       {/* THE ONE TOAST HOST (components/ToastHost, Dan 2026-12-19): portalled to <body> over every sheet; its look and
           its one placement are CSS (.bottom-stack). width: max-content (2026-11-14): a fixed box at left 50% with no
           width shrinks to the space right of centre (50vw), which squeezed the folded "✓ n items in cart · Undo all"
