@@ -283,13 +283,13 @@ const clickX = (p, spec) => p.evaluate((spec) => {
       open: async () => { const r = await openRecipe(); if (r !== "ok") return r; await clickSel(".rv-edit"); await sleep(1200); return "ok"; } },
     { key: "give", name: "Give (gift)", spec: { dialog: ".rv-psheet" },
       open: async () => { const r = await openRecipe(); if (r !== "ok") return r; if (!(await clickSel(".rv-give"))) return "no Give button"; await sleep(1500); return "ok"; } },
-    { key: "place", name: "Place panel (Invite aboard)", kb: { dialog: null, sel: 'input[placeholder="Place name"]', before: async () => {
+    { key: "place", name: "Place panel (Invite aboard)", kb: { dialog: null, sel: 'input[placeholder="e.g. Lake house"]', before: async () => {
         // "+ Create new place" opens its name field (Invite aboard itself is a share button: no field)
         await p.evaluate(() => { [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "+ Create new place")?.click(); });
         await sleep(500);
       } }, spec: { dialogByText: "^Your Places$", footerText: "^(Invite aboard|Preparing…|Copied ✓|Share the app|Leave place)" },
       open: async () => { await fresh("#/shop"); if (!(await clickSel('button[aria-label="Manage place"]'))) return "no Manage place"; await sleep(1200); return "ok"; } },
-    { key: "edit-place", name: "Edit place", kb: { dialog: null, sel: "after:Place name" }, spec: { dialogByText: "^Edit place$", close: false, footerText: "^(Save|Save changes|Cancel)$" },
+    { key: "edit-place", name: "Edit place", kb: { dialog: null, sel: "after:Place" }, spec: { dialogByText: "^Edit place$", close: false, footerText: "^(Save|Save changes|Cancel)$" },
       open: async () => { await fresh("#/shop"); if (!(await clickSel('button[aria-label="Manage place"]'))) return "no Manage place"; await sleep(1000);
         if (!(await clickSel('button[aria-labelledby^="hh-verb-edit"]'))) return "no edit on the place row"; await sleep(1200); return "ok"; } },
     { key: "account", name: "Account and preferences", kb: { dialog: '[role=dialog][aria-label="Account and preferences"]', before: async () => {

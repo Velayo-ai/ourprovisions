@@ -147,6 +147,26 @@ describe("every sheet with a text field stays above the keyboard (2026-12-20)", 
     off(/autoComplete="off"\s+value=\{query\}\s+onChange=\{\(e\) => \{ setQuery\(e\.target\.value\); setPickerOpen\(false\); \}\}/);
     off(/maxLength=\{200\} autoComplete="off" placeholder="Note \(optional\)"/);
   });
+  // iOS ignores autocomplete="off" when it reads a field as a person's name — from its label, aria, placeholder, id / name
+  // (2026-12-20, prompt 11922e9: "AutoFill Contact / Daniel Holmes" on New item's "ITEM NAME" and View & filter's New
+  // category). Only Profile's own name keeps autofill.
+  test("no \"name\" for iOS to read on a non-person field: the labels, placeholders and aria say what it is", () => {
+    const SHELF = fs.readFileSync(path.join(__dirname, "components", "NewShelfSheet.js"), "utf8");
+    expect(APP).toMatch(/<label className="modal-label">Item<\/label>[\s\S]{0,600}?placeholder="e\.g\. Kombucha" value=\{newItemName\} autoFocus autoComplete="off" autoCorrect="off"/);
+    expect(APP).toMatch(/<label className="modal-label">Item<\/label>\s*<input\s+className="modal-input"\s+value=\{editModalName\}[\s\S]{0,250}?autoComplete="off"\s+autoCorrect="off"/);
+    expect(APP).toContain('<label className="modal-label">Meal</label>');
+    expect(APP).toContain("<span style={label}>Event</span>");
+    expect(APP).toContain('placeholder="e.g. Lake house"');
+    expect(APP).toContain('}}>Place</div>');
+    expect(APP).toContain('{openEvent ? "Event" : "Place"}');
+    expect(APP).toContain('<div className="store-field-label">Store</div>');
+    expect(APP).toContain('aria-label="Store"\n              autoComplete="off" autoCorrect="off"');
+    expect(SHELF).toContain('placeholder="e.g. Easton" autoCorrect="off" value={label}');
+    expect(SHELF).toMatch(/id="new-shelf-label"[^>]*autoComplete="off"/);
+    // none of the old wording is left on a field
+    expect(APP).not.toMatch(/>(Item|Meal) Name<|"(Store|Place|Event) name"|>Store name<|>Place name<|placeholder="Place name"/);
+    expect(SHELF).not.toContain("A first name");
+  });
 });
 
 describe("More asks / Ask… chooser: the same pinned head (2026-12-15)", () => {

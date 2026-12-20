@@ -242,7 +242,7 @@ describe("Home's List card (empty) names who can add", () => {
 describe("Edit event (the Edit place sheet on an event; flag off and homes unchanged)", () => {
   test("title, field label, footnote and delete read for an event, and keep today's words otherwise", () => {
     expect(APP).toContain('{openEvent ? "Edit event" : "Edit place"}');
-    expect(APP).toContain('{openEvent ? "Event name" : "Place name"}');
+    expect(APP).toContain('{openEvent ? "Event" : "Place"}');   // no "name" for iOS AutoFill to read (2026-12-20, prompt 11922e9)
     expect(APP).toContain('{openEvent ? "Anyone aboard can change the photo, the name, the dates and the wordmark." : "Anyone in the place can change the photo, the name, and the wordmark."}');
     expect(APP).toContain('{openEvent ? "Delete event" : "Delete place"}');
     expect(APP).toContain("Deletes {household?.name || (openEvent ? \"this event\" : \"this place\")} for everyone aboard. This can't be undone.");

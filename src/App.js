@@ -1929,7 +1929,7 @@ function StorePrompt({ chips, onPick, onSkip, busy }) {
       )}
       {fieldOpen && (
         <div style={{ marginTop: hasChips ? "10px" : 0 }}>
-          {!hasChips && <div className="store-field-label">Store name</div>}
+          {!hasChips && <div className="store-field-label">Store</div>}
           <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
             <input
               type="text"
@@ -1937,8 +1937,9 @@ function StorePrompt({ chips, onPick, onSkip, busy }) {
               value={other}
               onChange={e => setOther(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") submitOther(); }}
-              placeholder={hasChips ? "Store name" : "e.g. Market Basket"}
-              aria-label="Store name"
+              placeholder={hasChips ? "Store" : "e.g. Market Basket"}
+              aria-label="Store"
+              autoComplete="off" autoCorrect="off"
             />
             <button type="button" className="store-chip" disabled={busy || !other.trim()} onClick={submitOther}>Save</button>
           </div>
@@ -5349,7 +5350,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
         {/* The hand-build fields — hidden while the Galley has input (fieldsHidden). Not re-indented. */}
         {!fieldsHidden && (<>
         <div className="modal-field" style={aiDim}>
-          <label className="modal-label">Meal Name</label>
+          <label className="modal-label">Meal</label>
           {/* NO autoFocus. On iOS an autofocused field opens the keyboard the instant
               the sheet mounts, which shoves the modal up and buries the fields it was
               meant to help with (Dan, iPhone walk 2026-09-02). Every field in this sheet
@@ -6370,7 +6371,7 @@ export function CreateEventSheet({ homes, activeHouseholdId, busy, error, onCanc
         <SheetClose onClose={onCancel} disabled={busy} />
         <h2 style={{ margin: 0, fontFamily: "'Playfair Display', serif", fontSize: ts(24), color: "#2C1A0E" }}>New event</h2>
         <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-          <span style={label}>Name</span>
+          <span style={label}>Event</span>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Cassy's Bachelorette" autoComplete="off" style={field} />
         </label>
         <style>{EVENT_DATES_CSS}</style>
@@ -13753,7 +13754,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     autoComplete="off"
                     value={newHouseholdName}
                     onChange={(e) => setNewHouseholdName(e.target.value)}
-                    placeholder="Place name"
+                    placeholder="e.g. Lake house"
                     style={{
                       width: "100%", padding: "10px 12px", borderRadius: "8px",
                       border: "1.5px solid #A0724A", fontFamily: "'Lato', sans-serif",
@@ -14124,7 +14125,7 @@ function ProvisionsApp({ scrollRootRef }) {
               <div style={{
                 fontFamily: "'Lato', sans-serif", fontSize: "11.5px", fontWeight: 700,
                 color: "#2C1A0E", marginBottom: "7px",
-              }}>Place name</div>
+              }}>Place</div>
               <input
                 autoComplete="off"
                 value={welcomeName}
@@ -14398,7 +14399,7 @@ function ProvisionsApp({ scrollRootRef }) {
               )}
 
               {/* Household name */}
-              <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A", margin: "18px 0 8px" }}>{openEvent ? "Event name" : "Place name"}</div>
+              <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A", margin: "18px 0 8px" }}>{openEvent ? "Event" : "Place"}</div>
               <input
                 autoComplete="off"
                 value={edName}
@@ -15531,9 +15532,12 @@ function ProvisionsApp({ scrollRootRef }) {
             {(
               <>
                 <div className="modal-field">
-                  <label className="modal-label">Item Name</label>
-                  {/* autoComplete off: a grocery name, not a person's — iPhone offered "AutoFill Contact" here (Dan 2026-12-16). */}
-                  <input className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off"
+                  <label className="modal-label">Item</label>
+                  {/* autoComplete off: a grocery name, not a person's — iPhone offered "AutoFill Contact" here (Dan 2026-12-16). iOS
+                      ignores autocomplete="off" when it reads a field as a person's name (label, aria, placeholder, id / name), so
+                      no "name" in any of them (2026-12-20, prompt 11922e9: the label was "Item Name"); autocorrect off, a brand
+                      is not a typo. */}
+                  <input className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off" autoCorrect="off"
                     onChange={(e) => setNewItemName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
                 {showPrices && (
@@ -16052,7 +16056,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
             {editModalItem.isCustom && (
               <div className="modal-field">
-                <label className="modal-label">Item Name</label>
+                <label className="modal-label">Item</label>
                 <input
                   className="modal-input"
                   value={editModalName}
@@ -16060,6 +16064,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   onKeyDown={e => { if (e.key === "Enter") commitEditModal(); if (e.key === "Escape") setEditModalItem(null); }}
                   autoFocus
                   autoComplete="off"
+                  autoCorrect="off"
                 />
               </div>
             )}

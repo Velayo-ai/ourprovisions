@@ -300,7 +300,7 @@ export function NewShelfSheet({ catalogItems, asks, onCreate, onUpdate, onClose,
         {/* autoFocus only for a new ask: in edit the keyboard opening on load let iOS scroll the field
             into view and tuck "Who's picking?" under the header. */}
         <input id="new-shelf-label" className="modal-input op-name" maxLength={ASK_LABEL_MAX} autoFocus={!editing} autoComplete="off"
-          placeholder="A first name" value={label} onChange={(e) => onLabel(e.target.value)}
+          placeholder="e.g. Easton" autoCorrect="off" value={label} onChange={(e) => onLabel(e.target.value)}
           aria-invalid={dupName ? true : undefined} aria-describedby={dupName ? "new-shelf-dup" : undefined} />
         {dupName && (
           <div id="new-shelf-dup" className="modal-error" role="alert" style={{ margin: "6px 0 0" }}>

@@ -97,7 +97,7 @@ const editSheet = (p) => p.evaluate(() => {
   const words = (re) => [...document.querySelectorAll("div, button, span")].some((e) => e.offsetParent && re.test((e.textContent || "").replace(/\s+/g, " ").trim()));
   return {
     editEvent: words(/^Edit event$/), editPlace: words(/^Edit place$/),
-    eventName: words(/^Event name$/), placeName: words(/^Place name$/),
+    eventName: words(/^Event$/), placeName: words(/^Place$/),   // the field headings (no "name" since 2026-12-20: iOS AutoFill)
     footEvent: words(/^Anyone aboard can change the photo, the name, the dates and the wordmark\.$/),
     footPlace: words(/^Anyone in the place can change the photo, the name, and the wordmark\.$/),
     deleteEvent: words(/^Delete event$/), deletePlace: words(/^Delete place$/),
@@ -482,7 +482,7 @@ async function existingUser(browser, h) {
     await openPlaces(A);
     await clickButton(A, new RegExp(`^${name1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), ".op-events-places");   // the active row: Edit
     const es = await waitFor(async () => { const v = await editSheet(A); return v.editEvent || v.editPlace ? v : null; }, 8000);
-    check("Edit event: the title, \"Event name\", the photo control, the aboard footnote", !!es && es.editEvent && !es.editPlace && es.eventName && !es.placeName && es.photo && es.footEvent && !es.footPlace, JSON.stringify(es));
+    check("Edit event: the title, \"Event\", the photo control, the aboard footnote", !!es && es.editEvent && !es.editPlace && es.eventName && !es.placeName && es.photo && es.footEvent && !es.footPlace, JSON.stringify(es));
     check(`Edit event: "Delete event" — "Deletes ${name1} for everyone aboard. This can't be undone."`, !!es && es.deleteEvent && !es.deletePlace && es.deletes === `Deletes ${name1} for everyone aboard. This can't be undone.`, JSON.stringify(es && { del: es.deleteEvent, deletes: es.deletes }));
     check("Edit event: Starts / Ends under the name, holding the event's dates", !!es && es.dates.length === 2 && es.dates[0] === s1 && es.dates[1] === e1, JSON.stringify(es && es.dates));
     const fitEd = await datesFitBoth(A, ".op-edit-event-dates");
@@ -695,11 +695,11 @@ async function existingUser(browser, h) {
     check("Ended (1) › folds the ended event away, and unfolds it (\"Ended <day>\")", folded && open && !r2.some((x) => x.startsWith(name1)), JSON.stringify({ r0, r1, r2 }));
     check("Your events still lists the live one", r0.some((r) => r.startsWith(name2)), JSON.stringify(r0));
     check(`header back at ${h.name}: no event dates`, (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() && (await headerDates(A)) === "", await headerLabel(A));
-    // ── a home's Edit sheet is today's: Edit place, Place name, no dates, the place footnote ──
+    // ── a home's Edit sheet is today's: Edit place, Place, no dates, the place footnote ──
     await openPlaces(A);
     await clickButton(A, new RegExp(`^(Edit )?${h.name}`, "i"));   // the active place row opens Edit
     const ps = await waitFor(async () => { const v = await editSheet(A); return v.editEvent || v.editPlace ? v : null; }, 8000);
-    check("a home's Edit sheet is unchanged: Edit place, Place name, no dates, the place footnote", !!ps && ps.editPlace && !ps.editEvent && ps.placeName && !ps.eventName && ps.dates.length === 0 && ps.footPlace && !ps.footEvent, JSON.stringify(ps));
+    check("a home's Edit sheet is unchanged: Edit place, Place, no dates, the place footnote", !!ps && ps.editPlace && !ps.editEvent && ps.placeName && !ps.eventName && ps.dates.length === 0 && ps.footPlace && !ps.footEvent, JSON.stringify(ps));
     await clickButton(A, /^Cancel$/);
 
     // ── spans: household.kind ──
