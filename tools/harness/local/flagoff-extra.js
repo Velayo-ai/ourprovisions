@@ -60,8 +60,9 @@ const catRows = (p) => p.evaluate(() => [...document.querySelectorAll('[role="di
   await organize(p);
   await clickBtn(p, /New category$/, '[role="dialog"][aria-label="View and organize"] button');
   await sleep(300);
-  await setInput(p, 'input[aria-label="New category name"]', CAT);
-  await clickBtn(p, /^Create$/, '[role="dialog"][aria-label="View and organize"] button');
+  // the Category sheet (2026-12-20, prompt 11922e9): New category and Rename type in their own sheet
+  await setInput(p, '[role="dialog"].op-cat-sheet input[aria-label="Category"]', CAT);
+  await clickBtn(p, /^Create$/, '[role="dialog"].op-cat-sheet button');
   await sleep(600);
   await check(p, `Your categories: "+ New category" creates "${CAT}"`, (await catRows(p)).includes(CAT), JSON.stringify(await catRows(p)));
   await closeOrganize(p);
@@ -97,8 +98,8 @@ const catRows = (p) => p.evaluate(() => [...document.querySelectorAll('[role="di
     row.querySelector('button[aria-label="Rename this category"]').click();
   }, CAT);
   await sleep(300);
-  await setInput(p, 'input[aria-label="Category name"]', CAT2);
-  await clickBtn(p, /^Save$/, '[role="dialog"][aria-label="View and organize"] button');
+  await setInput(p, '[role="dialog"].op-cat-sheet input[aria-label="Category"]', CAT2);
+  await clickBtn(p, /^Save$/, '[role="dialog"].op-cat-sheet button');
   await sleep(2500);
   if (!(await p.$('[role="dialog"][aria-label="View and organize"]'))) await organize(p);
   const rows = await catRows(p);

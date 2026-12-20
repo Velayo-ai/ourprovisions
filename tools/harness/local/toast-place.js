@@ -106,9 +106,10 @@ const whole = (g, vis) => !!g && g.toast.top >= 0 && g.toast.bottom <= vis && g.
     await p.evaluate(() => document.querySelector('.item-picker .pick-tool[aria-label="View and filter"]')?.click());
     await lib.waitSel(p, SHEET, { visible: true }); await sleep(500);
     await p.evaluate((SHEET) => [...document.querySelectorAll(`${SHEET} .cat-pill-new`)].find((x) => /New category/.test(x.textContent))?.click(), SHEET);
-    await lib.waitSel(p, `${SHEET} input[aria-label="New category name"]`, { visible: true });
-    await p.type(`${SHEET} input[aria-label="New category name"]`, CAT, { delay: 8 });
-    await p.evaluate((SHEET) => [...document.querySelectorAll(`${SHEET} .modal-confirm`)].find((x) => x.textContent.trim() === "Create")?.click(), SHEET);
+    // the Category sheet (2026-12-20, prompt 11922e9): New category types in its own sheet, which closes on Create
+    await lib.waitSel(p, '[role=dialog].op-cat-sheet input[aria-label="Category"]', { visible: true });
+    await p.type('[role=dialog].op-cat-sheet input[aria-label="Category"]', CAT, { delay: 8 });
+    await p.evaluate(() => document.querySelector("[role=dialog].op-cat-sheet .op-cat-sheet-go")?.click());
     const made = await waitFor(async () => (await catRow()) && (await saved()).includes(CAT), 8000, 300);
     check("c: set-up — the walk's empty category is made (the sheet and the server)", !!made, JSON.stringify(await saved()));
     await p.evaluate(() => document.activeElement?.blur?.()); await sleep(300);
@@ -123,11 +124,14 @@ const whole = (g, vis) => !!g && g.toast.top >= 0 && g.toast.bottom <= vis && g.
     check("c: a tap on Undo brings the category back (the sheet's rows and the server)", !!backC, JSON.stringify(await saved()));
 
     // ── b: the keyboard up over that sheet ──
+    // View & filter has no text field since 2026-12-20 (New category is its own sheet), so the field is the Category
+    // sheet's, opened over View & filter; the trash under it is tapped through the DOM — what this walks is where the
+    // toast sits with the keyboard up.
     await p.evaluate((SHEET) => [...document.querySelectorAll(`${SHEET} .cat-pill-new`)].find((x) => /New category/.test(x.textContent))?.click(), SHEET);
-    await lib.waitSel(p, `${SHEET} input[aria-label="New category name"]`, { visible: true });
-    await p.evaluate((SHEET) => document.querySelector(`${SHEET} input[aria-label="New category name"]`)?.focus(), SHEET);
+    await lib.waitSel(p, '[role=dialog].op-cat-sheet input[aria-label="Category"]', { visible: true });
+    await p.evaluate(() => document.querySelector('[role=dialog].op-cat-sheet input[aria-label="Category"]')?.focus());
     await p.evaluate((kb) => window.__opKb(kb), KB); await sleep(700);
-    check("b: set-up — a field in the sheet is focused with the keyboard up", await p.evaluate((SHEET) => document.querySelector(SHEET)?.contains(document.activeElement) && document.activeElement.tagName === "INPUT", SHEET));
+    check("b: set-up — the Category sheet's field is focused with the keyboard up", await p.evaluate(() => document.querySelector("[role=dialog].op-cat-sheet")?.contains(document.activeElement) && document.activeElement.tagName === "INPUT"));
     check("b: trash the empty category (keyboard still up)", await trashCat());
     const gb = await waitFor(() => geo(p), 3000, 100);
     check('b: "Category deleted" with Undo is in the one host', !!gb && gb.inHost && /Category deleted/.test(gb.text), JSON.stringify(gb && { text: gb.text, inHost: gb.inHost }));
@@ -139,6 +143,7 @@ const whole = (g, vis) => !!g && g.toast.top >= 0 && g.toast.bottom <= vis && g.
     await p.evaluate(() => window.__opKb(0)); await sleep(500);
     const down = await p.evaluate(() => document.querySelector("body > .bottom-stack")?.style.getPropertyValue("--op-kb-inset"));
     check("b: keyboard down — the lift is gone", down === "", `--op-kb-inset "${down}"`);
+    await p.evaluate(() => document.querySelector("[role=dialog].op-cat-sheet .sheet-close")?.click()); await sleep(300);
     await p.evaluate((SHEET) => document.querySelector(`${SHEET} .lib-show`)?.click(), SHEET); await sleep(400);
     await nav.closeFeeder(p);
   } catch (e) {

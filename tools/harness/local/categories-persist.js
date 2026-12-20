@@ -17,6 +17,11 @@
 //      changes (prompt 105e71c); a case-and-spaces variant of CAT makes no second row and shows the calm "{CAT} already
 //      exists." under the field (the stored name, never in an aria-label), nothing saved
 //   9b "bakery & BREAD", Bakery's on-screen label, is refused the same way (migration 101)
+// THE CATEGORY SHEET (2026-12-20, prompt 11922e9): create and rename type in their own full-screen sheet (like New ask),
+// opened from View & filter's "+ New category" and a row's tap; the lines above are that sheet's line under its field.
+// On Create it closes back onto View & filter with the new row in view. Also:
+//   10 New item's "+ New category" opens the same sheet over New item; Create returns to New item with the new
+//      category picked and the item's name still typed (closed with ✕, nothing saved)
 // The walk's item is made through the app's New item sheet and deleted the app's way at the end (read back), and every
 // category it made is deleted through the RPC (read back). Flag-on (one add) build, signed in; local or `remote`.
 const lib = require("../lib.js");
@@ -33,13 +38,16 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
 const stamp = Date.now().toString(36).slice(-5);
 const CAT = `CP Cat ${stamp}`;
 const CAT2 = `CP Renamed ${stamp}`;
+const CAT3 = `CP NewItem ${stamp}`;
 const ITEM = `CP Item ${stamp}`;
 const STANDARD = ["Produce", "Meat & Seafood", "Dairy", "Pantry", "Beverages", "Household", "Bakery & Bread", "Other"];
 const SHEET = '[role=dialog][aria-label="View and filter"]';
+const CS = "[role=dialog].op-cat-sheet";               // the Category sheet (New category / Rename category)
+const CF = `${CS} input[aria-label="Category"]`;
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 
 // View & filter, as one tab sees it: Your categories' rows and the Aisles chips
-const readSheet = (p) => p.evaluate((SHEET) => {
+const readSheet = (p) => p.evaluate((SHEET, CS) => {
   const d = document.querySelector(SHEET);
   if (!d) return null;
   const rows = [...d.querySelectorAll('[aria-labelledby="manage-categories"] [role="listitem"]')].map((r) => ({
@@ -49,12 +57,23 @@ const readSheet = (p) => p.evaluate((SHEET) => {
   }));
   // a chip is the glyph (.cat-em) then the label, with no space between them
   const chips = [...d.querySelectorAll('[role=group][aria-labelledby="feeder-aisles"] button')].map((b) => b.textContent.replace(b.querySelector(".cat-em")?.textContent || "", "").trim());
-  const error = d.querySelector(".modal-error")?.textContent.trim() || null;
-  const exists = d.querySelector(".cat-exists-line")?.textContent.trim() || null;
-  const field = d.querySelector('input[aria-label="New category name"]');
-  const labels = [...d.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"));
-  return { rows, chips, error, exists, field: field ? field.value : null, labels };
-}, SHEET);
+  const cs = document.querySelector(CS);
+  const line = cs?.querySelector(".op-cat-sheet-line") || null;
+  const error = line && line.classList.contains("is-error") ? line.textContent.trim() : (d.querySelector(".modal-error")?.textContent.trim() || null);
+  const exists = line && !line.classList.contains("is-error") ? line.textContent.trim() : null;
+  const field = cs?.querySelector('input[aria-label="Category"]') || null;
+  const labels = [...d.querySelectorAll("[aria-label]"), ...(cs ? cs.querySelectorAll("[aria-label]") : [])].map((e) => e.getAttribute("aria-label"));
+  // the row a name lands on, and whether it is inside the sheet body's visible box
+  const body = d.querySelector(".sheet-body");
+  const box = body ? body.getBoundingClientRect() : null;
+  const inView = rows.map((x, i) => {
+    const el = d.querySelectorAll('[aria-labelledby="manage-categories"] [role="listitem"]')[i];
+    const r = el && el.getBoundingClientRect();
+    return !!(r && box && r.top >= box.top - 1 && r.bottom <= box.bottom + 1);
+  });
+  return { rows: rows.map((x, i) => ({ ...x, inView: inView[i] })), chips, error, exists, field: field ? field.value : null, labels,
+    catSheet: cs ? { title: cs.querySelector("h2")?.textContent.trim() || null } : null };
+}, SHEET, CS);
 const rowOf = (s, name) => (s && s.rows.find((r) => r.name === name)) || null;
 
 async function openSheet(p) {
@@ -72,18 +91,22 @@ async function waitFor(p, fn, ms) {
   return { ...(v || {}), ok: false, at: Date.now() - t0 };
 }
 // (the field stays open after a refused name, with what was typed — prompt 105e71c: it's emptied first, as a person would)
+// (the Category sheet: opened from View & filter's "+ New category" when it isn't already up)
 async function typeNewCategory(p, name) {
-  await p.evaluate((SHEET) => [...document.querySelectorAll(`${SHEET} .cat-pill-new`)].find((b) => /New category/.test(b.textContent))?.click(), SHEET);
-  const F = `${SHEET} input[aria-label="New category name"]`;
-  await lib.waitSel(p, F, { visible: true });
-  await p.click(F, { clickCount: 3 }); await p.keyboard.press("Backspace");
-  await p.type(F, name, { delay: 8 });
+  if (!(await p.$(CS))) {
+    await p.evaluate((SHEET) => [...document.querySelectorAll(`${SHEET} .cat-pill-new`)].find((b) => /New category/.test(b.textContent))?.click(), SHEET);
+  }
+  await lib.waitSel(p, CF, { visible: true });
+  await p.click(CF, { clickCount: 3 }); await p.keyboard.press("Backspace");
+  await p.type(CF, name, { delay: 8 });
 }
+const tapGo = (p) => p.evaluate((CS) => document.querySelector(`${CS} .op-cat-sheet-go`)?.click(), CS);
 async function createInSheet(p, name) {
   await typeNewCategory(p, name);
-  await p.evaluate((SHEET) => [...document.querySelectorAll(`${SHEET} .modal-confirm`)].find((b) => b.textContent.trim() === "Create")?.click(), SHEET);
+  await tapGo(p);
   await sleep(1500);
 }
+const closeCatSheet = async (p) => { await p.evaluate((CS) => document.querySelector(`${CS} .sheet-close`)?.click(), CS); await sleep(400); };
 // the Edit item sheet for a feeder row (the swipe's Edit, clicked in the DOM)
 async function openEdit(p, item) {
   await nav.openFeeder(p, BASE);
@@ -168,6 +191,7 @@ async function openPair(HH, rpc) {
     let r = rowOf(s, CAT);
     check('1: create in View & filter → a row "0 items · + Add item" and an Aisles chip', !!r && /0 items · \+ Add item/.test(r.text) && s.chips.includes(CAT), JSON.stringify({ row: r, chips: s && s.chips.slice(-4) }));
     check("1: the row's link has the fixed aria-label (never the name)", !!r && r.addLabel === "Add an item to this category", r && r.addLabel);
+    check("1: Create closes the Category sheet back onto View & filter, the new row in view", !s.catSheet && !!r && r.inView, JSON.stringify({ catSheet: s.catSheet, inView: r && r.inView }));
     check("1: saved on the server (household_categories, read back)", (await saved()).includes(CAT), JSON.stringify(await saved()));
     await closeSheet(p);
     await p.evaluate((SHEET) => !document.querySelector(SHEET), SHEET);
@@ -195,7 +219,8 @@ async function openPair(HH, rpc) {
     s = await readSheet(p);
     check('9: "dairy" is refused — the built-in error line, no row', s.error === "That's one of the built-in categories." && !s.rows.some((x) => /^dairy$/i.test(x.name)), JSON.stringify({ error: s.error }));
     check('9: the field stays open with "dairy" in it', s.field === "dairy", JSON.stringify({ field: s.field }));
-    await p.type(`${SHEET} input[aria-label="New category name"]`, "s", { delay: 8 }); await sleep(300);
+    check("9: the Category sheet stays up (New category)", !!s.catSheet && s.catSheet.title === "New category", JSON.stringify(s.catSheet));
+    await p.type(CF, "s", { delay: 8 }); await sleep(300);
     s = await readSheet(p);
     check("9: the red line clears as soon as the field changes", s.error === null && s.field === "dairys", JSON.stringify({ error: s.error, field: s.field }));
     // 101 (Dan 2026-12-18): a built-in's on-screen label is refused too, any case
@@ -211,8 +236,10 @@ async function openPair(HH, rpc) {
     check("9: a case-and-spaces variant of CAT makes no second category (one row, one saved name)", dupes.length === 1 && s.rows.filter((x) => x.name.toLowerCase() === CAT.toLowerCase()).length === 1, JSON.stringify({ dupes, rows: s.rows.map((x) => x.name) }));
     check(`9: the calm line under the field: "${CAT} already exists." (the stored name), no red line, the field still open`, s.exists === `${CAT} already exists.` && s.error === null && s.field === variant, JSON.stringify({ exists: s.exists, error: s.error, field: s.field }));
     check("9: the name is in no aria-label in the sheet", !s.labels.some((l) => (l || "").toLowerCase().includes(CAT.toLowerCase())), JSON.stringify(s.labels.filter((l) => /cp cat/i.test(l || ""))));
-    await p.type(`${SHEET} input[aria-label="New category name"]`, "x", { delay: 8 }); await sleep(300);
+    await p.type(CF, "x", { delay: 8 }); await sleep(300);
     check("9: the calm line clears as the field changes", (await readSheet(p)).exists === null);
+    await closeCatSheet(p);
+    check("9: the ✕ closes the Category sheet, nothing saved", !(await p.$(CS)) && (await saved()).filter((n) => /^cp cat/i.test(n.trim())).length === 1, JSON.stringify(await saved()));
     await closeSheet(p); await nav.closeFeeder(p);
 
     // ── 2: the pair sees it within one poll ──
@@ -222,6 +249,24 @@ async function openPair(HH, rpc) {
       check("2: the other member sees CAT within one catalog poll (≤ 30 s)", seen.ok, `${Math.round(seen.at / 1000)} s`);
       await closeSheet(q); await nav.closeFeeder(q);
     }
+
+    // ── 10: New item's "+ New category" → the Category sheet over New item → back with it picked, the name kept ──
+    await nav.openFeeder(p, BASE);
+    await p.evaluate(() => { const c = document.querySelector(".item-picker .pick-create"); c?.scrollIntoView({ block: "center" }); c?.click(); });
+    await lib.waitSel(p, '[role=dialog][aria-label="New item"] input.modal-input', { visible: true });
+    await p.type('[role=dialog][aria-label="New item"] input.modal-input', ITEM, { delay: 8 });
+    await p.evaluate(() => [...document.querySelectorAll('[role=dialog][aria-label="New item"] .cat-pill-new')].find((x) => /New category/.test(x.textContent))?.click());
+    await lib.waitSel(p, CF, { visible: true }); await sleep(300);
+    const over = await p.evaluate((CS) => ({ cat: document.querySelector(CS)?.querySelector("h2")?.textContent.trim(), item: !!document.querySelector('[role=dialog][aria-label="New item"]'), vf: !!document.querySelector('[role=dialog][aria-label="View and filter"]'), focused: document.activeElement?.getAttribute("aria-label") }), CS);
+    check('10: New item\'s "+ New category" opens the Category sheet over New item (not View & filter), its field focused', over.cat === "New category" && over.item && !over.vf && over.focused === "Category", JSON.stringify(over));
+    await p.type(CF, CAT3, { delay: 8 });
+    await tapGo(p); await sleep(1800);
+    const back = await p.evaluate(() => { const d = document.querySelector('[role=dialog][aria-label="New item"]'); return d ? { picked: d.querySelector(".cat-pill.on")?.textContent.trim() || null, name: d.querySelector("input.modal-input")?.value } : null; });
+    check("10: Create → back on New item with the new category picked and the item's name still typed", !(await p.$(CS)) && !!back && (back.picked || "").includes(CAT3) && back.name === ITEM, JSON.stringify(back));
+    check("10: the new category is saved (read back)", (await saved()).includes(CAT3), JSON.stringify(await saved()));
+    await p.evaluate(() => document.querySelector('[role=dialog][aria-label="New item"] .sheet-close')?.click()); await sleep(500);
+    await nav.closeFeeder(p);
+    check("10: New item closed with ✕ — no item saved", !(await itemRow()), JSON.stringify(await itemRow()));
 
     // ── the walk's item, made in Pantry through the app's New item sheet ──
     await nav.openFeeder(p, BASE);
@@ -284,13 +329,16 @@ async function openPair(HH, rpc) {
     await p.evaluate((SHEET, CAT) => {
       [...document.querySelectorAll(`${SHEET} button[aria-label="Rename this category"]`)].find((x) => (x.querySelector("span")?.textContent || "").includes(CAT))?.click();
     }, SHEET, CAT);
-    await lib.waitSel(p, `${SHEET} input[aria-label="Category name"]`, { visible: true });
-    await p.click(`${SHEET} input[aria-label="Category name"]`, { clickCount: 3 });
+    await lib.waitSel(p, CF, { visible: true }); await sleep(300);
+    const rn = await p.evaluate((CS) => { const d = document.querySelector(CS); const f = d?.querySelector('input[aria-label="Category"]'); return d ? { title: d.querySelector("h2")?.textContent.trim(), value: f?.value, selected: f ? f.value.slice(f.selectionStart, f.selectionEnd) : null, go: d.querySelector(".op-cat-sheet-go")?.textContent.trim() } : null; }, CS);
+    check("8: a row's tap opens the Category sheet on Rename: the name filled in and selected, Save", !!rn && rn.title === "Rename category" && rn.value === CAT && rn.selected === CAT && rn.go === "Save", JSON.stringify(rn));
+    await p.click(CF, { clickCount: 3 });
     await p.keyboard.press("Backspace");
-    await p.type(`${SHEET} input[aria-label="Category name"]`, CAT2, { delay: 8 });
-    await p.evaluate((SHEET) => [...document.querySelectorAll(`${SHEET} .modal-confirm`)].find((b) => b.textContent.trim() === "Save")?.click(), SHEET);
+    await p.type(CF, CAT2, { delay: 8 });
+    await tapGo(p);
     await sleep(2500);
     s = await readSheet(p);
+    check("8: Save closes the Category sheet back onto View & filter, the renamed row in view", !s.catSheet && !!rowOf(s, CAT2) && rowOf(s, CAT2).inView, JSON.stringify({ catSheet: s.catSheet, row: rowOf(s, CAT2) }));
     const names = await saved();
     check('8: rename on A → the new name with "1 item", the old one gone (rows)', e3.ok && /1 item\b/.test(rowOf(s, CAT2)?.text || "") && !rowOf(s, CAT), JSON.stringify(s.rows.map((x) => x.text)));
     check("8: the server moved the name and the item (read back)", names.includes(CAT2) && !names.includes(CAT) && (await itemRow())?.category === CAT2, JSON.stringify({ names, item: await itemRow() }));

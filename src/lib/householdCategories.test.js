@@ -218,15 +218,14 @@ describe("built-in names: raw names and on-screen labels (101)", () => {
     list.forEach((k) => expect(isBuiltInCategoryName(k, opts)).toBe(true));
   });
 
-  test("App: create and rename refuse a built-in name before any call, with the built-in line", () => {
-    const create = APP.slice(APP.indexOf("const createCategory = async"), APP.indexOf("const renameCategory = async"));
+  test("App: create (Undo's re-create) refuses a built-in name before any call; the Category sheet gets the same check", () => {
+    const create = APP.slice(APP.indexOf("const createCategory = async"), APP.indexOf("const submitCategorySheet = async"));
     const check = "if (isBuiltInName(trimmed)) { setCategoryError(BUILT_IN_CATEGORY_LINE); return; }";
     expect(create.indexOf(check)).toBeGreaterThan(-1);
     expect(create.indexOf(check)).toBeLessThan(create.indexOf("canReach()"));
     expect(create.indexOf(check)).toBeLessThan(create.indexOf("createHouseholdCategory("));
-    const rename = APP.slice(APP.indexOf("const renameCategory = async"), APP.indexOf("const deleteCategory = async"));
-    expect(rename.indexOf(check)).toBeGreaterThan(-1);
-    expect(rename.indexOf(check)).toBeLessThan(rename.indexOf("renameHouseholdCategory("));
+    // the sheet (create and rename) checks before it calls onSubmit: components/CategorySheet.test.js
+    expect(APP).toContain("isBuiltIn={isBuiltInName}\n          builtInLine={BUILT_IN_CATEGORY_LINE}");
     expect(APP).toContain("isBuiltInCategoryName(n, { standard: CATEGORY_ORDER, labels: CATEGORY_LABEL })");
   });
 
@@ -262,7 +261,7 @@ describe("built-in names: raw names and on-screen labels (101)", () => {
     expect(sheet).toContain("const createItem = (itemName, category) => onCreateCatalogItem(itemName, typedCategory(category));");
     expect(sheet).toContain("const item = await createItem(trimmedQuery, rawCategory);");
     expect(sheet).toContain("const item = await createItem(ing.name, ing.category);");
-    expect(sheet).toContain("const newCat = typedCategory(newCatInput);");
+    expect(sheet).toContain("const newCat = typedCategory(typed);");   // the Category sheet's typed name (2026-12-20)
     // the only call of the prop is createItem's
     expect((sheet.match(/onCreateCatalogItem\(/g) || []).length).toBe(1);
   });
@@ -294,32 +293,9 @@ describe("New category: already exists, and the error line clears", () => {
   test("the line is fixed text apart from the name", () => {
     expect(CATEGORY_EXISTS_TAIL).toBe(" already exists.");
   });
-  const submit = APP.slice(APP.indexOf("const submitNewCategory = () => {"), APP.indexOf("const closeNewCategory = () =>"));
-  test("App: Create checks a built-in, then a name already there, before creating — and creates nothing for either", () => {
-    expect(submit.length).toBeGreaterThan(0);
-    const builtIn = submit.indexOf("if (isBuiltInName(trimmed)) { setCategoryError(BUILT_IN_CATEGORY_LINE); return; }");
-    const dup = submit.indexOf("const same = existingCategoryFor(trimmed, categories.map((c) => c.rawName));");
-    const stop = submit.indexOf("if (same) { setCategoryExists(same); return; }");
-    const create = submit.indexOf("createCategory(newCategoryName);");
-    expect(builtIn).toBeGreaterThan(-1);
-    expect(dup).toBeGreaterThan(builtIn);
-    expect(stop).toBeGreaterThan(dup);
-    expect(create).toBeGreaterThan(stop);
-    // the field stays open with what was typed: only a real create closes it
-    expect(submit.slice(0, create)).not.toMatch(/setNewCategoryOpen\(false\)|setNewCategoryName\(""\)/);
-    // Enter and the Create button both go through it
-    expect(APP).toContain('onKeyDown={e => { if (e.key === "Enter") submitNewCategory(); if (e.key === "Escape") closeNewCategory(); }}');
-    expect(APP).toContain("onClick={submitNewCategory}>Create</button>");
-  });
-  test("App: the red line (and the calm one) clear as soon as the name field changes", () => {
-    expect(APP).toContain("onChange={e => { setNewCategoryName(e.target.value); setCategoryError(null); setCategoryExists(null); }}");
-    expect(APP).toContain("onChange={e => { setRenameValue(e.target.value); setCategoryError(null); }}");
-  });
-  test("App: the calm line sits under the field, the name as visible text only (never in an aria-label), not red", () => {
-    expect(APP).toContain('<div id="new-category-exists" className="cat-exists-line" role="status"><span className="op-name">{categoryExists}</span>{CATEGORY_EXISTS_TAIL}</div>');
-    expect(APP).toContain('aria-describedby={categoryExists ? "new-category-exists" : undefined}');
-    expect(APP).not.toMatch(/aria-label=\{[^}]*categoryExists/);
-    const css = APP.match(/\.cat-exists-line \{([^}]*)\}/)[1];
-    expect(css).not.toMatch(/#(e05c5c|9A3412|c0392b)|red/i);
+  // 2026-12-20 (prompt 11922e9): Create and Rename are the Category sheet; its checks, line and clearing are tested on the
+  // component (components/CategorySheet.test.js). App gives it the household's names to compare against.
+  test("App: the Category sheet compares against the household's whole list (raw names)", () => {
+    expect(APP).toContain("names={categories.map((c) => c.rawName)}");
   });
 });

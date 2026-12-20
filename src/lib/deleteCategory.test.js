@@ -144,10 +144,10 @@ describe("rename leaves no stale name", () => {
     expect(s.has("Flagoff Cat")).toBe(true);                        // not mutated
     expect(renameInSet(s, "Nope", "X")).toBe(s);
   });
-  test("App's renameCategory is one server call (D5), then renames the name in the Browse filter", () => {
-    const body = APP.slice(APP.indexOf("const renameCategory = async"), APP.indexOf("const deleteCategory = async"));
-    expect(body).toContain("await renameHouseholdCategory(oldRawName, trimmed)");
-    expect(body).toContain("setSelectedCategories(prev => renameInSet(prev, oldRawName, trimmed));");
+  test("App's rename (the Category sheet's Save) is one server call (D5), then renames the name in the Browse filter", () => {
+    const body = APP.slice(APP.indexOf("const submitCategorySheet = async"), APP.indexOf("const deleteCategory = async"));
+    expect(body).toContain("await renameHouseholdCategory(sheet.oldName, name)");
+    expect(body).toContain("setSelectedCategories(prev => renameInSet(prev, sheet.oldName, name));");
     expect(body).not.toMatch(/from\("catalog_items"\)/);   // no client loop, no copy-and-hide of seed items
   });
 });

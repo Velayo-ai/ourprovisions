@@ -1090,6 +1090,19 @@
       ]
     },
     {
+      "why": "the Category sheet (2026-12-20, prompt 11922e9): New category / Rename category, opened from View & filter, New item and the meal sheet; it shares New ask's shell (AskScreen's ASK_EDITOR_CSS)",
+      "walks": [
+        "sheet-keyboard",
+        "categories-persist",
+        "vf-head",
+        "toast-place",
+        "view-filter"
+      ],
+      "files": [
+        "src/components/CategorySheet.js"
+      ]
+    },
+    {
       "why": "the read guard (lib/readCap, ff32fda): every read that can fill its limit runs through it",
       "walks": "FULL",
       "files": [

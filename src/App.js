@@ -20,7 +20,7 @@ import { pickerItems, pickerSections, newItemLink, filterItems, letterGroups, it
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded } from './lib/listTelemetry';
 import { CategorySelect } from './components/CategorySelect';
 import { defaultMoveTarget, deleteCategoryLabel, categoryCountText, categoryDeletePlan, renameInSet } from './lib/deleteCategory';
-import { buildCategoryList, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, typedCategoryName, existingCategoryFor, CATEGORY_EXISTS_TAIL } from './lib/householdCategories';
+import { buildCategoryList, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, typedCategoryName } from './lib/householdCategories';
 import { editCategoryOptions, saveItemEdits } from './lib/itemCategory';
 import { EditItemCategoryField } from './components/EditItemCategoryField';
 import { AskScreen } from './components/AskScreen';
@@ -28,6 +28,7 @@ import { AskRun } from './components/AskRun';
 import { VersionNotice } from './components/VersionNotice';
 import { BuildTag, BUILD_TAG_ON } from './components/BuildTag';
 import { KbDebug, KB_DEBUG_ON } from './components/KbDebug';
+import { CategorySheet } from './components/CategorySheet';
 import { useVersionCheck } from './hooks/useVersionCheck';
 import { ShelfPhotoStrip } from './components/ShelfPhotoStrip';
 import { manageRow, shelfNote, saveOutcome } from './lib/askManage';
@@ -859,7 +860,6 @@ export const KB_SHEET_MAX = "calc(min(var(--op-frame-h, 100vh) * 0.88, var(--op-
 // keyboard --op-vv-h is unset and the second term never wins), `gap` the room its scrim keeps above and below it.
 export const kbCap = (frame, gap) => `calc(min(${frame}, var(--op-vv-h, 9999px) - (${gap})))`;
 // View & filter: anchored at the top under the inset (its scrim pads 20px + the inset above, 20px below).
-export const VF_SHEET_MAX = kbCap("var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px)", "40px + var(--op-inset-top, 0px)");
 // Places: centred in a scrim with no padding, so its top clears the inset by as much as its bottom clears the keyboard.
 export const PLACES_SHEET_MAX = kbCap("var(--op-frame-h, 100vh) * 0.85", "40px + 2 * var(--op-inset-top, 0px)");
 // Welcome and Edit place: bottom sheets in a scrim with no padding; above them, 20px under the inset.
@@ -4489,10 +4489,9 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
   const [query, setQuery] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [adding, setAdding] = useState(false);
-  // "+ New category" is the one tile in the grid that is NOT a commit — it
-  // reveals an input instead. Same two-step as Browse's live panel.
+  // "+ New category" is the one tile in the grid that is NOT a commit — it opens the Category sheet (2026-12-20,
+  // prompt 11922e9: typing happens in its own short sheet, never in a field low in this long one).
   const [newCatOpen, setNewCatOpen] = useState(false);
-  const [newCatInput, setNewCatInput] = useState("");
 
   // Steps (migration 043 — the column is still `instructions`; only the label
   // changed). ALWAYS rendered now: 043 said the column was never AI-only, but
@@ -4670,12 +4669,11 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
     setQuery("");
     setPickerOpen(false);
     setNewCatOpen(false);
-    setNewCatInput("");
   };
 
   // Tapping a category commits create-and-add in ONE motion — no separate
   // confirm button, matching Browse's live no-results panel exactly.
-  // Every new item this sheet makes goes through here: a tapped aisle, the typed "Name the new category", and a
+  // Every new item this sheet makes goes through here: a tapped aisle, the Category sheet's typed one, and a
   // Galley / import / gift draft's category. A built-in typed in any case or as its label ("bakery & bread", "OTHER")
   // files under its raw name, so the item lands in that aisle, never one of its own (Dan 2026-12-19).
   const createItem = (itemName, category) => onCreateCatalogItem(itemName, typedCategory(category));
@@ -4690,15 +4688,16 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
     }
   };
 
-  // Submitting the new-category field lands in the SAME place a category tap
-  // does — createCatalogItem with the typed string, then stage. The item's insert
-  // saves the name for the household (migration 100's trigger), so App passes no
-  // onRegisterCategory any more; a cancelled draft leaves nothing behind.
-  const commitNewCategory = () => {
-    const newCat = typedCategory(newCatInput);
-    if (!newCat || adding) return;
+  // The Category sheet's Create lands in the SAME place a category tap does — createCatalogItem with the typed
+  // string, then stage, and the sheet closes back onto this one. The item's insert saves the name for the household
+  // (migration 100's trigger), so App passes no onRegisterCategory any more; a cancelled draft leaves nothing behind.
+  const commitNewCategory = async (typed) => {
+    const newCat = typedCategory(typed);
+    if (!newCat || adding) return { ok: false };
     if (onRegisterCategory) onRegisterCategory(newCat);
-    createAndStage(newCat);
+    await createAndStage(newCat);
+    setNewCatOpen(false);
+    return { ok: true };
   };
 
   // Any edit to a row clears its "Check this" chip — the person has looked.
@@ -5633,43 +5632,17 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
                         onNewCategory={() => setNewCatOpen(true)}
                       />
                     </div>
-                    {/* ── New category inline input — revealed by the tile ── */}
+                    {/* ── New category: the Category sheet, over this one (2026-12-20) ── */}
                     {newCatOpen && (
-                      <div style={{ padding: "0 14px 14px" }}>
-                        <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A", marginBottom: "7px" }}>
-                          Name the new category
-                        </div>
-                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                          {/* No autoFocus — same iOS keyboard problem, and this one is
-                              nested two panels deep where the jump is worse. */}
-                          <input
-                            type="text"
-                            autoComplete="off"
-                            value={newCatInput}
-                            onChange={(e) => setNewCatInput(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === "Enter") commitNewCategory(); }}
-                            placeholder="e.g. Pet Supplies"
-                            style={{
-                              flex: 1, border: "1.5px solid #E8D5B7", borderRadius: "20px",
-                              padding: "6px 14px", fontFamily: "'Lato', sans-serif", fontSize: ts(15),
-                              color: "#2C1A0E", background: "#F5EDE0", outline: "none",
-                            }}
-                          />
-                          <button
-                            onClick={commitNewCategory}
-                            disabled={!newCatInput.trim() || adding}
-                            aria-label="Create category and add ingredient"
-                            style={{
-                              width: "30px", height: "30px", borderRadius: "50%",
-                              background: newCatInput.trim() ? "#A0724A" : "#E8D5B7",
-                              border: "none", color: "white",
-                              fontSize: "18px", display: "flex", alignItems: "center", justifyContent: "center",
-                              cursor: newCatInput.trim() ? "pointer" : "default",
-                              flexShrink: 0, transition: "background 0.15s",
-                            }}
-                          >+</button>
-                        </div>
-                      </div>
+                      <CategorySheet
+                        mode="new"
+                        names={categories.map((cat) => cat.rawName)}
+                        isBuiltIn={(n) => isBuiltInCategoryName(n, { standard: CATEGORY_ORDER, labels: CATEGORY_LABEL })}
+                        builtInLine={BUILT_IN_CATEGORY_LINE}
+                        onClose={() => setNewCatOpen(false)}
+                        closeButton={<SheetClose onClose={() => setNewCatOpen(false)} />}
+                        onSubmit={commitNewCategory}
+                      />
                     )}
                   </div>
                 )}
@@ -8704,14 +8677,15 @@ function ProvisionsApp({ scrollRootRef }) {
   // Organize items (the declutter phases), Your categories and Asks — the old Manage categories &
   // asks sheet folded in, its sections as they were. Changes apply as they are made; Done closes.
   const [browseFilterOpen, setBrowseFilterOpen] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState("");
-  const [renamingCategory, setRenamingCategory] = useState(null);
-  const [renameValue, setRenameValue] = useState("");
   const [deletingCategory, setDeletingCategory] = useState(null);
   const [deleteMoveTarget, setDeleteMoveTarget] = useState("");
-  // Manage categories & asks (Dan, 2026-11-10): "+ New category" reveals the name field.
-  const [newCategoryOpen, setNewCategoryOpen] = useState(false);
-  const [categoryExists, setCategoryExists] = useState(null);   // New category: the stored name the typed one matches ("{name} already exists.")
+  // THE CATEGORY SHEET (2026-12-20, prompt 11922e9; components/CategorySheet): New category and Rename category type in
+  // their own full-screen sheet, like New ask, never in a field low in View & filter. null, or { mode: "new" | "rename",
+  // from: "organize" (View & filter) | "add" (New item's grid), oldName (rename) }.
+  const [categorySheet, setCategorySheet] = useState(null);
+  // The category View & filter scrolls into view once the sheet closes (a new one, or a renamed one); then null.
+  const [landedCategory, setLandedCategory] = useState(null);
+  const landedCategoryRef = useRef(null);
   // A household's categories are SAVED (migration 100, SPEC_household_categories, Dan 2026-12-17): the hook reads them
   // with the catalog (savedCategories) and every write is an RPC. The 11-10 session-only set and its prune on View &
   // organize's open are gone: an empty category now survives a reload and shows on every member's phone.
@@ -8969,8 +8943,7 @@ function ProvisionsApp({ scrollRootRef }) {
     newAskRef.current = { openedAt: Date.now(), created: false };
     emitAskEvent("ask_create_opened", entry);
   };
-  // Closing View & organize ends any rename or new-category entry in progress with it.
-  const closeOrganize = () => { setBrowseFilterOpen(false); setRenamingCategory(null); setNewCategoryOpen(false); };
+  const closeOrganize = () => { setBrowseFilterOpen(false); setCategorySheet(null); };
   // The two doors that open it on Item: a section header's "＋ New item" (the category known,
   // confirmed, not asked) and the search's "Add '<query>'" (the name known, the category asked).
   const openAddItem = ({ category, name = "", fromSearch = false }) => {
@@ -10014,42 +9987,48 @@ function ProvisionsApp({ scrollRootRef }) {
   const createCategory = async (name) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    setNewCategoryName("");
     setCategoryError(null);
     if (isBuiltInName(trimmed)) { setCategoryError(BUILT_IN_CATEGORY_LINE); return; }
     if (!(await canReach())) { showToast(needsSignalLine("category"), null, HEADSUP); return; }
     const r = await createHouseholdCategory(trimmed);
     if (!r.ok && r.error) setCategoryError(categoryWriteError(r.error, "create"));
   };
-  // New category's Create (Dan 2026-12-19): a built-in's name (the red line) or a name the household already has,
-  // ignoring case and spaces (the calm "{stored name} already exists." under the field), keeps the field open with what
-  // was typed and creates nothing; either line clears as soon as the field changes.
-  const submitNewCategory = () => {
-    const trimmed = newCategoryName.trim();
-    if (!trimmed) return;
+  // THE CATEGORY SHEET's save (2026-12-20, prompt 11922e9). The sheet has already refused a built-in's name (the red
+  // line) and a name the household has, ignoring case and spaces (the calm "{name} already exists.", Dan 2026-12-19);
+  // this answers the rest into the same line under its field: off grid, the calm needs-signal notice (nothing queued:
+  // nobody makes categories in a shop, H6); a server refusal, the write error. On success the sheet closes and the
+  // person is back where they were: View & filter with the row scrolled into view ("0 items · + Add item" for a new
+  // one), or New item with the new category picked and what they typed kept.
+  // Rename: one server call (D5) — the saved name and every item under it, in one transaction; the old name leaves the
+  // Browse filter (renameInSet), so no stale selection is left behind.
+  const submitCategorySheet = async (name) => {
+    const sheet = categorySheet;
+    if (!sheet) return { ok: false };
     setCategoryError(null);
-    setCategoryExists(null);
-    if (isBuiltInName(trimmed)) { setCategoryError(BUILT_IN_CATEGORY_LINE); return; }
-    const same = existingCategoryFor(trimmed, categories.map((c) => c.rawName));
-    if (same) { setCategoryExists(same); return; }
-    createCategory(newCategoryName);
-    setNewCategoryOpen(false);
+    if (sheet.mode === "rename") {
+      if (!(await canReach())) return { ok: false, line: { kind: "calm", text: needsSignalLine("categoryRename") } };
+      const r = await renameHouseholdCategory(sheet.oldName, name);
+      if (!r.ok) return { ok: false, line: { kind: "error", text: categoryWriteError(r.error, "rename") } };
+      setSelectedCategories(prev => renameInSet(prev, sheet.oldName, name));
+      setCategorySheet(null);
+      setLandedCategory(name);
+      return { ok: true };
+    }
+    if (!(await canReach())) return { ok: false, line: { kind: "calm", text: needsSignalLine("category") } };
+    const r = await createHouseholdCategory(name);
+    if (!r.ok) return { ok: false, line: { kind: "error", text: categoryWriteError(r.error, "create") } };
+    setCategorySheet(null);
+    if (sheet.from === "add") { setNewItemCategory(name); setAddModalResetDone(false); }
+    else setLandedCategory(name);
+    return { ok: true };
   };
-  const closeNewCategory = () => { setNewCategoryOpen(false); setNewCategoryName(""); setCategoryExists(null); };
-
-  // Rename: one server call (D5) — the saved name and every item under it, in one transaction. Seed items never sit in
-  // a household's own category (Step 0 #2, 2026-12-17), so the old copy-and-hide loop is gone.
-  const renameCategory = async (oldRawName, newName) => {
-    const trimmed = newName.trim();
-    if (!trimmed || trimmed === oldRawName) return;
-    setCategoryError(null);
-    if (isBuiltInName(trimmed)) { setCategoryError(BUILT_IN_CATEGORY_LINE); return; }
-    const r = await renameHouseholdCategory(oldRawName, trimmed);
-    if (!r.ok) { if (r.error) setCategoryError(categoryWriteError(r.error, "rename")); return; }
-    // The old name leaves the Browse filter (renameInSet), so no stale selection is left behind.
-    setSelectedCategories(prev => renameInSet(prev, oldRawName, trimmed));
-    setRenamingCategory(null);
-  };
+  // Back in View & filter: the new (or renamed) row scrolled into view inside the sheet's body, once.
+  useEffect(() => {
+    if (!landedCategory) return;
+    const el = landedCategoryRef.current;
+    if (el) { try { el.scrollIntoView({ block: "nearest" }); } catch (e) { /* old engines */ } }
+    setLandedCategory(null);
+  }, [landedCategory]);
 
   // Delete with items (the confirm): never deletes items (D4, src/lib/deleteCategory.js) — the move target is required
   // and the server moves them, then drops the name. No Undo.
@@ -13210,7 +13189,6 @@ function ProvisionsApp({ scrollRootRef }) {
                       padding: 14px 16px; border-radius: 14px; background: #2C1A0E; color: #FBF4EC; font: 400 calc(14px * var(--op-text-scale)) 'Lato', sans-serif;
                       box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
         .pick-toast-text { min-width: 0; overflow-wrap: anywhere; }
-        .cat-exists-line { margin-top: 6px; font: 400 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #6E5A4A; overflow-wrap: anywhere; }   /* calm, not an error */
         .declutter-desc { font-family: 'Lato', sans-serif; font-size: 0.72rem; color: #a9967c; font-style: italic; letter-spacing: 0.3px; margin: -8px 0 14px; }
         /* Names in the filter descriptor read as content, not as voice. */
         .declutter-desc b { font-style: normal; font-weight: 700; color: #8A5F3A; }
@@ -15585,7 +15563,7 @@ function ProvisionsApp({ scrollRootRef }) {
                       setNewItemCategory(raw);
                       setAddModalResetDone(false);
                     }}
-                    onNewCategory={() => { setCategoryExists(null); setNewCategoryOpen(true); setBrowseFilterOpen(true); }}
+                    onNewCategory={() => setCategorySheet({ mode: "new", from: "add" })}
                   />
                   {isSignedIn && newItemCategory && !newItemName.trim() && (
                     addModalResetDone ? (
@@ -15634,10 +15612,25 @@ function ProvisionsApp({ scrollRootRef }) {
           header and the status-bar strip), anchored at the top under the inset so the title is whole,
           and never taller than the viewport, so the overlay has nothing to scroll: the sheet is the one
           scroller, and the page behind it is locked (useScrollLock). */}
+      {/* THE CATEGORY SHEET (2026-12-20, prompt 11922e9): over View & filter or New item, whichever opened it. Keyed per
+          open, so each starts fresh. */}
+      {categorySheet && (
+        <CategorySheet
+          key={`${categorySheet.mode}:${categorySheet.oldName || ""}`}
+          mode={categorySheet.mode}
+          initial={categorySheet.oldName || ""}
+          names={categories.map((c) => c.rawName)}
+          isBuiltIn={isBuiltInName}
+          builtInLine={BUILT_IN_CATEGORY_LINE}
+          onClose={() => setCategorySheet(null)}
+          closeButton={<SheetClose onClose={() => setCategorySheet(null)} />}
+          onSubmit={submitCategorySheet}
+        />
+      )}
       {browseFilterOpen && (
         <div className="modal-overlay" onClick={closeOrganize} style={{ zIndex: 1000, paddingTop: "calc(20px + var(--op-inset-top, 0px))", overflowY: "hidden" }}>
           <div className="modal op-anchor-top op-pinned-head" role="dialog" aria-modal="true" aria-label="View and organize" {...(ONE_ADD_ENABLED ? { "aria-label": "View and filter" } : {})} onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: VF_SHEET_MAX }}>
+            style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))" }}>
             {/* PINNED HEAD (2026-12-15, Dan's IMG_7166): the ✕ and the title sit OUTSIDE the scroller, so they stay
                 whole at the top with their full padding while the body scrolls beneath them (they used to scroll up
                 under the sheet's top edge). The body is new on every open, so it opens at its top. */}
@@ -15705,7 +15698,7 @@ function ProvisionsApp({ scrollRootRef }) {
               <span className="lib-sheet-lbl" style={{ display: "block", borderTop: "1px solid #e8ddd0", marginTop: "20px", paddingTop: "16px" }}>Manage</span>
             )}
             {/* Categories (Dan, 2026-11-10): one row per CUSTOM category (name · "{n} items"); a tap on the
-                row turns the name into an inline input (Save / Cancel → renameCategory); a trash opens a
+                row opens the Category sheet on Rename (2026-12-20: no text field in this sheet); a trash opens a
                 centred confirmation with the required move-items picker (Pantry preselected; never
                 deletes items). Standard categories are not listed; the helper line says so (2026-11-13).
                 "+ New category" at the end. The
@@ -15721,29 +15714,16 @@ function ProvisionsApp({ scrollRootRef }) {
                   {/* One add: "Other" is built in — the fallback aisle for guesses — so it is never listed or deleted here. */}
                   {categories.filter(cat => !CATEGORY_ORDER.includes(cat.rawName) && !(ONE_ADD_ENABLED && isBuiltInOther(cat.rawName))).map(cat => {
                     const n = cat.items.length;
-                    const renaming = renamingCategory === cat.rawName;
                     const iconButton = { flex: "0 0 44px", minHeight: "44px", border: "none", background: "transparent", color: "#8A5F3A", cursor: "pointer", display: "grid", placeItems: "center" };
                     return (
-                      <div key={cat.rawName} role="listitem" style={{ display: "flex", alignItems: "stretch", borderBottom: "1px solid #F0E4D2" }}>
-                        {renaming ? (
-                          <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", gap: "6px", alignItems: "center", padding: "6px 0" }}>
-                            <input className="modal-input" aria-label="Category name" value={renameValue} autoFocus autoComplete="off"
-                              onChange={e => { setRenameValue(e.target.value); setCategoryError(null); }}
-                              onKeyDown={e => { if (e.key === "Enter") renameCategory(cat.rawName, renameValue); if (e.key === "Escape") setRenamingCategory(null); }}
-                              style={{ flex: 1, minWidth: 0 }} />
-                            <button className="modal-confirm" onClick={() => renameCategory(cat.rawName, renameValue)}
-                              disabled={!renameValue.trim() || renameValue.trim() === cat.rawName}
-                              style={{ opacity: renameValue.trim() && renameValue.trim() !== cat.rawName ? 1 : 0.5 }}>Save</button>
-                            <button className="modal-cancel" onClick={() => setRenamingCategory(null)}>Cancel</button>
-                          </div>
-                        ) : (
+                      <div key={cat.rawName} role="listitem" ref={cat.rawName === landedCategory ? landedCategoryRef : undefined} style={{ display: "flex", alignItems: "stretch", borderBottom: "1px solid #F0E4D2" }}>
                           <>
                             {/* The row itself opens the rename (Dan 2026-11-10): tap to edit, trash to delete, as the ask rows.
                                 An EMPTY category's row reads "0 items · + Add item" (SPEC_household_categories H6): the link
                                 opens New item with this category picked. It sits beside the rename button, never inside it,
                                 and its aria-label is fixed text, never the category's name. */}
                             <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "stretch" }}>
-                              <button type="button" aria-label="Rename this category" onClick={() => { setRenamingCategory(cat.rawName); setRenameValue(cat.rawName); }}
+                              <button type="button" aria-label="Rename this category" onClick={() => setCategorySheet({ mode: "rename", from: "organize", oldName: cat.rawName })}
                                 style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "2px", textAlign: "left",
                                   padding: n === 0 ? "10px 4px 2px" : "10px 4px", border: "none", background: "transparent", fontFamily: "'Lato', sans-serif", color: "#2C1A0E", cursor: "pointer" }}>
                                 <span style={{ fontSize: "0.95rem", fontWeight: 700, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cat.name}</span>
@@ -15774,33 +15754,14 @@ function ProvisionsApp({ scrollRootRef }) {
                               </svg>
                             </button>
                           </>
-                        )}
                       </div>
                     );
                   })}
                 </div>
-                {newCategoryOpen ? (
-                  <>
-                  <div style={{ display: "flex", gap: "6px", alignItems: "center", marginTop: "10px" }}>
-                    <input className="modal-input" aria-label="New category name" placeholder="e.g. Frozen Foods" value={newCategoryName} autoFocus autoComplete="off"
-                      aria-describedby={categoryExists ? "new-category-exists" : undefined}
-                      onChange={e => { setNewCategoryName(e.target.value); setCategoryError(null); setCategoryExists(null); }}
-                      onKeyDown={e => { if (e.key === "Enter") submitNewCategory(); if (e.key === "Escape") closeNewCategory(); }}
-                      style={{ flex: 1, minWidth: 0 }} />
-                    <button className="modal-confirm" disabled={!newCategoryName.trim()} style={{ opacity: newCategoryName.trim() ? 1 : 0.5 }}
-                      onClick={submitNewCategory}>Create</button>
-                    <button className="modal-cancel" onClick={closeNewCategory}>Cancel</button>
-                  </div>
-                  {/* Already there (ignoring case and spaces): a calm line, the stored name as visible text only. */}
-                  {categoryExists && (
-                    <div id="new-category-exists" className="cat-exists-line" role="status"><span className="op-name">{categoryExists}</span>{CATEGORY_EXISTS_TAIL}</div>
-                  )}
-                  </>
-                ) : (
-                  <button className="cat-pill cat-pill-new" style={{ marginTop: "10px" }} onClick={() => { setCategoryExists(null); setNewCategoryOpen(true); }}>
-                    <span className="cat-em">+</span>New category
-                  </button>
-                )}
+                {/* "+ New category" opens the Category sheet (2026-12-20): no text field in this long sheet any more. */}
+                <button className="cat-pill cat-pill-new" style={{ marginTop: "10px" }} onClick={() => setCategorySheet({ mode: "new", from: "organize" })}>
+                  <span className="cat-em">+</span>New category
+                </button>
               </div>
             )}
 
