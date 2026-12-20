@@ -67,8 +67,15 @@ export function CategorySheet({ mode = "new", initial = "", names = [], isBuiltI
   const field = useRef(null);
   const live = useRef(true);
   useEffect(() => () => { live.current = false; }, []);
-  // Rename: the current name selected, so typing replaces it.
-  useEffect(() => { if (mode === "rename" && field.current) { try { field.current.select(); } catch (e) { /* old engines */ } } }, [mode]);
+  // The field takes the focus on open. Here, not only by autoFocus: the ✕ (SheetClose) focuses itself in its own effect,
+  // which runs after autoFocus, and a child's effect runs before its parent's, so this one has the last word. React
+  // flushes the effects of a tap's render in the same task, so iOS still counts it as the tap's focus and raises the
+  // keyboard. Rename: the current name selected, so typing replaces it.
+  useEffect(() => {
+    const f = field.current;
+    if (!f) return;
+    try { f.focus({ preventScroll: true }); if (mode === "rename") f.select(); } catch (e) { /* old engines */ }
+  }, [mode]);
 
   const problem = categorySheetProblem(text, { mode, initial, names, isBuiltIn });
   const blocked = busy || (problem && (problem.kind === "empty" || problem.kind === "unchanged"));

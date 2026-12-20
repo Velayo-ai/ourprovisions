@@ -8,11 +8,17 @@ const BUILT_IN = (n) => ["produce", "dairy", "bakery & bread", "other"].includes
 const LINE = "That's one of the built-in categories.";
 const sheet = () => document.querySelector(".ask-editor.op-cat-sheet");
 const field = () => screen.getByRole("textbox", { name: "Category" });
+// The ✕ as App's SheetClose is: it focuses itself in an effect after mount (the field must still end up focused).
+function SelfFocusingClose({ onClose }) {
+  const ref = require("react").useRef(null);
+  require("react").useEffect(() => { ref.current && ref.current.focus(); }, []);
+  return <button ref={ref} type="button" aria-label="Close" onClick={onClose}>✕</button>;
+}
 const mount = (props = {}) => {
   const onSubmit = props.onSubmit || jest.fn(async () => ({ ok: true }));
   const onClose = jest.fn();
   const utils = render(<CategorySheet mode="new" names={NAMES} isBuiltIn={BUILT_IN} builtInLine={LINE}
-    closeButton={<button type="button" aria-label="Close" onClick={onClose}>✕</button>} onClose={onClose} {...props} onSubmit={onSubmit} />);
+    closeButton={<SelfFocusingClose onClose={onClose} />} onClose={onClose} {...props} onSubmit={onSubmit} />);
   return { ...utils, onSubmit, onClose };
 };
 const type = (v) => fireEvent.change(field(), { target: { value: v } });
