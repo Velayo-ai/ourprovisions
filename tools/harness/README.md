@@ -159,6 +159,13 @@ and reads the header back.
 node tier.js --full --build one-add --run       # the full set: 4 workers by default, a reset per house at the end
 ```
 
+**Harness A is the aged house, on purpose** (prompt ff32fda, 2026-12-20). It carries the most history of the four
+(at 2026-12-19: 1,276 meals made and deleted, 1,127 placements, all closed, 788 trips), the closest thing we have to a
+household after a year or two of use. Its live state resets like the others; its HISTORY is never purged, rebuilt or
+swapped out. A walk that passes on B–D and fails on A is a finding about aged households (2026-12-19: the placements
+read hit PostgREST's 1000-row cap there and new meals lost their cards one time in nine), so rerun it on A, never
+skip A, and report where the time or the rows go.
+
 A walk that needs a second member (`needsPair`: others.js) only goes to Harness A; one that checks the one-member words
 (`solo`: offline-walk) never does. A walk that asserts TIMINGS (`unloaded`: meal-confirm-timing) leaves the pool: tier.js
 runs it after the pool has drained, alone, with every pool Chrome stopped — 4 workers on one desktop stall a browser
