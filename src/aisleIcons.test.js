@@ -6,7 +6,7 @@ jest.mock("@splunk/otel-web", () => ({ __esModule: true, default: { init: () => 
 jest.mock("@splunk/otel-web-session-recorder", () => ({ __esModule: true, default: { init: () => {} } }));
 const fs = require("fs");
 const path = require("path");
-const { aisleTitle, categoryGlyph, OTHER_AISLE_ICON } = require("./App");
+const { aisleTitle, categoryGlyph, OTHER_AISLE_ICON, kbCap, VF_SHEET_MAX, PLACES_SHEET_MAX, BOTTOM_SHEET_MAX, KB_MODAL_STYLE, KB_SHEET_MAX } = require("./App");
 
 const APP = fs.readFileSync(path.join(__dirname, "App.js"), "utf8");
 const icon = (title) => title.split(" ")[0];
@@ -61,7 +61,7 @@ describe("View & filter: a pinned head (Dan's IMG_7166, 2026-12-15)", () => {
     expect(APP).toMatch(/<div className="modal op-anchor-top op-pinned-head" role="dialog" aria-modal="true" aria-label="View and organize"/);
     expect(APP).toMatch(/<div className="sheet-head">\s*<SheetClose onClose=\{closeOrganize\} \/>[\s\S]{0,800}?\{ONE_ADD_ENABLED \? <h2>View &amp; filter<\/h2> : <h2>View &amp; organize<\/h2>\}\s*<\/div>\s*<div className="sheet-body">/);
     // the sheet itself no longer scrolls (only its body does)
-    expect(APP).toContain('style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))" }}>');
+    expect(APP).toContain('style={{ maxHeight: VF_SHEET_MAX }}>');
   });
   test("the CSS: the sheet clips, the head keeps the sheet's full top padding, the body scrolls with overscroll contained", () => {
     expect(APP).toContain(".modal-overlay > .modal.op-pinned-head { display: flex; flex-direction: column; overflow: hidden; padding: 0; }");
@@ -100,6 +100,54 @@ describe("New item and New meal stay above the keyboard (2026-12-16)", () => {
   });
   test("the meal name is not a contact field either", () => {
     expect(APP).toMatch(/<input\s+className="modal-input"\s+autoComplete="off"\s+value=\{name\}\s+onChange=\{\(e\) => \{ setName\(e\.target\.value\); setNameTouched\(true\); \}\}\s+placeholder="Taco Night"/);
+  });
+});
+
+// Every other sheet with a text field (Dan 2026-12-20, View & filter's New category under the keyboard): capped to the
+// visible area above the keyboard as New item is, each keeping its own cap with no keyboard, and no field in them
+// offers to fill in a contact.
+describe("every sheet with a text field stays above the keyboard (2026-12-20)", () => {
+  test("kbCap: the sheet's own cap, or the visible height less its scrim's room, whichever is smaller", () => {
+    expect(kbCap("A", "B")).toBe("calc(min(A, var(--op-vv-h, 9999px) - (B)))");
+    expect(VF_SHEET_MAX).toBe("calc(min(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px), var(--op-vv-h, 9999px) - (40px + var(--op-inset-top, 0px))))");
+    expect(PLACES_SHEET_MAX).toBe("calc(min(var(--op-frame-h, 100vh) * 0.85, var(--op-vv-h, 9999px) - (40px + 2 * var(--op-inset-top, 0px))))");
+    expect(BOTTOM_SHEET_MAX).toBe("calc(min(var(--op-frame-h, 100vh) * 0.94, var(--op-vv-h, 9999px) - (20px + var(--op-inset-top, 0px))))");
+    expect(KB_MODAL_STYLE).toEqual({ maxHeight: KB_SHEET_MAX, overflowY: "auto" });
+  });
+  test("View & filter uses its cap; the scrim still never scrolls", () => {
+    expect(APP).toContain('style={{ zIndex: 1000, paddingTop: "calc(20px + var(--op-inset-top, 0px))", overflowY: "hidden" }}');
+    expect(APP.match(/maxHeight: VF_SHEET_MAX/g)).toHaveLength(1);
+  });
+  test("the plain sheets with a field: New event, No-shop, Budget, Edit item take the cap and scroll themselves", () => {
+    expect(APP).toContain('aria-label="New event" onClick={(e) => e.stopPropagation()}\n        style={{ display: "flex", flexDirection: "column", gap: "14px", ...KB_MODAL_STYLE }}>');
+    expect(APP).toContain('aria-label={NO_SHOP_LABELS[noShopSheet.kind] || "Something else"} onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>');
+    expect(APP).toContain('aria-label="Set budget goal" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>');
+    expect(APP).toContain('aria-label="Edit item" onClick={e => e.stopPropagation()} style={KB_MODAL_STYLE}>');
+  });
+  test("Places (centred) and Welcome / Edit place (bottom sheets) take theirs; no full-screen-only cap is left on them", () => {
+    expect(APP.match(/maxHeight: PLACES_SHEET_MAX, overflowY: "auto"/g)).toHaveLength(1);
+    expect(APP.match(/maxHeight: BOTTOM_SHEET_MAX, overflowY: "auto"/g)).toHaveLength(2);
+    expect(APP).not.toContain('maxHeight: "calc(var(--op-frame-h, 100vh) * 0.85)"');
+    expect(APP).not.toContain('maxHeight: "calc(var(--op-frame-h, 100vh) * 0.94)"');
+  });
+  test("no field in those sheets is a contact field: autocomplete off", () => {
+    const off = (re) => expect(APP).toMatch(re);
+    off(/<input className="modal-input" aria-label="Category name" value=\{renameValue\} autoFocus autoComplete="off"/);
+    off(/<input className="modal-input" aria-label="New category name" placeholder="e\.g\. Frozen Foods" value=\{newCategoryName\} autoFocus autoComplete="off"/);
+    off(/placeholder="Cassy's Bachelorette" autoComplete="off"/);
+    off(/className="noshop-input"\s+autoComplete="off"/);
+    off(/className="modal-input-inner" autoComplete="off"\s+type="number"/);
+    off(/value=\{editModalName\}[\s\S]{0,250}?autoFocus\s+autoComplete="off"/);
+    off(/type="tel"\s+inputMode="numeric"\s+autoComplete="off"\s+value=\{centsToDisplay\(editModalPrice\)\}/);
+    off(/type="text" inputMode="numeric" autoComplete="off" placeholder="0\.00" value=\{centsToDisplay\(newItemPrice\)\}/);
+    off(/autoFocus\s+autoComplete="off"\s+value=\{newHouseholdName\}/);
+    off(/autoComplete="off"\s+value=\{welcomeName\}/);
+    off(/autoComplete="off"\s+value=\{welcomeCode\}/);
+    off(/autoComplete="off"\s+value=\{edName\}/);
+    off(/autoComplete="off"\s+value=\{attribution\}/);
+    off(/autoComplete="off"\s+value=\{query\}\s+onChange=\{\(e\) => \{ setQuery\(e\.target\.value\); setPickerOpen\(false\); \}\}/);
+    off(/autoComplete="off"\s+value=\{newCatInput\}/);
+    off(/maxLength=\{200\} autoComplete="off" placeholder="Note \(optional\)"/);
   });
 });
 

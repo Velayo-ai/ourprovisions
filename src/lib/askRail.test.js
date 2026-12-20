@@ -153,8 +153,9 @@ test("the funnel opens View & organize: Organize items, Your categories, Asks, i
   // Where it sits (2026-11-14): above the chrome, top-anchored under the inset, the one scroller; the page locked.
   expect(sheet).toContain('style={{ zIndex: 1000, paddingTop: "calc(20px + var(--op-inset-top, 0px))", overflowY: "hidden" }}');
   expect(sheet).toContain('className="modal op-anchor-top op-pinned-head" role="dialog" aria-modal="true" aria-label="View and organize"');   // + the pinned head (2026-12-15)
-  // the frame's height on a desktop (2026-11-30); the sheet no longer scrolls itself, its .sheet-body does (2026-12-15)
-  expect(sheet).toContain('style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))" }}>');
+  // the frame's height on a desktop (2026-11-30); the sheet no longer scrolls itself, its .sheet-body does (2026-12-15);
+  // and no taller than the visible area above the keyboard (VF_SHEET_MAX, 2026-12-20)
+  expect(sheet).toContain('style={{ maxHeight: VF_SHEET_MAX }}>');
   expect(sheet).toContain('<div className="sheet-body">');
   expect(app).toContain("useScrollLock(!!runAskId || newAskOpen || !!editAskId || browseFilterOpen, scrollRootRef);");
   expect(sheet).toContain("Pick-lists for family and guests, like a kids’ snack shelf.");

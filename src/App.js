@@ -853,6 +853,18 @@ function CatalogSearchBox({ value, onChange, onClear, placeholder = "Search your
 // fits the visible area, so the scrim has nothing to scroll: the pinned head (✕ + title) stays at the top and only the
 // body scrolls, as View & filter. With no keyboard --op-vv-h is unset and the cap is the 88% it always was.
 export const KB_SHEET_MAX = "calc(min(var(--op-frame-h, 100vh) * 0.88, var(--op-vv-h, 100vh) - 40px))";
+// The same rule for a sheet whose scrim isn't .modal-overlay's plain 20px all round (Dan 2026-12-20, View & filter's
+// New category under the keyboard): `frame` is the sheet's own cap with no keyboard, kept exactly as it was (with no
+// keyboard --op-vv-h is unset and the second term never wins), `gap` the room its scrim keeps above and below it.
+export const kbCap = (frame, gap) => `calc(min(${frame}, var(--op-vv-h, 9999px) - (${gap})))`;
+// View & filter: anchored at the top under the inset (its scrim pads 20px + the inset above, 20px below).
+export const VF_SHEET_MAX = kbCap("var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px)", "40px + var(--op-inset-top, 0px)");
+// Places: centred in a scrim with no padding, so its top clears the inset by as much as its bottom clears the keyboard.
+export const PLACES_SHEET_MAX = kbCap("var(--op-frame-h, 100vh) * 0.85", "40px + 2 * var(--op-inset-top, 0px)");
+// Welcome and Edit place: bottom sheets in a scrim with no padding; above them, 20px under the inset.
+export const BOTTOM_SHEET_MAX = kbCap("var(--op-frame-h, 100vh) * 0.94", "20px + var(--op-inset-top, 0px)");
+// A plain .modal (no pinned head): the cap, and the sheet scrolls itself, so the scrim never does.
+export const KB_MODAL_STYLE = { maxHeight: KB_SHEET_MAX, overflowY: "auto" };
 // Eyebrow role (SPEC_global_text_size): 12.5 at the floor, k 1, #8A5F3A. Was 10px #C9A97A.
 const SEARCH_EYEBROW_STYLE = { padding: "0 0 8px", fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A" };
 
@@ -3442,7 +3454,7 @@ export function CookRating({ label, rating, note, onRate, busy = false, openWhen
         ))}
       </span>
       {opened && (
-        <input className="rate-note" type="text" size={1} maxLength={200} placeholder="Note (optional)" aria-label="Note (optional)"
+        <input className="rate-note" type="text" size={1} maxLength={200} autoComplete="off" placeholder="Note (optional)" aria-label="Note (optional)"
           value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} onBlur={saveNote}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} />
       )}
@@ -5361,6 +5373,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
             <label className="modal-label">From</label>
             <input
               className="modal-input"
+              autoComplete="off"
               value={attribution}
               onChange={(e) => setAttribution(e.target.value)}
               placeholder="NYT Cooking · @handle on Instagram · Grandma's card"
@@ -5522,6 +5535,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
           {!busy && (
             <input
               className="modal-input"
+              autoComplete="off"
               value={query}
               onChange={(e) => { setQuery(e.target.value); setPickerOpen(false); }}
               placeholder="Search your catalog…"
@@ -5629,6 +5643,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
                               nested two panels deep where the jump is worse. */}
                           <input
                             type="text"
+                            autoComplete="off"
                             value={newCatInput}
                             onChange={(e) => setNewCatInput(e.target.value)}
                             onKeyDown={(e) => { if (e.key === "Enter") commitNewCategory(); }}
@@ -6377,12 +6392,12 @@ export function CreateEventSheet({ homes, activeHouseholdId, busy, error, onCanc
   return (
     <div className="modal-overlay" onClick={busy ? undefined : onCancel}>
       <div className="modal" role="dialog" aria-modal="true" aria-label="New event" onClick={(e) => e.stopPropagation()}
-        style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+        style={{ display: "flex", flexDirection: "column", gap: "14px", ...KB_MODAL_STYLE }}>
         <SheetClose onClose={onCancel} disabled={busy} />
         <h2 style={{ margin: 0, fontFamily: "'Playfair Display', serif", fontSize: ts(24), color: "#2C1A0E" }}>New event</h2>
         <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
           <span style={label}>Name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Cassy's Bachelorette" style={field} />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Cassy's Bachelorette" autoComplete="off" style={field} />
         </label>
         <style>{EVENT_DATES_CSS}</style>
         <div className="op-date-pair">
@@ -13676,7 +13691,7 @@ function ProvisionsApp({ scrollRootRef }) {
             style={{
               position: "relative",
               background: "#FAF4EC", borderRadius: "16px", padding: "28px 24px 24px",
-              width: "min(360px, 92vw)", maxHeight: "calc(var(--op-frame-h, 100vh) * 0.85)", overflowY: "auto",
+              width: "min(360px, 92vw)", maxHeight: PLACES_SHEET_MAX, overflowY: "auto",
               boxShadow: "0 8px 40px rgba(0,0,0,0.3)",
               display: "flex", flexDirection: "column", gap: "22px",
             }}
@@ -13754,6 +13769,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "2px" }}>
                   <input
                     autoFocus
+                    autoComplete="off"
                     value={newHouseholdName}
                     onChange={(e) => setNewHouseholdName(e.target.value)}
                     placeholder="Place name"
@@ -14080,7 +14096,7 @@ function ProvisionsApp({ scrollRootRef }) {
           <div
             style={{
               background: "#FAF4EC", borderRadius: "22px 22px 0 0", padding: "8px 0 0",
-              width: "min(440px, 100vw)", maxHeight: "calc(var(--op-frame-h, 100vh) * 0.94)", overflowY: "auto",
+              width: "min(440px, 100vw)", maxHeight: BOTTOM_SHEET_MAX, overflowY: "auto",
               boxShadow: "0 -12px 40px rgba(0,0,0,0.4)",
             }}
           >
@@ -14129,6 +14145,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 color: "#2C1A0E", marginBottom: "7px",
               }}>Place name</div>
               <input
+                autoComplete="off"
                 value={welcomeName}
                 onChange={(e) => setWelcomeName(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && welcomeName.trim()) handleWelcomeContinue(); }}
@@ -14152,6 +14169,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   }}>Got a link or code from someone? Join their place instead:</div>
                   <div style={{ display: "flex", gap: "8px" }}>
                     <input
+                      autoComplete="off"
                       value={welcomeCode}
                       onChange={(e) => { setWelcomeCode(e.target.value); setWelcomeError(null); }}
                       onKeyDown={(e) => { if (e.key === "Enter") handleWelcomeJoin(); }}
@@ -14266,7 +14284,7 @@ function ProvisionsApp({ scrollRootRef }) {
             onClick={(e) => e.stopPropagation()}
             style={{
               background: "#FAF4EC", borderRadius: "18px 18px 0 0", padding: 0,
-              width: "min(440px, 100vw)", maxHeight: "calc(var(--op-frame-h, 100vh) * 0.94)", overflowY: "auto",
+              width: "min(440px, 100vw)", maxHeight: BOTTOM_SHEET_MAX, overflowY: "auto",
               boxShadow: "0 -12px 40px rgba(0,0,0,0.4)",
               display: "flex", flexDirection: "column",
             }}
@@ -14401,6 +14419,7 @@ function ProvisionsApp({ scrollRootRef }) {
               {/* Household name */}
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A", margin: "18px 0 8px" }}>{openEvent ? "Event name" : "Place name"}</div>
               <input
+                autoComplete="off"
                 value={edName}
                 onChange={(e) => { setEdName(e.target.value); setEdNameErr(false); }}
                 aria-invalid={edNameErr || undefined}
@@ -15364,7 +15383,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {/* No-shop sheet (v2, 055) — one optional field, then "Hold the night". */}
       {MEALS_ENABLED && noShopSheet && (
         <div className="modal-overlay" onClick={() => { if (!noShopBusy) setNoShopSheet(null); }}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label={NO_SHOP_LABELS[noShopSheet.kind] || "Something else"} onClick={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label={NO_SHOP_LABELS[noShopSheet.kind] || "Something else"} onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
             <SheetClose onClose={() => { if (!noShopBusy) setNoShopSheet(null); }} disabled={noShopBusy} />
             <h2>{NO_SHOP_LABELS[noShopSheet.kind] || "Something else"}</h2>
             <div className="noshop-sub">Holds the night on the board. Nothing goes on your list.</div>
@@ -15405,6 +15424,7 @@ function ProvisionsApp({ scrollRootRef }) {
             ) : (
               <input
                 className="noshop-input"
+                autoComplete="off"
                 value={noShopSheet.name}
                 onChange={(e) => setNoShopSheet((prev) => prev && ({ ...prev, name: e.target.value }))}
                 onKeyDown={(e) => { if (e.key === "Enter") commitNoShop(); }}
@@ -15538,7 +15558,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 {showPrices && (
                 <div className="modal-field" style={{ opacity: newItemName.trim() ? 1 : 0.4, transition: "opacity 0.15s" }}>
                   <label className="modal-label">Price ($)</label>
-                  <input className="modal-input" type="text" inputMode="numeric" placeholder="0.00" value={centsToDisplay(newItemPrice)}
+                  <input className="modal-input" type="text" inputMode="numeric" autoComplete="off" placeholder="0.00" value={centsToDisplay(newItemPrice)}
                     onChange={(e) => newItemName.trim() && setNewItemPrice(e.target.value.replace(/\D/g, "").replace(/^0+/, "") || "")} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
                 )}
@@ -15614,7 +15634,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {browseFilterOpen && (
         <div className="modal-overlay" onClick={closeOrganize} style={{ zIndex: 1000, paddingTop: "calc(20px + var(--op-inset-top, 0px))", overflowY: "hidden" }}>
           <div className="modal op-anchor-top op-pinned-head" role="dialog" aria-modal="true" aria-label="View and organize" {...(ONE_ADD_ENABLED ? { "aria-label": "View and filter" } : {})} onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))" }}>
+            style={{ maxHeight: VF_SHEET_MAX }}>
             {/* PINNED HEAD (2026-12-15, Dan's IMG_7166): the ✕ and the title sit OUTSIDE the scroller, so they stay
                 whole at the top with their full padding while the body scrolls beneath them (they used to scroll up
                 under the sheet's top edge). The body is new on every open, so it opens at its top. */}
@@ -15704,7 +15724,7 @@ function ProvisionsApp({ scrollRootRef }) {
                       <div key={cat.rawName} role="listitem" style={{ display: "flex", alignItems: "stretch", borderBottom: "1px solid #F0E4D2" }}>
                         {renaming ? (
                           <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", gap: "6px", alignItems: "center", padding: "6px 0" }}>
-                            <input className="modal-input" aria-label="Category name" value={renameValue} autoFocus
+                            <input className="modal-input" aria-label="Category name" value={renameValue} autoFocus autoComplete="off"
                               onChange={e => { setRenameValue(e.target.value); setCategoryError(null); }}
                               onKeyDown={e => { if (e.key === "Enter") renameCategory(cat.rawName, renameValue); if (e.key === "Escape") setRenamingCategory(null); }}
                               style={{ flex: 1, minWidth: 0 }} />
@@ -15759,7 +15779,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 {newCategoryOpen ? (
                   <>
                   <div style={{ display: "flex", gap: "6px", alignItems: "center", marginTop: "10px" }}>
-                    <input className="modal-input" aria-label="New category name" placeholder="e.g. Frozen Foods" value={newCategoryName} autoFocus
+                    <input className="modal-input" aria-label="New category name" placeholder="e.g. Frozen Foods" value={newCategoryName} autoFocus autoComplete="off"
                       aria-describedby={categoryExists ? "new-category-exists" : undefined}
                       onChange={e => { setNewCategoryName(e.target.value); setCategoryError(null); setCategoryExists(null); }}
                       onKeyDown={e => { if (e.key === "Enter") submitNewCategory(); if (e.key === "Escape") closeNewCategory(); }}
@@ -15960,7 +15980,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {/* Budget Goal Modal */}
       {showBudgetModal && (
         <div className="modal-overlay" onClick={() => setShowBudgetModal(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Set budget goal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Set budget goal" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
             <SheetClose onClose={() => setShowBudgetModal(false)} />
             <h2>Set Budget Goal</h2>
             <p className="modal-subtitle">Get alerts when your list is approaching or over your limit.</p>
@@ -15969,7 +15989,7 @@ function ProvisionsApp({ scrollRootRef }) {
               <div className="modal-input-prefix">
                 <span className="modal-prefix-symbol">$</span>
                 <input
-                  className="modal-input-inner"
+                  className="modal-input-inner" autoComplete="off"
                   type="number" placeholder="e.g. 150.00" min="0" step="1"
                   value={budgetInput} autoFocus
                   onChange={(e) => setBudgetInput(e.target.value)}
@@ -16062,7 +16082,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {/* Edit Item Modal */}
       {editModalItem && (
         <div className="modal-overlay" onClick={() => setEditModalItem(null)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Edit item" onClick={e => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Edit item" onClick={e => e.stopPropagation()} style={KB_MODAL_STYLE}>
             <SheetClose onClose={() => setEditModalItem(null)} />
             <h2>Edit Item</h2>
 
@@ -16075,6 +16095,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   onChange={e => setEditModalName(e.target.value)}
                   onKeyDown={e => { if (e.key === "Enter") commitEditModal(); if (e.key === "Escape") setEditModalItem(null); }}
                   autoFocus
+                  autoComplete="off"
                 />
               </div>
             )}
@@ -16097,6 +16118,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     className="modal-input"
                     type="tel"
                     inputMode="numeric"
+                    autoComplete="off"
                     value={centsToDisplay(editModalPrice)}
                     onChange={e => setEditModalPrice(e.target.value.replace(/[^0-9]/g, ""))}
                     onKeyDown={e => { if (e.key === "Enter") commitEditModal(); if (e.key === "Escape") setEditModalItem(null); }}

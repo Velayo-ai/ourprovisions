@@ -15,6 +15,12 @@
 //   - the body scrolls to its end (the last button visible above the keyboard); the scrim still at 0; the head unmoved
 //   - keyboard down: the sheet's cap is the 88% it was (taller than with the keyboard)
 //   - New item: the name field is autocomplete="off"; New meal: the meal name field too
+//   View & filter (Dan 2026-12-20; from the List feeder's View & filter button), twice: "+ New category"'s field, then
+//   a tap on one of the walk's own aisles to rename it:
+//   - the field is autocomplete="off"; keyboard up: the scrim is fitted, the sheet ends inside the visible area, the
+//     scrim has nothing to scroll, the ✕ and the title are whole at the top, and the field and its two buttons
+//     (Create / Cancel, Save / Cancel) are wholly visible above the keyboard
+//   - keyboard down: the sheet's cap is what it was; Cancel closes the field, never saving
 // The 5 catalog items (one per own aisle) are made with the app's RPC and deleted at the end, read back; both sheets are
 // closed with ✕, never saved. Flag-on (one add) build, signed in; local or `remote`.
 const lib = require("../lib.js");
@@ -119,6 +125,62 @@ async function walkSheet(p, which) {
   check(`${NAME}: the ✕ closes the sheet`, !(await p.$(SHEET)));
 }
 
+// View & filter's two text fields: "+ New category" and a rename (one of the walk's own aisles).
+async function walkViewFilter(p) {
+  const SHEET = '[role=dialog][aria-label="View and filter"]';
+  await nav.feederOpenSheet(p, BASE);
+  check("View & filter: the sheet opens", !!(await p.$(SHEET)));
+  if (!(await p.$(SHEET))) return;
+  const st = (FIELD) => p.evaluate((SHEET, FIELD) => {
+    const sh = document.querySelector(SHEET);
+    if (!sh) return null;
+    const r = (e) => { if (!e) return null; const q = e.getBoundingClientRect(); return { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height) }; };
+    const ov = sh.closest(".modal-overlay"), f = sh.querySelector(FIELD);
+    const row = f ? f.parentElement : null;
+    const btns = row ? [...row.querySelectorAll("button")] : [];
+    return { sheet: r(sh), x: r(sh.querySelector(".sheet-close")), h2: r(sh.querySelector("h2")), ov: r(ov), ovLift: ov?.getAttribute("data-op-kb-lift") || null,
+      ovTop: ov ? Math.round(ov.scrollTop) : null, ovMax: ov ? ov.scrollHeight - ov.clientHeight : null, vvh: document.documentElement.style.getPropertyValue("--op-vv-h"),
+      field: r(f), ac: f?.getAttribute("autocomplete"), focused: !!f && document.activeElement === f,
+      btns: btns.map((b) => ({ t: b.textContent.trim(), ...r(b) })) };
+  }, SHEET, FIELD);
+  const inVis = (e) => !!e && e.top >= 0 && e.bottom <= VIS;
+  const fieldRound = async (NAME, FIELD, open, labels) => {
+    const before = await st(FIELD);
+    const opened = await p.evaluate(open);
+    await sleep(700);
+    await p.evaluate((SHEET, FIELD) => { const f = document.querySelector(SHEET)?.querySelector(FIELD); if (f && document.activeElement !== f) f.focus(); }, SHEET, FIELD);
+    const d0 = await st(FIELD);
+    check(`View & filter, ${NAME}: the field opens with focus`, opened && !!d0?.field && d0.focused, `opened ${opened} · focused ${d0?.focused}`);
+    if (!d0?.field) return;
+    check(`View & filter, ${NAME}: the field is autocomplete="off" (not a contact field)`, d0.ac === "off", `autocomplete=${d0.ac}`);
+    await p.evaluate((kb) => window.__opKb(kb), KB); await sleep(700);
+    const a = await st(FIELD);
+    check(`View & filter, ${NAME}: keyboard up — the scrim is fitted to the visible area`, a.ovLift === "fit" && a.ov.top === 0 && a.ov.bottom === VIS && a.vvh === `${VIS}px`, JSON.stringify({ lift: a.ovLift, ov: a.ov, vvh: a.vvh }));
+    check(`View & filter, ${NAME}: keyboard up — the sheet ends inside the visible area`, a.sheet.top >= 0 && a.sheet.bottom <= VIS && a.sheet.h <= VIS - 40 + 1, JSON.stringify({ sheet: a.sheet }));
+    check(`View & filter, ${NAME}: keyboard up — the scrim has nothing to scroll`, a.ovMax <= 1 && a.ovTop === 0, `scrim scrollTop ${a.ovTop} · max ${a.ovMax}`);
+    check(`View & filter, ${NAME}: keyboard up — the ✕ and the title are whole at the sheet's top`, inVis(a.x) && inVis(a.h2) && a.h2.top < a.sheet.top + 80, JSON.stringify({ sheet: a.sheet, x: a.x, h2: a.h2 }));
+    const names = a.btns.map((b) => b.t);
+    check(`View & filter, ${NAME}: keyboard up — the field and its ${labels.join(" / ")} are wholly visible above the keyboard`,
+      inVis(a.field) && labels.every((l) => names.includes(l)) && a.btns.every(inVis), JSON.stringify({ field: a.field, btns: a.btns }));
+    await p.evaluate(() => window.__opKb(0)); await sleep(700);
+    const d = await st(FIELD);
+    check(`View & filter, ${NAME}: keyboard down — the scrim is back and the sheet's cap is what it was`, d.ovLift === null && d.vvh === "" && d.sheet.h >= a.sheet.h && (!before || d.sheet.h >= before.sheet.h - 2), JSON.stringify({ lift: d.ovLift, vvh: d.vvh, h: [before?.sheet.h, a.sheet.h, d.sheet.h] }));
+    await p.evaluate((SHEET, FIELD) => { const f = document.querySelector(SHEET)?.querySelector(FIELD); [...(f?.parentElement?.querySelectorAll("button") || [])].find((b) => b.textContent.trim() === "Cancel")?.click(); }, SHEET, FIELD);
+    await sleep(500);
+    check(`View & filter, ${NAME}: Cancel closes the field, nothing saved`, !(await p.$(`${SHEET} ${FIELD}`)));
+  };
+  await fieldRound("New category", 'input[aria-label="New category name"]',
+    () => { const b = document.querySelector('[role=dialog][aria-label="View and filter"] .cat-pill-new'); if (!b) return false; b.scrollIntoView({ block: "center" }); b.click(); return true; },
+    ["Create", "Cancel"]);
+  const aisle = AISLES[0];
+  await fieldRound("rename", 'input[aria-label="Category name"]',
+    new Function(`const b = [...document.querySelectorAll('[role=dialog][aria-label="View and filter"] button[aria-label="Rename this category"]')].find((x) => x.textContent.includes(${JSON.stringify(aisle)}));
+      if (!b) return false; b.scrollIntoView({ block: "center" }); b.click(); return true;`),
+    ["Save", "Cancel"]);
+  await p.evaluate((SHEET) => document.querySelector(SHEET)?.querySelector(".sheet-close")?.click(), SHEET); await sleep(600);
+  check("View & filter: the ✕ closes the sheet", !(await p.$(SHEET)));
+}
+
 (async () => {
   const b = await connect(); const p = await firstPage(b);
   await p.setViewport({ width: W, height: H, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -142,6 +204,9 @@ async function walkSheet(p, which) {
     await nav.closeFeeder(p).catch(() => {});
     await p.goto(BASE + "#/home", { waitUntil: "networkidle2" }); await sleep(1200);
     await walkSheet(p, "meal");
+    await p.goto(BASE + "#/home", { waitUntil: "networkidle2" }); await sleep(1200);
+    await walkViewFilter(p);
+    await nav.closeFeeder(p).catch(() => {});
   } catch (e) {
     check("the walk ran to the end", false, e.message);
   } finally {
