@@ -88,6 +88,7 @@ import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMat
   onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved, ARRIVE_MS, STAPLES_EMPTY_NOTE } from './lib/oneAdd';
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
+import { assertNotTruncated } from './lib/readCap';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
 // LAND AT THE TOP on resume (2026-12-08, prompt 6c07180): away this long counts as opening the app (the header shows
@@ -7141,6 +7142,7 @@ function ProvisionsApp({ scrollRootRef }) {
       .not("closed_at", "is", null).is("deleted_at", null).order("closed_at", { ascending: false }).limit(200)
       .then(({ data, error: tripErr }) => {
         if (!live || tripErr || !Array.isArray(data)) return;
+        assertNotTruncated(data, 200, "provision_cycles.last_trip");   // its own limit 200 across the cards (ff32fda audit)
         const n = Object.fromEntries(ids.map((id) => [id, null]));
         data.forEach((r) => { if (n[r.household_id] === null) n[r.household_id] = r.closed_at; });
         setCardShopped((prev) => ({ ...prev, ...n }));
@@ -8336,6 +8338,7 @@ function ProvisionsApp({ scrollRootRef }) {
           .limit(500);
         if (cancelled) return;
         if (eErr) console.warn("recipe link events (non-fatal):", eErr.message);   // nameless "Bought" then
+        else assertNotTruncated(ev, 500, "list_item_events.recipe");   // its own limit: the newest 500 (ff32fda audit)
         events = ev || [];
       }
       const byItem = {};

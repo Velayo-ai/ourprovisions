@@ -37,6 +37,7 @@ import { mergeHostMembers, hostedLiveEvents } from "../lib/events";
 import { unknownContributors, catchUpDue, contributorName, memberCountDisagrees } from "../lib/memberCatchUp";
 import { ensureTripSession } from "../lib/tripSession";
 import { readPlacements } from "../lib/placementsRead";
+import { assertNotTruncated, ROW_CAP } from "../lib/readCap";
 
 // RUM custom events ride the provider SplunkOtelWeb.init() registers in src/rum.js
 // (same module-level pattern as ActiveHouseholdContext). @splunk/otel-web 3.0.0
@@ -458,6 +459,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       .from("household_staples")
       .select("catalog_item_id")
       .eq("household_id", householdId);
+    assertNotTruncated(data, ROW_CAP, "household_staples");   // bounded by the catalog (ff32fda audit)
     return new Set((data || []).map((r) => r.catalog_item_id));
   }
 
@@ -498,6 +500,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       .order("sequence", { ascending: false })
       .limit(500);
     if (evErr) { console.warn("refreshCheckedBy:", evErr.message); return; }
+    assertNotTruncated(data, 500, "list_item_events.checked_by");   // its own limit: the newest 500 (ff32fda audit)
     const map = {};
     const seen = new Set();
     (data || []).forEach(e => {
@@ -644,6 +647,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const res = await db.rpc("get_list_items_for_household", { p_household_id: householdId });
       polled = res.data; listErr = res.error; listStatus = res.status;
     }
+    if (plural && plural.data) assertNotTruncated(plural.data, ROW_CAP, "get_list_items_for_households");   // bounded by the catalog
+    else if (!listErr) assertNotTruncated(polled, ROW_CAP, "get_list_items_for_household");
 
     if (listErr) {
       if (stopOnAuthFailure(listErr, listStatus)) return;
@@ -1473,6 +1478,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           .select("catalog_item_id, catalog_items(id, name, category, is_global, price_hint, created_by)")
           .eq("clerk_id", clerkIdRef.current);
         if (cancelled) return;
+        assertNotTruncated(hiddenRows, ROW_CAP, "user_hidden_items");   // bounded by the catalog (ff32fda audit)
 
         const hiddenIds = new Set((hiddenRows || []).map(h => h.catalog_item_id));
         hiddenIdsRef.current = hiddenIds;
@@ -1502,6 +1508,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           if (cancelled) return;
         }
         if (catalogErr) { setError(`Could not load catalog: ${catalogErr.message}`); setLoading(false); return; }
+        assertNotTruncated(catalog, ROW_CAP, "catalog_items.global");   // the seed list (ff32fda audit)
 
         // Custom catalog (household-scoped)
         const { data: customItems, error: customErr } = await db
@@ -1512,6 +1519,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           .is("deleted_at", null);
         if (customErr) { setError(`Could not load custom items: ${customErr.message}`); setLoading(false); return; }
         if (cancelled) return;
+        assertNotTruncated(customItems, ROW_CAP, "catalog_items.custom");   // grows with every typed item (ff32fda audit)
 
         // Per-household staples (row-presence). is_staple is stamped from this
         // set, NOT the shared catalog_items column (migration 016).
@@ -2139,6 +2147,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       p_since: sinceMs ? new Date(sinceMs).toISOString() : null,
     });
     if (err) { console.warn("[list] removals read failed (non-fatal):", err.code); return null; }
+    assertNotTruncated(data, 200, "get_list_removals");   // the RPC's own limit 200 (ff32fda audit)
     if (householdRef.current?.id !== hh.id) return null;   // switched places while it was in flight
     return (data || []).map((r) => ({ catalogItemId: r.catalog_item_id, name: r.name, category: r.category, deletedBy: r.deleted_by || null, deletedAt: r.deleted_at }));
   }, []);
@@ -2171,6 +2180,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     if (householdRef.current?.id !== hhId) return null;
     if (seq < photosAppliedSeqRef.current) return null;
     if (err) { console.warn("[item photo] read failed (non-fatal):", err.code); return null; }
+    assertNotTruncated(data, ROW_CAP, "household_item_photos");   // bounded by the catalog (ff32fda audit)
     photosAppliedSeqRef.current = seq;
     const byItem = {};
     (data || []).forEach((r) => { byItem[r.catalog_item_id] = { id: r.id, thumbPath: r.thumb_path, viewPath: r.view_path }; });
@@ -3726,6 +3736,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           .eq("household_id", hhData.id)
           .eq("is_global", false)
           .is("deleted_at", null);
+        assertNotTruncated(catalog, ROW_CAP, "catalog_items.global");
+        assertNotTruncated(customItems, ROW_CAP, "catalog_items.custom");
 
         const cMap = {};
         [...(catalog || []), ...(customItems || [])].forEach((item) => {
@@ -4009,6 +4021,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if (classifyFetchError(catalogErr) === 'transient') { reportTransientFailure(); } else { failWith("catalog", `Could not refresh catalog: ${catalogErr.message}`); }
       return;
     }
+    assertNotTruncated(catalog, ROW_CAP, "catalog_items.global");
 
     // Same retry on the custom-items read. It runs after the global one, so in the
     // ordinary skew case the wait above has already cleared the window and this
@@ -4025,6 +4038,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if (classifyFetchError(customErr) === 'transient') { reportTransientFailure(); } else { failWith("catalog", `Could not refresh catalog: ${customErr.message}`); }
       return;
     }
+    assertNotTruncated(customItems, ROW_CAP, "catalog_items.custom");
 
     reportSuccess();
     // Both catalog reads came back clean. THIS is the fix for the observed bug:
@@ -4686,6 +4700,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       .order("uploaded_at", { ascending: false })
       .order("id", { ascending: false });
     if (err) { console.warn("[meal photo] read failed (non-fatal):", err.message); return null; }
+    assertNotTruncated(data, ROW_CAP, "meal_photos");   // grows with every cook photo; newest first, so a cut drops the oldest (ff32fda audit)
     return (data || []).map(({ meal_cooks: mc, ...r }) => ({ ...r, cooked_at: mc ? mc.cooked_at : null }));
   }, []);
 
@@ -4851,6 +4866,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       .select("id, name, kind, from_meal_ids, occasion, attribution, base_servings, instructions, created_by, created_at, meal_ingredients(id, catalog_item_id, quantity_per_serving, on_hand, deleted_at, catalog_items(name, category))")
       .eq("household_id", hh.id)
       .is("deleted_at", null)
+      // ff32fda: the embed's live-row filter. Soft-deleted ingredients stay on the server, and the lookup can use
+      // the partial index on meal_ingredients (meal_id) WHERE deleted_at IS NULL (it could not without this).
+      .is("meal_ingredients.deleted_at", null)
       .order("created_at", { ascending: false });
     if (err) {
       if (stopOnAuthFailure(err, mealsStatus)) return [];
@@ -4859,7 +4877,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     }
     reportSuccess();
     clearErrorFrom("meals");
-    // The embed doesn't filter soft-deleted ingredients — drop them here.
+    assertNotTruncated(data, ROW_CAP, "meals");   // live meals only; nothing else bounds the library (ff32fda audit)
+    // The embed filters soft-deleted ingredients on the server now (ff32fda); this stays as the belt to it.
     return (data || []).map((m) => ({
       ...m,
       meal_ingredients: (m.meal_ingredients || []).filter((mi) => mi.deleted_at == null),
@@ -5578,6 +5597,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if (!stopOnAuthFailure(err, ckStatus)) console.warn("loadCooks (non-fatal):", err.message);
       return;
     }
+    assertNotTruncated(data, 1000, "meal_cooks");   // newest 1000: a cut drops the oldest cooks' counts (ff32fda audit)
     if (householdRef.current?.id !== hh.id) return;   // switched households mid-read
     setCooks(cooksFromRows(data));   // always rebuilt from the server's rows (src/lib/cooks.js)
     setCooksLoadedFor(hh.id);
