@@ -1510,6 +1510,13 @@
         "lines": "assertNotTruncated|readAllPages|ROW_CAP|readPlacements|placementsRead"
       },
       {
+        "why": "a sheet's text field and the keyboard (2026-12-20: autocomplete off, the keyboard caps kbCap / KB_SHEET_MAX / VF_SHEET_MAX)",
+        "walks": [
+          "sheet-keyboard"
+        ],
+        "lines": "autoComplete=|kbCap|KB_SHEET_MAX|KB_MODAL_STYLE|VF_SHEET_MAX|PLACES_SHEET_MAX|BOTTOM_SHEET_MAX"
+      },
+      {
         "why": "the meal confirmation fix (optimistic meal / placement / provenance, held — lib/pendingHolds)",
         "walks": [
           "meal-confirm-timing",
