@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { useItemSearch } from "./components/ItemSearchView";
+import { ToastHost } from "./components/ToastHost";
 
 jest.mock("@splunk/otel-web", () => ({ __esModule: true, default: { init: () => {}, setGlobalAttributes: () => {} } }));
 jest.mock("@splunk/otel-web-session-recorder", () => ({ __esModule: true, default: { init: () => {} } }));
@@ -22,6 +23,7 @@ const ITEMS = [
 function Harness({ initial = {}, addAnswer = null, undoAnswer = null, onCreate = null, onReveal = jest.fn(), onTapListed = jest.fn(), onClosed = jest.fn(), hidden = null, calls }) {
   const search = useItemSearch();
   const [status, setStatus] = useState(initial);
+  const [slot, setSlot] = useState(null);   // the one toast host's slot, as App's (105e71c): the picker's line lands there
   const set = (id, s) => setStatus((p) => ({ ...p, [id]: s }));
   const onAdd = async (item, st) => {
     calls.add.push([item.name, st]);
@@ -40,7 +42,8 @@ function Harness({ initial = {}, addAnswer = null, undoAnswer = null, onCreate =
       <button type="button" onClick={() => search.show()}>open picker</button>
       <ListPicker search={search} items={ITEMS} statusOf={(id) => status[id] || "off"} hiddenFor={() => hidden}
         onAdd={onAdd} onUndo={onUndo} onCreate={onCreate || (async () => ({ kind: "added", id: "new" }))} onReveal={onReveal}
-        onTapListed={onTapListed} onClosed={onClosed} />
+        onTapListed={onTapListed} onClosed={onClosed} toastHost={slot} />
+      <ToastHost slotRef={setSlot} />
     </>
   );
 }
@@ -51,7 +54,9 @@ const rowOf = (name) => [...document.querySelectorAll(".pick-row")].find((b) => 
 const sub = (name) => rowOf(name).querySelector(".pick-sub")?.textContent || null;
 const open = () => fireEvent.click(screen.getByRole("button", { name: "open picker" }));
 const tap = async (name) => { await act(async () => { fireEvent.click(rowOf(name)); }); };
-const toastText = () => view().querySelector(".pick-toast-text")?.textContent || null;
+// the picker's line is drawn in the one toast host (a <body> child), never inside the picker (105e71c)
+const hostToast = (sel) => document.querySelector(`body > .bottom-stack ${sel}`);
+const toastText = () => hostToast(".pick-toast-text")?.textContent || null;
 
 test("one tap opens it with the focus already in the field (same handler, no timers); the title and Done", () => {
   jest.useFakeTimers();
@@ -91,7 +96,7 @@ test("a tap adds one: the row reads ✓ 'Added · tap to undo', no toast, the pi
   expect(sub("Bagels")).toBe("Added · tap to undo");
   expect(rowOf("Bagels")).toHaveClass("fresh");
   expect(rowOf("Bagels")).not.toHaveAttribute("aria-disabled");
-  expect(view().querySelector(".pick-toast")).toBeNull();
+  expect(document.querySelector(".pick-toast")).toBeNull();
 });
 
 test("the fresh ✓ is the undo — also two items back; back to +, no toast", async () => {
@@ -106,7 +111,7 @@ test("the fresh ✓ is the undo — also two items back; back to +, no toast", a
   expect(sub("Bagels")).toBeNull();
   expect(rowOf("Bagels").querySelector(".pick-mark").textContent).toBe("+");
   expect(sub("Apples")).toBe("Added · tap to undo");
-  expect(view().querySelector(".pick-toast")).toBeNull();
+  expect(document.querySelector(".pick-toast")).toBeNull();
 });
 
 test("Done ends the visit: next time, what was added reads 'On the list' (inert); picker_closed's added", async () => {
@@ -176,7 +181,7 @@ test("typing filters and the query stays after a tap; no match offers '+ Add \"{
   expect(create.textContent).toBe("+ Add “Durian” as a new item");
   await act(async () => { fireEvent.click(create); });
   expect(onCreate).toHaveBeenCalledWith("Durian");
-  expect(view().querySelector(".pick-toast")).toBeNull();
+  expect(document.querySelector(".pick-toast")).toBeNull();
 });
 
 test("a hidden exact match shows the reveal card (F1b), not the create row", async () => {
@@ -219,7 +224,8 @@ describe("V13 privacy (prod config)", () => {
     const names = [...document.querySelectorAll(".pick-name, .pick-sub")];
     expect(names.length).toBeGreaterThan(3);
     names.forEach((el) => expect(under(el)).toEqual([]));
-    expect(under(view().querySelector(".pick-toast-text"))).toEqual([]);
+    expect(view().querySelector(".pick-toast")).toBeNull();   // not inside the picker
+    expect(under(hostToast(".pick-toast-text"))).toEqual([]);
     expect(under(input())).toEqual([]);
     fireEvent.change(input(), { target: { value: "Durian" } });
     expect(under(document.querySelector(".pick-create"))).toEqual([]);

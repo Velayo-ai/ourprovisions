@@ -112,7 +112,7 @@ describe("the aisle sheet (App.js, the List feeder)", () => {
     expect(APP).toMatch(/\.pick-aisle-sheet-list \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;[^}]*overscroll-behavior: contain; \}/);
   });
   test("it is drawn in the view's overlay, filling the view, so it follows the visible area (ends above the keyboard)", () => {
-    expect(APP).toMatch(/overlay=\{\(toast \|\| aisleSheet\) && \(\s*<>\s*\{aisleSheet\}/);
+    expect(APP).toContain("overlay={aisleSheet || null}>");   // the picker's toast left the overlay for the one toast host (105e71c)
     expect(APP).toMatch(/\.pick-aisle-sheet-back \{ position: absolute; inset: 0;/);
     expect(APP).toMatch(/\.pick-aisle-sheet \{ width: 100%; max-height: 55%; display: flex; flex-direction: column;/);
   });
