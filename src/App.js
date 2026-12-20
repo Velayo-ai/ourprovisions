@@ -5,6 +5,7 @@ import { useProvisions, isPendingCatalogId, normalizeOccasion } from './hooks/us
 import { useScrollLock, forgetHeldScroll, scrollLockCount } from './hooks/useScrollLock';
 import { keepPlaceAbove, startScrollNote } from './lib/keepPlace';
 import { useKeyboardLift } from './hooks/useKeyboardLift';
+import { ToastHost, ToastPortal } from './components/ToastHost';
 import { NAV_DOORS, COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH, useScrollCompact, WRAP_UP_HASH, hashForView, viewForHash } from './nav';
 import { ActiveHouseholdProvider, useActiveHousehold } from './contexts/ActiveHouseholdContext';
 import { ConnectivityProvider } from './contexts/ConnectivityContext';
@@ -975,7 +976,7 @@ function AisleHead({ name, glyph = null, long, short: shortLabel, empty = false,
     </div>
   );
 }
-export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed, feeder = null }) {
+export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed, feeder = null, toastHost = null }) {
   const [pickedAisle, setPickedAisle] = useState(null);   // one add: the aisle chosen over the guess, for this name
   const [aislePick, setAislePick] = useState(false);      // one add: every aisle shown, to change the guess
   const [query, setQuery] = useState("");
@@ -1203,16 +1204,15 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
       ) : null}
       tools={feeder && !q ? <>{feeder.rail}{feeder.hint}</> : null}
       suspended={suspended}
-      overlay={(toast || aisleSheet) && (
-        <>
-          {aisleSheet}
-          {toast && (
-            <div className="pick-toast" role="status">
-              <span className="pick-toast-text">{toast.text}</span>
-            </div>
-          )}
-        </>
-      )}>
+      overlay={aisleSheet || null}>
+      {/* The picker's line (renewed, off grid, an error) shows in the one toast host, never inside the picker. */}
+      {toast && (
+        <ToastPortal host={toastHost}>
+          <div className="pick-toast" role="status">
+            <span className="pick-toast-text">{toast.text}</span>
+          </div>
+        </ToastPortal>
+      )}
       {q ? (
         <>
           <SearchResultsList
@@ -7481,6 +7481,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // Declared here, above the Plan handlers that need it — CI=true turns
   // no-use-before-define into a build failure.
   const [toastMessage, setToastMessage] = useState(null);
+  const [toastSlot, setToastSlot] = useState(null);   // the one toast host's slot (ToastHost): the item picker's line lands there
   const toastTimerRef = useRef(null);
   // A new version deployed while this page was open (SPEC_app_version_check V1, V2): its own notice in
   // the bottom stack, held while an Ask run is open or a toast is up (rendered below).
@@ -11470,17 +11471,12 @@ function ProvisionsApp({ scrollRootRef }) {
           got in. */}
       {/* Dev only: which build this is (SPEC_app_version_check V3), under the Helm. Out of the prod bundle. */}
       {BUILD_TAG_ON && <BuildTag />}
-      <div className="bottom-stack" style={{
-        position: "fixed", left: "50%", transform: "translateX(-50%)",
-        zIndex: 2000, display: "flex", flexDirection: "column", alignItems: "center",
-        // width: max-content (2026-11-14): a fixed box at left 50% with no width shrinks to the space
-        // right of centre (50vw), which squeezed the folded "✓ n items in cart · Undo all" into an
-        // ellipsis on a phone. Its children each cap themselves at 90vw; so does the stack.
-        gap: "10px", width: "max-content", maxWidth: "90vw",
-        // The stack itself must never eat taps meant for the app behind it;
-        // children that need interaction opt back in individually.
-        pointerEvents: "none",
-      }}>
+      {/* THE ONE TOAST HOST (components/ToastHost, Dan 2026-12-19): portalled to <body> over every sheet; its look and
+          its one placement are CSS (.bottom-stack). width: max-content (2026-11-14): a fixed box at left 50% with no
+          width shrinks to the space right of centre (50vw), which squeezed the folded "✓ n items in cart · Undo all"
+          into an ellipsis on a phone. The stack never eats taps meant for the app behind it; children that need
+          interaction opt back in individually. */}
+      <ToastHost slotRef={setToastSlot}>
         {/* C3 (SPEC_offline_calm): the one calm note per trip, about 3 s, on the first switch to offline.
             The old connectivity pill lived here; the header's offline icon replaces it (C2, C4, C7). */}
         {offlineNote && <OfflineNote />}
@@ -11569,11 +11565,11 @@ function ProvisionsApp({ scrollRootRef }) {
             <button type="button" className="check-undo-btn op-chrome" onClick={() => undoCheck(u.id)}>Undo</button>
           </div>
         )))}
-      </div>
+      </ToastHost>
 
       {/* The Helm — floating nav pill (SPEC_nav_helm.md). Fixed, outside the
           scrolling content, z-index 900: over content, under sheets (1000) and
-          the bottom status stack (2000). Not a bottom-centred STATUS surface, so
+          the bottom status stack (2500, ToastHost). Not a bottom-centred STATUS surface, so
           it is deliberately not inside the stack; the stack sits above it.
           The ONLY nav renderer at every width (rail retired 2026-09-20): on
           desktop the pill anchors to the phone column, because the column's
@@ -12516,27 +12512,26 @@ function ProvisionsApp({ scrollRootRef }) {
         .app-root { min-height: 100vh; padding-bottom: calc(96px + var(--op-inset-bottom)); }
         .helm-fade { position: fixed; left: 0; right: 0; bottom: 0; height: calc(90px + var(--op-inset-bottom)); pointer-events: none; z-index: 899;
                      background: linear-gradient(to bottom, var(--op-fade-stops)); }
-        /* Bottom status stack rides above the pill — at every width now. */
-        .bottom-stack { bottom: calc(92px + var(--op-inset-bottom)); }
-        /* With the Wrap Up bar on the page the stack rides above IT (the error toast overlapped the bar on
-           Shop — the 2026-10-28 LATER row, folded in 2026-10-30). The modal rule below still wins while a
-           sheet is open (same specificity, later). */
-        body:has(.wrapbar) .bottom-stack { bottom: calc(150px + var(--op-inset-bottom)); }
-        /* While ANY modal sheet is open the stack anchors at the TOP of the viewport
-           instead — just under the safe area, still centred, same look — so the
-           pill and the toasts never sit over a sheet's pinned footer (Cancel / Save
-           Meal; found offline on the phone 2026-10-11). Keyed off the document, not
-           a flag: eleven surfaces own a .modal-overlay (ten in ProvisionsApp plus
-           LibraryFilterSheet's own state) and the next one would miss a flag.
-           Position stays with the stack; its children carry none (the offline note included).
-           Engines without :has() (Safari < 15.4) keep today's bottom anchor. */
-        body:has(.modal-overlay) .bottom-stack { bottom: auto; top: 10px; }   /* not + --op-inset-top: the viewport already starts below the bar (2026-10-17) */
+        /* THE ONE TOAST PLACEMENT (components/ToastHost; Dan 2026-12-19: every toast at the bottom, in the same place).
+           Bottom-centred, on every screen and over every sheet: --op-toast-above clears the Helm, and a sheet's pinned
+           footer once the Helm has left (92 px); 150 px while the Wrap Up bar shows (it hides under the same sheets as
+           the Helm); plus the home-bar safe area. While the keyboard is up the host's --op-kb-inset (the visual
+           viewport) lifts it to 12 px above the keyboard. --op-toast-frame is the desktop frame's bottom edge (24 px),
+           0 on a phone. No other placement: no top anchor (it was the top while a sheet was open, 2026-10-11), and no
+           toast positions itself. z 2500: over the item picker (2100), the Ask screens (2000) and every sheet. */
+        .bottom-stack { position: fixed; left: 50%; transform: translateX(-50%); z-index: 2500;
+                        display: flex; flex-direction: column; align-items: center; gap: 10px;
+                        width: max-content; max-width: var(--op-toast-max-w, 90vw); pointer-events: none;
+                        --op-toast-above: 92px;
+                        bottom: max(calc(var(--op-toast-frame, 0px) + var(--op-toast-above) + var(--op-inset-bottom)), calc(var(--op-kb-inset, 0px) + 12px)); }
+        .bottom-stack .toast-slot { display: contents; }
+        body:has(.wrapbar):not(:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .meals-feeder.open, .board-menu-backdrop, .ask-editor)) .bottom-stack { --op-toast-above: 150px; }
         /* …and the Helm with its fade leave entirely. A sheet is modal, so the nav
            cannot be used anyway, and at z 900 / 899 over the overlay's 100 the pill
            and the fade drew across the sheet's pinned Cancel / Save Meal, which were
            partly covered and hard to hit (iPhone, the 2026-10-11 walk). Hidden, not
-           lowered: a lowered Helm would still read as reachable. SAME SIGNAL as the
-           stack rule above, so the two cannot disagree. Restored on close. */
+           lowered: a lowered Helm would still read as reachable. The same sheets drop the
+           Wrap Up bar's lift from the toast placement above. Restored on close. */
         body:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .meals-feeder.open, .board-menu-backdrop, .ask-editor) .helm,
         body:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .meals-feeder.open, .board-menu-backdrop, .ask-editor) .helm-fade { display: none; }
         /* …under EVERY bottom sheet, not only the modal overlay (Dan 2026-10-31): the thank-you sheet's Send / Skip and
@@ -13122,7 +13117,7 @@ function ProvisionsApp({ scrollRootRef }) {
           font: 400 22px/1 'Lato', sans-serif; color: #9A7350; }
         .cat-pill.occ { padding: 9px 16px; flex: none; }
         .cat-pill.txt { padding: 9px 16px; }   /* one add: the feeder rail's text-only category chips */
-        .pick-toast { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        .pick-toast { max-width: var(--op-toast-max-w, 90vw); display: flex; align-items: center; justify-content: space-between; gap: 12px;
                       padding: 14px 16px; border-radius: 14px; background: #2C1A0E; color: #FBF4EC; font: 400 calc(14px * var(--op-text-scale)) 'Lato', sans-serif;
                       box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
         .pick-toast-text { min-width: 0; overflow-wrap: anywhere; }
@@ -16171,7 +16166,7 @@ function ProvisionsApp({ scrollRootRef }) {
       )}
       <ListPicker search={picker} items={pickerList} statusOf={pickerStatus} hiddenFor={pickerHidden}
         onAdd={pickerAdd} onCreate={pickerCreate} onReveal={pickerReveal} onUndo={pickerUndo} onTapListed={pickerTapListed} onClosed={onPickerClosed}
-        feeder={feeder} />
+        feeder={feeder} toastHost={toastSlot} />
       {EVENTS_ENABLED && createEventOpen && (
         <CreateEventSheet
           homes={placesSplit ? placesSplit.places : []}
@@ -16677,6 +16672,10 @@ const DESKTOP_COLUMN_CSS = `
        transparent edges sit outside the viewport instead of leaving a pale halo. */
     .desk-bg { display: block; position: fixed; inset: -3%; z-index: 0; pointer-events: none;
                background: var(--op-desk-bg, #FAF4EC); filter: blur(7px) saturate(.92); }
+    /* The one toast host is a <body> child (components/ToastHost): in the frame it sits 24 px higher (the frame's bottom
+       edge) and no wider than 90% of the frame. */
+    :root { --op-toast-frame: 24px; --op-toast-max-w: calc(min(${COLUMN_MAX_WIDTH}px, 100vw - 48px) * 0.9); }
+    .bottom-stack > * { max-width: 100% !important; }   /* a toast's own 90vw cap is the window's, not the frame's */
     /* The honest frame (mockup A): phone-width, centred, soft radius, shadow, a hairline of light. */
     .phone-frame { position: fixed; top: 24px; bottom: 24px; left: 50%; z-index: 1;
                    width: ${COLUMN_MAX_WIDTH}px; max-width: calc(100vw - 48px);
