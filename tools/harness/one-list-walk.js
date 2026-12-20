@@ -111,7 +111,7 @@ const pickerState = () => A.evaluate((P) => {
     rows,
     create: v.querySelector(".pick-create")?.textContent.trim() || null,
     reveal: [...v.querySelectorAll('[role="button"]')].map((x) => x.textContent).find((x) => /Hidden from your view/.test(x)) || null,
-    toast: v.querySelector(".pick-toast-text")?.textContent.trim() || null,
+    toast: document.querySelector("body > .bottom-stack .pick-toast-text")?.textContent.trim() || null,   // the one toast host (105e71c)
   };
 }, PICKER);
 // Open it with a REAL tap on an opener (the keyboard rule: focus inside the tap). `how`: "header" (List's +

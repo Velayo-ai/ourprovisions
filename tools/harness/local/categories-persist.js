@@ -13,7 +13,9 @@
 //   8  rename (with its item) on A → the item and the name move (read back); the pair shows the new name, 1 item, and
 //      no old name, within one poll
 //   7  trash a category with items → the confirm's move picker is required; the item lands in Pantry, nothing deleted
-//   9  "dairy" is refused (the built-in error line); a case variant of CAT makes no second row
+//   9  "dairy" is refused (the built-in error line), the field stays open with it; the line clears as soon as the field
+//      changes (prompt 105e71c); a case-and-spaces variant of CAT makes no second row and shows the calm "{CAT} already
+//      exists." under the field (the stored name, never in an aria-label), nothing saved
 //   9b "bakery & BREAD", Bakery's on-screen label, is refused the same way (migration 101)
 // The walk's item is made through the app's New item sheet and deleted the app's way at the end (read back), and every
 // category it made is deleted through the RPC (read back). Flag-on (one add) build, signed in; local or `remote`.
@@ -48,7 +50,10 @@ const readSheet = (p) => p.evaluate((SHEET) => {
   // a chip is the glyph (.cat-em) then the label, with no space between them
   const chips = [...d.querySelectorAll('[role=group][aria-labelledby="feeder-aisles"] button')].map((b) => b.textContent.replace(b.querySelector(".cat-em")?.textContent || "", "").trim());
   const error = d.querySelector(".modal-error")?.textContent.trim() || null;
-  return { rows, chips, error };
+  const exists = d.querySelector(".cat-exists-line")?.textContent.trim() || null;
+  const field = d.querySelector('input[aria-label="New category name"]');
+  const labels = [...d.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"));
+  return { rows, chips, error, exists, field: field ? field.value : null, labels };
 }, SHEET);
 const rowOf = (s, name) => (s && s.rows.find((r) => r.name === name)) || null;
 
@@ -66,10 +71,16 @@ async function waitFor(p, fn, ms) {
   while (Date.now() - t0 < ms) { v = await fn(); if (v && v.ok) return { ...v, at: Date.now() - t0 }; await sleep(500); }
   return { ...(v || {}), ok: false, at: Date.now() - t0 };
 }
-async function createInSheet(p, name) {
+// (the field stays open after a refused name, with what was typed — prompt 105e71c: it's emptied first, as a person would)
+async function typeNewCategory(p, name) {
   await p.evaluate((SHEET) => [...document.querySelectorAll(`${SHEET} .cat-pill-new`)].find((b) => /New category/.test(b.textContent))?.click(), SHEET);
-  await lib.waitSel(p, `${SHEET} input[aria-label="New category name"]`, { visible: true });
-  await p.type(`${SHEET} input[aria-label="New category name"]`, name, { delay: 8 });
+  const F = `${SHEET} input[aria-label="New category name"]`;
+  await lib.waitSel(p, F, { visible: true });
+  await p.click(F, { clickCount: 3 }); await p.keyboard.press("Backspace");
+  await p.type(F, name, { delay: 8 });
+}
+async function createInSheet(p, name) {
+  await typeNewCategory(p, name);
   await p.evaluate((SHEET) => [...document.querySelectorAll(`${SHEET} .modal-confirm`)].find((b) => b.textContent.trim() === "Create")?.click(), SHEET);
   await sleep(1500);
 }
@@ -183,16 +194,25 @@ async function openPair(HH, rpc) {
     await createInSheet(p, "dairy");
     s = await readSheet(p);
     check('9: "dairy" is refused — the built-in error line, no row', s.error === "That's one of the built-in categories." && !s.rows.some((x) => /^dairy$/i.test(x.name)), JSON.stringify({ error: s.error }));
+    check('9: the field stays open with "dairy" in it', s.field === "dairy", JSON.stringify({ field: s.field }));
+    await p.type(`${SHEET} input[aria-label="New category name"]`, "s", { delay: 8 }); await sleep(300);
+    s = await readSheet(p);
+    check("9: the red line clears as soon as the field changes", s.error === null && s.field === "dairys", JSON.stringify({ error: s.error, field: s.field }));
     // 101 (Dan 2026-12-18): a built-in's on-screen label is refused too, any case
     const rowsBefore = s.rows.map((x) => x.name);
     await createInSheet(p, "bakery & BREAD");
     s = await readSheet(p);
     const labelSaved = (await saved()).filter((n) => n.trim().toLowerCase() === "bakery & bread");
     check('9b: "bakery & BREAD" (Bakery\'s label) is refused — the built-in error line, no new row, nothing saved', s.error === "That's one of the built-in categories." && JSON.stringify(s.rows.map((x) => x.name)) === JSON.stringify(rowsBefore) && labelSaved.length === 0, JSON.stringify({ error: s.error, labelSaved }));
-    await createInSheet(p, CAT.toLowerCase());
+    const variant = ` ${CAT.toLowerCase().replace(/ /g, "  ")} `;   // other case, runs of spaces, spaces around
+    await createInSheet(p, variant);
     s = await readSheet(p);
     const dupes = (await saved()).filter((n) => n.toLowerCase() === CAT.toLowerCase());
-    check("9: a case variant of CAT makes no second category (one row, one saved name)", dupes.length === 1 && s.rows.filter((x) => x.name.toLowerCase() === CAT.toLowerCase()).length === 1, JSON.stringify({ dupes, rows: s.rows.map((x) => x.name) }));
+    check("9: a case-and-spaces variant of CAT makes no second category (one row, one saved name)", dupes.length === 1 && s.rows.filter((x) => x.name.toLowerCase() === CAT.toLowerCase()).length === 1, JSON.stringify({ dupes, rows: s.rows.map((x) => x.name) }));
+    check(`9: the calm line under the field: "${CAT} already exists." (the stored name), no red line, the field still open`, s.exists === `${CAT} already exists.` && s.error === null && s.field === variant, JSON.stringify({ exists: s.exists, error: s.error, field: s.field }));
+    check("9: the name is in no aria-label in the sheet", !s.labels.some((l) => (l || "").toLowerCase().includes(CAT.toLowerCase())), JSON.stringify(s.labels.filter((l) => /cp cat/i.test(l || ""))));
+    await p.type(`${SHEET} input[aria-label="New category name"]`, "x", { delay: 8 }); await sleep(300);
+    check("9: the calm line clears as the field changes", (await readSheet(p)).exists === null);
     await closeSheet(p); await nav.closeFeeder(p);
 
     // ── 2: the pair sees it within one poll ──

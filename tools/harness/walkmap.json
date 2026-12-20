@@ -706,6 +706,17 @@
       },
       "mins": 3,
       "note": "prompt f4aa7ff (2026-12-09): a check-off mid-List keeps the List still on screen — the checked row through its full hold, the row above for 5 s — with the poll landing, without it, and with an Undo; the first trial is the trip first check-off (the store card) with no scroll anchoring. Phone = Playwright WebKit (iPhone 15), desktop = Playwright Chrome (the column). Fails on da5c329 (0/6 both views), passes on the fix."
+    },
+    "toast-place": {
+      "cmd": "local/toast-place.js",
+      "builds": [
+        "one-add",
+        "events"
+      ],
+      "timeout": 400,
+      "tee": true,
+      "mins": 1.5,
+      "note": "2026-12-19 (prompt 105e71c): one toast placement. A toast with Undo is in the one host (a <body> child), wholly on screen and what a finger at the Undo hits, the Undo tapped for real: (a) nothing open, the List swipe-remove, 92 px over the bottom; (c) View & filter open, Category deleted, the same place; (b) the keyboard up (stand-in visualViewport, 380 px) over that sheet, 12 px above the keyboard"
     }
   },
   "smoke": {
@@ -798,7 +809,8 @@
       "checkoff-jump:phone",
       "checkoff-jump:desktop",
       "swipe-undo",
-      "categories-persist"
+      "categories-persist",
+      "toast-place"
     ],
     "flag-off": [
       "one-list-walk",
@@ -849,7 +861,8 @@
       "ask-offline:phone",
       "ask-offline:desktop",
       "swipe-undo",
-      "categories-persist"
+      "categories-persist",
+      "toast-place"
     ]
   },
   "groups": {
@@ -1316,6 +1329,17 @@
       "files": [
         "src/lib/askPicks.js"
       ]
+    },
+    {
+      "why": "the one toast host (components/ToastHost, 2026-12-19)",
+      "walks": [
+        "toast-place",
+        "toasts",
+        "sheet-keyboard"
+      ],
+      "files": [
+        "src/components/ToastHost.js"
+      ]
     }
   ],
   "lineRules": {
@@ -1411,9 +1435,10 @@
       {
         "why": "toasts / notices / errors",
         "walks": [
-          "toasts"
+          "toasts",
+          "toast-place"
         ],
-        "lines": "[Tt]oast|op-toast|[Nn]otice|setError|dismissError|tone-|headsup"
+        "lines": "[Tt]oast|op-toast|[Nn]otice|setError|dismissError|tone-|headsup|ToastHost|ToastPortal|toastSlot|toastHost|bottom-stack|pick-toast"
       },
       {
         "why": "List header / results titles",
@@ -1479,7 +1504,7 @@
           "aisle-sheet",
           "new-meal"
         ],
-        "lines": "typedCategory|CATEGORY_LABEL\\b|isBuiltInCategoryName|BUILT_IN_CATEGORY_LINE|categoryWriteError|CATEGORY_COPY"
+        "lines": "typedCategory|CATEGORY_LABEL\\b|isBuiltInCategoryName|BUILT_IN_CATEGORY_LINE|categoryWriteError|CATEGORY_COPY|existingCategoryFor|CATEGORY_EXISTS_TAIL|categoryExists|submitNewCategory|closeNewCategory|cat-exists-line|setCategoryError"
       }
     ]
   }
