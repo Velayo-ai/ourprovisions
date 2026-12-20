@@ -1,58 +1,46 @@
-Reported: 2026-12-19 14:13 ET · dev 03b5662 (local a69536b, 3 unpushed) · main 5271d0d · re: two small fixes before prod (typed built-in category names; the empty Staples view) · prompt eebfbef
+Reported: 2026-12-19 21:22 ET · dev 5b4f1ba · main 5271d0d · re: rerun meal-auto-add / categories-persist off Harness A, check A, then push or not · prompt eebfbef (follow-up)
 
-**Status: RED, so not pushed, and prompt 105e71c not started** (Dan: "if anything in the current run is red, don't push and don't start the new prompt; wait for me"). Three local commits on dev; main and prod untouched; no migration.
+**Verdict: it's Harness A, not the change.** The new build is green on other houses. Harness A fails meal-auto-add even on the old build. Per your rule I pushed dev (03b5662..5b4f1ba) and started prompt 105e71c (stopping before its push).
 
-**1. Typed category names (`2e393a5`)**
-- Places that write an item's category:
-  - useProvisions `adjustQty`'s insert (`insert_custom_catalog_item`). Its category comes from the + Add pill, the New item grid or the Browse taps, which are always a list's raw name.
-  - `createCatalogItem` → `materializePendingIngredients` (`insert_custom_catalog_item`, deferred to Save). This is the MealSheet path.
-  - `createCatalogItemNow` (the Ask form; grid only).
-  - `lib/itemCategory.js` `.update({ category })` (Edit item; a select of the list).
-  - Category rows themselves: `create_household_category` and `rename_household_category` (Manage categories). 101 already refuses built-ins there, on the client too.
-- Free text reaches an item's category only through MealSheet:
-  - its "Name the new category" field;
-  - a Galley, import or gift draft's `ing.category`.
-- MealSheet now makes every new item through one `createItem`, which maps the category with `typedCategoryName` (`lib/householdCategories`, beside `isBuiltInCategoryName`).
-- The mapping uses the same set and the same key as 101's `lower(btrim(…))`. Examples:
-  - "dairy" → Dairy
-  - "  bakery & BREAD " → Bakery
-  - "OTHER" → Other
-  - "Breads" and "Bread & Desserts" pass through unchanged.
-  - Inner double spaces aren't collapsed, matching the server.
-- Jest:
-  - every built-in and its label, in five spellings each;
-  - pass-through names and empty input;
-  - a MealSheet wiring check: `onCreateCatalogItem` has one call site, `createItem`.
+| # | walk | build | house | result |
+|---|---|---|---|---|
+| 1 | meal-auto-add | new a69536b (main.f63f2b1d.js) | B | PASS 36/36 |
+| 2 | meal-auto-add | old b76b3a2 (main.cead63c3.js) | B | PASS 36/36 |
+| 3 | meal-auto-add | new | B | PASS 36/36 |
+| 4 | meal-auto-add | old | B | PASS 36/36 |
+| 5 | meal-auto-add | new | B | no run: the reset before the walk timed out ("Waiting failed: 30000ms"); the walk never started |
+| 5r | meal-auto-add | new, labelled rerun of #5 | B | PASS 36/36 |
+| 6 | meal-auto-add | old | B | PASS 36/36 |
+| 7 | categories-persist | new, events build (main.3a48730b.js) | C | PASS 26/26 |
+| 8 | categories-persist | new, events build | C | PASS 26/26 |
+| 9 | reset | Harness A | A | PASS: no open trips, list rows, meals, open placements, custom items, hidden items or saved categories; 38 staples kept |
+| 10 | meal-auto-add | old b76b3a2 | A | **FAIL 32/36**: the third meal's card hadn't arrived when Done was checked (2 of 3 glowing, no toast); its two follow-on checks failed with it; tidy found "open 1" placement |
 
-**2. Empty Staples view (`c7d64a7`)**
-- With ★ Staples on and nothing to show, the view reads "No staples yet. Tap ★ on anything you always buy." with a "Show everything" link that turns Staples off.
-- "+ New item" is hidden in that state, through `emptyNote.noCreate`.
-- The copy is fixed text (`STAPLES_EMPTY_NOTE` in `lib/oneAdd`) with no aria-label.
-- The one-aisle intersection ("No Dairy staples yet. …") and every other empty state are unchanged.
-- Jest: `staplesEmpty.test.js` renders ListPicker for the new state, the plain empty state, the one-aisle state and the non-empty state, plus App's wiring. Two of its tests fail on the old App.js.
-- Harness (`a69536b`): rail-rule adds a Staples-alone block with the staples read faked empty, which checks:
-  - before the tap: the aisles and "+ New item";
-  - after it: the line and link, no "+ New item", not "Nothing here yet.", no aria-label;
-  - "Show everything": Staples off, the aisles and "+ New item" back.
+- **The walks:**
+  - Each walk ran alone, one at a time, from a fresh reset, holding the house lock, against local builds on :3000.
+  - The runs avoided A by naming the worker directly. tier.js always puts worker 1 (Harness A) first.
+  - categories-persist needs a two-member house and only A has one. Off A it skips the second session's checks in rows 2 and 8, so 26 checks run. Row 6, the earlier failure (empty category delete + Undo), is single-session and passed both times.
+- **Harness A's state, read from dev after its reset:**
+  - Live state is clean: 0 live meals, 0 open or ready placements, 0 saved categories, 0 custom items, 0 live list rows. That matches B and C.
+  - History is several times larger:
 
-**Tests**
-- Jest: 104/104 suites and 1787/1787 tests in all four modes. App.js lints clean; the one-add and events builds pass with CI=true.
-- **One-add, 23 mapped walks (23 of 23 ran): 21 PASS, 2 FAIL.** rail-rule passed with the new block. The meal walks new-meal, meal-sections, week-card and home-card passed.
-  - **meal-confirm-timing** first failed 11/13 ("measured: all three arrived", tBulk null) while four Jest runs were using the CPU. Its labelled rerun on an idle machine passed 13/13.
-  - **meal-auto-add** failed 31/36 under load, then 34/36 on its labelled rerun.
-    - Still failing: "all on hand" (meal F's card not on This Week about 3 s after Save), then the tidy left 1 open placement.
-    - Diagnosis, beyond the labelled rerun:
-      - pre-change build (b76b3a2): 36/36;
-      - new build with a debug dump: failed (screenshot: F missing from This Week);
-      - new build again: 36/36.
-    - Overall: 3 fails and 1 pass on the new build, 1 pass on the old.
-    - When F was missing, its placement turned up later (the tidy found it open). So the placement is arriving late, not being lost.
-    - Nothing changed here runs when a meal is saved with an existing item: Lemons is added by "+ Add", which calls stageItem, not createItem. Even so, 4 runs against 1 is too few to clear the change.
-- **Events, 7 mapped walks: 6 PASS, 1 FAIL.**
-  - Passed: list-scroll 18/18, header-top 18/18, checkoff-jump 15/15, events-walk 52/52, household-events-walk 119/119, event-delete 12/12.
-  - **categories-persist** failed 20/24: row 6, an empty category's delete wasn't gone on the server at read-back, no toast, then a 15 s wait for `.item-picker.open` timed out. The delete path (deleteCategory → deleteHouseholdCategory, categoryWriteError) calls nothing this prompt changed. No rerun yet.
-- **Every red today was on worker 1 / Harness A;** the same walks passed on other houses or other runs. That suggests Harness A or dev latency, but it isn't proven.
+    | | A | B | C |
+    |---|---|---|---|
+    | deleted meals | 1,246 | 437 | 305 |
+    | placements, all closed | 1,098 | 268 | 141 |
+    | trips | 788 | 456 | 479 |
+    | list events | 10,672 | 14,229 | 8,981 |
+    | invites | 152 | 0 | 0 |
+    | meal-ready events | 45 | 20 | 0 |
 
-**Not mapped:** tier.js ran the events smoke set because App.js:173 (the `typedCategory` const beside CATEGORY_LABEL) matches no line rule. walkmap.json isn't updated for it yet.
-
-**Waiting for Dan:** push or not, a rerun of meal-auto-add and categories-persist (on a house other than A, or after a fresh look at A), and whether to start prompt 105e71c.
+  - **Suspect, not proven:** A's larger meal and placement history slows This Week's load enough that the third card lands after the walk's wait. No live stale row was found.
+  - Run 10's tidy leaves A with one open placement; the next reset clears it.
+- **Mapped App.js:173 (5b4f1ba):** walkmap.json gets a line rule for App.js's household and built-in category lines (typedCategory, CATEGORY_LABEL, the built-in check and its copy). Those hunks now map to categories-persist, aisle-sheet and new-meal.
+  - The plan for 03b5662..a69536b no longer falls back to the smoke set. one-add goes from 30 to 27 walks (toasts, wagon and results-titles drop) and events from 7 to 4 (events-walk, household-events-walk and event-delete drop).
+  - No walk was added: categories-persist and aisle-sheet were already in the one-add plan through other rules.
+  - Jest 104/104 suites, 1787/1787.
+- **Pushed:** dev 03b5662..5b4f1ba (2e393a5, c7d64a7, a69536b, 5b4f1ba) on your yes. Vercel dpl_4brycjErd3K8jnaGJEfLnQzS9RTs was building at report time. Main and prod are untouched.
+- **⚠ Bakery's icon is not built.** Prompt 1dbe75c is a revised version of eebfbef that added a third fix: Bakery's Aisles chip shows 📦 instead of 🍞. I had already taken eebfbef, so that fix isn't on dev. 105e71c's context assumes it's done. Its gate, an empty origin/dev..dev, is met. I'm running 105e71c and leaving the Bakery fix for your word.
+- **Follow-ups:**
+  - Trim Harness A's history, or reseed the house, so it stops failing timing walks.
+  - Let tier.js schedule a walk away from a named house.
