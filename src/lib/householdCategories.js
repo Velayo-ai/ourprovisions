@@ -11,6 +11,18 @@
 
 // A category's key: what the table's unique index compares (lower(btrim(name))).
 export const categoryKey = (name) => String(name ?? "").trim().toLowerCase();
+// A NEW category that's already there (Dan 2026-12-19): the same name ignoring case and spaces — surrounding spaces and
+// runs of spaces inside ("boat  stores" is "Boat Stores"); a little stricter than the index, which keeps inner spaces.
+export const categoryMatchKey = (name) => categoryKey(name).replace(/\s+/g, " ");
+// The stored name a new category's name matches among `names` (the household's list), or null.
+export function existingCategoryFor(name, names) {
+  const k = categoryMatchKey(name);
+  if (!k) return null;
+  return (names || []).find((n) => categoryMatchKey(n) === k) ?? null;
+}
+// "{stored name} already exists." — fixed text apart from the name, which the line shows as visible text only (never
+// in an aria-label). The calm line under New category's field; nothing is created.
+export const CATEGORY_EXISTS_TAIL = " already exists.";
 
 // "A to Z, ignoring case" (H2): case only breaks a tie, so the order never depends on the order items were added.
 export const compareCategoryNames = (a, b) =>

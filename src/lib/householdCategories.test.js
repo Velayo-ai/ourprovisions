@@ -5,6 +5,7 @@ import {
   buildCategoryList, compareCategoryNames, categoryKey, mergeSavedCategories, createSavedCategoriesStore,
   categoryWriteError, createCategoryRpc, renameCategoryRpc, deleteCategoryRpc, CATEGORY_COPY,
   isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, builtInCategoryFor, typedCategoryName,
+  existingCategoryFor, categoryMatchKey, CATEGORY_EXISTS_TAIL,
 } from "./householdCategories";
 import { needsSignalLine } from "./offlineMode";
 
@@ -269,5 +270,56 @@ describe("built-in names: raw names and on-screen labels (101)", () => {
   test("the server's refusal reads the same line, and the line never carries a name", () => {
     expect(categoryWriteError({ code: "22023", message: "that is a built-in category" }, "rename")).toBe(BUILT_IN_CATEGORY_LINE);
     expect(BUILT_IN_CATEGORY_LINE).toBe("That's one of the built-in categories.");
+  });
+});
+
+// New category polish (Dan 2026-12-19, prompt 105e71c): the red line clears as the field changes; a name already there,
+// ignoring case and spaces, shows a calm "{stored name} already exists." under the field and creates nothing.
+describe("New category: already exists, and the error line clears", () => {
+  const own = ["Boat Stores", "Bread & Desserts", "Kids' Snacks"];
+  test("a name already there, ignoring case and spaces, finds the STORED name", () => {
+    expect(existingCategoryFor("boat stores", own)).toBe("Boat Stores");
+    expect(existingCategoryFor("  BOAT   stores ", own)).toBe("Boat Stores");
+    expect(existingCategoryFor("bread & DESSERTS", own)).toBe("Bread & Desserts");
+    expect(existingCategoryFor("kids' snacks", own)).toBe("Kids' Snacks");
+  });
+  test("a different name isn't one: one letter off, or the spaces removed; empty is null", () => {
+    expect(existingCategoryFor("Boat Store", own)).toBeNull();
+    expect(existingCategoryFor("BoatStores", own)).toBeNull();
+    expect(existingCategoryFor("Bread", own)).toBeNull();
+    expect(existingCategoryFor("   ", own)).toBeNull();
+    expect(existingCategoryFor("Boat Stores", [])).toBeNull();
+    expect(categoryMatchKey("  Boat \t Stores ")).toBe("boat stores");
+  });
+  test("the line is fixed text apart from the name", () => {
+    expect(CATEGORY_EXISTS_TAIL).toBe(" already exists.");
+  });
+  const submit = APP.slice(APP.indexOf("const submitNewCategory = () => {"), APP.indexOf("const closeNewCategory = () =>"));
+  test("App: Create checks a built-in, then a name already there, before creating — and creates nothing for either", () => {
+    expect(submit.length).toBeGreaterThan(0);
+    const builtIn = submit.indexOf("if (isBuiltInName(trimmed)) { setCategoryError(BUILT_IN_CATEGORY_LINE); return; }");
+    const dup = submit.indexOf("const same = existingCategoryFor(trimmed, categories.map((c) => c.rawName));");
+    const stop = submit.indexOf("if (same) { setCategoryExists(same); return; }");
+    const create = submit.indexOf("createCategory(newCategoryName);");
+    expect(builtIn).toBeGreaterThan(-1);
+    expect(dup).toBeGreaterThan(builtIn);
+    expect(stop).toBeGreaterThan(dup);
+    expect(create).toBeGreaterThan(stop);
+    // the field stays open with what was typed: only a real create closes it
+    expect(submit.slice(0, create)).not.toMatch(/setNewCategoryOpen\(false\)|setNewCategoryName\(""\)/);
+    // Enter and the Create button both go through it
+    expect(APP).toContain('onKeyDown={e => { if (e.key === "Enter") submitNewCategory(); if (e.key === "Escape") closeNewCategory(); }}');
+    expect(APP).toContain("onClick={submitNewCategory}>Create</button>");
+  });
+  test("App: the red line (and the calm one) clear as soon as the name field changes", () => {
+    expect(APP).toContain("onChange={e => { setNewCategoryName(e.target.value); setCategoryError(null); setCategoryExists(null); }}");
+    expect(APP).toContain("onChange={e => { setRenameValue(e.target.value); setCategoryError(null); }}");
+  });
+  test("App: the calm line sits under the field, the name as visible text only (never in an aria-label), not red", () => {
+    expect(APP).toContain('<div id="new-category-exists" className="cat-exists-line" role="status"><span className="op-name">{categoryExists}</span>{CATEGORY_EXISTS_TAIL}</div>');
+    expect(APP).toContain('aria-describedby={categoryExists ? "new-category-exists" : undefined}');
+    expect(APP).not.toMatch(/aria-label=\{[^}]*categoryExists/);
+    const css = APP.match(/\.cat-exists-line \{([^}]*)\}/)[1];
+    expect(css).not.toMatch(/#(e05c5c|9A3412|c0392b)|red/i);
   });
 });

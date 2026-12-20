@@ -20,7 +20,7 @@ import { pickerItems, pickerSections, newItemLink, filterItems, letterGroups, it
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded } from './lib/listTelemetry';
 import { CategorySelect } from './components/CategorySelect';
 import { defaultMoveTarget, deleteCategoryLabel, categoryCountText, categoryDeletePlan, renameInSet } from './lib/deleteCategory';
-import { buildCategoryList, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, typedCategoryName } from './lib/householdCategories';
+import { buildCategoryList, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, typedCategoryName, existingCategoryFor, CATEGORY_EXISTS_TAIL } from './lib/householdCategories';
 import { editCategoryOptions, saveItemEdits } from './lib/itemCategory';
 import { EditItemCategoryField } from './components/EditItemCategoryField';
 import { AskScreen } from './components/AskScreen';
@@ -8640,6 +8640,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const [deleteMoveTarget, setDeleteMoveTarget] = useState("");
   // Manage categories & asks (Dan, 2026-11-10): "+ New category" reveals the name field.
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
+  const [categoryExists, setCategoryExists] = useState(null);   // New category: the stored name the typed one matches ("{name} already exists.")
   // A household's categories are SAVED (migration 100, SPEC_household_categories, Dan 2026-12-17): the hook reads them
   // with the catalog (savedCategories) and every write is an RPC. The 11-10 session-only set and its prune on View &
   // organize's open are gone: an empty category now survives a reload and shows on every member's phone.
@@ -9949,6 +9950,21 @@ function ProvisionsApp({ scrollRootRef }) {
     const r = await createHouseholdCategory(trimmed);
     if (!r.ok && r.error) setCategoryError(categoryWriteError(r.error, "create"));
   };
+  // New category's Create (Dan 2026-12-19): a built-in's name (the red line) or a name the household already has,
+  // ignoring case and spaces (the calm "{stored name} already exists." under the field), keeps the field open with what
+  // was typed and creates nothing; either line clears as soon as the field changes.
+  const submitNewCategory = () => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    setCategoryError(null);
+    setCategoryExists(null);
+    if (isBuiltInName(trimmed)) { setCategoryError(BUILT_IN_CATEGORY_LINE); return; }
+    const same = existingCategoryFor(trimmed, categories.map((c) => c.rawName));
+    if (same) { setCategoryExists(same); return; }
+    createCategory(newCategoryName);
+    setNewCategoryOpen(false);
+  };
+  const closeNewCategory = () => { setNewCategoryOpen(false); setNewCategoryName(""); setCategoryExists(null); };
 
   // Rename: one server call (D5) — the saved name and every item under it, in one transaction. Seed items never sit in
   // a household's own category (Step 0 #2, 2026-12-17), so the old copy-and-hide loop is gone.
@@ -13121,6 +13137,7 @@ function ProvisionsApp({ scrollRootRef }) {
                       padding: 14px 16px; border-radius: 14px; background: #2C1A0E; color: #FBF4EC; font: 400 calc(14px * var(--op-text-scale)) 'Lato', sans-serif;
                       box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
         .pick-toast-text { min-width: 0; overflow-wrap: anywhere; }
+        .cat-exists-line { margin-top: 6px; font: 400 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #6E5A4A; overflow-wrap: anywhere; }   /* calm, not an error */
         .declutter-desc { font-family: 'Lato', sans-serif; font-size: 0.72rem; color: #a9967c; font-style: italic; letter-spacing: 0.3px; margin: -8px 0 14px; }
         /* Names in the filter descriptor read as content, not as voice. */
         .declutter-desc b { font-style: normal; font-weight: 700; color: #8A5F3A; }
@@ -15490,7 +15507,7 @@ function ProvisionsApp({ scrollRootRef }) {
                       setNewItemCategory(raw);
                       setAddModalResetDone(false);
                     }}
-                    onNewCategory={() => { setNewCategoryOpen(true); setBrowseFilterOpen(true); }}
+                    onNewCategory={() => { setCategoryExists(null); setNewCategoryOpen(true); setBrowseFilterOpen(true); }}
                   />
                   {isSignedIn && newItemCategory && !newItemName.trim() && (
                     addModalResetDone ? (
@@ -15633,7 +15650,7 @@ function ProvisionsApp({ scrollRootRef }) {
                         {renaming ? (
                           <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", gap: "6px", alignItems: "center", padding: "6px 0" }}>
                             <input className="modal-input" aria-label="Category name" value={renameValue} autoFocus
-                              onChange={e => setRenameValue(e.target.value)}
+                              onChange={e => { setRenameValue(e.target.value); setCategoryError(null); }}
                               onKeyDown={e => { if (e.key === "Enter") renameCategory(cat.rawName, renameValue); if (e.key === "Escape") setRenamingCategory(null); }}
                               style={{ flex: 1, minWidth: 0 }} />
                             <button className="modal-confirm" onClick={() => renameCategory(cat.rawName, renameValue)}
@@ -15685,17 +15702,24 @@ function ProvisionsApp({ scrollRootRef }) {
                   })}
                 </div>
                 {newCategoryOpen ? (
+                  <>
                   <div style={{ display: "flex", gap: "6px", alignItems: "center", marginTop: "10px" }}>
                     <input className="modal-input" aria-label="New category name" placeholder="e.g. Frozen Foods" value={newCategoryName} autoFocus
-                      onChange={e => setNewCategoryName(e.target.value)}
-                      onKeyDown={e => { if (e.key === "Enter" && newCategoryName.trim()) { createCategory(newCategoryName); setNewCategoryOpen(false); } if (e.key === "Escape") { setNewCategoryOpen(false); setNewCategoryName(""); } }}
+                      aria-describedby={categoryExists ? "new-category-exists" : undefined}
+                      onChange={e => { setNewCategoryName(e.target.value); setCategoryError(null); setCategoryExists(null); }}
+                      onKeyDown={e => { if (e.key === "Enter") submitNewCategory(); if (e.key === "Escape") closeNewCategory(); }}
                       style={{ flex: 1, minWidth: 0 }} />
                     <button className="modal-confirm" disabled={!newCategoryName.trim()} style={{ opacity: newCategoryName.trim() ? 1 : 0.5 }}
-                      onClick={() => { createCategory(newCategoryName); setNewCategoryOpen(false); }}>Create</button>
-                    <button className="modal-cancel" onClick={() => { setNewCategoryOpen(false); setNewCategoryName(""); }}>Cancel</button>
+                      onClick={submitNewCategory}>Create</button>
+                    <button className="modal-cancel" onClick={closeNewCategory}>Cancel</button>
                   </div>
+                  {/* Already there (ignoring case and spaces): a calm line, the stored name as visible text only. */}
+                  {categoryExists && (
+                    <div id="new-category-exists" className="cat-exists-line" role="status"><span className="op-name">{categoryExists}</span>{CATEGORY_EXISTS_TAIL}</div>
+                  )}
+                  </>
                 ) : (
-                  <button className="cat-pill cat-pill-new" style={{ marginTop: "10px" }} onClick={() => setNewCategoryOpen(true)}>
+                  <button className="cat-pill cat-pill-new" style={{ marginTop: "10px" }} onClick={() => { setCategoryExists(null); setNewCategoryOpen(true); }}>
                     <span className="cat-em">+</span>New category
                   </button>
                 )}
