@@ -71,9 +71,9 @@ describe("every surface that draws a built-in", () => {
     expect(texts.some((t) => t.startsWith(FALLBACK))).toBe(false);
     unmount();
     for (const raw of BUILT_INS) {
-      const r = render(<EditItemCategoryField isCustom={false} options={options} value={raw} onChange={() => {}} currentLabel={aisleTitle(raw)} />);
-      expect(r.container.querySelector(".edit-item-category-ro").textContent).toBe(`${ICON[raw]} ${fullLabel(raw)}`);
-      r.unmount();
+      const view = render(<EditItemCategoryField isCustom={false} options={options} value={raw} onChange={() => {}} currentLabel={aisleTitle(raw)} />);
+      expect(view.container.querySelector(".edit-item-category-ro").textContent).toBe(`${ICON[raw]} ${fullLabel(raw)}`);
+      view.unmount();
     }
   });
 
