@@ -3,7 +3,8 @@
 // and combines with the category as the INTERSECTION (that aisle's staples only); an empty intersection says
 // "No {aisle} staples yet. Star one to keep it up front." with "Show all {aisle}", which clears Staples; the
 // Ask pill never shows selected. Staples alone with no staples (Dan 2026-12-19, the staples read faked empty): "No
-// staples yet. Tap ★ on anything you always buy." with "Show everything" (Staples off, every aisle back), and no
+// staples yet. In Add to our list, swipe left on anything you always buy and tap Staple." (one line with the sideways
+// Staples screen, 2026-12-20) with "Show everything" (Staples off, every aisle back), and no
 // "+ New item" until then. Meals feeder: the occasion chips follow the same single-select rule.
 // Flag-on build, signed in; local or `remote`.
 const lib = require("../lib.js");
@@ -102,8 +103,8 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
       if (s.on.length) { for (const t of s.on) await tap(t); await sleep(300); s = await state(); }
       check("Staples alone (none yet): before the tap, every aisle and \"+ New item\"", s.sections.length > 1 && s.create && !s.note, JSON.stringify({ sections: s.sections.length, create: s.create, note: s.note }));
       await tap("Staples"); await sleep(500); s = await state();
-      check('Staples alone, none yet: "No staples yet. Tap ★ on anything you always buy." + "Show everything", no "+ New item", not "Nothing here yet."',
-        s.on.some((t) => /Staples/.test(t)) && s.sections.length === 0 && s.note === "No staples yet. Tap ★ on anything you always buy." && s.link === "Show everything" && !s.create && !s.plain,
+      check('Staples alone, none yet: "No staples yet. In Add to our list, swipe left on anything you always buy and tap Staple." + "Show everything", no "+ New item", not "Nothing here yet."',
+        s.on.some((t) => /Staples/.test(t)) && s.sections.length === 0 && s.note === "No staples yet. In Add to our list, swipe left on anything you always buy and tap Staple." && s.link === "Show everything" && !s.create && !s.plain,
         JSON.stringify({ on: s.on, sections: s.sections, note: s.note, link: s.link, create: s.create, plain: s.plain }));
       const aria = await p.evaluate(() => [...document.querySelectorAll(".item-picker .pick-empty-note, .item-picker .pick-empty-note *")].map((e) => e.getAttribute("aria-label")).filter(Boolean));
       check("… the note and its link carry no aria-label (they read as their text)", aria.length === 0, JSON.stringify(aria));

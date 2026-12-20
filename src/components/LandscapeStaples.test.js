@@ -286,7 +286,7 @@ describe("LandscapeStaples", () => {
     expect(LANDSCAPE_EMPTY).toEqual({
       title: "Your everyday essentials",
       body: "Star the items you buy most, and they'll be one turn of your phone away.",
-      how: "In Browse, swipe left on any item and tap Staple.",
+      how: "No staples yet. In Add to our list, swipe left on anything you always buy and tap Staple.",
     });
     const block = document.querySelector(".ls-empty");
     expect([...block.children].map((p) => `${p.className}|${p.textContent}`)).toEqual([
