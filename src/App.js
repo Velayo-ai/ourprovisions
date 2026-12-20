@@ -143,7 +143,6 @@ const CATEGORY_GLYPH = {
   "pantry": "🥫",
   "beverages": "🧃",
   "bakery": "🍞",
-  "bakery & bread": "🍞",
   "household": "🧹",
   "other": OTHER_AISLE_ICON,   // the built-in Other (any case or spacing), 🛒 everywhere (2026-12-15)
 };
@@ -161,8 +160,26 @@ const CATEGORY_GLYPH_FALLBACK = "📦";
 // A "Showing only …" name: a category or Staples as text, or an ask ({ ask: label }) as
 // "Ask {Label}" with the name in .op-name (K3).
 const filterNameNode = (n) => (typeof n === "string" ? n : <>Ask <span className="op-name">{n.ask}</span></>);
+// EVERY SPELLING OF A BUILT-IN GETS ITS OWN ICON (Dan 2026-12-19, prompt 1dbe75c part 3): the table is keyed on raw
+// names only, and a built-in reaches a surface by its raw name ("Bakery"), its full label ("Bakery & Bread", New item,
+// Edit item, the chooser), the rail's short one, in any case or spacing, or as a legacy emoji-led value ("🍞 Bakery").
+// Every one of those resolves to the raw name's icon, so no built-in ever shows 📦; only a household's own aisle does.
+// The spellings are built from CATEGORY_ORDER, categoryLabel and categoryRailLabel on first use (they're defined below).
+const glyphKey = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+const LEADING_ICON = /^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u;
+let builtInGlyphs = null;
+const builtInGlyphOf = (v) => {
+  if (!builtInGlyphs) {
+    builtInGlyphs = new Map();
+    for (const raw of [...CATEGORY_ORDER, "Other", "Staples"]) {
+      const icon = CATEGORY_GLYPH[glyphKey(raw)];
+      for (const n of [raw, categoryLabel(raw), categoryRailLabel(raw)]) builtInGlyphs.set(glyphKey(n), icon);
+    }
+  }
+  return builtInGlyphs.get(glyphKey(v)) || null;
+};
 export const categoryGlyph = (value) =>
-  CATEGORY_GLYPH[String(value ?? "").trim().toLowerCase()] || CATEGORY_GLYPH_FALLBACK;
+  builtInGlyphOf(value) || builtInGlyphOf(String(value ?? "").replace(LEADING_ICON, "")) || CATEGORY_GLYPH_FALLBACK;
 
 // Emoji-free category labels. The glyph renders separately in a fixed-width box,
 // so labels here never carry one. CATEGORY_DISPLAY above keeps the combined
@@ -195,7 +212,7 @@ const categoryRailLabel = (raw) => {
 // the user is completing a task and must pick exactly one. A category hidden
 // off-screen is a category they won't file under, and misfiling degrades the
 // catalog permanently. Do NOT unify these two surfaces.
-function CategoryPickerGrid({ categories, selected, onSelect, onNewCategory }) {
+export function CategoryPickerGrid({ categories, selected, onSelect, onNewCategory }) {
   return (
     <div className="cat-grid">
       {categories.map(cat => (
