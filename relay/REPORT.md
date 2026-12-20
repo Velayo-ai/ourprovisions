@@ -1,85 +1,121 @@
-Reported: 2026-12-20 11:21 ET · dev b340ada (local 4bb3cee, 1 unpushed) · main 5271d0d · re: real-iPhone keyboard fix — part 1 (look) + part 2 (readout) · prompt 7e108cb
+Reported: 2026-12-20 16:36 ET · dev 4bb3cee (local d2b5fc7, 3 unpushed) · main 5271d0d · re: New category and Rename get their own sheet, like New ask · prompt 11922e9
 
-Before anything: `git log origin/dev..dev` was empty (dev = b340ada). Prompt 0f3ecc3 (the promotion) has not been taken or run.
+Preconditions:
+- I was not partway through 7e108cb's part 3. The one local AutoFill commit from that round, 862a130, was dropped on your "Undo it, redo in part 2". It is kept only on a local branch, keep/862a130, and was never pushed.
+- `git log origin/dev..dev` was then empty (dev = 4bb3cee).
+- The ?kbdebug readout (4bb3cee) stays as a dev-only tool, out of the prod bundle.
+- Prompt 0f3ecc3 (the promotion) was not taken or run.
 
-## 1. How it's wired
+Three local commits, none pushed:
+- **e12382c**: the Category sheet (part 1).
+- **c70f7ae**: AutoFill (part 2).
+- **d2b5fc7**: a focus fix for the Category sheet, caught by the walks (see "Found and fixed").
 
-- **The hook:** `useKeyboardLift` (src/hooks/useKeyboardLift.js), mounted ONCE, app-wide, in ProvisionsApp (App.js, next to the page's useScrollLock). It is not inside New item or New meal.
-  - `useKeyboardInset` (the older hook) is no longer called anywhere.
-- **Events it listens to:** document focusin and focusout, plus visualViewport resize and scroll, each followed by one requestAnimationFrame. It does not listen to window resize.
-- **What it decides** (`keyboardBox`): the keyboard is "up" when `innerHeight − vv.height ≥ 80`.
-  - It finds the field's nearest position:fixed ancestor. A `.modal-overlay` gets "fit" mode: the scrim's inline `top = vv.offsetTop` and `height = vv.height`.
-  - It sets `--op-vv-h = vv.height` on <html>.
-  - It calls `scrollIntoView({block: "nearest"})` on the field.
-  - It undoes all of that when the field blurs or the keyboard drops.
-- **Does View & filter read a live variable?** Yes, in the code. VF_SHEET_MAX reads `var(--op-vv-h, 9999px)`, the same variable KB_SHEET_MAX (New item) reads.
-  - Both sheets sit in a `.modal-overlay`, so both get "fit".
-  - On paper both are wired the same. The differences are around them:
+Main and prod (5271d0d) are untouched.
 
-| | New item | View & filter |
+## 1. The Category sheet (e12382c + d2b5fc7)
+
+- **Component:** `src/components/CategorySheet.js`. It uses the New ask shell:
+  - AskScreen's `.ask-editor` and `ASK_EDITOR_CSS` (now exported from AskScreen).
+  - The same keyboard handling: `useKeyboardLift` fits it as it fits New ask (inline top = offsetTop, height = vv.height).
+  - It is portalled into `.phone-frame` (body if there is none), so on desktop it stays inside the frame.
+- **New category:**
+  - Title "New category".
+  - One field at the top, with no visible label. Its aria-label is "Category", the placeholder is "e.g. Boat Stores", and it allows 40 characters.
+  - autocomplete and autocorrect are off, autocapitalize is "words" and spellcheck is off. The field is focused when the sheet opens.
+  - Create sits directly under the field.
+- **The line under the field:** the built-in line, "{Name} already exists.", the needs-signal notice and any server refusal all show there. It clears as you type.
+  - New copy: "Renaming categories needs signal for now." Creating keeps its existing line.
+- **Create:**
+  - Calls create_household_category and closes the sheet.
+  - Returns to View & filter with the new row scrolled into view ("0 items · + Add item").
+- **Rename:**
+  - Tapping your own category opens the same sheet, titled "Rename category". The field is filled in and its text selected; the button is Save.
+  - Save calls rename_household_category, then returns to View & filter with the row in view.
+  - Built-in rows are not renameable, as before.
+- **Where it opens:**
+  1. View & filter, "+ New category".
+  2. View & filter, tapping your own category row (Rename).
+  3. New item's category grid, "+ New category". It opens over New item. Create returns to New item with the category picked and the typed item name kept.
+  4. The meal sheet's category grid. It replaces that sheet's inline new-category box and keeps its create-and-stage step.
+  - I found no other inline new-category box.
+- **Removed:**
+  - View & filter's inline New category field and its inline rename field.
+  - VF_SHEET_MAX. View & filter's cap is back to what it was before 51c77a8: `calc(var(--op-frame-h, 100dvh) - 40px - var(--op-inset-top, 0px))`.
+  - The other sheets' caps from 51c77a8 (KB_SHEET_MAX and the rest) are unchanged.
+  - The `.cat-exists-line` CSS is gone; that line now lives in the sheet.
+
+## 2. AutoFill (c70f7ae)
+
+No non-person text field now has "name" in its id, name, placeholder, aria or visible label.
+
+Visible wording changes:
+
+| Where | Before | After |
 |---|---|---|
-| scrim | default `.modal-overlay` (padding 20, overflow-y auto, z 100) | inline `paddingTop: 20px + inset-top`, `overflowY: hidden`, `zIndex: 1000` |
-| sheet position | centred | `.op-anchor-top` (margin 0 auto auto) |
-| page lock | none | `useScrollLock(browseFilterOpen)`: body overflow hidden, plus the scroll column |
-| the field | near the top of the sheet | far down the body (Manage), under where the keyboard will be |
-| cap | KB_SHEET_MAX: `min(frame·0.88, vv-h − 40)` | VF_SHEET_MAX: `min(frame − 40 − inset-top, vv-h − 40 − inset-top)` |
+| New item, label | Item Name | Item (placeholder "e.g. Kombucha" kept) |
+| Edit item, label | Item Name | Item |
+| New meal / Edit meal, label | Meal Name | Meal |
+| New event, label | Name | Event |
+| Edit place / Edit event, label | Place name / Event name | Place / Event |
+| Welcome, label | Place name | Place |
+| Places, new place placeholder | Place name | e.g. Lake house |
+| Store prompt, label + placeholder + aria | Store name | Store (now also autocomplete off) |
+| New ask, "Who's picking?" placeholder | A first name | e.g. Easton (label kept, autocomplete off) |
 
-- **What your 11:02 screenshot suggests** (an inference from pixels, not proof; the readout will settle it):
-  - The cream status strip at the top is NOT dimmed. View & filter's scrim is z 1000 and normally dims it.
-  - The sheet's top sits about 60 pt lower than its usual 20 px + inset-top.
-  - The sheet body is at scrollTop 0 (Organize showing), even though the focused field is far below.
-  - That fits two things:
-    - the hook applied "fit" with `vv.offsetTop` ≈ 60 that iOS reported but did not show as a pan (so the scrim moved down and its bottom went behind the keyboard by the same amount);
-    - the sheet not being shrunk enough, so "nearest" saw the field as already inside the body and never scrolled it.
-  - The likely trigger: the field sits where the keyboard lands. Unlike New item's name field, iOS then scrolls or pans to reveal it, while the page is locked.
+- Autocorrect is now off on the item fields, the store field and the ask's who-is-picking field.
+- Profile's own name still allows autofill. It is the one field that asks for a person's own name.
 
-## The harness fake against real iOS
+## 3. Report only: the sheets capped in 51c77a8
 
-- **What matches:** sheet-keyboard's stand-in shrinks `visualViewport.height` only, leaves `innerHeight` alone, and fires vv resize.
-- **What doesn't match iOS:**
-  1. **offsetTop is pinned at 0.** iOS pans the visual viewport and scrolls the page to reveal a focused field, so offsetTop and pageTop move. The fake never does either.
-  2. **Nothing physically covers the bottom 380 px.** The walk measures the sheet against VIS, but it can't see iOS's own focus scrolling, because headless Chrome doesn't do it.
-  3. **The keyboard rises the instant `__opKb` is called, after focus.** On iOS it animates, and its height steps (the AutoFill bar arrives late).
-- **Conclusion:** the walk could only prove the hook reacts to a vv resize. It can't catch an offsetTop or page-scroll problem. Its 48/48 isn't evidence for iOS. Part 5 changes it.
+| Sheet | Where its text field sits | Should it follow the new rule? |
+|---|---|---|
+| Edit item | First thing in the sheet, near the top | No; fine as is |
+| New event | Name field first, then the dates; near the top | No |
+| No-shop | Right under the title and subline; near the top. The leftovers variant has checkboxes only | No |
+| Budget | Title, subtitle, then the field; near the top | No |
+| **Places** | "+ Create new place" sits below the list of places and events, so it is mid-to-low and moves lower as the list grows | **Yes, a candidate for its own sheet** |
+| Welcome | Name field near the top; the invite-code field lower down, but in a short sheet | Probably no; worth a phone look at the invite code |
+| **Edit place / Edit event** | The name field is below a live header preview (photo, zoom / replace / remove, wordmark); for an event, the dates are below it. Low in a long sheet | **Yes, a candidate** |
 
-## 2. The readout: commit 4bb3cee (local, unpushed)
+Also noted, not changed here: New item's name field probably has the same focus steal as the one fixed below (SheetClose focuses itself after autoFocus). If so, the keyboard does not rise when New item opens. It is a two-line fix if you want it.
 
-- **What's in it:** `src/components/KbDebug.js`, mounted in App as `{KB_DEBUG_ON && <KbDebug />}`. It's the same build-time gate as the Build tag, so it's out of the prod bundle.
-- **How to turn it on:**
-  - `?kbdebug=1` in the address (Safari). `?kbdebug=0` turns it off.
-  - Or a 1-second hold on any sheet's title ("View & filter", "New item"). The Home Screen app has no address bar.
-  - It stays on until turned off (localStorage `op_kb_debug`). Home Screen apps and Safari keep separate storage, so turn it on in each.
-- **What it shows, live, in a black box at the top of the visible area:**
-  - vv height, offsetTop, pageTop and scale;
-  - innerHeight, scrollY and the html element's clientHeight;
-  - browser or home-screen;
-  - keyboardBox (up, top, height, inset);
-  - `--op-vv-h` and inset-top;
-  - the focused field and its rect;
-  - the scrim's lift mode, inline top and height, and rect;
-  - the sheet's computed max-height and rect, and its body's scroll;
-  - the last 6 events (focus, vv resize and scroll, window resize and scroll), each with vv h@top and scrollY.
-- **Two lines:**
-  - **RED** = where the visual viewport says the visible area ends (offsetTop + height). If it sits behind the keyboard, iOS's numbers are off.
-  - **BLUE dashed** = the open sheet's bottom.
-- **What it doesn't do:** it only reads. Its listeners are passive, and everything it draws is pointer-events none.
-- **Tests:**
-  - Jest: 1858/1858 in all four modes, including 3 new tests (the gate, the URL switch, the hold switch).
-  - The sheet walks on a local one-add build of 4bb3cee: **8/8 PASS**: vf-head 12, meal-head 10, item-head 10, sheet-keyboard 48, picker-frame 8 + 4, sheet-frame 47 + 64. All four houses read back clean.
-  - The readout was checked in the built app in headless Chrome: it renders, the red line is at the bottom, and it's gone once turned off.
-  - tier.js escalated to the full set because the readout's on/off switch is a localStorage write, a trigger it keeps for the offline queues. This is a debug toggle, not a data path, so I ran the mapped sheet walks only. The fix commit (part 3) changes shared sheet code and will get the full set.
+## Found and fixed (d2b5fc7)
 
-**Screenshots wanted** (after the push, on dev, keyboard up in each):
-1. View & filter → "+ New category", in the Home Screen app.
-2. New item → the name field, in the Home Screen app.
-3. The same two in Safari (`dev.ourprovisions.velayo.ai/?kbdebug=1`), if you have a minute.
+- **What the walks caught:** the first full one-add run, on c70f7ae, went 47/50.
+  - vf-head, sheet-keyboard and categories-persist all failed the same way: New category opened with the ✕ focused and no keyboard lift.
+- **Cause:** `SheetClose` focuses itself in a useEffect. A child's effects run before its parent's, so it ran after the field's autoFocus and took the focus.
+- **Fix:** the sheet focuses its own field (and selects the text for Rename) in its own effect, which runs after the child's.
+  - React runs a tap's effects in the same task, so iOS still treats the focus as user-initiated and raises the keyboard.
+- **Proof:** the new Jest test (with a self-focusing ✕ standing in for SheetClose) fails on the old code (2 failed) and passes on the fix.
+- **Not one commit:** the prompt asked for part 1 as one commit. The fix is a separate commit, d2b5fc7. I can squash it into e12382c before pushing if you prefer.
 
-## Next (not started; waiting on the readout for part 3)
+## 4. Tests
 
-- **Part 4, AutoFill:** remove "name" from every non-person field's label, aria and placeholder, and add autocorrect off where it makes sense.
-  - Two visible labels change, both in the wording you gave:
-    - New item's label "Item Name" → **"Item"**, with the "e.g. Kombucha" placeholder kept;
-    - New category's placeholder "e.g. Frozen Foods" → **"e.g. Boat Stores"**.
-  - I'll list any other visible labels for your ok before changing them.
-- **Part 5:** a harness keyboard that pans offsetTop and scrolls the page as iOS does. sheet-keyboard should then FAIL on b340ada for View & filter and pass after the fix.
-- **Part 3:** the fix, in one mechanism for every sheet, once the readout shows the cause.
+- **Jest:** 1868/1868 across 111 suites, in all four modes (none · ASK · ASK+ONE_ADD · ASK+ONE_ADD+EVENTS), at d2b5fc7.
+  - New: `CategorySheet.test.js` (11 tests).
+  - Updated: aisleIcons, askRail, deleteCategory, householdCategories and events, where they pinned the old inline fields or the old wording.
+- **The fake keyboard is now honest:**
+  - When a focused field would sit under the keyboard, sheet-keyboard's stand-in pans `visualViewport.offsetTop` (min(keyboard, field bottom − visible + 8)) and fires resize + scroll, as iOS does.
+  - Each sheet round now checks "no pan": the field and button sit above the keyboard without iOS having to move anything.
+- **Reworked walks:**
+  - **sheet-keyboard:** View & filter has no text field. New category and Rename category each check: field focused, autocomplete / autocorrect off, keyboard up with no pan, the sheet fitted, ✕ / title / field / button visible, body not scrolled, full height when the keyboard goes down, and ✕ closes with nothing saved.
+  - **categories-persist:** creates and renames through the sheet. New checks: the sheet closes with the row in view; "exists" keeps the sheet up; ✕ saves nothing; New item's door (picked, typed name kept); Rename is filled in, selected and saves.
+  - **vf-head:** View & filter has no field. "+ New category" opens the sheet with ✕, title, field and Create in the top 45% of the screen.
+  - **Followed the changes:** toast-place and flagoff-extra (category steps), list-scroll, sheet-frame and events-walk (wording).
+  - walkmap.json maps CategorySheet.js to sheet-keyboard, categories-persist, vf-head, toast-place and view-filter.
+- **Why the full set:** tier.js escalated because the round touches `src/lib/offlineMode.js` (a data-path file under `policy.incubateEscalate`). The Category sheet also changes shared sheet code (the AskScreen shell and the frame portal) used by View & filter, New item and the meal sheet.
+- **Full set at d2b5fc7**, on local CI=true builds with every house reset holding the house lock (all 12 resets PASS):
+  - events: 18/18 PASS
+  - flag-off: 30/30 PASS
+  - one-add: 49/50. The one FAIL was meal-confirm-timing 12/13, on timing only: "slow network (+400 ms RTT): 'Add to list' → the toast ≤ 600 ms — 890 ms".
+    - That walk is unrelated to this change and passed in the c70f7ae run.
+    - **Its one labelled rerun: 13/13 PASS.** I'm noting it as a test-machine timing smell.
+- **CI=true builds compile clean:** events main.63dca899.js, one-add main.3c1e9a32.js, flag-off main.b73243b2.js.
+
+## 5. Not done yet
+
+- **Not pushed:** dev is still 4bb3cee on origin; e12382c, c70f7ae and d2b5fc7 wait for your yes.
+- **Owed after the push:**
+  - Your phone walk on a real iPhone: New category and Rename from View & filter, New item's door, AutoFill on the item / store / ask fields.
+  - If anything looks off, the readout (`?kbdebug=1` or a 1 s hold on a sheet's title).
