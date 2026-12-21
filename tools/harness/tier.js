@@ -510,7 +510,7 @@ if (POST && !flag("--foreground") && !process.env.OP_POSTPUSH_CHILD) {
   const fd = fs.openSync(logf, "a");
   const child = spawn(process.execPath, [__filename, ...args, "--foreground"], { cwd: HERE, detached: true, stdio: ["ignore", fd, fd], env: { ...process.env, OP_POSTPUSH_CHILD: "1" }, windowsHide: true });
   child.unref();
-  console.log(`post-push: ${entries.length} walk${entries.length > 1 ? "s" : ""} in the background (pid ${child.pid}) → ${logf}; appended to relay/REPORT.md when done`);
+  console.log(`post-push: ${entries.length} walk${entries.length > 1 ? "s" : ""} in the background (pid ${child.pid}) → ${logf}${flag("--no-relay") ? " (--no-relay)" : "; appended to relay/REPORT.md when done"}`);
   process.exit(0);
 }
 const DEV_SITE = baseUrl || process.env.OP_BASE_URL || "https://dev.ourprovisions.velayo.ai/";
