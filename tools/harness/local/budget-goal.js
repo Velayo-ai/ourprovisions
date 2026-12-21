@@ -1,14 +1,20 @@
-// budget-goal.js — THE BUDGET GOAL READS WITH ITS CENTS (prompt c75e58a, Dan 2026-12-21). The goal used to render with
-// toFixed(0), so a goal of $0.86 read "$1 GOAL" beside "$0.41 left" and the left figure looked wrong. Now a whole dollar
-// reads whole ($150) and anything else with cents ($0.86, $150.50) — the Shop banner's goal chip and Home's budget line.
-// Phone view 390×844, signed in, prices shown, one item on the List; local or `remote`.
-//   a  the Budget sheet's field is the pad with a "." (type text, inputMode decimal). (The price fields' digit pad is
-//      read from source by MoneyKeypad.test.)
-//   b  goal 0.86 typed and saved in the Budget sheet: the server holds 0.86; the chip reads "$0.86 goal"; the left / over
-//      figure is exactly goal − the banner's total; Home's line reads "… $0.86"
-//   c  goal 150: the chip "$150 goal" (no cents); Home "of $150"
-//   d  goal 150.50: the chip "$150.50 goal"; Home "of $150.50"
-// Tidy: the goal put back as found (REST), the walk's item off the List, the prices setting as found.
+// budget-goal.js — THE BUDGET LINE AND ITS GOAL (SPEC_budget_line, prompt e22ce5d, 2026-12-21; was the banner's goal chip,
+// prompt c75e58a). The List's one budget surface is the line under its header (components/BudgetLine); the dark
+// ESTIMATED TOTAL banner, the empty list's "Set Budget" strip and the Trip Total box are gone. The goal still reads
+// whole when it is a whole dollar ($150) and with cents otherwise ($0.86, $150.50) — on the line and on Home's line.
+// Phone view 390×844, signed in, prices shown, ONE item on the List (the reset empties it) priced at $4.50, so the
+// line's state is known at every step; local or `remote`.
+//   set-up  the line shows; the banner, the strip and the Trip Total don't; the line is a <button> named by
+//           aria-labelledby, and no attribute in it carries a "$"
+//   a       the Budget sheet's field is the pad with a "." (type text, inputMode decimal); the sheet opens from the line
+//   b       goal 0.86 typed and saved in the sheet: the server holds 0.86; the line is OVER, "of $0.86", and the over
+//           figure is exactly total − goal; Home's line ends "$0.86"
+//   c       goal 150: "of $150" (no cents) and "to spare" = goal − total exactly; Home "of $150"
+//   d       goal 150.50: "of $150.50"; Home "of $150.50"
+//   e       the item unpriced: "Getting to know your prices · $150.50 goal" — never "to spare"
+//   f       Plan shows no budget line
+// Tidy: the goal and the item's price put back as found (REST), the walk's item off the List, the prices setting as
+// found.
 const lib = require("../lib.js");
 const { restFor } = require("./rest.js");
 const REMOTE = process.argv[2] === "remote";
@@ -19,9 +25,14 @@ const { sleep, log, connect, firstPage } = lib;
 let checks = 0, fails = 0;
 const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`); };
 const ITEM = "Carrots";   // a seed item
+const PRICE = 4.5;
+// The sheet and its controls, in one place.
 const SHEET = '[role=dialog][aria-label="Set budget goal"]';
+const FIELD = `${SHEET} input.modal-input-inner`;
+const SAVE = `${SHEET} .modal-confirm`;
 const waitFor = async (fn, ms = 8000, step = 150) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await fn(); if (v) return v; await sleep(step); } return v; };
-const money = (s) => { const m = String(s || "").replace(/[−–]/g, "-").match(/-?\$?\s*(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : NaN; };
+const money = (s) => { const m = String(s || "").match(/\$\s*(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : NaN; };
+const cents = (n) => Math.round(n * 100);
 
 (async () => {
   const b = await connect(); const p = await firstPage(b);
@@ -33,67 +44,95 @@ const money = (s) => { const m = String(s || "").replace(/[−–]/g, "-").match
   const HH = hh.id, GOAL0 = hh.budget_goal;
   const cid = (await rest("GET", `catalog_items?select=id&is_global=eq.true&deleted_at=is.null&name=eq.${ITEM}`))[0]?.id;
   const prices0 = await p.evaluate(() => localStorage.getItem("op_showPrices"));
+  let PRICE0;   // the row's price_per_unit as found (undefined: no row yet)
   const goalNow = async () => (await rest("GET", `households?select=budget_goal&id=eq.${HH}`))[0]?.budget_goal;
-  const banner = () => p.evaluate(() => {
-    const bn = document.querySelector(".budget-banner");
-    if (!bn || !bn.offsetParent) return null;
-    const t = (s) => (bn.querySelector(s)?.textContent || "").replace(/\s+/g, " ").trim();
-    return { total: t(".budget-amount"), left: t(".budget-goal-remaining"), chip: t(".budget-goal-section .set-budget-btn") };
+  const setPrice = (v) => rest("PATCH", `list_items?household_id=eq.${HH}&catalog_item_id=eq.${cid}`, { price_per_unit: v });
+  // The line as a person reads it, and what a recorder would copy from it.
+  const line = () => p.evaluate(() => {
+    const el = document.querySelector(".budget-line");
+    if (!el || !el.offsetParent) return null;
+    const t = (s) => (el.querySelector(s)?.textContent || "").replace(/\s+/g, " ").trim();
+    const attrs = [el, ...el.querySelectorAll("*")].flatMap((n) => [...n.attributes].map((a) => `${a.name}=${a.value}`));
+    return { tag: el.tagName, left: t(".bl-left"), right: t(".bl-right"), total: t(".bl-total"), bar: !!el.querySelector(".bl-bar"),
+      labelledby: el.getAttribute("aria-labelledby"), dollarAttrs: attrs.filter((a) => a.includes("$")) };
   });
   const homeLine = () => p.evaluate(() => (document.querySelector(".home-budget-label")?.textContent || "").replace(/\s+/g, " ").trim());
   const tidy = async () => {
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: GOAL0 }).catch(() => {});
+    if (cid && PRICE0 !== undefined) await setPrice(PRICE0).catch(() => {});
     if (cid) await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: cid }).catch(() => {});
     await p.evaluate((v) => { if (v === null) localStorage.removeItem("op_showPrices"); else localStorage.setItem("op_showPrices", v); }, prices0).catch(() => {});
   };
+  const openSheet = async () => {
+    await p.evaluate(() => document.querySelector("button.budget-line")?.click());
+    await lib.waitSel(p, FIELD, { visible: true });
+  };
   // Type a goal into the Budget sheet and save it, the way a person does
   const setGoal = async (text) => {
-    await p.evaluate(() => document.querySelector(".budget-goal-section .set-budget-btn")?.click());
-    await lib.waitSel(p, `${SHEET} input.modal-input-inner`, { visible: true });
-    await p.evaluate((S) => { const i = document.querySelector(`${S} input.modal-input-inner`); i.focus(); i.select(); }, SHEET);
+    await openSheet();
+    await p.evaluate((F) => { const i = document.querySelector(F); i.focus(); i.select(); }, FIELD);
     await p.keyboard.press("Backspace");
-    await p.type(`${SHEET} input.modal-input-inner`, text, { delay: 10 });
-    await p.evaluate((S) => document.querySelector(`${S} .modal-confirm`)?.click(), SHEET);
+    await p.type(FIELD, text, { delay: 10 });
+    await p.evaluate((S) => document.querySelector(S)?.click(), SAVE);
     await waitFor(async () => !(await p.$(SHEET)), 4000);
   };
-  const stage = async (tag, typed, want, chipWant, homeWant) => {
+  const shop = async () => { await p.goto(`${BASE}?bg=${Date.now()}#/shop`, { waitUntil: "networkidle2" }); return waitFor(line, 8000); };
+  const stage = async (tag, typed, want, ofWant, homeWant) => {
     await setGoal(typed);
     const srv = await waitFor(async () => { const g = await goalNow(); return Number(g) === want ? g : null; }, 6000, 300);
     check(`${tag}: "${typed}" saved — the server holds ${want}`, srv !== null && Number(srv) === want, String(await goalNow()));
-    const bn = await waitFor(async () => { const x = await banner(); return x && x.chip.includes(chipWant) ? x : null; }, 5000) || await banner();
-    check(`${tag}: the goal chip reads "${chipWant} goal"`, !!bn && new RegExp(`^\\${chipWant} goal`, "i").test(bn.chip), JSON.stringify(bn));
-    if (bn) {
-      const total = money(bn.total), shown = money(bn.left), over = /over/i.test(bn.left);
-      const diff = Math.round((want - total) * 100) / 100;
-      check(`${tag}: ${over ? "over" : "left"} is exactly goal − total (${want} − ${total})`, Number.isFinite(total) && (over ? -diff : diff) === shown && over === diff < 0, JSON.stringify(bn));
+    const ln = await waitFor(async () => { const x = await line(); return x && x.left.endsWith(ofWant) ? x : null; }, 5000) || await line();
+    check(`${tag}: the line reads "~$… ${ofWant}"`, !!ln && ln.left.endsWith(ofWant) && ln.total.startsWith("~$"), JSON.stringify(ln));
+    if (ln) {
+      const total = money(ln.total), shown = money(ln.right), over = /over$/.test(ln.right), spare = /to spare$/.test(ln.right);
+      const diff = cents(want) - cents(total);
+      check(`${tag}: ${over ? "over" : "to spare"} is exactly ${over ? "total − goal" : "goal − total"} (${want} vs ${total})`,
+        Number.isFinite(total) && (over || spare) && over === diff < 0 && Math.abs(diff) === cents(shown) && ln.bar, JSON.stringify(ln));
     }
     await p.goto(`${BASE}?bg=${Date.now()}#/home`, { waitUntil: "networkidle2" });
     const hl = await waitFor(async () => { const t = await homeLine(); return t && t.endsWith(homeWant) ? t : null; }, 8000) || await homeLine();
     check(`${tag}: Home's budget line ends "${homeWant}"`, !!hl && hl.endsWith(homeWant), hl);
-    await p.goto(`${BASE}?bg=${Date.now()}#/shop`, { waitUntil: "networkidle2" });
-    await waitFor(banner, 8000);
+    await shop();
   };
   try {
     if (!cid) throw new Error(`no seed item ${ITEM}`);
     await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: cid }).catch(() => {});
     await rpc("adjust_list_item_quantity", { p_household_id: HH, p_catalog_item_id: cid, p_delta: 1 });
+    const row = (await rest("GET", `list_items?select=price_per_unit&household_id=eq.${HH}&catalog_item_id=eq.${cid}`))[0];
+    PRICE0 = row ? row.price_per_unit : undefined;
+    await setPrice(PRICE);
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 150 });
     await p.evaluate(() => localStorage.setItem("op_showPrices", "true"));
-    await p.goto(`${BASE}?bg=${Date.now()}#/shop`, { waitUntil: "networkidle2" });
-    check("set-up: the budget banner shows (prices on, one item, a goal)", !!(await waitFor(banner, 10000)), JSON.stringify(await banner()));
+    const ln0 = await shop();
+    check("set-up: the budget line shows (prices on, one item, a goal)", !!ln0, JSON.stringify(ln0));
+    const gone = await p.evaluate(() => [".budget-banner", ".set-budget-btn", ".list-total", ".lt-amount"].filter((s) => document.querySelector(s)));
+    check("set-up: no banner, no Set Budget strip, no Trip Total", gone.length === 0, gone.join(","));
+    check("set-up: the line is a <button> named by aria-labelledby (\"Shopping budget\" + its own text)", !!ln0 && ln0.tag === "BUTTON"
+      && /-name\b/.test(ln0.labelledby || "") && /-text\b/.test(ln0.labelledby || ""), JSON.stringify(ln0 && ln0.labelledby));
+    check("set-up: no amount in any attribute of the line", !!ln0 && ln0.dollarAttrs.length === 0, JSON.stringify(ln0 && ln0.dollarAttrs));
 
-    // ── a: the keypads ──
-    await p.evaluate(() => document.querySelector(".budget-goal-section .set-budget-btn")?.click());
-    await lib.waitSel(p, `${SHEET} input.modal-input-inner`, { visible: true });
-    const bf = await p.evaluate((S) => { const i = document.querySelector(`${S} input.modal-input-inner`); return { type: i.type, mode: i.inputMode }; }, SHEET);
+    // ── a: the sheet opens from the line; its field is the pad with a "." ──
+    await openSheet();
+    const bf = await p.evaluate((F) => { const i = document.querySelector(F); return { type: i.type, mode: i.inputMode }; }, FIELD);
     check("a: the Budget field is the pad with a \".\" (type text, inputMode decimal)", bf.type === "text" && bf.mode === "decimal", JSON.stringify(bf));
-    await p.evaluate((S) => document.querySelector(`${S} .modal-cancel`)?.click(), SHEET);
+    await p.keyboard.press("Escape");
+    await p.evaluate((S) => { const o = document.querySelector(S)?.closest(".modal-overlay"); if (o) o.click(); }, SHEET);
     await waitFor(async () => !(await p.$(SHEET)), 4000);
 
     // ── b, c, d: the goal as it reads ──
-    await stage("b", "0.86", 0.86, "$0.86", "$0.86");
-    await stage("c", "150", 150, "$150", "of $150");
-    await stage("d", "150.50", 150.5, "$150.50", "of $150.50");
+    await stage("b", "0.86", 0.86, "of $0.86", "$0.86");
+    await stage("c", "150", 150, "of $150", "of $150");
+    await stage("d", "150.50", 150.5, "of $150.50", "of $150.50");
+
+    // ── e: unpriced, the line says so and never "to spare" ──
+    await setPrice(null);
+    const le = await waitFor(async () => { await shop(); const x = await line(); return x && /Getting to know/.test(x.left) ? x : null; }, 12000, 500) || await line();
+    check("e: unpriced → \"Getting to know your prices · $150.50 goal\", no bar", !!le && le.left === "Getting to know your prices"
+      && le.right === "$150.50 goal" && !le.bar, JSON.stringify(le));
+
+    // ── f: Plan has no budget figure ──
+    await p.goto(`${BASE}?bg=${Date.now()}#/plan`, { waitUntil: "networkidle2" }); await sleep(1500);
+    check("f: Plan shows no budget line or banner", !(await p.$(".budget-line")) && !(await p.$(".budget-banner")));
   } catch (e) {
     check("the walk ran to its end", false, e && e.message);
   } finally {

@@ -20,12 +20,14 @@ test("not a number reads empty", () => {
   expect(goalAmount(undefined)).toBe("");
 });
 
-// Every place App.js shows the goal goes through goalAmount: the goal chip, "Budget: $X", Home's "of / over $X".
+// Every place App.js shows the goal goes through goalAmount: Home's "of / over $X" here, the List's budget line and
+// the Budget sheet through lib/budgetLine (SPEC_budget_line, 2026-12-21: the banner's goal chip and the empty list's
+// "Budget: $X" went with the banner).
 test("App.js never shows the goal with toFixed(0)", () => {
   const APP = fs.readFileSync(path.join(__dirname, "..", "App.js"), "utf8");
   expect(APP).not.toMatch(/budgetNum\.toFixed\(0\)/);
-  expect(APP).toMatch(/\$\{goalAmount\(budgetNum\)\} goal ✎/);
-  expect(APP).toMatch(/`Budget: \$\$\{goalAmount\(budgetNum\)\} ✎`/);
+  expect(APP).not.toMatch(/goal ✎/);
+  expect(APP).not.toMatch(/`Budget: \$/);
   expect(APP).toMatch(/over \$\$\{goalAmount\(budgetNum\)\}`/);
   expect(APP).toMatch(/of \$\$\{goalAmount\(budgetNum\)\}`/);
 });

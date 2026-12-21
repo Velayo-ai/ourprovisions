@@ -779,7 +779,7 @@
       "timeout": 300,
       "tee": true,
       "mins": 1,
-      "note": "2026-12-21 (prompt c75e58a): the budget goal reads with its cents. Phone view, prices on, one item on the List: the Budget sheet's field is the pad with a '.' (type text, inputMode decimal); goals 0.86 / 150 / 150.50 typed and saved in the Budget sheet, read back on the server, the Shop chip ('$0.86 goal', '$150 goal', '$150.50 goal'), left / over = goal − total exactly, Home's line ('… $0.86', 'of $150', 'of $150.50'); the goal put back as found"
+      "note": "2026-12-21 (SPEC_budget_line, prompt e22ce5d; was prompt c75e58a's banner chip): the List's budget line and its goal. Phone view, prices on, one item on the List priced $4.50: the line shows, the banner / Set Budget strip / Trip Total don't, the line is a button named by aria-labelledby with no '$' in any attribute; the Budget sheet opens from the line and its field is the pad with a '.' (type text, inputMode decimal); goals 0.86 / 150 / 150.50 typed and saved in the sheet, read back on the server, the line 'of $0.86' (over) / 'of $150' / 'of $150.50', over / to spare = the exact difference, Home's line ('… $0.86', 'of $150', 'of $150.50'); the item unpriced reads 'Getting to know your prices · $150.50 goal'; Plan has no budget line; the goal and the price put back as found"
     },
     "toast-place": {
       "cmd": "local/toast-place.js",
@@ -1472,7 +1472,8 @@
       ],
       "files": [
         "src/lib/budgetGoal.js",
-        "src/lib/budgetLine.js"
+        "src/lib/budgetLine.js",
+        "src/components/BudgetLine.js"
       ]
     }
   ],
@@ -1673,11 +1674,11 @@
         "lines": "Create new place|NEW_PLACE_CARD|FieldCard|setCreating|createHousehold|op-place"
       },
       {
-        "why": "the budget goal chip, Budget: $X, Home's budget line and the Budget sheet (2026-12-21, prompt c75e58a: the goal with its cents)",
+        "why": "the List's budget line, the Budget sheet, row prices, Hide prices & budget, All done's money line and Home's budget line (SPEC_budget_line, 2026-12-21, prompt e22ce5d; the goal with its cents, prompt c75e58a)",
         "walks": [
           "budget-goal"
         ],
-        "lines": "goalAmount|budgetNum|budgetRemaining|set-budget-btn|home-budget|budget-banner|budget-goal|openBudgetModal|budgetInput|saveBudget"
+        "lines": "goalAmount|budgetNum|budgetRemaining|set-budget-btn|home-budget|budget-banner|budget-goal|openBudgetModal|budgetInput|saveBudget|budgetLine|BudgetLine|listBudget|budget-line|bl-(row|left|right|total|bar|fill)|countPriced|onEventPill|list-total|li-subtotal|item-subtotal|showBudgetModal|clearBudget|budget-sheet|bs-|allDoneLine|all-done-money|hidePrices|setShowPrices"
       }
     ]
   }

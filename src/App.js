@@ -93,6 +93,8 @@ import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { goalAmount } from './lib/budgetGoal';
+import { budgetLine, countPriced } from './lib/budgetLine';
+import BudgetLine from './components/BudgetLine';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
 // LAND AT THE TOP on resume (2026-12-08, prompt 6c07180): away this long counts as opening the app (the header shows
@@ -11393,8 +11395,6 @@ function ProvisionsApp({ scrollRootRef }) {
     firstAddDoneRef.current = true;
     firstItemAdded(m.after, Date.now() - m.at, household?.id);
   };
-  const checkedCost = shoppingList.reduce((acc, c) =>
-    acc + c.items.reduce((a, i) => a + (checked[i.listItemId] ? i.subtotal : 0), 0), 0);
 
   // A row stays in its aisle while it is leaving ("out"), and stays out of it
   // while it is returning from the tray ("in"), so the motion can play where
@@ -11444,6 +11444,14 @@ function ProvisionsApp({ scrollRootRef }) {
   }).length;
 
  
+  // The List's budget line (SPEC_budget_line B2): the same rows as totalItems; "priced" = a price above 0, a merged
+  // row only when every part is. On an event's own pill the home's goal doesn't apply (B5): no goal, no "Set a goal".
+  // When the open place IS an event, budgetNum is already that place's own goal.
+  const onEventPill = EVENTS_ENABLED && listFilter !== "home" && listFilter !== "all";
+  const listBudget = budgetLine({
+    total: totalCost, priced: countPriced(shoppingList.flatMap((c) => c.items)), items: totalItems,
+    goal: budgetNum, offerGoal: !onEventPill,
+  });
   const budgetRemaining = budgetNum !== null ? budgetNum - totalCost : null;
   const budgetPct = budgetNum !== null ? Math.min((totalCost / budgetNum) * 100, 100) : null;
   const overBudget = budgetNum !== null && totalCost > budgetNum;
@@ -12635,22 +12643,23 @@ function ProvisionsApp({ scrollRootRef }) {
            the arrival sheet's Open it sat under the pill. The same six surfaces as the Wrap Up bar's rule below. */
         .container { max-width: 680px; margin: 0 auto; padding: 24px 16px; }
 
-        /* Budget banner */
-        .budget-banner { background: #2C1A0E; color: #FAF4EC; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; max-width: 100%; border-bottom: 2px solid #c8973a; gap: 12px; }
-        .budget-banner.over { border-bottom-color: #e05c5c; }
-        .budget-label { font-family: 'Lato', sans-serif; font-size: 0.75rem; letter-spacing: 2px; text-transform: uppercase; color: #c8b89a; }
-        .budget-amount { font-family: 'Playfair Display', serif; font-size: 1.6rem; font-weight: 700; color: #c8973a; }
-        .budget-amount.over { color: #e05c5c; }
-        .budget-items { font-family: 'Lato', sans-serif; font-size: 0.8rem; color: #c8b89a; margin-top: 2px; }
-        .budget-goal-section { text-align: right; }
-        .budget-goal-label { font-family: 'Lato', sans-serif; font-size: 0.7rem; letter-spacing: 1.5px; text-transform: uppercase; color: #c8b89a; }
-        .budget-goal-remaining { font-family: 'Playfair Display', serif; font-size: 1.1rem; font-weight: 700; margin-top: 2px; }
-        .budget-goal-remaining.ok { color: #8A5F3A; }
-        .budget-goal-remaining.over { color: #e05c5c; }
-        .budget-bar-wrap { width: 100%; height: 4px; background: rgba(255,255,255,0.15); border-radius: 2px; margin-top: 6px; overflow: hidden; }
-        .budget-bar-fill { height: 100%; border-radius: 2px; transition: width 0.4s ease, background 0.3s; }
-        .set-budget-btn { font-family: 'Lato', sans-serif; font-size: 0.7rem; letter-spacing: 1px; text-transform: uppercase; padding: 5px 10px; border: 1px solid #c8b89a; background: transparent; color: #c8b89a; cursor: pointer; border-radius: 4px; transition: all 0.2s; white-space: nowrap; }
-        .set-budget-btn:hover { border-color: #c8973a; color: #c8973a; }
+        /* The List's budget line (SPEC_budget_line B1 / B4, components/BudgetLine). No card, no background: one line
+           under the List's header that scrolls away with the list. Left and right share one baseline row that wraps
+           (at XXL the right side drops below). The bar is clay (#A0724A), never teal: teal is the Wrap up bar's trip
+           progress. Over is #A3452C (no ⚠). Every text colour measures ≥ 4.5:1 on the cream page. */
+        .budget-line { display: block; width: 100%; box-sizing: border-box; margin-top: 14px; padding: 10px 0 12px; min-height: 44px; background: none; border: 0; border-radius: 0; text-align: left; font-family: 'Lato', sans-serif; color: #6E5A4A; -webkit-tap-highlight-color: transparent; }
+        button.budget-line { cursor: pointer; }
+        .budget-line .bl-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; row-gap: 2px; }
+        .budget-line .bl-left { font-size: calc(15px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; min-width: 0; overflow-wrap: anywhere; }
+        .budget-line .bl-total { font-size: calc(19px * var(--op-text-scale)); font-weight: 700; color: #2C1A0E; }
+        .budget-line .bl-right { font-size: calc(15px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; overflow-wrap: anywhere; }
+        .budget-line .bl-right.spare { color: #0A776D; }
+        .budget-line .bl-right.over { color: #A3452C; font-weight: 700; }
+        .budget-line .bl-right.link { color: #0A776D; font-weight: 700; }
+        .budget-line .bl-bar { display: block; height: 4px; border-radius: 2px; margin-top: 9px; background: #E8DDCE; overflow: hidden; }
+        .budget-line .bl-fill { display: block; height: 100%; border-radius: 2px; background: #A0724A; transition: width 0.4s ease; }
+        .budget-line .bl-bar.over .bl-fill { background: #A3452C; }
+        @media (prefers-reduced-motion: reduce) { .budget-line .bl-fill { transition: none; } }
 
         .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
         .hint { font-family: 'Lato', sans-serif; font-size: 0.8rem; color: #8a7a60; letter-spacing: 0.5px; }
@@ -13363,15 +13372,6 @@ function ProvisionsApp({ scrollRootRef }) {
         .trip-reality-ask .tr-btns button { flex: 1 1 auto; white-space: nowrap; padding: 13px 10px; border-radius: 12px; border: 1.5px solid #C9A97A; background: transparent; color: #2C1A0E; font-family: 'Lato', sans-serif; font-weight: 500; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); cursor: pointer; }
         .trip-reality-line { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; text-align: center; margin: 10px 0 14px; }
         .trip-reality-line .trip-reality-countit { background: none; border: 0; padding: 0 0 0 4px; color: #2C1A0E; font-family: 'Lato', sans-serif; font-weight: 500; font-size: calc(14px * var(--op-text-scale)); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-        .list-total { background: #F5EDE0; border: 2px solid #c8973a; border-radius: 10px; padding: 16px 18px; margin-top: 24px; display: flex; justify-content: space-between; align-items: center; }
-        .list-total.over { border-color: #e05c5c; }
-        .lt-left .lt-label { font-family: 'Lato', sans-serif; font-size: 0.8rem; letter-spacing: 1px; text-transform: uppercase; color: #8a7a60; }
-        .lt-amount { font-family: 'Playfair Display', serif; font-size: 1.6rem; font-weight: 700; color: #2C1A0E; }
-        .lt-amount.over { color: #e05c5c; }
-        .lt-checked { font-family: 'Lato', sans-serif; font-size: 0.78rem; color: #8a7a60; margin-top: 4px; }
-        .lt-budget-row { font-family: 'Lato', sans-serif; font-size: 0.78rem; margin-top: 6px; font-weight: 700; }
-        .lt-budget-row.ok { color: #4a9e4a; }
-        .lt-budget-row.over { color: #e05c5c; }
 
         /* Modals */
         /* Scroll, never clip (2026-10-05: at XXL on a 375×553 screen Already on hand, Add new item,
@@ -14565,58 +14565,9 @@ function ProvisionsApp({ scrollRootRef }) {
 
       </div>{/* /OurBanner region wrapper */}
 
-      {/* The budget banner renders on every door EXCEPT Home (SPEC_home_v1_essentials D1,
-          2026-10-03): Home's own budget line replaces it there. And never while the welcome
-          is up (signedOutWelcome — signed out, session lost, or booting): the welcome shows
-          only the sign-in pair, and `view` keeps the hash's door (#/shop) while signed out,
-          so the Home guard alone does not cover it. Every other view is unchanged. */}
-      {!signedOutWelcome && view !== "home" && showPrices && totalItems > 0 && (
-        <div className={`budget-banner ${overBudget ? "over" : ""}`}>
-          <div style={{ flex: 1 }}>
-            <div className="budget-label">Estimated Total</div>
-            <div className={`budget-amount ${overBudget ? "over" : ""}`}>{hasEstimatedPrices ? "~" : ""}${totalCost.toFixed(2)}</div>
-            <div className="budget-items">{totalItems} item{totalItems !== 1 ? "s" : ""} selected</div>
-            {budgetNum !== null && (
-              <div className="budget-bar-wrap">
-                <div
-                  className="budget-bar-fill"
-                  style={{
-                    width: `${budgetPct}%`,
-                    background: overBudget ? "#e05c5c" : budgetPct > 85 ? "#C9A97A" : "#A0724A"
-                  }}
-                />
-              </div>
-            )}
-          </div>
-          <div className="budget-goal-section">
-            {budgetNum !== null ? (
-              <>
-                <div className="budget-goal-label">Budget</div>
-                <div className={`budget-goal-remaining ${overBudget ? "over" : "ok"}`}>
-                  {overBudget
-                    ? `−$${Math.abs(budgetRemaining).toFixed(2)} over`
-                    : `$${budgetRemaining.toFixed(2)} left`}
-                </div>
-                <div style={{ marginTop: "4px" }}>
-                  <button className="set-budget-btn" onClick={openBudgetModal}>
-                    ${goalAmount(budgetNum)} goal ✎
-                  </button>
-                </div>
-              </>
-            ) : (
-              <button className="set-budget-btn" onClick={openBudgetModal}>+ Set Budget</button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {!signedOutWelcome && view !== "home" && showPrices && totalItems === 0 && (
-        <div style={{ display: "flex", justifyContent: "flex-end", padding: "10px 20px", background: "#2C1A0E", borderBottom: "2px solid #c8973a" }}>
-          <button className="set-budget-btn" onClick={openBudgetModal}>
-            {budgetNum !== null ? `Budget: $${goalAmount(budgetNum)} ✎` : "+ Set Budget"}
-          </button>
-        </div>
-      )}
+      {/* The budget banner and the empty list's "Set Budget" strip are gone (SPEC_budget_line B1, 2026-12-21): the
+          List's one budget surface is its budget line (components/BudgetLine), under the List's header. Plan and
+          Browse show no budget figure; Home keeps its own line (D7). */}
 
       <div className="container">
         {signedOutWelcome && (pendingGiftCode
@@ -15209,6 +15160,13 @@ function ProvisionsApp({ scrollRootRef }) {
                     <HeaderAction verb="add" label="Add something" onClick={() => openPicker("list_add")} />
                   </div>
                 </div>
+                {/* THE BUDGET LINE (SPEC_budget_line B1): the List's one budget surface, between the header and what
+                    follows (event pills, notes, aisles). Prices on and a non-empty list only; Aisles and A–Z alike;
+                    gone while the All done card shows (B11 says it there, once). Tap → the Budget sheet; on an
+                    event's own pill it is plain text with no goal (B5). */}
+                {showPrices && !shopAllDone && (
+                  <BudgetLine line={listBudget} onOpen={onEventPill ? null : openBudgetModal} />
+                )}
                 {hostedEvents.length > 0 && <ListFilterPills events={hostedEvents} value={listFilter} onChange={setListFilter} />}
                 {ONE_ADD_ENABLED && removedNoteText && (
                   <div className="op-since" role="status">
@@ -15330,24 +15288,6 @@ function ProvisionsApp({ scrollRootRef }) {
                   pickPool={pickPool}
                   nameFor={ONE_ADD_ENABLED ? checkerNameFor : null}
                 />
-                {showPrices && (
-                <div className={`list-total ${overBudget ? "over" : ""}`}>
-                  <div className="lt-left">
-                    <div className="lt-label">Trip Total</div>
-                    {checkedCount > 0 && (
-                      <div className="lt-checked">${checkedCost.toFixed(2)} in cart · ${(totalCost - checkedCost).toFixed(2)} remaining</div>
-                    )}
-                    {budgetNum !== null && (
-                      <div className={`lt-budget-row ${overBudget ? "over" : "ok"}`}>
-                        {overBudget
-                          ? `⚠ $${Math.abs(budgetRemaining).toFixed(2)} over your $${budgetNum.toFixed(2)} budget`
-                          : `✓ $${budgetRemaining.toFixed(2)} under your $${budgetNum.toFixed(2)} budget`}
-                      </div>
-                    )}
-                  </div>
-                  <div className={`lt-amount ${overBudget ? "over" : ""}`}>{hasEstimatedPrices ? "~" : ""}${totalCost.toFixed(2)}</div>
-                </div>
-                )}
                 {/* The Wrap Up bar — the trip's one exit until 100%, when it hands
                     off to the All done card (the bar renders nothing there). The
                     spacer keeps the last rows above it; both go with the list. */}
