@@ -1,63 +1,45 @@
-Reported: 2026-12-20 23:27 ET · dev b0424fc · main 0597c8a · re: Promote dev to prod — migrations 100 + 101, main by tree identity, deployed-build checks · prompt 32f46e8
+Reported: 2026-12-21 00:57 ET · dev 9e3913c · main 0597c8a · re: UI round after the 0597c8a promotion: decimal keypad, Create new place card, full-screen backdrops, ITEM scroll-back (dev only) · prompt 23093b7
 
-# LIVE ON PROD: dev b0424fc (household categories, 100 + 101)
+# ON DEV: four phone findings (dev 9e3913c, main.1a122b21.js)
+Pushed on Dan's instruction (green, or the only miss cleared by one labelled rerun). Prod untouched (0597c8a).
 
-Prod = main **0597c8a** (tree = dev b0424fc), deployment **dpl_HBPf7UbUzXmoNjBkJUWirhvXr5P7**, bundle **main.d46eb103.js**.
-**Rollback:** Vercel Instant Rollback to **dpl_B3fPp2VpmvAT5S7ZtpbfMnKhYHTJ** (main 5271d0d). 100 + 101 stay on prod; 5271d0d doesn't read them.
-Ran on Dan's pre-approval (this promotion only): preview misses = named timing exceptions; stop only on a real failure.
+## Commits (one per item; then a walkmap commit and a tests-only commit)
+1. **493e75c Decimal keypad.**
+   - inputMode="decimal" on every price field (the Browse row's inline price, New item, Edit item) and on the budget.
+   - The budget was `type="number"`, which iOS answers with its full keyboard on the numbers page. It's now `type="text" inputMode="decimal"`.
+   - Parsing unchanged: saveBudget's parseFloat; min / step went with type=number.
+   - **Heads-up:** the price fields are cents entry (digits shift in from the right, anything else is dropped). The "." is accepted and ignored: "4.99" → $4.99, but "4.5" → $0.45. Kept as the prompt says. Free decimal entry would be a separate change.
+2. **2fc4a72 New place in the compact top card.**
+   - The card's shell moves out of CategorySheet into components/FieldCard, shared by New / Rename category and New place.
+   - Places' "+ Create new place" opens it: title "New place", aria-label "Place", placeholder "e.g. Lake house" (no "name"), Cancel and Create.
+   - On Create it switches to the new place, and Places stays open on it, as before. A failed create shows "Couldn't create the place. Try again." in the card (the error banner is under its backdrop).
+   - The Category card's classes and behaviour are unchanged.
+3. **c1ab92d Whole-screen backdrops, fixed once in useKeyboardLift.**
+   - While a sheet's layer is fitted to the visible area, its own colour moves to a full-screen `position:fixed ::before` (via --op-kb-backdrop); the layer itself goes transparent, so there's no seam.
+   - Covers every fitted sheet: New item, New ask, New event, Places, Budget, Profile, Edit place. A tap there still counts as the backdrop.
+4. **d77a7e6 ITEM back in view.** When a card opened from New item closes (Create, Cancel, ✕, backdrop), New item's own body scrolls the ITEM field (and its label) back into view, once on the next frame and once after the keyboard drops. It never scrolls the page.
+- ec54c37: walkmap maps FieldCard.js and this round's two App.js hunks.
+- 9e3913c: aisleIcons.test follows the round's intended source changes (no app code).
 
-## Stage 1: the gate (dev b0424fc)
-| run | result |
-|---|---|
-| local events (main.c2b7748c.js), both views | 18/18 |
-| local one-add (main.8d6a16a6.js), both views | 50/50 |
-| local flag-off (main.f45b6adc.js), both views | 29/30, then **30/30** in the labelled rerun |
-| preview (dev.ourprovisions.velayo.ai), events | 17/18 (timing exception) |
+## Tests (Incubate: Jest + mapped walks, both views since this is layout; CI=true local builds of ec54c37; app code = 9e3913c)
+- **Jest:** 1884/1884 in each of the 4 modes, after 9e3913c. The first run had 3 failures, all source-pinning asserts in aisleIcons.test that the changes made stale; fixed in that commit.
+- **Events build (main.ec058c2d.js):** 7/7 — list-scroll, header-top ×2, checkoff-jump ×2, toast-place, categories-persist.
+- **One-add build (main.d2a2dc44.js):** 17/19 first run. One labelled rerun of the two misses: 2/2.
+  - sheet-frame desktop: "Edit meal: opens" — the Meals feeder didn't open within 15 s.
+  - week-card: its cleanup found 1 live meal.
+  - Neither is in code this round touched. I can't name the cause beyond timing.
+  - Every house reset PASS (three runs).
+- **New checks in the walks:**
+  - sheet-keyboard: New item / New meal with the stand-in keyboard up — three points below the visible area hit the scrim, its colour is on a fixed ::before, the layer is transparent. 89/89.
+  - sheet-frame: every fitted sheet's point below the visible area is its own layer; New ask gets a keyboard check; the New place field is accepted in its own card. Phone 55/55, desktop pass on rerun.
+  - categories-persist step 10: ITEM in view after Create and after Cancel.
+  - The harness keyboard is a simulation: none of this claims real keyboard or AutoFill behaviour.
+- **Not walked:** New event and Budget with the keyboard up (no walk drives them). They get the same shared rule.
+- **Dev bundle main.1a122b21.js** (dpl_8JJ9FPtE…, READY) carries 9e3913c, inputMode:"decimal" ×4, "op-place", "New place", the place error line, --op-kb-backdrop and the ::before rule.
 
-Every run ended with all four houses reset (PASS).
-- **Local miss:** sheet-frame · phone · flag-off, "no Edit this ask" (View & filter's button not found). It passed 3/3 alone. Then the labelled rerun of the whole flag-off set (both views) passed 30/30. b0424fc touches neither View & filter nor Ask.
-- **Preview miss:** household-events-walk · desktop stopped at 1 min with "no invite code for the guest" (no share URL within 10 s). It never reached the watch check. It passed 3/3 alone, each 119/119 with "no row flipped back" included. On the 2nd repeat the reset itself hit a 30 s navigation timeout on the dev URL (an infra retry). That makes the machine → preview network the named cause; it's the third stall in three gate runs (TLS drop, missing invite URL, navigation timeout).
-- **Watch item:** "no row flipped back" never failed: phone 119/119 (local and preview), desktop 119/119 local and ×3 on the preview.
-- **Jest:** 1872/1872 in each of the 4 modes (same tree).
-- **Dev read-back:** all five function md5s match the files, the ACLs match, the table grants are authenticated=SELECT, RLS is on, the constraints are validated, and the ledger has 100 (20261218033903) and 101 (20261218055733).
-
-## Stage 2: prod database (system id 7606130613603586966 checked before each apply)
-- **100 applied** (CLI --remote, --yes).
-  - Read-back: the five md5s equal the 100 file (create 5fac1e41, rename 7014d048, register 7e0cf628, is_standard f3bb045f, delete b2576e6a).
-  - ACLs: create, rename and delete authenticated=EXECUTE; the two helpers none. All search_path "".
-  - The table: grants exactly authenticated=SELECT; RLS on; one policy (household_categories_select, r); trigger present.
-  - Backfill: **25 names in 5 households** (10, 6, 4, 4, 1), keys_missing 0.
-- **101 applied.**
-  - Read-back: delete 0652e978 and is_standard 0ff5a20f. With the three from 100, all five now equal dev's and the files.
-  - Constraint not_standard validated=true; saved built-ins 0; "Bakery & Bread" reads as built-in, "Breads" doesn't.
-- **Proofs: user-free, per Dan (no users created or impersonated on prod)**, one transaction ending in RAISE so nothing is kept. 20/20 after 100 and 20/20 after 101:
-  - is_standard_category on 15 names (spacing and case, the 101 label, NULL);
-  - no saved name is a built-in or breaks the name shape;
-  - backfill: live custom keys with no saved row = 0;
-  - constraints validated; trigger present.
-  - The same file ran 20/20 on dev first.
-- (Dropped before running: an impersonating port of 100_proofs / 101_proofs. Dan ruled it out; deleted unrun.)
-
-## Stage 3: main by tree identity
-- `git commit-tree b0424fc^{tree} -p 5271d0d` = **0597c8a**. Its tree 2e3d13cb equals dev's tree, and `git diff 0597c8a b0424fc` is empty.
-- The push was a fast-forward 5271d0d..0597c8a, no force. Vercel production: READY.
-
-## Stage 4: deployed-build checks (ourprovisions.velayo.ai)
-- **Bundle main.d46eb103.js:**
-  - main sha 0597c8a ✓
-  - "No staples yet. In Add to our list" (STAPLES_EMPTY_LINE) ✓
-  - household_categories ✓
-  - read_truncated (readCap) ✓
-  - op-cat-scrim and "A shelf of your own" (the Category card) ✓
-  - **kbdebug: 0** ✓. A local build with REACT_APP_DEPLOY_ENV=production showed the same before the push.
-- **Signed-out load (fresh headless Chrome, no sign-in):** main.d46eb103.js 200; the sign-in screen renders; 0 page errors, 0 failed requests.
-- **Smoke walks:** not run on prod. The harness is dev-only by rule (its accounts exist only on dev; README: "never touches prod"). The walks ran on this exact tree in Stage 1. Dan's phone check on prod covers the rest.
-- **Prod data, read-only:**
-  - 64 households: 5 with saved names (25 in total), 59 with the 8 built-ins only.
-  - 0 duplicate names, 0 saved names matching a built-in (label included), 0 orphans.
-  - So every household's list = the 8 built-ins + its own saved names.
-
-## Owed
-- Dan's phone check on prod (the Category card, New category / Rename, Staples empty line).
-- Known, not blocking: New ask's thin band above the keyboard (pre-existing).
-- The next migration is 102 (100 + 101 are now on both databases).
+## Dan's phone walk card (dev)
+1. **Price "." key:** List → New item → type an item → Price. The keypad shows a "." key. Type 4.99 → it reads 4.99. (Also try Edit item's price.)
+2. **Budget keypad:** with prices on and items on the list, tap the Estimated Total banner's "+ Set Budget" (or the goal ✎). A number pad with "." comes up, not the full keyboard. 150.50 → Save → the goal reads $151 (whole dollars on the banner).
+3. **Create new place card:** Places → "+ Create new place". A short card at the top over the dimmed screen: "New place", the field focused, keyboard up, no AutoFill Contact bar. Cancel closes it. (Create makes a real place on dev.)
+4. **No page band:** New item (tap the Item field) and New ask (tap its title field) with the keyboard up. The dim / sand reaches the keyboard's edge, with no strip of the page between. If you can, glance at New event, Places' Edit place and Budget too.
+5. **ITEM back in view:** New item → scroll down to "+ New category" → tap it → Cancel. The Item field is in view again. Repeat with Create.
