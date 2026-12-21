@@ -1587,7 +1587,7 @@
         "lines": "typedCategory|CATEGORY_LABEL\\b|isBuiltInCategoryName|BUILT_IN_CATEGORY_LINE|categoryWriteError|CATEGORY_COPY|existingCategoryFor|CATEGORY_EXISTS_TAIL|categoryExists|submitNewCategory|closeNewCategory|cat-exists-line|setCategoryError"
       },
       {
-        "why": "the money fields' keypad (2026-12-21, prompt 23093b7: inputMode decimal on the price fields and the budget)",
+        "why": "the money fields' keypad (2026-12-21: the price fields the digit pad, inputMode numeric, prompt c75e58a; the budget inputMode decimal, prompt 23093b7)",
         "walks": [
           "sheet-keyboard"
         ],
