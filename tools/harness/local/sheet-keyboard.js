@@ -20,13 +20,18 @@
 //   - the body scrolls to its end (the last button visible above the keyboard); the scrim still at 0; the head unmoved
 //   - keyboard down: the sheet's cap is the 88% it was (taller than with the keyboard)
 //   - New item: the name field is autocomplete="off"; New meal: the meal name field too
-//   THE CATEGORY SHEET (2026-12-20, prompt 11922e9: New category and Rename get their own sheet, like New ask), twice
-//   from View & filter: "+ New category", then a tap on one of the walk's own aisles (Rename category):
-//   - full screen, the field focused, autocomplete / autocorrect off, aria-label "Category" (no "name")
-//   - keyboard up: no pan needed (offsetTop 0: the field is already above the keyboard); the layer is fitted to the
-//     visible area; the ✕, the title, the field and its button (Create / Save) wholly visible above the keyboard, the
-//     body not scrolled (nothing needed scrolling)
-//   - keyboard down: the layer is back to full screen; the ✕ closes it onto View & filter, nothing saved
+//   THE CATEGORY CARD (2026-12-20, prompt 11922e9, then af624e2: a compact card at the top over the app's dimmed
+//   backdrop, like iOS's "New Folder"), from View & filter, at 390×844 (a 380 px keyboard) and 375×667 (an SE, 300 px):
+//   "+ New category", then a tap on one of the walk's own aisles (Rename category):
+//   - the card opens at the top: its top under the safe area (--op-inset-top + 12 px), its height its content (not the
+//     screen's); the field focused, autocomplete / autocorrect off, aria-label "Category" (no "name"); New category's
+//     help line, Rename none
+//   - keyboard up: no pan needed (offsetTop 0); the card's top hasn't moved; the ✕, the title, the field, Create / Save
+//     and Cancel wholly visible above the keyboard; the body not scrolled; the backdrop still covers the WHOLE screen,
+//     keyboard area included, never fitted by useKeyboardLift, and the point halfway between the card's bottom and the
+//     keyboard is the backdrop itself (no page pixels in a band)
+//   - keyboard down: the card where it was; New category closes with Cancel, Rename with a tap on the backdrop (at
+//     390×844; at 375×667 the other way round), each onto View & filter, nothing saved
 //   View & filter itself has no text field any more (checked).
 // The 5 catalog items (one per own aisle) are made with the app's RPC and deleted at the end, read back; both sheets are
 // closed with ✕, never saved. Flag-on (one add) build, signed in; local or `remote`.
@@ -145,55 +150,88 @@ async function walkSheet(p, which) {
   check(`${NAME}: the ✕ closes the sheet`, !(await p.$(SHEET)));
 }
 
-// The Category sheet, twice from View & filter: "+ New category" and a rename (one of the walk's own aisles).
-async function walkCategorySheet(p) {
+// The Category card, twice from View & filter: "+ New category" and a rename (one of the walk's own aisles); at one size.
+async function walkCategorySheet(p, { w, h, kb, closeNew }) {
+  const SZ = `${w}×${h}`;
+  const VISH = h - kb;
   const VF = '[role=dialog][aria-label="View and filter"]';
   const CS = "[role=dialog].op-cat-sheet";
+  await p.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(500);
   await nav.feederOpenSheet(p, BASE);
-  check("View & filter: the sheet opens", !!(await p.$(VF)));
+  check(`${SZ} View & filter: the sheet opens`, !!(await p.$(VF)));
   if (!(await p.$(VF))) return;
   const vfFields = await p.evaluate((VF) => [...document.querySelector(VF).querySelectorAll("input, textarea")].filter((e) => !/^(checkbox|radio|button|submit|range)$/i.test(e.getAttribute("type") || "text")).length, VF);
-  check("View & filter has no text field (New category and Rename are the Category sheet)", vfFields === 0, `${vfFields} text field(s)`);
+  check(`${SZ} View & filter has no text field (New category and Rename are the Category card)`, vfFields === 0, `${vfFields} text field(s)`);
   const st = () => p.evaluate((CS) => {
     const d = document.querySelector(CS);
     if (!d) return null;
     const r = (e) => { if (!e) return null; const q = e.getBoundingClientRect(); return { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height) }; };
-    const f = d.querySelector('input[aria-label="Category"]'), body = d.querySelector(".ask-editor-body"), go = d.querySelector(".op-cat-sheet-go");
-    return { title: d.querySelector("h2")?.textContent.trim(), sheet: r(d), x: r(d.querySelector(".sheet-close")), h2: r(d.querySelector("h2")), field: r(f), go: r(go), goText: go?.textContent.trim(),
+    const sc = d.closest(".op-cat-scrim");
+    const f = d.querySelector('input[aria-label="Category"]'), body = d.querySelector(".op-cat-sheet-body"), go = d.querySelector(".op-cat-sheet-go"), cancel = d.querySelector(".op-cat-sheet-cancel");
+    const inset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--op-inset-top")) || 0;
+    return { title: d.querySelector("h2")?.textContent.trim(), sheet: r(d), scrim: r(sc), scrimLift: sc?.getAttribute("data-op-kb-lift") || null, scrimBg: sc ? getComputedStyle(sc).backgroundColor : null,
+      x: r(d.querySelector(".sheet-close")), h2: r(d.querySelector("h2")), field: r(f), go: r(go), goText: go?.textContent.trim(), cancel: r(cancel), cancelText: cancel?.textContent.trim(),
+      help: d.querySelector(".op-cat-sheet-help")?.textContent.trim() || null, inset,
       value: f?.value, ac: f?.getAttribute("autocomplete"), acor: f?.getAttribute("autocorrect"), focused: !!f && document.activeElement === f,
-      lift: d.getAttribute("data-op-kb-lift"), bodyTop: body ? Math.round(body.scrollTop) : null, vvh: document.documentElement.style.getPropertyValue("--op-vv-h"),
+      bodyTop: body ? Math.round(body.scrollTop) : null, vvh: document.documentElement.style.getPropertyValue("--op-vv-h"),
       pan: window.__opKbPan ? window.__opKbPan() : 0, vh: window.innerHeight };
   }, CS);
-  const round = async (TITLE, open, GO, value) => {
+  // what is drawn halfway between the card's bottom and the keyboard's top: the backdrop itself, or the page through a band
+  const between = (y) => p.evaluate((x, y) => {
+    const e = document.elementFromPoint(x, y);
+    if (!e) return null;
+    if (e.classList.contains("op-cat-scrim")) return "scrim";
+    // not the backdrop: name the layer it sits in (its nearest fixed ancestor and that one's z-index), to say what is on top
+    let n = e, layer = null;
+    for (; n && n !== document.body; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.position === "fixed") { layer = `${n.tagName.toLowerCase()}.${String(n.className).trim().split(/\s+/).join(".")} z ${cs.zIndex}`; break; } }
+    return `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]} in ${layer || "the page"}`;
+  }, Math.round(w / 2), y);
+  const round = async (TITLE, open, GO, value, closeBy) => {
     const opened = await p.evaluate(open);
     await sleep(700);
     const d0 = await st();
-    check(`${TITLE}: opens over View & filter, full screen, its field focused`, opened && !!d0 && d0.title === TITLE && d0.sheet.top === 0 && d0.sheet.bottom === d0.vh && d0.focused && !!(await p.$(VF)), JSON.stringify(d0 && { title: d0.title, sheet: d0.sheet, focused: d0.focused }));
+    const topWant = Math.round((d0?.inset || 0) + 12);
+    check(`${SZ} ${TITLE}: opens over View & filter as a card at the top (under the safe area), its field focused`,
+      opened && !!d0 && d0.title === TITLE && Math.abs(d0.sheet.top - topWant) <= 1 && d0.focused && !!(await p.$(VF)), JSON.stringify(d0 && { title: d0.title, sheet: d0.sheet, want: topWant, focused: d0.focused }));
     if (!d0) return;
-    check(`${TITLE}: the field is autocomplete / autocorrect off${value ? ", filled in with the name" : ", empty"}`, d0.ac === "off" && d0.acor === "off" && d0.value === (value || ""), JSON.stringify({ ac: d0.ac, acor: d0.acor, value: d0.value }));
-    await p.evaluate((kb) => window.__opKb(kb), KB); await sleep(700);
+    check(`${SZ} ${TITLE}: its height is its content, not the screen's`, d0.sheet.h < Math.min(320, h * 0.5), `card ${d0.sheet.h} px of ${h}`);
+    check(`${SZ} ${TITLE}: the field is autocomplete / autocorrect off${value ? ", filled in with the name" : ", empty"}`, d0.ac === "off" && d0.acor === "off" && d0.value === (value || ""), JSON.stringify({ ac: d0.ac, acor: d0.acor, value: d0.value }));
+    check(`${SZ} ${TITLE}: ${value ? "no help line" : "the help line"}; Cancel and ${GO}`, (value ? d0.help === null : /^A shelf of your own/.test(d0.help || "")) && d0.cancelText === "Cancel" && d0.goText === GO, JSON.stringify({ help: d0.help, cancel: d0.cancelText, go: d0.goText }));
+    await p.evaluate((kb) => window.__opKb(kb), kb); await sleep(700);
     const a = await st();
-    const inVis = (e) => !!e && e.top >= a.pan && e.bottom <= a.pan + VIS;
-    check(`${TITLE}: keyboard up — no pan needed (the field is already above the keyboard)`, a.pan === 0, `offsetTop ${a.pan}`);
-    check(`${TITLE}: keyboard up — the layer is fitted to the visible area`, a.lift === "fit" && a.sheet.top === 0 && a.sheet.bottom === VIS && a.vvh === `${VIS}px`, JSON.stringify({ lift: a.lift, sheet: a.sheet, vvh: a.vvh }));
-    check(`${TITLE}: keyboard up — the ✕, the title, the field and ${GO} are wholly visible above the keyboard`, inVis(a.x) && inVis(a.h2) && inVis(a.field) && inVis(a.go) && a.goText === GO, JSON.stringify({ x: a.x, h2: a.h2, field: a.field, go: a.go, goText: a.goText }));
-    check(`${TITLE}: keyboard up — nothing had to scroll (the body at its top)`, a.bodyTop === 0, `body scrollTop ${a.bodyTop}`);
+    const inVis = (e) => !!e && e.top >= a.pan && e.bottom <= a.pan + VISH;
+    check(`${SZ} ${TITLE}: keyboard up — no pan needed (the field is already above the keyboard)`, a.pan === 0, `offsetTop ${a.pan}`);
+    check(`${SZ} ${TITLE}: keyboard up — the card's top hasn't moved`, a.sheet.top === d0.sheet.top, `${d0.sheet.top} → ${a.sheet.top}`);
+    check(`${SZ} ${TITLE}: keyboard up — the ✕, the title, the field, ${GO} and Cancel are wholly visible above the keyboard`, inVis(a.x) && inVis(a.h2) && inVis(a.field) && inVis(a.go) && inVis(a.cancel), JSON.stringify({ visible: VISH, x: a.x, h2: a.h2, field: a.field, go: a.go, cancel: a.cancel }));
+    check(`${SZ} ${TITLE}: keyboard up — nothing had to scroll (the body at its top)`, a.bodyTop === 0, `body scrollTop ${a.bodyTop}`);
+    check(`${SZ} ${TITLE}: keyboard up — the backdrop still covers the whole screen, keyboard area included (not fitted)`, !a.scrimLift && a.scrim.top <= 0 && a.scrim.bottom >= a.vh && a.vvh === "" && /rgba\(44, 26, 14, 0\.55\)/.test(a.scrimBg), JSON.stringify({ scrim: a.scrim, lift: a.scrimLift, vh: a.vh, vvh: a.vvh, bg: a.scrimBg }));
+    const mid = Math.round((a.sheet.bottom + VISH) / 2);
+    const at = await between(mid);
+    check(`${SZ} ${TITLE}: keyboard up — between the card's bottom and the keyboard (y ${mid}) the backdrop, no page in a band`, a.sheet.bottom < VISH && at === "scrim", `card bottom ${a.sheet.bottom} · keyboard top ${VISH} · at ${at}`);
     await p.evaluate(() => window.__opKb(0)); await sleep(700);
     const d = await st();
-    check(`${TITLE}: keyboard down — full screen again`, !d.lift && d.vvh === "" && d.sheet.top === 0 && d.sheet.bottom === d.vh, JSON.stringify({ lift: d.lift, vvh: d.vvh, sheet: d.sheet }));
-    await p.evaluate((CS) => document.querySelector(CS)?.querySelector(".sheet-close")?.click(), CS); await sleep(500);
-    check(`${TITLE}: the ✕ closes it onto View & filter, nothing saved`, !(await p.$(CS)) && !!(await p.$(VF)));
+    check(`${SZ} ${TITLE}: keyboard down — the card where it was`, d.sheet.top === d0.sheet.top && !d.scrimLift && d.scrim.bottom >= d.vh, JSON.stringify({ sheet: d.sheet, scrim: d.scrim }));
+    if (closeBy === "cancel") {
+      await p.evaluate((CS) => document.querySelector(CS)?.querySelector(".op-cat-sheet-cancel")?.click(), CS);
+    } else {
+      // a tap on the dim below the card (a real touch: pointerdown + click on the backdrop itself)
+      await p.touchscreen.tap(Math.round(w / 2), Math.min(h - 40, d.sheet.bottom + 120));
+    }
+    await sleep(500);
+    check(`${SZ} ${TITLE}: ${closeBy === "cancel" ? "Cancel" : "a tap on the backdrop"} closes it onto View & filter, nothing saved`, !(await p.$(CS)) && !!(await p.$(VF)));
   };
   await round("New category",
     () => { const b = document.querySelector('[role=dialog][aria-label="View and filter"] .cat-pill-new'); if (!b) return false; b.scrollIntoView({ block: "center" }); b.click(); return true; },
-    "Create", "");
+    "Create", "", closeNew);
   const aisle = AISLES[0];
   await round("Rename category",
     new Function(`const b = [...document.querySelectorAll('[role=dialog][aria-label="View and filter"] button[aria-label="Rename this category"]')].find((x) => x.textContent.includes(${JSON.stringify(aisle)}));
       if (!b) return false; b.scrollIntoView({ block: "center" }); b.click(); return true;`),
-    "Save", aisle);
+    "Save", aisle, closeNew === "cancel" ? "backdrop" : "cancel");
+  const still = await p.evaluate((VF, aisle) => !![...document.querySelectorAll(`${VF} button[aria-label="Rename this category"]`)].find((x) => x.textContent.includes(aisle)), VF, aisle);
+  check(`${SZ} the aisle kept its name (nothing renamed)`, still, aisle);
   await p.evaluate((VF) => document.querySelector(VF)?.querySelector(".sheet-close")?.click(), VF); await sleep(600);
-  check("View & filter: the ✕ closes the sheet", !(await p.$(VF)));
+  check(`${SZ} View & filter: the ✕ closes the sheet`, !(await p.$(VF)));
 }
 
 (async () => {
@@ -219,9 +257,17 @@ async function walkCategorySheet(p) {
     await nav.closeFeeder(p).catch(() => {});
     await p.goto(BASE + "#/home", { waitUntil: "networkidle2" }); await sleep(1200);
     await walkSheet(p, "meal");
-    await p.goto(BASE + "#/home", { waitUntil: "networkidle2" }); await sleep(1200);
-    await walkCategorySheet(p);
+    // New meal's ✕ hands back to the Meals feeder (z 2100), and a hash change doesn't close it: start the Category card
+    // from a fresh page, or the feeder sits over the card and its backdrop (2026-12-20)
+    await p.goto(BASE + "#/home", { waitUntil: "networkidle2" }); await p.reload({ waitUntil: "networkidle2" }); await sleep(1500);
+    check("no feeder is left open before the Category card", !(await p.$(".ask-search.open")));
+    await walkCategorySheet(p, { w: W, h: H, kb: KB, closeNew: "cancel" });
     await nav.closeFeeder(p).catch(() => {});
+    await p.goto(BASE + "#/home", { waitUntil: "networkidle2" }); await sleep(1200);
+    await p.reload({ waitUntil: "networkidle2" }); await sleep(1500);
+    await walkCategorySheet(p, { w: 375, h: 667, kb: 300, closeNew: "backdrop" });
+    await nav.closeFeeder(p).catch(() => {});
+    await p.setViewport({ width: W, height: H, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   } catch (e) {
     check("the walk ran to the end", false, e.message);
   } finally {

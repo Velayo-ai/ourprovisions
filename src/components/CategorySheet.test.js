@@ -1,12 +1,17 @@
-// The Category sheet (2026-12-20, prompt 11922e9): New category and Rename category in their own full-screen sheet, like
-// New ask — the field and its button at the top, never low in a long sheet.
+// The Category sheet (2026-12-20, prompt 11922e9): New category and Rename category in their own sheet, the field at the
+// top, never low in a long sheet. Since prompt af624e2 (same day): a compact card at the top over the app's dimmed
+// backdrop, not a full-height page.
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { CategorySheet, categorySheetProblem, CATEGORY_PLACEHOLDER, CATEGORY_SHEET_COPY, CATEGORY_MAX } from "./CategorySheet";
+import { sheetOverlayOf } from "../hooks/useKeyboardLift";
 
 const NAMES = ["Produce", "Dairy", "Boat Stores", "Kids' Snacks"];
 const BUILT_IN = (n) => ["produce", "dairy", "bakery & bread", "other"].includes(String(n).trim().toLowerCase());
 const LINE = "That's one of the built-in categories.";
-const sheet = () => document.querySelector(".ask-editor.op-cat-sheet");
+const scrim = () => document.querySelector(".modal-overlay.op-cat-scrim");
+const sheet = () => document.querySelector(".op-cat-scrim > .modal.op-cat-sheet");
+const cssOf = () => scrim().querySelector("style").textContent;
+const HELP = "A shelf of your own, for things that don't fit the usual aisles.";
 const field = () => screen.getByRole("textbox", { name: "Category" });
 // The ✕ as App's SheetClose is: it focuses itself in an effect after mount (the field must still end up focused).
 function SelfFocusingClose({ onClose }) {
@@ -35,27 +40,78 @@ test("categorySheetProblem: empty, unchanged, built-in, already there (ignoring 
   expect(categorySheetProblem("kids' snacks", r)).toEqual({ kind: "exists", name: "Kids' Snacks" });
 });
 
-test("New ask's shell: a full-screen .ask-editor dialog in the app's frame (no scroller around it), ✕ and the title in its head", () => {
+test("a compact card at the top of the app's frame over the app's scrim: not the full-height page", () => {
   const frame = document.createElement("div");
   frame.className = "phone-frame";
   document.body.appendChild(frame);
   mount();
-  expect(sheet()).not.toBeNull();
-  expect(sheet().parentElement).toBe(frame);
+  expect(scrim()).not.toBeNull();
+  expect(scrim().parentElement).toBe(frame);
+  expect(document.querySelector(".ask-editor")).toBeNull();              // not New ask's full-screen layer any more
   expect(sheet().getAttribute("role")).toBe("dialog");
-  expect(sheet().getAttribute("aria-label")).toBe("New category");
-  const head = sheet().querySelector(".ask-editor-head");
-  expect(head.querySelector("h2").textContent).toBe(CATEGORY_SHEET_COPY.new.title);
-  expect(head.querySelector('[aria-label="Close"]')).not.toBeNull();
-  expect(sheet().querySelector("style").textContent).toMatch(/\.ask-editor \{ position: fixed; inset: 0;/);
+  expect(sheet().getAttribute("aria-modal")).toBe("true");
+  const title = document.getElementById(sheet().getAttribute("aria-labelledby"));
+  expect(title.tagName).toBe("H2");
+  expect(title.textContent).toBe(CATEGORY_SHEET_COPY.new.title);
+  expect(sheet().getAttribute("aria-label")).toBeNull();
+  expect(sheet().querySelector('[aria-label="Close"]')).not.toBeNull();
+  const css = cssOf();
+  // anchored to the top, its height its content: no min-height, no filler, never the viewport's height
+  expect(css).toMatch(/\.modal-overlay\.op-cat-scrim \{[^}]*align-items: flex-start;[^}]*padding: calc\(var\(--op-inset-top, 0px\) \+ 12px\) 20px 0;/);
+  expect(css).toMatch(/\.modal-overlay\.op-cat-scrim > \.modal\.op-cat-sheet \{[^}]*margin: 0 auto auto;[^}]*height: auto; min-height: 0;/);
+  expect(css).not.toMatch(/100dvh|100vh|inset: 0|bottom: 0|flex: 1 1/);
+  expect(sheet().style.maxHeight).toMatch(/var\(--op-inset-top, 0px\) - 24px\)$/);   // capped to the visible area
+  // motion: a short fade and drop-in, none under reduced motion
+  expect(css).toMatch(/animation: op-cat-drop 180ms ease-out/);
+  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^}]*animation: none;/);
   frame.remove();
+});
+test("the backdrop is the app's scrim over the whole screen, keyboard area included; the keyboard hook leaves it alone", () => {
+  mount();
+  const APP = require("fs").readFileSync(require("path").join(__dirname, "..", "App.js"), "utf8");
+  expect(APP).toContain(".modal-overlay { position: fixed; inset: 0; background: rgba(44,26,14,0.55);");
+  expect(scrim().hasAttribute("data-op-own-keyboard")).toBe(true);
+  expect(sheetOverlayOf(field())).toBeNull();                             // never fitted (the band), never raised
+  expect(cssOf()).toMatch(/\.modal-overlay\.op-cat-scrim \{ z-index: 2000; overflow: hidden;/);
+  expect(scrim().getAttribute("style")).toBeNull();                       // no inline top / height to shorten it
+});
+test("a tap on the backdrop closes it, saving nothing; a tap on the card, or a press that starts in the field, doesn't", () => {
+  const { onClose, onSubmit } = mount();
+  type("Pet Supplies");
+  fireEvent.click(sheet());
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.pointerDown(field());
+  fireEvent.click(scrim());                                               // a drag from the field out onto the dim
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.pointerDown(scrim());
+  fireEvent.click(scrim());
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+test("Cancel closes and saves nothing", () => {
+  const { onClose, onSubmit } = mount();
+  type("Pet Supplies");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+test("the focus goes back to what opened it when the card closes", () => {
+  const opener = document.createElement("button");
+  opener.textContent = "+ New category";
+  document.body.appendChild(opener);
+  opener.focus();
+  const { unmount } = mount();
+  expect(document.activeElement).toBe(field());
+  unmount();
+  expect(document.activeElement).toBe(opener);
+  opener.remove();
 });
 test("with no frame in the page, <body>", () => {
   mount();
-  expect(sheet().parentElement).toBe(document.body);
+  expect(scrim().parentElement).toBe(document.body);
 });
 
-test("New: one field at the top, focused, nothing for AutoFill to read as a name; Create directly under it", () => {
+test("New: the title and ✕, one field, the help line, then Cancel and Create in one row; focused; nothing for AutoFill to read as a name", () => {
   mount();
   const f = field();
   expect(document.activeElement).toBe(f);
@@ -66,13 +122,19 @@ test("New: one field at the top, focused, nothing for AutoFill to read as a name
   expect(f.getAttribute("autocapitalize")).toBe("words");
   expect(f.getAttribute("maxlength")).toBe(String(CATEGORY_MAX));
   for (const a of ["id", "name", "placeholder", "aria-label"]) expect(String(f.getAttribute(a) || "")).not.toMatch(/name/i);
-  const visible = [...sheet().children].filter((n) => n.tagName !== "STYLE").map((n) => n.textContent).join(" ");
-  expect(visible).toBe("✕New category Create");                       // no visible label, so none says "name"
-  const body = sheet().querySelector(".ask-editor-body");
+  const visible = [...sheet().children].map((n) => n.textContent).join("|");
+  expect(visible).toBe(`✕|New category|${HELP}|CancelCreate`);         // no visible label, so none says "name"
+  const body = sheet().querySelector(".op-cat-sheet-body");
   expect(body.firstElementChild).toBe(f);                             // the first thing under the title
+  expect(body.children.length).toBe(2);                               // field, help (the message line only when there is one)
+  const help = body.children[1];
+  expect(help.textContent).toBe(HELP);
+  expect(f.getAttribute("aria-describedby")).toBe(help.id);
+  const row = sheet().querySelector(".op-cat-sheet-btns");
+  expect([...row.children].map((b) => [b.textContent, b.className])).toEqual([
+    ["Cancel", "modal-cancel op-cat-sheet-cancel"], ["Create", "modal-confirm op-cat-sheet-go"]]);   // New item's footer buttons
+  expect(cssOf()).toMatch(/\.op-cat-sheet-btns \{[^}]*display: flex;[^}]*justify-content: flex-end;/);
   const go = screen.getByRole("button", { name: "Create" });
-  expect(f.compareDocumentPosition(go) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(body.children.length).toBe(2);                               // field, button (the line only when there is one)
   expect(go.disabled).toBe(true);
   type("Pet Supplies");
   expect(go.disabled).toBe(false);
@@ -86,7 +148,7 @@ test("a built-in's name: the red line under the field, nothing sent; it clears a
   const line = screen.getByRole("alert");
   expect(line.textContent).toBe(LINE);
   expect(line.className).toMatch(/is-error/);
-  expect(field().getAttribute("aria-describedby")).toBe(line.id);
+  expect(field().getAttribute("aria-describedby")).toBe(`op-cat-sheet-help ${line.id}`);
   type(" Dairy x");
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -118,8 +180,10 @@ test("Create sends the trimmed name; the host's answer (off grid, a refusal) sho
 test("Rename: the same sheet, the current name filled in and selected, Save waits for a change", async () => {
   const onSubmit = jest.fn(async () => ({ ok: true }));
   mount({ mode: "rename", initial: "Boat Stores", onSubmit });
-  expect(sheet().getAttribute("aria-label")).toBe("Rename category");
+  expect(document.getElementById(sheet().getAttribute("aria-labelledby")).textContent).toBe("Rename category");
   expect(sheet().querySelector("h2").textContent).toBe("Rename category");
+  expect(sheet().querySelector(".op-cat-sheet-help")).toBeNull();      // Rename has no help line
+  expect(sheet().textContent).not.toMatch(/A shelf of your own/);
   const f = field();
   expect(f.value).toBe("Boat Stores");
   expect(document.activeElement).toBe(f);
