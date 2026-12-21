@@ -123,7 +123,7 @@ describe("every sheet with a text field stays above the keyboard (2026-12-20)", 
   test("the plain sheets with a field: New event, No-shop, Budget, Edit item take the cap and scroll themselves", () => {
     expect(APP).toContain('aria-label="New event" onClick={(e) => e.stopPropagation()}\n        style={{ display: "flex", flexDirection: "column", gap: "14px", ...KB_MODAL_STYLE }}>');
     expect(APP).toContain('aria-label={NO_SHOP_LABELS[noShopSheet.kind] || "Something else"} onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>');
-    expect(APP).toContain('aria-label="Set budget goal" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>');
+    expect(APP).toContain('aria-label="Shopping budget" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>');   // SPEC_budget_line B6
     expect(APP).toContain('aria-label="Edit item" onClick={e => e.stopPropagation()} style={KB_MODAL_STYLE}>');
   });
   test("Places (centred) and Welcome / Edit place (bottom sheets) take theirs; no full-screen-only cap is left on them", () => {

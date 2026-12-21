@@ -6,7 +6,8 @@
 // line's state is known at every step; local or `remote`.
 //   set-up  the line shows; the banner, the strip and the Trip Total don't; the line is a <button> named by
 //           aria-labelledby, and no attribute in it carries a "$"
-//   a       the Budget sheet's field is the pad with a "." (type text, inputMode decimal); the sheet opens from the line
+//   a       the sheet opens from the line: "Shopping budget", the line's state larger, coverage, no Cancel, Remove goal, the
+//           field not focused while a goal is set; the field is the pad with a "." (type text, inputMode decimal)
 //   b       goal 0.86 typed and saved in the sheet: the server holds 0.86; the line is OVER, "of $0.86", and the over
 //           figure is exactly total − goal; Home's line ends "$0.86"
 //   c       goal 150: "of $150" (no cents) and "to spare" = goal − total exactly; Home "of $150"
@@ -27,9 +28,9 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
 const ITEM = "Carrots";   // a seed item
 const PRICE = 4.5;
 // The sheet and its controls, in one place.
-const SHEET = '[role=dialog][aria-label="Set budget goal"]';
+const SHEET = '[role=dialog][aria-label="Shopping budget"]';
 const FIELD = `${SHEET} input.modal-input-inner`;
-const SAVE = `${SHEET} .modal-confirm`;
+const SAVE = `${SHEET} .bs-save`;
 const waitFor = async (fn, ms = 8000, step = 150) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await fn(); if (v) return v; await sleep(step); } return v; };
 const money = (s) => { const m = String(s || "").match(/\$\s*(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : NaN; };
 const cents = (n) => Math.round(n * 100);
@@ -115,6 +116,12 @@ const cents = (n) => Math.round(n * 100);
     await openSheet();
     const bf = await p.evaluate((F) => { const i = document.querySelector(F); return { type: i.type, mode: i.inputMode }; }, FIELD);
     check("a: the Budget field is the pad with a \".\" (type text, inputMode decimal)", bf.type === "text" && bf.mode === "decimal", JSON.stringify(bf));
+    const sh = await p.evaluate((S) => { const d = document.querySelector(S); const t = (q) => (d.querySelector(q)?.textContent || "").replace(/\s+/g, " ").trim();
+      return { title: t("h2"), top: [t(".bl-left"), t(".bl-right")].join(" · "), coverage: t(".bs-coverage"), focused: document.activeElement?.id === "budget-goal-input",
+        cancel: [...d.querySelectorAll("button")].some((x) => /cancel/i.test(x.textContent)), remove: !!d.querySelector(".bs-remove") }; }, SHEET);
+    check("a: the sheet — \"Shopping budget\", the line's state larger, coverage, no Cancel, Remove goal (a goal is set)",
+      sh.title === "Shopping budget" && sh.top === "~$4.50 of $150 · $145.50 to spare" && sh.coverage === "The 1 item has a price" && !sh.cancel && sh.remove, JSON.stringify(sh));
+    check("a: with a goal set the field is not focused (no keyboard over the numbers)", !sh.focused);
     await p.keyboard.press("Escape");
     await p.evaluate((S) => { const o = document.querySelector(S)?.closest(".modal-overlay"); if (o) o.click(); }, SHEET);
     await waitFor(async () => !(await p.$(SHEET)), 4000);

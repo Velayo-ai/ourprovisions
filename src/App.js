@@ -93,7 +93,7 @@ import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { goalAmount } from './lib/budgetGoal';
-import { budgetLine, countPriced } from './lib/budgetLine';
+import { budgetLine, countPriced, coverageLine, cartSplit } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
@@ -11444,6 +11444,9 @@ function ProvisionsApp({ scrollRootRef }) {
   }).length;
 
  
+  // The Budget sheet's "In the cart" (B6.4): the checked rows' subtotals, from the same rows as totalCost.
+  const checkedCost = shoppingList.reduce((acc, c) =>
+    acc + c.items.reduce((a, i) => a + (checked[i.listItemId] ? i.subtotal : 0), 0), 0);
   // The List's budget line (SPEC_budget_line B2): the same rows as totalItems; "priced" = a price above 0, a merged
   // row only when every part is. On an event's own pill the home's goal doesn't apply (B5): no goal, no "Set a goal".
   // When the open place IS an event, budgetNum is already that place's own goal.
@@ -12660,6 +12663,27 @@ function ProvisionsApp({ scrollRootRef }) {
         .budget-line .bl-fill { display: block; height: 100%; border-radius: 2px; background: #A0724A; transition: width 0.4s ease; }
         .budget-line .bl-bar.over .bl-fill { background: #A3452C; }
         @media (prefers-reduced-motion: reduce) { .budget-line .bl-fill { transition: none; } }
+        /* The Budget sheet (B6): the line's state larger (total 28, side text 16, bar 6px), then coverage, the cart
+           split, a hairline, the goal field (48px, #D8BF94 border, #FFFDF9 fill, text 18), Save (48px pill, espresso)
+           and Remove goal (a 44px text button). */
+        .budget-line.sheet { margin-top: 2px; padding: 4px 0 2px; min-height: 0; }
+        .budget-line.sheet .bl-total { font-size: calc(28px * var(--op-text-scale)); }
+        .budget-line.sheet .bl-left, .budget-line.sheet .bl-right { font-size: calc(16px * var(--op-text-scale)); }
+        .budget-line.sheet .bl-bar { height: 6px; border-radius: 3px; margin-top: 10px; }
+        .budget-line.sheet .bl-fill { border-radius: 3px; }
+        .budget-sheet .bs-coverage { margin: 10px 0 0; font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #6E5A4A; }
+        .budget-sheet .bs-split { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+        .budget-sheet .bs-split-row { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); color: #6E5A4A; }
+        .budget-sheet .bs-split-row b { color: #2C1A0E; font-weight: 700; }
+        .budget-sheet .bs-rule { height: 1px; background: #E8DDCE; margin: 18px 0 16px; }
+        .budget-sheet .bs-label { display: block; margin-bottom: 8px; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(14px * var(--op-text-scale)); color: #2C1A0E; }
+        .budget-sheet .bs-field { display: flex; align-items: center; height: 48px; box-sizing: border-box; border: 1.5px solid #D8BF94; border-radius: 10px; background: #FFFDF9; padding: 0 12px; }
+        .budget-sheet .bs-field:focus-within { border-color: #A0724A; }
+        .budget-sheet .bs-dollar { font-family: 'Lato', sans-serif; font-size: calc(18px * var(--op-text-scale)); color: #6E5A4A; margin-right: 4px; }
+        .budget-sheet .bs-field .modal-input-inner { min-width: 0; height: 100%; padding: 0; font-size: calc(18px * var(--op-text-scale)); color: #2C1A0E; }
+        .budget-sheet .bs-shared { margin: 8px 0 0; font-family: 'Lato', sans-serif; font-size: calc(13px * var(--op-text-scale)); color: #6E5A4A; }
+        .budget-sheet .bs-save { display: block; width: 100%; min-height: 48px; margin-top: 18px; border: 0; border-radius: 24px; background: #2C1A0E; color: #FAF4EC; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(16px * (1 + (var(--op-text-scale) - 1) * 0.8)); cursor: pointer; }
+        .budget-sheet .bs-remove { display: block; width: 100%; min-height: 44px; margin-top: 6px; border: 0; background: none; color: #6E5A4A; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); cursor: pointer; }
 
         .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
         .hint { font-family: 'Lato', sans-serif; font-size: 0.8rem; color: #8a7a60; letter-spacing: 0.5px; }
@@ -15888,38 +15912,45 @@ function ProvisionsApp({ scrollRootRef }) {
         );
       })()}
 
-      {/* Budget Goal Modal */}
+      {/* THE BUDGET SHEET (SPEC_budget_line B6, 2026-12-21): the line's tap target, restyled from the old "Set Budget
+          Goal" modal (same state: openBudgetModal, saveBudget, clearBudget). Top to bottom: the title, the line's own
+          state larger, coverage, the cart split when anything is checked, then the goal field, who shares it, Save and
+          Remove goal. The field autofocuses only with no goal set: with one, people open this to look, and the keyboard
+          would cover the numbers. No Cancel: the × and the backdrop close it. No amount in any attribute. */}
       {showBudgetModal && (
         <div className="modal-overlay" onClick={() => setShowBudgetModal(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Set budget goal" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
+          <div className="modal budget-sheet" role="dialog" aria-modal="true" aria-label="Shopping budget" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
             <SheetClose onClose={() => setShowBudgetModal(false)} />
-            <h2>Set Budget Goal</h2>
-            <p className="modal-subtitle">Get alerts when your list is approaching or over your limit.</p>
-            <div className="modal-field">
-              <label className="modal-label">My Budget</label>
-              <div className="modal-input-prefix">
-                <span className="modal-prefix-symbol">$</span>
-                {/* type text + inputMode decimal (2026-12-21, prompt 23093b7): type="number" brought up iOS's full keyboard
-                    on its numbers page, not a keypad; inputMode decimal is the number pad with a "." key. saveBudget's
-                    parseFloat reads the text as before (min / step were only type="number"'s spinner and went with it). */}
-                <input
-                  className="modal-input-inner" autoComplete="off"
-                  type="text" inputMode="decimal" placeholder="e.g. 150.00"
-                  value={budgetInput} autoFocus
-                  onChange={(e) => setBudgetInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") saveBudget(); if (e.key === "Escape") setShowBudgetModal(false); }}
-                />
-              </div>
+            <h2>Shopping budget</h2>
+            <BudgetLine line={listBudget} size="sheet" idBase="budget-sheet-line" />
+            <p className="bs-coverage">{coverageLine(listBudget.priced, listBudget.items)}</p>
+            {checkedCost > 0 && (() => {
+              const split = cartSplit({ total: totalCost, checked: checkedCost, whole: listBudget.whole });
+              return (
+                <div className="bs-split">
+                  <div className="bs-split-row"><span>In the cart</span><b>${split.cart}</b></div>
+                  <div className="bs-split-row"><span>Still to get</span><b>${split.still}</b></div>
+                </div>
+              );
+            })()}
+            <div className="bs-rule" aria-hidden="true" />
+            <label className="bs-label" htmlFor="budget-goal-input">{hasEarnedOur ? "Our goal for a trip" : "Your goal for a trip"}</label>
+            <div className="bs-field">
+              <span className="bs-dollar" aria-hidden="true">$</span>
+              {/* type text + inputMode decimal (2026-12-21, prompt 23093b7): type="number" brought up iOS's full keyboard
+                  on its numbers page, not a keypad; inputMode decimal is the number pad with a "." key. saveBudget's
+                  parseFloat reads the text as before (min / step were only type="number"'s spinner and went with it). */}
+              <input
+                id="budget-goal-input" className="modal-input-inner" autoComplete="off"
+                type="text" inputMode="decimal" placeholder="e.g. 150.00"
+                value={budgetInput} autoFocus={budgetNum === null}
+                onChange={(e) => setBudgetInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") saveBudget(); if (e.key === "Escape") setShowBudgetModal(false); }}
+              />
             </div>
-            <div className="modal-actions-spaced">
-              {budgetNum !== null
-                ? <button className="modal-remove" onClick={clearBudget}>Remove Goal</button>
-                : <div />}
-              <div style={{ display: "flex", gap: "10px" }}>
-                <button className="modal-cancel" onClick={() => setShowBudgetModal(false)}>Cancel</button>
-                <button className="modal-confirm" onClick={saveBudget}>Save</button>
-              </div>
-            </div>
+            {hasEarnedOur && <p className="bs-shared">Everyone in <span className="op-name">{household?.name || "this place"}</span> shares this goal.</p>}
+            <button type="button" className="bs-save" onClick={saveBudget}>Save</button>
+            {budgetNum !== null && <button type="button" className="bs-remove" onClick={clearBudget}>Remove goal</button>}
           </div>
         </div>
       )}
