@@ -89,6 +89,7 @@ The calm version keeps every element and its data and changes how they sit.
 - The Galley first-run hero (`SPEC_galley_home_hero`, not built) is not drawn in the calm style; if it ships first, it takes these rules.
 
 **C7. The budget line keeps D7 exactly.**
+> **Amended by `SPEC_budget_line` B8 (2026-12-21):** calm Home's line uses `lib/budgetLine` (established / over / learning; nothing while starting or with no goal), one Lato line, no bar, not tappable. B8 replaces the restyle bullet below; the gate (first bullet) is unchanged.
 - It renders only when Shop would show it: `showPrices` on, `budget_goal` set, list non-empty. **The Show prices & budget toggle governs it.**
 - Restyled as one quiet Lato line (no bar): `{~}$X of $Y`; over budget: "$Z over $Y" in the existing over colour. No new arithmetic.
 - **"$12 under your usual trip" (on the canvas) is NOT in this build.** It needs a trustworthy baseline (completed trips with totals) that doesn't exist yet. It is a future spec; until then the canvas line is illustrative only.
