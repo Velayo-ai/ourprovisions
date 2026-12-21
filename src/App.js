@@ -12894,7 +12894,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .price-edit-wrap { display: flex; align-items: center; gap: 4px; width: 100%; }
         .price-input { font-family: 'Lato', sans-serif; font-size: 0.82rem; border: 1.5px solid #c8973a; border-radius: 4px; padding: 3px 6px; width: 70px; color: #2C1A0E; background: #F5EDE0; outline: none; }
         .price-save-btn { font-family: 'Lato', sans-serif; font-size: 0.7rem; background: #c8973a; color: white; border: none; border-radius: 3px; padding: 4px 8px; cursor: pointer; }
-        .item-subtotal { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #c8973a; font-weight: 700; text-align: right; }
+        .item-subtotal { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #6E5A4A; font-weight: 700; text-align: right; }
         /* THE GUIDE (SPEC_one_list R10, mockup screen 1): the ask, three quiet rows (72px, a 16px radius, a ›),
            Add items in teal, then the footer. Body type on the knob, like the rest of List. */
         .list-guide { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 24px; }
@@ -13348,9 +13348,9 @@ function ProvisionsApp({ scrollRootRef }) {
         .checkbox.checked { background: #c8973a; border-color: #c8973a; }
         .checkmark { color: white; font-size: 0.7rem; font-weight: bold; }
         .li-name { font-family: 'Lato', sans-serif; font-size: calc(0.95rem * var(--op-text-scale)); flex: 1; cursor: pointer; }
-        .li-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
         .li-qty { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #8a7a60; }
-        .li-subtotal { font-family: 'Playfair Display', serif; font-size: calc(0.95rem * var(--op-text-scale)); color: #c8973a; font-weight: 700; }
+        /* Row prices go quiet (SPEC_budget_line B7): Lato 400 14, #6E5A4A, right-aligned — money is never gold. */
+        .li-subtotal { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #6E5A4A; font-weight: 400; text-align: right; flex-shrink: 0; }
         .li-subtotal.done { color: #a89878; }
         .clear-btn { font-family: 'Lato', sans-serif; font-size: 0.75rem; letter-spacing: 1px; text-transform: uppercase; padding: 8px 16px; border: 1.5px solid #c8b89a; background: transparent; color: #8a7a60; cursor: pointer; border-radius: 4px; transition: all 0.2s; }
         .clear-btn:hover { border-color: #e05c5c; color: #e05c5c; }
@@ -15264,12 +15264,8 @@ function ProvisionsApp({ scrollRootRef }) {
                             {item.qty > 1 && (
                               <span className="li-qty">×{item.qty}</span>
                             )}
-                            {showPrices && item.price > 0 && (
-                              <div className="li-right">
-                                <span className="li-qty">@ ${item.price.toFixed(2)}</span>
-                                <span className="li-subtotal">${item.subtotal.toFixed(2)}</span>
-                              </div>
-                            )}
+                            {/* B7 (SPEC_budget_line): one figure, the row's subtotal, beside the ×3; the "@ $1.50" line went. */}
+                            {showPrices && item.price > 0 && <span className="li-subtotal">${item.subtotal.toFixed(2)}</span>}
                           </div>
                         </SwipeToRemove>
                       ))}

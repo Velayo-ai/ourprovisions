@@ -4,7 +4,7 @@
 // whole when it is a whole dollar ($150) and with cents otherwise ($0.86, $150.50) — on the line and on Home's line.
 // Phone view 390×844, signed in, prices shown, ONE item on the List (the reset empties it) priced at $4.50, so the
 // line's state is known at every step; local or `remote`.
-//   set-up  the line shows; the banner, the strip and the Trip Total don't; the line is a <button> named by
+//   set-up  the line shows; the banner, the strip and the Trip Total don't; the row's one price ($4.50, no "@", B7); the line is a <button> named by
 //           aria-labelledby, and no attribute in it carries a "$"
 //   a       the sheet opens from the line: "Shopping budget", the line's state larger, coverage, no Cancel, Remove goal, the
 //           field not focused while a goal is set; the field is the pad with a "." (type text, inputMode decimal)
@@ -110,6 +110,10 @@ const cents = (n) => Math.round(n * 100);
     check("set-up: no banner, no Set Budget strip, no Trip Total", gone.length === 0, gone.join(","));
     check("set-up: the line is a <button> named by aria-labelledby (\"Shopping budget\" + its own text)", !!ln0 && ln0.tag === "BUTTON"
       && /-name\b/.test(ln0.labelledby || "") && /-text\b/.test(ln0.labelledby || ""), JSON.stringify(ln0 && ln0.labelledby));
+    const rowPrice = await p.evaluate(() => { const r = document.querySelector(".list-item .li-subtotal"); if (!r) return null; const cs = getComputedStyle(r);
+      return { text: r.textContent.trim(), row: r.closest(".list-item").textContent, color: cs.color, family: cs.fontFamily }; });
+    check("set-up: the row shows one figure, its subtotal (\"$4.50\"), no \"@\" line, in #6E5A4A Lato (B7)", !!rowPrice && rowPrice.text === "$4.50"
+      && !/@/.test(rowPrice.row) && rowPrice.color === "rgb(110, 90, 74)" && /Lato/.test(rowPrice.family), JSON.stringify(rowPrice));
     check("set-up: no amount in any attribute of the line", !!ln0 && ln0.dollarAttrs.length === 0, JSON.stringify(ln0 && ln0.dollarAttrs));
 
     // ── a: the sheet opens from the line; its field is the pad with a "." ──
