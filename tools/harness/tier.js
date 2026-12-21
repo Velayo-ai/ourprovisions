@@ -658,6 +658,7 @@ let lockToken = null;
     console.log(preNotes[preNotes.length - 1]);
   }
   if (POST && target === "remote" && !flag("--no-wait")) { preNotes.push(waitForDev(head)); console.log(preNotes[preNotes.length - 1]); }
+  const tw = Date.now();   // the walks start here (Jest and a pre-push build come before)
   const results = [];
   const finalLines = [];
   if (jobs.length) {
@@ -744,7 +745,7 @@ let lockToken = null;
     fs.writeFileSync(BASELINE_FILE, JSON.stringify(all, null, 2) + "\n");
   }
 
-  const mins = ((Date.now() - t0) / 60000).toFixed(1);
+  const mins = ((Date.now() - tw) / 60000).toFixed(1), total = ((Date.now() - t0) / 60000).toFixed(1);
   // quarantined walks run and report, but count in no verdict (SPEC_fast_dev_push)
   const failed = results.filter((x) => x.status !== "PASS" && !x.quarantined);
   const shown = (x) => `${x.status}${x.quarantined ? " (quarantined)" : ""}`;
@@ -758,7 +759,7 @@ let lockToken = null;
   if (J) rep.push(`**Jest on ${J.tree}:** ${J.res.map((r) => `${r.name} ${r.ok ? "PASS" : "FAIL"} (${r.line})`).join(" · ")}`, "");
   if (jobs.length) rep.push(
     ...preNotes.map((n) => `- ${n}`), ...(preNotes.length ? [""] : []),
-    `**Ran ${results.length} walks in ${mins} min on ${WORKERS} worker${WORKERS > 1 ? "s" : ""}${WORKERS > 1 ? ` (their summed walk time ${serial} min)` : ""} — ${results.length - failed.length} PASS, ${failed.length} FAIL${results.some((x) => x.retry && !/^expected/.test(x.sum)) ? `, ${results.filter((x) => x.retry && !/^expected/.test(x.sum)).length} with an infra retry` : ""}${slowed.length ? `, ${slowed.length} SLOW (a note, not a FAIL)` : ""}.**`, "",
+    `**Ran ${results.length} walks in ${mins} min on ${WORKERS} worker${WORKERS > 1 ? "s" : ""}${WORKERS > 1 ? ` (their summed walk time ${serial} min)` : ""} — ${results.length - failed.length} PASS, ${failed.length} FAIL${results.some((x) => x.retry && !/^expected/.test(x.sum)) ? `, ${results.filter((x) => x.retry && !/^expected/.test(x.sum)).length} with an infra retry` : ""}${slowed.length ? `, ${slowed.length} SLOW (a note, not a FAIL)` : ""}.**${tw - t0 > 30000 ? ` The whole run: ${total} min (Jest${LB ? " + the local build" : ""} first).` : ""}`, "",
     `| walk | worker · house | Chrome | result | summary | retry | speed | time |`, `|---|---|---|---|---|---|---|---|`,
     ...results.map((x) => `| ${x.label} | ${x.worker} | ${x.chrome} | ${shown(x)} | ${x.sum} | ${x.retry || ""} | ${x.slow ? `SLOW: ${x.slow}` : x.timings ? "ok" : ""} | ${Math.round(x.secs / 6) / 10} min |`));
   if (unbased.length && !BASELINE) rep.push("", `Waits with no baseline for ${TIMING_SET} (not judged for speed; \`--baseline\`): ${[...new Set(unbased)].join(", ")}`);

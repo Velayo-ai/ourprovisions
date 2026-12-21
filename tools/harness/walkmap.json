@@ -165,14 +165,16 @@
     "vf-head": {
       "cmd": "local/vf-head.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "events"
       ],
       "mins": 0.7
     },
     "meal-head": {
       "cmd": "local/sheet-head.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "events"
       ],
       "env": {
         "OP_SHEET_HEAD": "meal"
@@ -183,7 +185,8 @@
     "item-head": {
       "cmd": "local/sheet-head.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "events"
       ],
       "env": {
         "OP_SHEET_HEAD": "item"
@@ -194,7 +197,8 @@
     "sheet-keyboard": {
       "cmd": "local/sheet-keyboard.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "events"
       ],
       "mins": 1.5,
       "timeout": 300,
@@ -495,7 +499,8 @@
       "cmd": "local/sheet-frame.js",
       "builds": [
         "one-add",
-        "flag-off"
+        "flag-off",
+        "events"
       ],
       "timeout": 1500,
       "tee": true,
@@ -817,7 +822,7 @@
       "picker-frame",
       "budget-goal"
     ],
-    "events-note": "2026-12-21 (SPEC_fast_dev_push, Dan's list + budget-goal; prompt 0ef24fa): the smoke set tier.js --pre-push runs before every dev push, on the events build (policy.incubate.build). cold-shop or ask-offline, whichever is faster (measured 2026-12-21). idle-tap only through smokeIf. Was the three Events walks (events-walk, household-events-walk, event-delete; phone), which stay mapped to the Events files and run as closest / post-push walks when Events code changes. one-add (incubate --build one-add) and flag-off (a hotfix on main) are unchanged."
+    "events-note": "2026-12-21 (SPEC_fast_dev_push, Dan's list + budget-goal; prompt 0ef24fa): the smoke set tier.js --pre-push runs before every dev push, on the events build (policy.incubate.build). cold-shop or ask-offline, whichever is faster: cold-shop (0.7 min against ask-offline · phone 3.8 min, both on the events build, 2026-12-21). idle-tap only through smokeIf. Was the three Events walks (events-walk, household-events-walk, event-delete; phone), which stay mapped to the Events files and run as closest / post-push walks when Events code changes. one-add (incubate --build one-add) and flag-off (a hotfix on main) are unchanged."
   },
   "smokeIf": [
     {
