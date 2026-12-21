@@ -1,4 +1,4 @@
-Reported: 2026-12-21 14:40 ET · dev 4799e9e · main 0597c8a · re: PUBLISH SPEC_velayo_web_privacy_support — preview built, verified, nav + footer + legibility round; main waits on Dan's phone walk · prompt 2563f47
+Reported: 2026-12-21 17:28 ET · dev 4799e9e · main 0597c8a · re: PUBLISH SPEC_velayo_web_privacy_support — preview built, verified, nav + footer + legibility rounds 1-2; main waits on Dan's phone walk · prompt 2563f47
 
 # velayo.ai /privacy + /support: on a preview, not yet live
 
@@ -62,3 +62,15 @@ Live home, /privacy and /terms were byte-identical to velayo-web `main` (CRLF as
   - the wordmark crowds STORY in the phone nav;
   - /terms keeps its March 23 date, and blog pages keep their own nav/footer.
 - **Preview re-verified** (identical to branch): 375 and 1280 px all PASS, no sideways scroll; /.git/HEAD, /wrangler.jsonc 404; noindex.
+
+## Update: phone nav and form placeholders (round 2), commit 7505820
+- **Nav links, every page:** the text colour at 65% at all widths, 4.11 → **6.23:1** on #020f1a (5.77:1 against the lighter #0c1f30, worst case behind home's transparent nav).
+  - Small screens: 14 px, letter-spacing 0.5 px (was 8 px at 2 px).
+  - Phones (≤640 px): the VELAYO wordmark hides and the V mark stays. The four links fit on one row at 375 px: 69–75 px from the V to STORY, 18 px between links, 24 px margin on the right. No second row was needed; no hamburger.
+- **Home waitlist placeholders** (First name, Last name, Your email address): 30% → 65% of the text colour, **5.8:1** against the field (worst case, over the waitlist glow); letter-spacing 2 → 0.5 px. Size still 11 px.
+- **Desktop:** unchanged except the nav and placeholder contrast.
+- **Preview re-verified** (identical to branch):
+  - 375 and 1280 px all PASS, no sideways scroll;
+  - footer and date-line ratios unchanged (6.07–6.23:1);
+  - /.git/HEAD, /.git/config, /wrangler.jsonc 404; noindex.
+- **Seen, not changed:** home's hero line "Technology in service of a beautiful life" is faint and widely tracked on phones.
