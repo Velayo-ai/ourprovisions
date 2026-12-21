@@ -477,7 +477,7 @@ describe("R2 — the feeder's aisle sections", () => {
   });
   test("the feeder is wired only with the flag on; the picker without it is today's", () => {
     expect(APP).toContain("const feeder = ONE_ADD_ENABLED ? {");
-    expect(APP).toContain("feeder={feeder} />");
+    expect(APP).toContain("feeder={feeder} toastHost={toastSlot} />");
     expect(APP).toContain(') : feeder ? feederBody() : letterGroups(items).map((g) => (');
   });
 });
@@ -670,6 +670,40 @@ describe("the feeders' search layout (flag on)", () => {
     expect(APP).toContain('<div className="pick-aisle-sheet" role="dialog" aria-label="Choose an aisle"');
     expect(APP).not.toContain('aria-label="Aisle for the new item"');
     expect(APP).not.toContain(".pick-addcard .cat-grid");
+  });
+  test("the aisle sheet opens with the keyboard away: the pill blurs the field first (Dan 2026-12-18)", () => {
+    expect(APP).toContain("const openAislePick = () => { search?.inputRef?.current?.blur(); setAislePick(true); };");
+    expect(APP).toContain('aria-describedby="pick-aisle-hint" onClick={openAislePick}>');
+    expect(APP).not.toContain("onClick={() => setAislePick(true)}");
+  });
+  test("the pill's name is its visible text, never an aria-label built from the category; the hint is fixed text (Dan 2026-12-19)", () => {
+    const pill = APP.slice(APP.indexOf('className="pick-aisle-pill"'), APP.indexOf("</button>", APP.indexOf('className="pick-aisle-pill"')));
+    expect(pill).not.toContain("aria-label");
+    expect(pill).toContain('<span className="pick-aisle-pill-label">{aisleOf(aisleNow).label}</span>');
+    expect(APP).toContain('{showPill && <span id="pick-aisle-hint" className="sr-only">Change the aisle</span>}');
+    expect(APP).toMatch(/\.sr-only \{ position: absolute; width: 1px; height: 1px;/);
+  });
+  test("the aisle sheet's title: the item's name in the primary ink, the rest muted, no size change (Dan 2026-12-19)", () => {
+    expect(APP).toContain('<div className="pick-aisle-sheet-head">Add <span className="pick-aisle-sheet-name">“{q}”</span> to</div>');
+    expect(APP).toContain(".pick-aisle-sheet-head { font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60;");
+    const rule = APP.slice(APP.indexOf(".pick-aisle-sheet-name {"), APP.indexOf("}", APP.indexOf(".pick-aisle-sheet-name {")) + 1);
+    expect(rule).toBe(".pick-aisle-sheet-name { color: #2C1A0E; }");
+  });
+  test("no aria-label anywhere is built from a category or an aisle's label", () => {
+    const src = ["App.js", "components/AskRun.js", "components/NewShelfSheet.js", "components/ItemSearchView.js", "components/SheetPanel.js", "components/HeaderAction.js"]
+      .map((f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8")).join("\n");
+    const dynamic = src.match(/aria-label=\{[^}]*\}/g) || [];
+    expect(dynamic.length).toBeGreaterThan(10);
+    for (const a of dynamic) expect(a).not.toMatch(/cat(egory)?\b|\.rawName|aisle|categoryLabel|categoryRailLabel/i);
+  });
+  test("the aisle sheet and its pill read built-ins in full (\"Bakery & Bread\"); the short label is the rail's alone", () => {
+    const aisles = APP.slice(APP.indexOf("    aisles: ["), APP.indexOf("    rail: feederRail,"));
+    expect(aisles).toContain("label: categoryLabel(cat.rawName)");
+    expect(aisles).not.toContain("categoryRailLabel");
+    expect(APP).toContain("|| { rawName: raw, label: categoryLabel(raw), glyph: categoryGlyph(raw) };");
+    // the rail keeps the short one
+    expect(APP).toContain('const CATEGORY_RAIL_SHORT = { "Bakery & Bread": "Bakery" };');
+    expect(APP).toMatch(/"Bakery": "Bakery & Bread",/);
   });
   test("both feeders: the rail steps away while the query is non-empty; Meals searches the whole library, create after the matches", () => {
     expect(APP).toContain("tools={feeder && !q ? <>{feeder.rail}{feeder.hint}</> : null}");
@@ -985,7 +1019,7 @@ describe("the check-off toast in the Heads-up tone, clear of the tray (flag on)"
     expect(APP).toContain('<div className="op-problem" role="alert" style={{\n            background: "#2C1A0E"');
   });
   test("it sits above the Wrap up bar, reserves room at the List's end while it shows, and never sits over the tray's head", () => {
-    expect(APP).toContain("body:has(.wrapbar) .bottom-stack { bottom: calc(150px + var(--op-inset-bottom)); }");
+    expect(APP).toContain("body:has(.wrapbar):not(:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .meals-feeder.open, .board-menu-backdrop, .ask-editor)) .bottom-stack { --op-toast-above: 150px; }");
     expect(APP).toContain('{ONE_ADD_ENABLED && checkUndos.entries.length > 0 && <div className="check-undo-spacer" aria-hidden="true" />}');
     expect(APP).toContain("const overlap = headR.bottom + 8 - toastR.top;");
     // only a head the toast covers (prompt f4aa7ff): a head below the toast's bottom (off screen) never scrolls the List

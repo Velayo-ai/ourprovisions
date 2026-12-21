@@ -3,7 +3,9 @@
 //   1. open trips — the account's open shopping_sessions ended (the app's endSessionRow: ended_at = now)
 //   2. the list — every live row off (remove_list_item, the app's own RPC)
 //   3. test items — the house's custom catalog items deleted (delete_custom_catalog_item, the app's Delete) and the
-//      account's hidden items revealed (the app's unhideItem: its user_hidden_items rows deleted)
+//      account's hidden items revealed (the app's unhideItem: its user_hidden_items rows deleted); then the house's
+//      saved categories (migration 100, household_categories) deleted with the app's RPC (delete_household_category),
+//      so no walk starts with another's empty aisle
 //   4. meals — the house's live meals deleted (the app's deleteMeal: meals.deleted_at, then the open placement
 //      closed as skipped); any other open placement closed the same way
 //   5. asks — every live ask but the standing set (Test, Wagon, Kid, Five) deleted (the app's deleteAsk)
@@ -59,13 +61,16 @@ const { sleep, log, connect, firstPage } = lib;
   const me = (await rest("GET", `users?select=id&clerk_id=eq.${encodeURIComponent(clerkId)}`).catch(() => []))[0]?.id || null;
   const errs = [];
   const DRY = !!process.env.OP_RESET_DRY;
+  // the house's saved categories (migration 100); a database without the table reads as none
+  const savedCats = () => rest("GET", `household_categories?select=name&household_id=eq.${HH}`).catch((e) => (/ 404 | 42P01 | PGRST205 /.test(` ${e.message} `) ? [] : Promise.reject(e)));
   if (DRY) {
     const st = await p.evaluate(() => [localStorage, sessionStorage].flatMap((x) => Object.keys(x).filter((k) => /^op_/.test(k)).map((k) => `${k.replace(/:.*/, ":…")}=${String(x.getItem(k)).slice(0, 40)}`)));
     const n = async (q) => (await rest("GET", q).catch((e) => [{ err: e.message }]));
     const out = { trips: (await n(`shopping_sessions?select=id,started_at&household_id=eq.${HH}&ended_at=is.null`)).length,
       rows: (await n(`list_items?select=status,quantity,catalog_items(name)&household_id=eq.${HH}&quantity=gt.0&deleted_at=is.null`)).map((r) => `${r.catalog_items?.name}:${r.status}`),
       meals: (await n(`meals?select=id&household_id=eq.${HH}&deleted_at=is.null`)).length, customs: (await n(`catalog_items?select=id&household_id=eq.${HH}&is_global=eq.false&deleted_at=is.null`)).length,
-      hidden: (await n(`user_hidden_items?select=catalog_item_id&clerk_id=eq.${encodeURIComponent(clerkId)}`)).length, asks: (await n(`asks?select=label&household_id=eq.${HH}&deleted_at=is.null`)).map((a) => a.label), storage: st };
+      hidden: (await n(`user_hidden_items?select=catalog_item_id&clerk_id=eq.${encodeURIComponent(clerkId)}`)).length,
+      categories: (await savedCats()).length, asks: (await n(`asks?select=label&household_id=eq.${HH}&deleted_at=is.null`)).map((a) => a.label), storage: st };
     log(`reset-dry: ${JSON.stringify(out)}`);
     await leave(0); return;
   }
@@ -88,6 +93,7 @@ const { sleep, log, connect, firstPage } = lib;
   for (const c of await customs()) await tryIt("delete custom item", () => rpc("delete_custom_catalog_item", { p_household_id: HH, p_catalog_item_id: c.id }));
   const hidden = () => rest("GET", `user_hidden_items?select=catalog_item_id&clerk_id=eq.${encodeURIComponent(clerkId)}`);
   if ((await hidden()).length) await tryIt("reveal hidden", () => rest("DELETE", `user_hidden_items?clerk_id=eq.${encodeURIComponent(clerkId)}`, null, "return=minimal"));
+  for (const c of await savedCats()) await tryIt("delete category", () => rpc("delete_household_category", { p_household_id: HH, p_name: c.name, p_move_to: "Pantry" }));
   // 5. asks
   const asks = () => rest("GET", `asks?select=id,label&household_id=eq.${HH}&deleted_at=is.null`);
   for (const a of (await asks()).filter((a) => !STANDING_ASKS.includes(a.label))) await tryIt("delete ask", () => rest("PATCH", `asks?id=eq.${a.id}&household_id=eq.${HH}&deleted_at=is.null`, { deleted_at: now(), updated_at: now() }, "return=minimal"));
@@ -108,12 +114,12 @@ const { sleep, log, connect, firstPage } = lib;
 
   // read back
   const got = { trips: (await trips()).length, rows: (await rows()).length, meals: (await meals()).length, placements: (await openPl()).length,
-    customs: (await customs()).length, hidden: (await hidden()).length, asks: (await asks()).map((a) => a.label).sort(),
+    customs: (await customs()).length, hidden: (await hidden()).length, categories: (await savedCats()).length, asks: (await asks()).map((a) => a.label).sort(),
     staples: (await rest("GET", `household_staples?select=catalog_item_id&household_id=eq.${HH}`).catch(() => [])).length };
   const extraAsks = got.asks.filter((l) => !STANDING_ASKS.includes(l));
   const okStore = storage.left.length === 0;
-  const ok = houseOk && !got.trips && !got.rows && !got.meals && !got.placements && !got.customs && !got.hidden && !extraAsks.length && okStore && !errs.length;
-  log(`reset: ${ok ? "PASS" : "FAIL"}  ${HOUSE} ${HH.slice(0, 8)}… at ${new URL(BASE).host} — the app shows ${JSON.stringify(shown)}${houseOk ? " ✓" : " ✗"} · open trips ${got.trips} · list rows ${got.rows} · meals ${got.meals} · open placements ${got.placements} · custom items ${got.customs} · hidden ${got.hidden} · asks ${JSON.stringify(got.asks)} · staples ${got.staples} (kept) · storage cleared ${JSON.stringify(storage.gone)}${errs.length ? ` · errors ${JSON.stringify(errs)}` : ""}`);
+  const ok = houseOk && !got.trips && !got.rows && !got.meals && !got.placements && !got.customs && !got.hidden && !got.categories && !extraAsks.length && okStore && !errs.length;
+  log(`reset: ${ok ? "PASS" : "FAIL"}  ${HOUSE} ${HH.slice(0, 8)}… at ${new URL(BASE).host} — the app shows ${JSON.stringify(shown)}${houseOk ? " ✓" : " ✗"} · open trips ${got.trips} · list rows ${got.rows} · meals ${got.meals} · open placements ${got.placements} · custom items ${got.customs} · hidden ${got.hidden} · saved categories ${got.categories} · asks ${JSON.stringify(got.asks)} · staples ${got.staples} (kept) · storage cleared ${JSON.stringify(storage.gone)}${errs.length ? ` · errors ${JSON.stringify(errs)}` : ""}`);
   // Off the app, so nothing of this document's memory (React state, timers) outlives the cleared storage.
   await leave(ok ? 0 : 1);
 })().catch((e) => { log(`reset: FAIL  ${e.message.split("\n")[0]}`); process.exitCode = 1; });

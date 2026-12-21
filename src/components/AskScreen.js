@@ -45,7 +45,7 @@ export function AskScreen({ edit = null, closeButton, onClose, ...form }) {
 // accent line as its top border; no rule under it — spacing groups the sections. The body is THE one
 // scroller (2026-11-14): the whole form scrolls as one page, the form's sticky footer pinned at its
 // bottom. The page lock (useScrollLock) touches only body and the app's scroll column, never this.
-const ASK_EDITOR_CSS = `
+export const ASK_EDITOR_CSS = `
 .ask-editor { position: fixed; inset: 0; height: var(--op-frame-h, 100dvh); z-index: 2000; background: #FAF4EC; color: #2C1A0E; display: flex; flex-direction: column; overscroll-behavior: contain; }
 .ask-editor-head { position: relative; flex: none; background: #FAF4EC; color: #2C1A0E; border-top: 3px solid var(--people-strong);
   padding: calc(16px + env(safe-area-inset-top, 0px)) 24px 24px; }

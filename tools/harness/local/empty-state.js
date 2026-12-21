@@ -44,7 +44,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     if (e.block) {
       check('line 1 "Your everyday essentials": header colour, 17px', e.title.text === "Your everyday essentials" && e.title.size === "17px" && e.title.color === e.headerColor, JSON.stringify(e.title));
       check("line 2: muted, body size (15px)", /^Star the items you buy most/.test(e.body.text) && e.body.size === "15px" && e.body.color !== e.title.color, JSON.stringify(e.body));
-      check("line 3: smaller (13px), muted", e.how.text === "In Browse, swipe left on any item and tap Staple." && e.how.size === "13px" && e.how.color === e.body.color, JSON.stringify(e.how));
+      check("line 3: smaller (13px), muted", e.how.text === "No staples yet. In Add to our list, swipe left on anything you always buy and tap Staple." && e.how.size === "13px" && e.how.color === e.body.color, JSON.stringify(e.how));
       check("centred: text-align centre, equal side gaps, max-width 440", e.title.align === "center" && Math.abs(e.leftGap - e.rightGap) <= 1 && e.width <= 440, `${e.leftGap}/${e.rightGap}, ${e.width}px wide`);
       check("vertically centred under the header rule (24px bottom padding is part of the block)", Math.abs(e.spaceAbove - e.spaceBelow) <= 1, `${e.spaceAbove} above, ${e.spaceBelow} below`);
       check("header keeps its star; text only in the block", /^⭐\s*STAPLES$/i.test(e.header.trim()) && e.buttons === 0, e.header);

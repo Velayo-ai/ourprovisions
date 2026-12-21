@@ -4,6 +4,7 @@
 // can be pure lives here, each with its flag as an argument so the tests read both builds; App wires
 // the bound versions. With the flag off every helper returns today's answer.
 import { ONE_ADD_ENABLED } from "./featureFlags";
+import { STAPLES_EMPTY_LINE } from "./landscapeStaples";
 
 // R1: Browse is not a door. Its view ("input") and its routes (#/browse, a hand-back from an Ask run)
 // land on List with the picker closed: no dead route. null (no door in the hash) stays null.
@@ -42,6 +43,10 @@ export const STAPLES_HINT_VISITS = 3;
 export const STAPLES_HINT = "Swipe an item to star what you always buy. We'll keep them up front.";
 export const STAPLES_HINT_DESK = "Drag an item left to star what you always buy. We'll keep them up front.";
 export const staplesHintFor = (coarse) => (coarse ? STAPLES_HINT : STAPLES_HINT_DESK);
+// The Add view with ★ Staples on and nothing in it (Dan 2026-12-19): why it's empty, and the way out (Staples off).
+// Fixed text, no names: the one shared line (landscapeStaples.js's STAPLES_EMPTY_LINE, also the sideways Staples
+// screen's). The intersection with one aisle keeps its own line ("No Dairy staples yet. …").
+export const STAPLES_EMPTY_NOTE = { text: STAPLES_EMPTY_LINE, link: "Show everything" };
 export function staplesHintVisit(storage) {
   try {
     const seen = parseInt(storage.getItem(STAPLES_HINT_KEY) || "0", 10) || 0;

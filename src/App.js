@@ -5,11 +5,12 @@ import { useProvisions, isPendingCatalogId, normalizeOccasion } from './hooks/us
 import { useScrollLock, forgetHeldScroll, scrollLockCount } from './hooks/useScrollLock';
 import { keepPlaceAbove, startScrollNote } from './lib/keepPlace';
 import { useKeyboardLift } from './hooks/useKeyboardLift';
+import { ToastHost, ToastPortal } from './components/ToastHost';
 import { NAV_DOORS, COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH, useScrollCompact, WRAP_UP_HASH, hashForView, viewForHash } from './nav';
 import { ActiveHouseholdProvider, useActiveHousehold } from './contexts/ActiveHouseholdContext';
 import { ConnectivityProvider } from './contexts/ConnectivityContext';
 import { HarborLight, OfflineLines, OfflineNote } from './components/OfflineMode';
-import { NOTE_MS, noteDue, readNoteShownAt, writeNoteShownAt, clearNoteShownAt, APP_ROW_STATUS } from './lib/offlineMode';
+import { NOTE_MS, noteDue, readNoteShownAt, writeNoteShownAt, clearNoteShownAt, APP_ROW_STATUS, needsSignalLine } from './lib/offlineMode';
 import { HeaderAction } from './components/HeaderAction';
 import { WrapUpBar } from './components/WrapUpBar';
 import { SheetPanel } from './components/SheetPanel';
@@ -18,13 +19,16 @@ import { ItemSearchView, useItemSearch, keepFocus } from './components/ItemSearc
 import { pickerItems, pickerSections, newItemLink, filterItems, letterGroups, itemStatus, hiddenMatchFor, PICKER_COPY } from './lib/listPicker';
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded } from './lib/listTelemetry';
 import { CategorySelect } from './components/CategorySelect';
-import { defaultMoveTarget, deleteCategoryLabel, runCategoryDelete, categoryCountText, renameInSet } from './lib/deleteCategory';
+import { defaultMoveTarget, deleteCategoryLabel, categoryCountText, categoryDeletePlan, renameInSet } from './lib/deleteCategory';
+import { buildCategoryList, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, typedCategoryName } from './lib/householdCategories';
 import { editCategoryOptions, saveItemEdits } from './lib/itemCategory';
 import { EditItemCategoryField } from './components/EditItemCategoryField';
 import { AskScreen } from './components/AskScreen';
 import { AskRun } from './components/AskRun';
 import { VersionNotice } from './components/VersionNotice';
 import { BuildTag, BUILD_TAG_ON } from './components/BuildTag';
+import { KbDebug, KB_DEBUG_ON } from './components/KbDebug';
+import { CategorySheet } from './components/CategorySheet';
 import { useVersionCheck } from './hooks/useVersionCheck';
 import { ShelfPhotoStrip } from './components/ShelfPhotoStrip';
 import { manageRow, shelfNote, saveOutcome } from './lib/askManage';
@@ -83,9 +87,10 @@ import { editTargetLost, editTargetIsOpen, lossNotice } from './lib/placeLoss';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
   AUTO_ADD_INGREDIENTS, BULK_ADD_MIN, BULK_ADD_TITLE, bulkAddSub, PLAN_SUB, NO_INGREDIENTS_LINE, addedSkippedToast, skippedLine, skippedOnHand,
-  onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved, ARRIVE_MS } from './lib/oneAdd';
+  onHandSeenRead, onHandSeenWrite, reorderedRead, reorderedWrite, boardOrderMoved, ARRIVE_MS, STAPLES_EMPTY_NOTE } from './lib/oneAdd';
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
+import { assertNotTruncated } from './lib/readCap';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
 // LAND AT THE TOP on resume (2026-12-08, prompt 6c07180): away this long counts as opening the app (the header shows
@@ -141,7 +146,6 @@ const CATEGORY_GLYPH = {
   "pantry": "🥫",
   "beverages": "🧃",
   "bakery": "🍞",
-  "bakery & bread": "🍞",
   "household": "🧹",
   "other": OTHER_AISLE_ICON,   // the built-in Other (any case or spacing), 🛒 everywhere (2026-12-15)
 };
@@ -159,8 +163,26 @@ const CATEGORY_GLYPH_FALLBACK = "📦";
 // A "Showing only …" name: a category or Staples as text, or an ask ({ ask: label }) as
 // "Ask {Label}" with the name in .op-name (K3).
 const filterNameNode = (n) => (typeof n === "string" ? n : <>Ask <span className="op-name">{n.ask}</span></>);
+// EVERY SPELLING OF A BUILT-IN GETS ITS OWN ICON (Dan 2026-12-19, prompt 1dbe75c part 3): the table is keyed on raw
+// names only, and a built-in reaches a surface by its raw name ("Bakery"), its full label ("Bakery & Bread", New item,
+// Edit item, the chooser), the rail's short one, in any case or spacing, or as a legacy emoji-led value ("🍞 Bakery").
+// Every one of those resolves to the raw name's icon, so no built-in ever shows 📦; only a household's own aisle does.
+// The spellings are built from CATEGORY_ORDER, categoryLabel and categoryRailLabel on first use (they're defined below).
+const glyphKey = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+const LEADING_ICON = /^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u;
+let builtInGlyphs = null;
+const builtInGlyphOf = (v) => {
+  if (!builtInGlyphs) {
+    builtInGlyphs = new Map();
+    for (const raw of [...CATEGORY_ORDER, "Other", "Staples"]) {
+      const icon = CATEGORY_GLYPH[glyphKey(raw)];
+      for (const n of [raw, categoryLabel(raw), categoryRailLabel(raw)]) builtInGlyphs.set(glyphKey(n), icon);
+    }
+  }
+  return builtInGlyphs.get(glyphKey(v)) || null;
+};
 export const categoryGlyph = (value) =>
-  CATEGORY_GLYPH[String(value ?? "").trim().toLowerCase()] || CATEGORY_GLYPH_FALLBACK;
+  builtInGlyphOf(value) || builtInGlyphOf(String(value ?? "").replace(LEADING_ICON, "")) || CATEGORY_GLYPH_FALLBACK;
 
 // Emoji-free category labels. The glyph renders separately in a fixed-width box,
 // so labels here never carry one. CATEGORY_DISPLAY above keeps the combined
@@ -175,6 +197,8 @@ const CATEGORY_LABEL = {
   "Bakery": "Bakery & Bread",
 };
 const categoryLabel = (raw) => CATEGORY_LABEL[raw] || String(raw ?? "");
+// A category typed onto an item files a built-in under its raw name ("bakery & bread" → "Bakery"; Dan 2026-12-19).
+const typedCategory = (name) => typedCategoryName(name, { standard: CATEGORY_ORDER, labels: CATEGORY_LABEL });
 
 // Rail-only shortening — the row is space-constrained. Display string ONLY;
 // the stored category value never changes.
@@ -191,7 +215,7 @@ const categoryRailLabel = (raw) => {
 // the user is completing a task and must pick exactly one. A category hidden
 // off-screen is a category they won't file under, and misfiling degrades the
 // catalog permanently. Do NOT unify these two surfaces.
-function CategoryPickerGrid({ categories, selected, onSelect, onNewCategory }) {
+export function CategoryPickerGrid({ categories, selected, onSelect, onNewCategory }) {
   return (
     <div className="cat-grid">
       {categories.map(cat => (
@@ -825,6 +849,23 @@ function CatalogSearchBox({ value, onChange, onClear, placeholder = "Search your
   );
 }
 
+// A SHEET WITH A TEXT FIELD STAYS ABOVE THE KEYBOARD (Dan 2026-12-16, New item with 4+ custom categories): its cap is
+// the smaller of 88% of the screen and the VISIBLE area above the keyboard (--op-vv-h, set by useKeyboardLift while a
+// field in a scrim has focus; the scrim is fitted to that area too) less the scrim's 20px top and bottom. The sheet then
+// fits the visible area, so the scrim has nothing to scroll: the pinned head (✕ + title) stays at the top and only the
+// body scrolls, as View & filter. With no keyboard --op-vv-h is unset and the cap is the 88% it always was.
+export const KB_SHEET_MAX = "calc(min(var(--op-frame-h, 100vh) * 0.88, var(--op-vv-h, 100vh) - 40px))";
+// The same rule for a sheet whose scrim isn't .modal-overlay's plain 20px all round (Dan 2026-12-20, View & filter's
+// New category under the keyboard): `frame` is the sheet's own cap with no keyboard, kept exactly as it was (with no
+// keyboard --op-vv-h is unset and the second term never wins), `gap` the room its scrim keeps above and below it.
+export const kbCap = (frame, gap) => `calc(min(${frame}, var(--op-vv-h, 9999px) - (${gap})))`;
+// View & filter: anchored at the top under the inset (its scrim pads 20px + the inset above, 20px below).
+// Places: centred in a scrim with no padding, so its top clears the inset by as much as its bottom clears the keyboard.
+export const PLACES_SHEET_MAX = kbCap("var(--op-frame-h, 100vh) * 0.85", "40px + 2 * var(--op-inset-top, 0px)");
+// Welcome and Edit place: bottom sheets in a scrim with no padding; above them, 20px under the inset.
+export const BOTTOM_SHEET_MAX = kbCap("var(--op-frame-h, 100vh) * 0.94", "20px + var(--op-inset-top, 0px)");
+// A plain .modal (no pinned head): the cap, and the sheet scrolls itself, so the scrim never does.
+export const KB_MODAL_STYLE = { maxHeight: KB_SHEET_MAX, overflowY: "auto" };
 // Eyebrow role (SPEC_global_text_size): 12.5 at the floor, k 1, #8A5F3A. Was 10px #C9A97A.
 const SEARCH_EYEBROW_STYLE = { padding: "0 0 8px", fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A" };
 
@@ -939,7 +980,7 @@ function FeederProgress({ n, noun, arrival }) {
 // (that aisle prefilled), the Meals feeder's "+ New {type} meal" (that type prefilled) — or the short form
 // ("+ New item" / "+ New meal") when the long one would not fit beside the name on one line (measured, and
 // again on resize). An aisle with no items (empty) is muted: its icon and name in the secondary text colour.
-function AisleHead({ name, long, short: shortLabel, empty = false, onNew }) {
+function AisleHead({ name, glyph = null, long, short: shortLabel, empty = false, onNew }) {
   const ref = useRef(null);
   const [short, setShort] = useState(false);
   useLayoutEffect(() => {
@@ -958,13 +999,15 @@ function AisleHead({ name, long, short: shortLabel, empty = false, onNew }) {
   }, [name, long]);
   return (
     <div className={empty ? "pick-aisle is-empty" : "pick-aisle"} ref={ref}>
-      <span className="pick-aisle-name">{name}</span>
+      <span className="pick-aisle-name">{empty && glyph && name.startsWith(`${glyph} `)
+        ? <><span className="pick-aisle-glyph">{glyph}</span>{name.slice(glyph.length)}</>
+        : name}</span>
       <button type="button" className="pick-aisle-new" onClick={onNew}>{short ? shortLabel : long}</button>
       <span className="pick-aisle-new pick-aisle-measure" aria-hidden="true">{long}</span>
     </div>
   );
 }
-export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed, feeder = null }) {
+export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed, feeder = null, toastHost = null }) {
   const [pickedAisle, setPickedAisle] = useState(null);   // one add: the aisle chosen over the guess, for this name
   const [aislePick, setAislePick] = useState(false);      // one add: every aisle shown, to change the guess
   const [query, setQuery] = useState("");
@@ -1089,7 +1132,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
       ))
       : feeder.sections.map((sec) => (
         <div key={sec.rawName} className="pick-group">
-          <AisleHead name={sec.name} long={newItemLink(categoryRailLabel(sec.rawName))} short="＋ New item" empty={sec.items.length === 0} onNew={() => feeder.onNewItem(sec.rawName)} />
+          <AisleHead name={sec.name} glyph={categoryGlyph(sec.rawName)} long={newItemLink(categoryRailLabel(sec.rawName))} short="＋ New item" empty={sec.items.length === 0} onNew={() => feeder.onNewItem(sec.rawName)} />
           {rows(sec.items)}
         </div>
       ));
@@ -1102,9 +1145,11 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
           </div>
         ) : <div className="pick-empty">Nothing here yet.</div>)}
         {groups}
-        <button type="button" className="pick-row pick-create" onClick={() => feeder.onNewItem(null)}>
-          <span className="pick-main"><span className="pick-name">+ New item</span></span>
-        </button>
+        {!(groups.length === 0 && feeder.emptyNote?.noCreate) && (
+          <button type="button" className="pick-row pick-create" onClick={() => feeder.onNewItem(null)}>
+            <span className="pick-main"><span className="pick-name">+ New item</span></span>
+          </button>
+        )}
       </>
     );
   };
@@ -1123,7 +1168,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
   const guessed = offerAdd ? guessAisle(q, items, { skip: [STAPLES_CATEGORY] }) : null;
   const showPill = offerAdd && q.length >= AISLE_PILL_MIN;
   const aisleNow = offerAdd ? ((showPill && pickedAisle) || guessed) : null;
-  const aisleOf = (raw) => (feeder?.aisles || []).find((c) => c.rawName === raw) || { rawName: raw, label: categoryRailLabel(raw), glyph: categoryGlyph(raw) };
+  const aisleOf = (raw) => (feeder?.aisles || []).find((c) => c.rawName === raw) || { rawName: raw, label: categoryLabel(raw), glyph: categoryGlyph(raw) };
   const cleared = () => { setQuery(""); setPickedAisle(null); setAislePick(false); };
   const done = (r) => { answer(r); if (r && (r.kind === "added" || r.kind === "renewed" || r.kind === "revealed")) cleared(); };
   const addTyped = () => { const text = q; const cat = aisleNow; once(`new:${text}`, async () => done(await onCreate(text, cat))); };
@@ -1133,25 +1178,33 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
     if (exact) { if (statusOf(exact.id) !== "on") once(exact.id, async () => done(await onAdd(exact, statusOf(exact.id)))); return; }
     if (hidden) once(hidden.item.id, async () => done(await onReveal(hidden, q)));
   };
+  // Opening the aisles puts the keyboard away (Dan 2026-12-18): choosing one needs no typing, and with the keyboard
+  // up the sheet had half the screen and its "Add “…” to" title was clipped. It stays away after a pick or a cancel;
+  // a tap on the field brings it back.
+  const openAislePick = () => { search?.inputRef?.current?.blur(); setAislePick(true); };
   const addCard = offerAdd && (
     <div className="pick-addcard">
       <button type="button" className="pick-row pick-add-new" onMouseDown={keepFocus} onClick={addTyped}>
         <span className="pick-mark on" aria-hidden="true">+</span>
         <span className="pick-main"><span className="pick-name">Add <b>“{q}”</b></span></span>
       </button>
+      {/* No aria-label: the visible text names the aisle, so a household's category name never sits in an
+          attribute (the categories spec's privacy rule; Dan 2026-12-19). The hint is fixed text. */}
       {showPill && (
         <button type="button" className="pick-aisle-pill" aria-haspopup="dialog" aria-expanded={aislePick} onMouseDown={keepFocus}
-          aria-label={`Aisle: ${aisleOf(aisleNow).label}. Change the aisle`} onClick={() => setAislePick(true)}>
+          aria-describedby="pick-aisle-hint" onClick={openAislePick}>
           <span className="pick-aisle-pill-label">{aisleOf(aisleNow).label}</span><span className="pick-aisle-caret" aria-hidden="true">▾</span>
         </button>
       )}
+      {showPill && <span id="pick-aisle-hint" className="sr-only">Change the aisle</span>}
     </div>
   );
-  // The aisle choices: a small sheet over the feeder (above the keyboard — the view follows the visible area).
+  // The aisle choices: a small sheet over the feeder, the keyboard away (openAislePick). Built-ins read in full here
+  // ("Bakery & Bread", as New item and Edit item do); the short label is the chip rail's alone.
   const aisleSheet = showPill && aislePick && (
     <div className="pick-aisle-sheet-back" onMouseDown={keepFocus} onClick={() => setAislePick(false)}>
       <div className="pick-aisle-sheet" role="dialog" aria-label="Choose an aisle" onClick={(e) => e.stopPropagation()}>
-        <div className="pick-aisle-sheet-head">Add “{q}” to</div>
+        <div className="pick-aisle-sheet-head">Add <span className="pick-aisle-sheet-name">“{q}”</span> to</div>
         {/* data-scroller="y": ItemSearchView's no-leak guard lets a vertical drag scroll this list (2026-12-15). */}
         <div className="pick-aisle-sheet-list" data-scroller="y">
           {(feeder.aisles || []).map((cat) => (
@@ -1182,16 +1235,15 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
       ) : null}
       tools={feeder && !q ? <>{feeder.rail}{feeder.hint}</> : null}
       suspended={suspended}
-      overlay={(toast || aisleSheet) && (
-        <>
-          {aisleSheet}
-          {toast && (
-            <div className="pick-toast" role="status">
-              <span className="pick-toast-text">{toast.text}</span>
-            </div>
-          )}
-        </>
-      )}>
+      overlay={aisleSheet || null}>
+      {/* The picker's line (renewed, off grid, an error) shows in the one toast host, never inside the picker. */}
+      {toast && (
+        <ToastPortal host={toastHost}>
+          <div className="pick-toast" role="status">
+            <span className="pick-toast-text">{toast.text}</span>
+          </div>
+        </ToastPortal>
+      )}
       {q ? (
         <>
           <SearchResultsList
@@ -1877,7 +1929,7 @@ function StorePrompt({ chips, onPick, onSkip, busy }) {
       )}
       {fieldOpen && (
         <div style={{ marginTop: hasChips ? "10px" : 0 }}>
-          {!hasChips && <div className="store-field-label">Store name</div>}
+          {!hasChips && <div className="store-field-label">Store</div>}
           <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
             <input
               type="text"
@@ -1885,8 +1937,9 @@ function StorePrompt({ chips, onPick, onSkip, busy }) {
               value={other}
               onChange={e => setOther(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") submitOther(); }}
-              placeholder={hasChips ? "Store name" : "e.g. Market Basket"}
-              aria-label="Store name"
+              placeholder={hasChips ? "Store" : "e.g. Market Basket"}
+              aria-label="Store"
+              autoComplete="off" autoCorrect="off"
             />
             <button type="button" className="store-chip" disabled={busy || !other.trim()} onClick={submitOther}>Save</button>
           </div>
@@ -3403,7 +3456,7 @@ export function CookRating({ label, rating, note, onRate, busy = false, openWhen
         ))}
       </span>
       {opened && (
-        <input className="rate-note" type="text" size={1} maxLength={200} placeholder="Note (optional)" aria-label="Note (optional)"
+        <input className="rate-note" type="text" size={1} maxLength={200} autoComplete="off" placeholder="Note (optional)" aria-label="Note (optional)"
           value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} onBlur={saveNote}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} />
       )}
@@ -4437,10 +4490,9 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
   const [query, setQuery] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [adding, setAdding] = useState(false);
-  // "+ New category" is the one tile in the grid that is NOT a commit — it
-  // reveals an input instead. Same two-step as Browse's live panel.
+  // "+ New category" is the one tile in the grid that is NOT a commit — it opens the Category sheet (2026-12-20,
+  // prompt 11922e9: typing happens in its own short sheet, never in a field low in this long one).
   const [newCatOpen, setNewCatOpen] = useState(false);
-  const [newCatInput, setNewCatInput] = useState("");
 
   // Steps (migration 043 — the column is still `instructions`; only the label
   // changed). ALWAYS rendered now: 043 said the column was never AI-only, but
@@ -4618,31 +4670,35 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
     setQuery("");
     setPickerOpen(false);
     setNewCatOpen(false);
-    setNewCatInput("");
   };
 
   // Tapping a category commits create-and-add in ONE motion — no separate
   // confirm button, matching Browse's live no-results panel exactly.
+  // Every new item this sheet makes goes through here: a tapped aisle, the Category sheet's typed one, and a
+  // Galley / import / gift draft's category. A built-in typed in any case or as its label ("bakery & bread", "OTHER")
+  // files under its raw name, so the item lands in that aisle, never one of its own (Dan 2026-12-19).
+  const createItem = (itemName, category) => onCreateCatalogItem(itemName, typedCategory(category));
   const createAndStage = async (rawCategory) => {
     if (adding) return;
     setAdding(true);
     try {
-      const item = await onCreateCatalogItem(trimmedQuery, rawCategory);
+      const item = await createItem(trimmedQuery, rawCategory);
       if (item) stageItem(item, { isNew: true });
     } finally {
       setAdding(false);
     }
   };
 
-  // Submitting the new-category field lands in the SAME place a category tap
-  // does — createCatalogItem with the typed string, then stage. Registering the
-  // name mirrors Browse; it is local state only (no DB write), so a cancelled
-  // draft leaves nothing behind but a category name in this session's picker.
-  const commitNewCategory = () => {
-    const newCat = newCatInput.trim();
-    if (!newCat || adding) return;
+  // The Category sheet's Create lands in the SAME place a category tap does — createCatalogItem with the typed
+  // string, then stage, and the sheet closes back onto this one. The item's insert saves the name for the household
+  // (migration 100's trigger), so App passes no onRegisterCategory any more; a cancelled draft leaves nothing behind.
+  const commitNewCategory = async (typed) => {
+    const newCat = typedCategory(typed);
+    if (!newCat || adding) return { ok: false };
     if (onRegisterCategory) onRegisterCategory(newCat);
-    createAndStage(newCat);
+    await createAndStage(newCat);
+    setNewCatOpen(false);
+    return { ok: true };
   };
 
   // Any edit to a row clears its "Check this" chip — the person has looked.
@@ -4809,7 +4865,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
       // an existing row that was never in catalogMap, and the badge should still
       // say where it went. Asked beforehand or the answer drifts.
       const wasKnown = known.has(norm(ing.name));
-      const item = await onCreateCatalogItem(ing.name, ing.category);
+      const item = await createItem(ing.name, ing.category);
       if (!item) continue;   // resolver failed and said why; keep the rest
       // Whole numbers only — the stepper cannot hold anything else. The Edge
       // Function already rounds up; this is the client-side floor, not a repeat.
@@ -5233,7 +5289,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
     // lands on the overlay as a click, and one of those used to throw away the whole
     // draft with no confirmation. The overlay is scenery now.
     <div className="modal-overlay">
-      <div className={fieldsHidden ? "modal op-anchor-top op-pinned-head" : "modal op-pinned-head"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>
+      <div className={fieldsHidden ? "modal op-anchor-top op-pinned-head" : "modal op-pinned-head"} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit meal" : "New meal"} style={{ maxHeight: KB_SHEET_MAX }}>
         {/* PINNED HEAD (2026-12-15, as View & filter's): the ✕ and the title sit outside the scroller and stay whole
             while the body scrolls (they used to scroll up under the sheet's top edge). The body is the scroller now,
             so the Galley's scrollIntoView and iOS's focus scroll move it, not the sheet. */}
@@ -5294,13 +5350,15 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
         {/* The hand-build fields — hidden while the Galley has input (fieldsHidden). Not re-indented. */}
         {!fieldsHidden && (<>
         <div className="modal-field" style={aiDim}>
-          <label className="modal-label">Meal Name</label>
+          <label className="modal-label">Meal</label>
           {/* NO autoFocus. On iOS an autofocused field opens the keyboard the instant
               the sheet mounts, which shoves the modal up and buries the fields it was
               meant to help with (Dan, iPhone walk 2026-09-02). Every field in this sheet
-              — name, ingredient search, AI request — focuses on touch and only on touch. */}
+              — name, ingredient search, AI request — focuses on touch and only on touch.
+              autoComplete off: a meal's name, not a person's — as New item's name (Dan 2026-12-16). */}
           <input
             className="modal-input"
+            autoComplete="off"
             value={name}
             onChange={(e) => { setName(e.target.value); setNameTouched(true); }}
             placeholder="Taco Night"
@@ -5316,6 +5374,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
             <label className="modal-label">From</label>
             <input
               className="modal-input"
+              autoComplete="off"
               value={attribution}
               onChange={(e) => setAttribution(e.target.value)}
               placeholder="NYT Cooking · @handle on Instagram · Grandma's card"
@@ -5477,6 +5536,7 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
           {!busy && (
             <input
               className="modal-input"
+              autoComplete="off"
               value={query}
               onChange={(e) => { setQuery(e.target.value); setPickerOpen(false); }}
               placeholder="Search your catalog…"
@@ -5573,42 +5633,17 @@ export function MealSheet({ mode, meal, catalogMap, categories, saving, deleting
                         onNewCategory={() => setNewCatOpen(true)}
                       />
                     </div>
-                    {/* ── New category inline input — revealed by the tile ── */}
+                    {/* ── New category: the Category sheet, over this one (2026-12-20) ── */}
                     {newCatOpen && (
-                      <div style={{ padding: "0 14px 14px" }}>
-                        <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A", marginBottom: "7px" }}>
-                          Name the new category
-                        </div>
-                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                          {/* No autoFocus — same iOS keyboard problem, and this one is
-                              nested two panels deep where the jump is worse. */}
-                          <input
-                            type="text"
-                            value={newCatInput}
-                            onChange={(e) => setNewCatInput(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === "Enter") commitNewCategory(); }}
-                            placeholder="e.g. Pet Supplies"
-                            style={{
-                              flex: 1, border: "1.5px solid #E8D5B7", borderRadius: "20px",
-                              padding: "6px 14px", fontFamily: "'Lato', sans-serif", fontSize: ts(15),
-                              color: "#2C1A0E", background: "#F5EDE0", outline: "none",
-                            }}
-                          />
-                          <button
-                            onClick={commitNewCategory}
-                            disabled={!newCatInput.trim() || adding}
-                            aria-label="Create category and add ingredient"
-                            style={{
-                              width: "30px", height: "30px", borderRadius: "50%",
-                              background: newCatInput.trim() ? "#A0724A" : "#E8D5B7",
-                              border: "none", color: "white",
-                              fontSize: "18px", display: "flex", alignItems: "center", justifyContent: "center",
-                              cursor: newCatInput.trim() ? "pointer" : "default",
-                              flexShrink: 0, transition: "background 0.15s",
-                            }}
-                          >+</button>
-                        </div>
-                      </div>
+                      <CategorySheet
+                        mode="new"
+                        names={categories.map((cat) => cat.rawName)}
+                        isBuiltIn={(n) => isBuiltInCategoryName(n, { standard: CATEGORY_ORDER, labels: CATEGORY_LABEL })}
+                        builtInLine={BUILT_IN_CATEGORY_LINE}
+                        onClose={() => setNewCatOpen(false)}
+                        closeButton={<SheetClose onClose={() => setNewCatOpen(false)} />}
+                        onSubmit={commitNewCategory}
+                      />
                     )}
                   </div>
                 )}
@@ -6332,12 +6367,12 @@ export function CreateEventSheet({ homes, activeHouseholdId, busy, error, onCanc
   return (
     <div className="modal-overlay" onClick={busy ? undefined : onCancel}>
       <div className="modal" role="dialog" aria-modal="true" aria-label="New event" onClick={(e) => e.stopPropagation()}
-        style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+        style={{ display: "flex", flexDirection: "column", gap: "14px", ...KB_MODAL_STYLE }}>
         <SheetClose onClose={onCancel} disabled={busy} />
         <h2 style={{ margin: 0, fontFamily: "'Playfair Display', serif", fontSize: ts(24), color: "#2C1A0E" }}>New event</h2>
         <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-          <span style={label}>Name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Cassy's Bachelorette" style={field} />
+          <span style={label}>Event</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Cassy's Bachelorette" autoComplete="off" style={field} />
         </label>
         <style>{EVENT_DATES_CSS}</style>
         <div className="op-date-pair">
@@ -6577,7 +6612,6 @@ function ProvisionsApp({ scrollRootRef }) {
     household,
     householdMembers,
     catalogMap,
-    setCatalogMap,
     listRows,
     loading,
     householdReady,
@@ -6605,7 +6639,10 @@ function ProvisionsApp({ scrollRootRef }) {
     toggleStaple: toggleStapleUnguarded,
     renameItem,
     setItemCategory,
-    refreshCatalog,
+    savedCategories,
+    createHouseholdCategory,
+    renameHouseholdCategory,
+    deleteHouseholdCategory,
     fetchMeals,
     createMeal: createMealUnguarded,
     updateMeal,
@@ -6656,7 +6693,6 @@ function ProvisionsApp({ scrollRootRef }) {
     supabase,
     _supabase,
     _household,
-    _clerkId,
     _internalUserId,
   } = useProvisions({
     getToken,
@@ -7096,6 +7132,7 @@ function ProvisionsApp({ scrollRootRef }) {
       .not("closed_at", "is", null).is("deleted_at", null).order("closed_at", { ascending: false }).limit(200)
       .then(({ data, error: tripErr }) => {
         if (!live || tripErr || !Array.isArray(data)) return;
+        assertNotTruncated(data, 200, "provision_cycles.last_trip");   // its own limit 200 across the cards (ff32fda audit)
         const n = Object.fromEntries(ids.map((id) => [id, null]));
         data.forEach((r) => { if (n[r.household_id] === null) n[r.household_id] = r.closed_at; });
         setCardShopped((prev) => ({ ...prev, ...n }));
@@ -7187,8 +7224,9 @@ function ProvisionsApp({ scrollRootRef }) {
   // it (the library's Plan, or a partner's arriving by poll) and the placement
   // reopens (cookedAt null), so the id drops out here and the card is a
   // planned card again — no reload. A plain cook keeps its ✓ Cooked, as before:
-  // the placements map holds closed rows with their stamp (loadPlacements has
-  // no cooked/skipped filter; markCooked's optimistic write keeps the entry).
+  // the placements map holds the last day's cooked rows with their stamp (the
+  // open read keeps cooks of the last 24 h, lib/placementsRead, ff32fda;
+  // markCooked's optimistic write keeps the entry until then).
   const afterglowIds = useMemo(() => {
     if (cookedHere.size === 0) return cookedHere;
     const next = new Set();
@@ -7453,6 +7491,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // Declared here, above the Plan handlers that need it — CI=true turns
   // no-use-before-define into a build failure.
   const [toastMessage, setToastMessage] = useState(null);
+  const [toastSlot, setToastSlot] = useState(null);   // the one toast host's slot (ToastHost): the item picker's line lands there
   const toastTimerRef = useRef(null);
   // A new version deployed while this page was open (SPEC_app_version_check V1, V2): its own notice in
   // the bottom stack, held while an Ask run is open or a toast is up (rendered below).
@@ -7998,9 +8037,42 @@ function ProvisionsApp({ scrollRootRef }) {
   const rvMealId = recipeView?.mealId || null;
   const rvCookCount = rvMealId ? (cooks[rvMealId]?.count || 0) : 0;
   const rvLastCookedAt = rvMealId ? (cooks[rvMealId]?.lastCookedAt || null) : null;
-  // THE ANCHOR (A2-R correction, 063): the open placement's planned_at — stamped by the plan
+  // THE ANCHOR (A2-R correction, 063): the placement's planned_at — stamped by the plan
   // upsert on every plan or re-plan; the meal's last cook is the backstop for rows older than 063.
-  const rvPlannedAt = rvMealId ? (placements[rvMealId]?.plannedAt || null) : null;
+  // The board's read carries only open placements and the last day's cooks (lib/placementsRead,
+  // ff32fda), so a meal whose placement is closed (skipped, or cooked before that) reads ITS OWN row
+  // here: one row by key, the anchor it had before. Until that answers, the last planned_at this
+  // view saw for the meal stands in (a card skipped with the view open keeps its anchor, no flicker);
+  // with neither, the tags wait (rvPlanKnown), as they wait for the cook reduce.
+  const rvHasPlacement = !!(rvMealId && placements[rvMealId]);
+  const rvSeenPlanRef = useRef(null);   // { mealId, plannedAt }: the last open placement's stamp this view saw
+  if (rvHasPlacement) rvSeenPlanRef.current = { mealId: rvMealId, plannedAt: placements[rvMealId].plannedAt || null };
+  const [rvClosedPlan, setRvClosedPlan] = useState(null);   // { mealId, plannedAt } read for a closed placement
+  useEffect(() => {
+    if (!rvMealId || rvHasPlacement) return undefined;
+    let cancelled = false;
+    (async () => {
+      const db = _supabase.current;
+      const hh = _household.current;
+      if (!db || !hh) return;
+      const { data, error: err } = await db
+        .from("meal_placements")
+        .select("planned_at")
+        .eq("household_id", hh.id)
+        .eq("meal_id", rvMealId)
+        .maybeSingle();
+      if (cancelled) return;
+      if (err) console.warn("recipe plan (non-fatal):", err.message);   // then the last cook anchors, as for a pre-063 row
+      setRvClosedPlan({ mealId: rvMealId, plannedAt: data?.planned_at || null });
+    })();
+    return () => { cancelled = true; };
+  }, [rvMealId, rvHasPlacement, _supabase, _household]);
+  const rvSeenPlan = rvSeenPlanRef.current?.mealId === rvMealId ? rvSeenPlanRef.current : null;
+  const rvReadPlan = rvClosedPlan?.mealId === rvMealId ? rvClosedPlan : null;
+  const rvPlanKnown = !rvMealId || rvHasPlacement || !!rvReadPlan || !!rvSeenPlan;
+  const rvPlannedAt = !rvMealId ? null
+    : rvHasPlacement ? (placements[rvMealId].plannedAt || null)
+    : (rvReadPlan || rvSeenPlan)?.plannedAt || null;
   const rvAnchor = planAnchor(rvPlannedAt, rvLastCookedAt);
   useEffect(() => {
     if (!rvMealId) { setRecipeCooks(null); return undefined; }
@@ -8228,7 +8300,8 @@ function ProvisionsApp({ scrollRootRef }) {
   useEffect(() => {
     // Not before the household's cook reduce has loaded (2026-10-18 correction): the window's
     // anchor is the meal's last cook, and "no entry" only means "never cooked" once it is read.
-    if (!rvMealId || !cooksLoaded) { setRecipeLinks(null); return undefined; }
+    // And not before the anchor's planned_at is known (a closed placement reads its own row, ff32fda).
+    if (!rvMealId || !cooksLoaded || !rvPlanKnown) { setRecipeLinks(null); return undefined; }
     let cancelled = false;
     (async () => {
       const db = _supabase.current;
@@ -8255,6 +8328,7 @@ function ProvisionsApp({ scrollRootRef }) {
           .limit(500);
         if (cancelled) return;
         if (eErr) console.warn("recipe link events (non-fatal):", eErr.message);   // nameless "Bought" then
+        else assertNotTruncated(ev, 500, "list_item_events.recipe");   // its own limit: the newest 500 (ff32fda audit)
         events = ev || [];
       }
       const byItem = {};
@@ -8277,7 +8351,7 @@ function ProvisionsApp({ scrollRootRef }) {
       setRecipeLinks({ mealId: rvMealId, byCatalog, addedThisPlan: wasAddedThisPlan((links || []).map((l) => ({ linkCreatedAt: l.created_at })), rvAnchor) });
     })();
     return () => { cancelled = true; };
-  }, [rvMealId, rvAnchor, cooksLoaded, mealProvenance, _supabase, _household]);
+  }, [rvMealId, rvAnchor, rvPlanKnown, cooksLoaded, mealProvenance, _supabase, _household]);
   const rvMeal = rvMealId ? mealById[rvMealId] : null;
   // GIVE THIS MEAL (SPEC_meal_sharing_phase_a_client Commit 2). The open meal's live gifts decide whether
   // the give sheet's top line offers "Stop giving"; re-read after Give and after Stop. The code never enters state here —
@@ -8604,27 +8678,18 @@ function ProvisionsApp({ scrollRootRef }) {
   // Organize items (the declutter phases), Your categories and Asks — the old Manage categories &
   // asks sheet folded in, its sections as they were. Changes apply as they are made; Done closes.
   const [browseFilterOpen, setBrowseFilterOpen] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState("");
-  const [renamingCategory, setRenamingCategory] = useState(null);
-  const [renameValue, setRenameValue] = useState("");
   const [deletingCategory, setDeletingCategory] = useState(null);
   const [deleteMoveTarget, setDeleteMoveTarget] = useState("");
-  // Manage categories & asks (Dan, 2026-11-10): "+ New category" reveals the name field.
-  const [newCategoryOpen, setNewCategoryOpen] = useState(false);
-  const [householdCategories, setHouseholdCategories] = useState(new Set());
-  // A created-but-empty category lives only in householdCategories; when View & organize opens, the
-  // ones that still have no item are let go, so they don't linger until a reload (Dan, 2026-11-10).
-  // The catalog is read through a ref: the prune is on open only, never on every catalog change.
-  const catalogForPruneRef = useRef(catalogMap);
-  catalogForPruneRef.current = catalogMap;
-  useEffect(() => {
-    if (!browseFilterOpen) return;
-    const items = Object.values(catalogForPruneRef.current);
-    setHouseholdCategories(prev => {
-      const kept = new Set([...prev].filter(c => items.some(i => i.category === c)));
-      return kept.size === prev.size ? prev : kept;
-    });
-  }, [browseFilterOpen]);
+  // THE CATEGORY SHEET (2026-12-20, prompt 11922e9; components/CategorySheet): New category and Rename category type in
+  // their own full-screen sheet, like New ask, never in a field low in View & filter. null, or { mode: "new" | "rename",
+  // from: "organize" (View & filter) | "add" (New item's grid), oldName (rename) }.
+  const [categorySheet, setCategorySheet] = useState(null);
+  // The category View & filter scrolls into view once the sheet closes (a new one, or a renamed one); then null.
+  const [landedCategory, setLandedCategory] = useState(null);
+  const landedCategoryRef = useRef(null);
+  // A household's categories are SAVED (migration 100, SPEC_household_categories, Dan 2026-12-17): the hook reads them
+  // with the catalog (savedCategories) and every write is an RPC. The 11-10 session-only set and its prune on View &
+  // organize's open are gone: an empty category now survives a reload and shows on every member's phone.
   const [stapleFilter, setStapleFilter] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState(new Set());
   const [searchQuery, setSearchQuery] = useState("");
@@ -8879,8 +8944,7 @@ function ProvisionsApp({ scrollRootRef }) {
     newAskRef.current = { openedAt: Date.now(), created: false };
     emitAskEvent("ask_create_opened", entry);
   };
-  // Closing View & organize ends any rename or new-category entry in progress with it.
-  const closeOrganize = () => { setBrowseFilterOpen(false); setRenamingCategory(null); setNewCategoryOpen(false); };
+  const closeOrganize = () => { setBrowseFilterOpen(false); setCategorySheet(null); };
   // The two doors that open it on Item: a section header's "＋ New item" (the category known,
   // confirmed, not asked) and the search's "Add '<query>'" (the name known, the category asked).
   const openAddItem = ({ category, name = "", fromSearch = false }) => {
@@ -9116,52 +9180,20 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const budgetNum = household?.budget_goal ? parseFloat(household.budget_goal) : null;
 
-  // Build categories from live Supabase catalog
+  // THE ONE CATEGORY LIST (SPEC_household_categories H2, lib/householdCategories): the standard set in CATEGORY_ORDER
+  // always (an empty one too: a household with no Bakery item can still file one there), one add's built-in Other,
+  // then the household's own A to Z ignoring case — its saved categories (migration 100) and any custom category still
+  // on an item. Every picker, chip row and aisle list reads this one list.
   const categories = useMemo(() => {
     // Reverse lookup: display name → raw name (handles legacy emoji-named catalog rows)
     const displayToRaw = {};
     Object.entries(CATEGORY_DISPLAY).forEach(([raw, display]) => {
       displayToRaw[display] = raw;
     });
-
-    const catMap = {};
-    Object.values(catalogMap).forEach(item => {
-      let cat = item.category || "Household";
-      // Normalize: if the stored category is an emoji display name, map it back to raw
-      if (displayToRaw[cat]) cat = displayToRaw[cat];
-      if (!catMap[cat]) catMap[cat] = [];
-      catMap[cat].push({ name: item.name });
+    return buildCategoryList({
+      catalogMap, saved: savedCategories, standard: CATEGORY_ORDER, withOther: ONE_ADD_ENABLED, displayToRaw, title: aisleTitle,
     });
-
-    // Sort categories: known order first, then custom
-    const sorted = [];
-    CATEGORY_ORDER.forEach(catKey => {
-      if (catMap[catKey]) {
-        sorted.push({
-          name: aisleTitle(catKey),
-          rawName: catKey,
-          items: catMap[catKey].sort((a, b) => a.name.localeCompare(b.name)),
-        });
-      }
-    });
-    // Append any unknown categories (custom items etc)
-    Object.keys(catMap).forEach(catKey => {
-      if (!CATEGORY_ORDER.includes(catKey)) {
-        sorted.push({
-          name: aisleTitle(catKey),
-          rawName: catKey,
-          items: catMap[catKey].sort((a, b) => a.name.localeCompare(b.name)),
-        });
-      }
-    });
-    // Append empty household categories (created but no items yet)
-    householdCategories.forEach(catKey => {
-      if (!sorted.find(c => c.rawName === catKey)) {
-        sorted.push({ name: aisleTitle(catKey), rawName: catKey, items: [] });
-      }
-    });
-    return sorted;
-  }, [catalogMap, householdCategories]);
+  }, [catalogMap, savedCategories]);
 
   const displayCategories = useMemo(() => {
     // Layer 1 — Staples is a cross-cutting filter applied first
@@ -9946,79 +9978,80 @@ function ProvisionsApp({ scrollRootRef }) {
     setNewItemName(""); setNewItemPrice(""); setAddError(""); setAddSheet(null);
   };
 
-  const createCategory = (name) => {
+  // ── A household's categories (migration 100, SPEC_household_categories H6): every write is an RPC, so a category is
+  // saved for the whole household. The error line (categoryError) never carries the category's name.
+  // Create: needs a connection — off grid, the calm notice and nothing queued (nobody makes categories in a shop). The
+  // name shows at once (the hook's optimistic add) and goes again, with the error line, if the call fails.
+  // A built-in's raw name or on-screen label ("Bakery & Bread") is refused here first (migration 101 refuses it too),
+  // so it never flashes into the list, and the line shows off grid as well.
+  const isBuiltInName = (n) => isBuiltInCategoryName(n, { standard: CATEGORY_ORDER, labels: CATEGORY_LABEL });
+  const createCategory = async (name) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    setHouseholdCategories(prev => new Set([...prev, trimmed]));
-    setNewCategoryName("");
+    setCategoryError(null);
+    if (isBuiltInName(trimmed)) { setCategoryError(BUILT_IN_CATEGORY_LINE); return; }
+    if (!(await canReach())) { showToast(needsSignalLine("category"), null, HEADSUP); return; }
+    const r = await createHouseholdCategory(trimmed);
+    if (!r.ok && r.error) setCategoryError(categoryWriteError(r.error, "create"));
   };
-
-  const renameCategory = async (oldRawName, newName) => {
-    const trimmed = newName.trim();
-    if (!trimmed || trimmed === oldRawName) return;
-    const db = _supabase.current;
-    const hh = _household.current;
-    if (!db || !hh) return;
-
-    const itemsInCat = Object.values(catalogMap).filter(i => i.category === oldRawName);
-    const globalItems = itemsInCat.filter(i => i.is_global);
-    const householdItems = itemsInCat.filter(i => !i.is_global);
-
-    for (const item of globalItems) {
-      const { error: insertErr } = await db
-        .from("catalog_items")
-        .insert({
-          name: item.name,
-          category: trimmed,
-          is_global: false,
-          household_id: hh.id,
-          created_by: _internalUserId.current,
-        })
-        .select().single();
-      if (insertErr) { setCategoryError(`Could not copy item: ${insertErr.message}`); return; }
-      await db.from("user_hidden_items").insert({
-        clerk_id: _clerkId.current,
-        catalog_item_id: item.id,
-      }).select();
+  // THE CATEGORY SHEET's save (2026-12-20, prompt 11922e9). The sheet has already refused a built-in's name (the red
+  // line) and a name the household has, ignoring case and spaces (the calm "{name} already exists.", Dan 2026-12-19);
+  // this answers the rest into the same line under its field: off grid, the calm needs-signal notice (nothing queued:
+  // nobody makes categories in a shop, H6); a server refusal, the write error. On success the sheet closes and the
+  // person is back where they were: View & filter with the row scrolled into view ("0 items · + Add item" for a new
+  // one), or New item with the new category picked and what they typed kept.
+  // Rename: one server call (D5) — the saved name and every item under it, in one transaction; the old name leaves the
+  // Browse filter (renameInSet), so no stale selection is left behind.
+  const submitCategorySheet = async (name) => {
+    const sheet = categorySheet;
+    if (!sheet) return { ok: false };
+    setCategoryError(null);
+    if (sheet.mode === "rename") {
+      if (!(await canReach())) return { ok: false, line: { kind: "calm", text: needsSignalLine("categoryRename") } };
+      const r = await renameHouseholdCategory(sheet.oldName, name);
+      if (!r.ok) return { ok: false, line: { kind: "error", text: categoryWriteError(r.error, "rename") } };
+      setSelectedCategories(prev => renameInSet(prev, sheet.oldName, name));
+      setCategorySheet(null);
+      setLandedCategory(name);
+      return { ok: true };
     }
-
-    if (householdItems.length > 0) {
-      const { error: updateErr } = await db
-        .from("catalog_items")
-        .update({ category: trimmed })
-        .eq("household_id", hh.id)
-        .eq("category", oldRawName)
-        .is("deleted_at", null);
-      if (updateErr) { setCategoryError(`Could not rename: ${updateErr.message}`); return; }
-    }
-
-    await refreshCatalog();
-    // The old name leaves every set that held it (renameInSet), so no stale "0 items" row is left behind.
-    setHouseholdCategories(prev => renameInSet(prev, oldRawName, trimmed));
-    setSelectedCategories(prev => renameInSet(prev, oldRawName, trimmed));
-    setRenamingCategory(null);
+    if (!(await canReach())) return { ok: false, line: { kind: "calm", text: needsSignalLine("category") } };
+    const r = await createHouseholdCategory(name);
+    if (!r.ok) return { ok: false, line: { kind: "error", text: categoryWriteError(r.error, "create") } };
+    setCategorySheet(null);
+    if (sheet.from === "add") { setNewItemCategory(name); setAddModalResetDone(false); }
+    else setLandedCategory(name);
+    return { ok: true };
   };
+  // Back in View & filter: the new (or renamed) row scrolled into view inside the sheet's body, once.
+  useEffect(() => {
+    if (!landedCategory) return;
+    const el = landedCategoryRef.current;
+    if (el) { try { el.scrollIntoView({ block: "nearest" }); } catch (e) { /* old engines */ } }
+    setLandedCategory(null);
+  }, [landedCategory]);
 
-  // Never deletes items (2026-11-05, src/lib/deleteCategory.js): a category with items is
-  // moved-and-deleted or nothing happens; the old no-target branch ran deleteItem per item.
+  // Delete with items (the confirm): never deletes items (D4, src/lib/deleteCategory.js) — the move target is required
+  // and the server moves them, then drops the name. No Undo.
   const deleteCategory = async (rawName, moveTo) => {
-    if (!supabase || !household) return;
     const itemCount = Object.values(catalogMap).filter(i => i.category === rawName).length;
-    const { plan, error: moveErr } = await runCategoryDelete(supabase, household.id, rawName, moveTo, itemCount);
-    if (plan === "refuse" || moveErr) return;
-    if (plan === "move") {
-      setCatalogMap(prev => {
-        const updated = {};
-        Object.entries(prev).forEach(([k, v]) => {
-          updated[k] = v.category === rawName ? { ...v, category: moveTo } : v;
-        });
-        return updated;
-      });
-    }
-    setHouseholdCategories(prev => { const s = new Set(prev); s.delete(rawName); return s; });
-    setSelectedCategories(prev => { const s = new Set(prev); s.delete(rawName); return s; });
+    if (categoryDeletePlan(itemCount, moveTo) === "refuse") return;
+    setCategoryError(null);
     setDeletingCategory(null);
     setDeleteMoveTarget("");
+    const r = await deleteHouseholdCategory(rawName, itemCount > 0 ? moveTo : null);
+    if (!r.ok) { if (r.error) setCategoryError(categoryWriteError(r.error, "delete")); return; }
+    setSelectedCategories(prev => { if (!prev.has(rawName)) return prev; const s = new Set(prev); s.delete(rawName); return s; });
+  };
+
+  // Delete an EMPTY category (H6): at once, with an Undo toast as swipe-remove has (fixed text, never the name). Undo
+  // makes it again with the same name.
+  const deleteEmptyCategory = async (rawName) => {
+    setCategoryError(null);
+    const r = await deleteHouseholdCategory(rawName, null);
+    if (!r.ok) { if (r.error) setCategoryError(categoryWriteError(r.error, "delete")); return; }
+    setSelectedCategories(prev => { if (!prev.has(rawName)) return prev; const s = new Set(prev); s.delete(rawName); return s; });
+    showToast(CATEGORY_COPY.deleted, { label: "Undo", onClick: () => { createCategory(rawName); } }, { ms: 6000 });
   };
 
   const openBudgetModal = () => {
@@ -10509,6 +10542,12 @@ function ProvisionsApp({ scrollRootRef }) {
     text: `No ${categoryRailLabel(railOneCat[0].rawName)} staples yet. Star one to keep it up front.`,
     link: `Show all ${categoryRailLabel(railOneCat[0].rawName)}`,
     onLink: () => setStapleFilter(false),
+  } : ONE_ADD_ENABLED && stapleFilter && categoryBlocks.length === 0 ? {
+    // Staples on and nothing at all (Dan 2026-12-19): why, and "Show everything" (Staples off). No "+ New item"
+    // here (noCreate): a new item isn't a staple, so it would vanish from this view the moment it was made.
+    ...STAPLES_EMPTY_NOTE,
+    onLink: () => setStapleFilter(false),
+    noCreate: true,
   } : null;
   const feeder = ONE_ADD_ENABLED ? {
     sections: feederSections,
@@ -10521,7 +10560,8 @@ function ProvisionsApp({ scrollRootRef }) {
     // The search create's aisle pills: every household aisle (the Ask create card's set), plus "Other" (the
     // guess's fallback) when the household has none of that name.
     aisles: [
-      ...categories.filter((cat) => cat.rawName !== STAPLES_CATEGORY).map((cat) => ({ rawName: cat.rawName, label: categoryRailLabel(cat.rawName), glyph: categoryGlyph(cat.rawName) })),
+      // the full label ("Bakery & Bread"), as New item and Edit item show it; the rail keeps the short one (Dan 2026-12-18)
+      ...categories.filter((cat) => cat.rawName !== STAPLES_CATEGORY).map((cat) => ({ rawName: cat.rawName, label: categoryLabel(cat.rawName), glyph: categoryGlyph(cat.rawName) })),
       ...(categories.some((cat) => cat.rawName === "Other") ? [] : [{ rawName: "Other", label: "Other", glyph: categoryGlyph("Other") }]),
     ],
     rail: feederRail,
@@ -11498,17 +11538,14 @@ function ProvisionsApp({ scrollRootRef }) {
           got in. */}
       {/* Dev only: which build this is (SPEC_app_version_check V3), under the Helm. Out of the prod bundle. */}
       {BUILD_TAG_ON && <BuildTag />}
-      <div className="bottom-stack" style={{
-        position: "fixed", left: "50%", transform: "translateX(-50%)",
-        zIndex: 2000, display: "flex", flexDirection: "column", alignItems: "center",
-        // width: max-content (2026-11-14): a fixed box at left 50% with no width shrinks to the space
-        // right of centre (50vw), which squeezed the folded "✓ n items in cart · Undo all" into an
-        // ellipsis on a phone. Its children each cap themselves at 90vw; so does the stack.
-        gap: "10px", width: "max-content", maxWidth: "90vw",
-        // The stack itself must never eat taps meant for the app behind it;
-        // children that need interaction opt back in individually.
-        pointerEvents: "none",
-      }}>
+      {/* Dev only: the keyboard readout (?kbdebug=1, or a 1 s hold on a sheet's title; 2026-12-20, prompt 7e108cb). Out of the prod bundle. */}
+      {KB_DEBUG_ON && <KbDebug />}
+      {/* THE ONE TOAST HOST (components/ToastHost, Dan 2026-12-19): portalled to <body> over every sheet; its look and
+          its one placement are CSS (.bottom-stack). width: max-content (2026-11-14): a fixed box at left 50% with no
+          width shrinks to the space right of centre (50vw), which squeezed the folded "✓ n items in cart · Undo all"
+          into an ellipsis on a phone. The stack never eats taps meant for the app behind it; children that need
+          interaction opt back in individually. */}
+      <ToastHost slotRef={setToastSlot}>
         {/* C3 (SPEC_offline_calm): the one calm note per trip, about 3 s, on the first switch to offline.
             The old connectivity pill lived here; the header's offline icon replaces it (C2, C4, C7). */}
         {offlineNote && <OfflineNote />}
@@ -11597,11 +11634,11 @@ function ProvisionsApp({ scrollRootRef }) {
             <button type="button" className="check-undo-btn op-chrome" onClick={() => undoCheck(u.id)}>Undo</button>
           </div>
         )))}
-      </div>
+      </ToastHost>
 
       {/* The Helm — floating nav pill (SPEC_nav_helm.md). Fixed, outside the
           scrolling content, z-index 900: over content, under sheets (1000) and
-          the bottom status stack (2000). Not a bottom-centred STATUS surface, so
+          the bottom status stack (2500, ToastHost). Not a bottom-centred STATUS surface, so
           it is deliberately not inside the stack; the stack sits above it.
           The ONLY nav renderer at every width (rail retired 2026-09-20): on
           desktop the pill anchors to the phone column, because the column's
@@ -12544,27 +12581,26 @@ function ProvisionsApp({ scrollRootRef }) {
         .app-root { min-height: 100vh; padding-bottom: calc(96px + var(--op-inset-bottom)); }
         .helm-fade { position: fixed; left: 0; right: 0; bottom: 0; height: calc(90px + var(--op-inset-bottom)); pointer-events: none; z-index: 899;
                      background: linear-gradient(to bottom, var(--op-fade-stops)); }
-        /* Bottom status stack rides above the pill — at every width now. */
-        .bottom-stack { bottom: calc(92px + var(--op-inset-bottom)); }
-        /* With the Wrap Up bar on the page the stack rides above IT (the error toast overlapped the bar on
-           Shop — the 2026-10-28 LATER row, folded in 2026-10-30). The modal rule below still wins while a
-           sheet is open (same specificity, later). */
-        body:has(.wrapbar) .bottom-stack { bottom: calc(150px + var(--op-inset-bottom)); }
-        /* While ANY modal sheet is open the stack anchors at the TOP of the viewport
-           instead — just under the safe area, still centred, same look — so the
-           pill and the toasts never sit over a sheet's pinned footer (Cancel / Save
-           Meal; found offline on the phone 2026-10-11). Keyed off the document, not
-           a flag: eleven surfaces own a .modal-overlay (ten in ProvisionsApp plus
-           LibraryFilterSheet's own state) and the next one would miss a flag.
-           Position stays with the stack; its children carry none (the offline note included).
-           Engines without :has() (Safari < 15.4) keep today's bottom anchor. */
-        body:has(.modal-overlay) .bottom-stack { bottom: auto; top: 10px; }   /* not + --op-inset-top: the viewport already starts below the bar (2026-10-17) */
+        /* THE ONE TOAST PLACEMENT (components/ToastHost; Dan 2026-12-19: every toast at the bottom, in the same place).
+           Bottom-centred, on every screen and over every sheet: --op-toast-above clears the Helm, and a sheet's pinned
+           footer once the Helm has left (92 px); 150 px while the Wrap Up bar shows (it hides under the same sheets as
+           the Helm); plus the home-bar safe area. While the keyboard is up the host's --op-kb-inset (the visual
+           viewport) lifts it to 12 px above the keyboard. --op-toast-frame is the desktop frame's bottom edge (24 px),
+           0 on a phone. No other placement: no top anchor (it was the top while a sheet was open, 2026-10-11), and no
+           toast positions itself. z 2500: over the item picker (2100), the Ask screens (2000) and every sheet. */
+        .bottom-stack { position: fixed; left: 50%; transform: translateX(-50%); z-index: 2500;
+                        display: flex; flex-direction: column; align-items: center; gap: 10px;
+                        width: max-content; max-width: var(--op-toast-max-w, 90vw); pointer-events: none;
+                        --op-toast-above: 92px;
+                        bottom: max(calc(var(--op-toast-frame, 0px) + var(--op-toast-above) + var(--op-inset-bottom)), calc(var(--op-kb-inset, 0px) + 12px)); }
+        .bottom-stack .toast-slot { display: contents; }
+        body:has(.wrapbar):not(:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .meals-feeder.open, .board-menu-backdrop, .ask-editor)) .bottom-stack { --op-toast-above: 150px; }
         /* …and the Helm with its fade leave entirely. A sheet is modal, so the nav
            cannot be used anyway, and at z 900 / 899 over the overlay's 100 the pill
            and the fade drew across the sheet's pinned Cancel / Save Meal, which were
            partly covered and hard to hit (iPhone, the 2026-10-11 walk). Hidden, not
-           lowered: a lowered Helm would still read as reachable. SAME SIGNAL as the
-           stack rule above, so the two cannot disagree. Restored on close. */
+           lowered: a lowered Helm would still read as reachable. The same sheets drop the
+           Wrap Up bar's lift from the toast placement above. Restored on close. */
         body:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .meals-feeder.open, .board-menu-backdrop, .ask-editor) .helm,
         body:has(.modal-overlay, .rv-scrim, .rv-psheet-scrim, .lib-type-scrim, .item-picker.open, .meals-feeder.open, .board-menu-backdrop, .ask-editor) .helm-fade { display: none; }
         /* …under EVERY bottom sheet, not only the modal overlay (Dan 2026-10-31): the thank-you sheet's Send / Skip and
@@ -13046,9 +13082,11 @@ function ProvisionsApp({ scrollRootRef }) {
         .pick-aisle { position: relative; }
         .pick-aisle-measure { position: absolute; visibility: hidden; pointer-events: none; white-space: nowrap; left: 0; top: 0; }
         .pick-aisle-new { white-space: nowrap; }
-        /* An aisle with no items yet: the whole header muted, icon and name in the secondary text colour (#8A5F3A,
-           Text Size D5). An emoji ignores color, so the glyph is drawn as its shadow in that colour; its + New item stays. */
-        .pick-aisle.is-empty .pick-aisle-name { color: transparent; text-shadow: 0 0 0 #8A5F3A; }
+        /* An aisle with no items yet: the whole header muted. The name in the secondary text colour (#8A5F3A, Text
+           Size D5); the real emoji at 40% (an emoji ignores color, and its shadow silhouette read as a brown hexagon on
+           Dan's phone, 2026-12-16). Its + New item stays. */
+        .pick-aisle.is-empty .pick-aisle-name { color: #8A5F3A; }
+        .pick-aisle.is-empty .pick-aisle-glyph { opacity: 0.4; }
         /* The search create (one add): one line after the matches — the teal "+ Add “…”", and at its right end the
            guessed aisle as a small collapsed pill (tap: the aisles in a small sheet). */
         .pick-addcard { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; border-top: 1px solid #EADFCF; }
@@ -13067,6 +13105,7 @@ function ProvisionsApp({ scrollRootRef }) {
           box-shadow: 0 -6px 24px rgba(44,26,14,0.18); padding: 14px 16px 10px; }
         .pick-aisle-sheet-head { font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #8a7a60; margin: 0 0 6px;
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pick-aisle-sheet-name { color: #2C1A0E; } /* the item's name in the primary ink, the rest muted; same size (Dan 2026-12-19) */
         .pick-aisle-sheet-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
         .pick-aisle-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 4px; border: none;
           border-bottom: 1px solid #EADFCF; background: none; cursor: pointer; text-align: left;
@@ -13147,7 +13186,7 @@ function ProvisionsApp({ scrollRootRef }) {
           font: 400 22px/1 'Lato', sans-serif; color: #9A7350; }
         .cat-pill.occ { padding: 9px 16px; flex: none; }
         .cat-pill.txt { padding: 9px 16px; }   /* one add: the feeder rail's text-only category chips */
-        .pick-toast { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        .pick-toast { max-width: var(--op-toast-max-w, 90vw); display: flex; align-items: center; justify-content: space-between; gap: 12px;
                       padding: 14px 16px; border-radius: 14px; background: #2C1A0E; color: #FBF4EC; font: 400 calc(14px * var(--op-text-scale)) 'Lato', sans-serif;
                       box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
         .pick-toast-text { min-width: 0; overflow-wrap: anywhere; }
@@ -13634,7 +13673,7 @@ function ProvisionsApp({ scrollRootRef }) {
             style={{
               position: "relative",
               background: "#FAF4EC", borderRadius: "16px", padding: "28px 24px 24px",
-              width: "min(360px, 92vw)", maxHeight: "calc(var(--op-frame-h, 100vh) * 0.85)", overflowY: "auto",
+              width: "min(360px, 92vw)", maxHeight: PLACES_SHEET_MAX, overflowY: "auto",
               boxShadow: "0 8px 40px rgba(0,0,0,0.3)",
               display: "flex", flexDirection: "column", gap: "22px",
             }}
@@ -13712,9 +13751,10 @@ function ProvisionsApp({ scrollRootRef }) {
                 <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "2px" }}>
                   <input
                     autoFocus
+                    autoComplete="off"
                     value={newHouseholdName}
                     onChange={(e) => setNewHouseholdName(e.target.value)}
-                    placeholder="Place name"
+                    placeholder="e.g. Lake house"
                     style={{
                       width: "100%", padding: "10px 12px", borderRadius: "8px",
                       border: "1.5px solid #A0724A", fontFamily: "'Lato', sans-serif",
@@ -14038,7 +14078,7 @@ function ProvisionsApp({ scrollRootRef }) {
           <div
             style={{
               background: "#FAF4EC", borderRadius: "22px 22px 0 0", padding: "8px 0 0",
-              width: "min(440px, 100vw)", maxHeight: "calc(var(--op-frame-h, 100vh) * 0.94)", overflowY: "auto",
+              width: "min(440px, 100vw)", maxHeight: BOTTOM_SHEET_MAX, overflowY: "auto",
               boxShadow: "0 -12px 40px rgba(0,0,0,0.4)",
             }}
           >
@@ -14085,8 +14125,9 @@ function ProvisionsApp({ scrollRootRef }) {
               <div style={{
                 fontFamily: "'Lato', sans-serif", fontSize: "11.5px", fontWeight: 700,
                 color: "#2C1A0E", marginBottom: "7px",
-              }}>Place name</div>
+              }}>Place</div>
               <input
+                autoComplete="off"
                 value={welcomeName}
                 onChange={(e) => setWelcomeName(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && welcomeName.trim()) handleWelcomeContinue(); }}
@@ -14110,6 +14151,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   }}>Got a link or code from someone? Join their place instead:</div>
                   <div style={{ display: "flex", gap: "8px" }}>
                     <input
+                      autoComplete="off"
                       value={welcomeCode}
                       onChange={(e) => { setWelcomeCode(e.target.value); setWelcomeError(null); }}
                       onKeyDown={(e) => { if (e.key === "Enter") handleWelcomeJoin(); }}
@@ -14224,7 +14266,7 @@ function ProvisionsApp({ scrollRootRef }) {
             onClick={(e) => e.stopPropagation()}
             style={{
               background: "#FAF4EC", borderRadius: "18px 18px 0 0", padding: 0,
-              width: "min(440px, 100vw)", maxHeight: "calc(var(--op-frame-h, 100vh) * 0.94)", overflowY: "auto",
+              width: "min(440px, 100vw)", maxHeight: BOTTOM_SHEET_MAX, overflowY: "auto",
               boxShadow: "0 -12px 40px rgba(0,0,0,0.4)",
               display: "flex", flexDirection: "column",
             }}
@@ -14357,8 +14399,9 @@ function ProvisionsApp({ scrollRootRef }) {
               )}
 
               {/* Household name */}
-              <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A", margin: "18px 0 8px" }}>{openEvent ? "Event name" : "Place name"}</div>
+              <div style={{ fontFamily: "'Lato', sans-serif", fontSize: "12.5px", fontWeight: 900, letterSpacing: "1.5px", textTransform: "uppercase", color: "#8A5F3A", margin: "18px 0 8px" }}>{openEvent ? "Event" : "Place"}</div>
               <input
+                autoComplete="off"
                 value={edName}
                 onChange={(e) => { setEdName(e.target.value); setEdNameErr(false); }}
                 aria-invalid={edNameErr || undefined}
@@ -15322,7 +15365,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {/* No-shop sheet (v2, 055) — one optional field, then "Hold the night". */}
       {MEALS_ENABLED && noShopSheet && (
         <div className="modal-overlay" onClick={() => { if (!noShopBusy) setNoShopSheet(null); }}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label={NO_SHOP_LABELS[noShopSheet.kind] || "Something else"} onClick={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label={NO_SHOP_LABELS[noShopSheet.kind] || "Something else"} onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
             <SheetClose onClose={() => { if (!noShopBusy) setNoShopSheet(null); }} disabled={noShopBusy} />
             <h2>{NO_SHOP_LABELS[noShopSheet.kind] || "Something else"}</h2>
             <div className="noshop-sub">Holds the night on the board. Nothing goes on your list.</div>
@@ -15363,6 +15406,7 @@ function ProvisionsApp({ scrollRootRef }) {
             ) : (
               <input
                 className="noshop-input"
+                autoComplete="off"
                 value={noShopSheet.name}
                 onChange={(e) => setNoShopSheet((prev) => prev && ({ ...prev, name: e.target.value }))}
                 onKeyDown={(e) => { if (e.key === "Enter") commitNoShop(); }}
@@ -15403,7 +15447,6 @@ function ProvisionsApp({ scrollRootRef }) {
           onCommit={commitMealSheet}
           onDelete={commitMealDelete}
           onCreateCatalogItem={createCatalogItem}
-          onRegisterCategory={(cat) => setHouseholdCategories((prev) => new Set([...prev, cat]))}
           onRequestSuggestion={requestMealSuggestion}
           onRequestImport={requestRecipeImport}
           isSignedIn={isSignedIn}
@@ -15479,7 +15522,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {addSheet && (
         <div className="modal-overlay" onClick={closeAdd}>
           <div className="modal op-pinned-head" role="dialog" aria-modal="true" aria-label="New item" onClick={(e) => e.stopPropagation()}
-            style={{ maxHeight: "calc(var(--op-frame-h, 100vh) * 0.88)" }}>
+            style={{ maxHeight: KB_SHEET_MAX }}>
             {/* PINNED HEAD (2026-12-15, as View & filter's): the ✕ and the title stay whole while the body scrolls. */}
             <div className="sheet-head">
             <SheetClose onClose={closeAdd} />
@@ -15489,14 +15532,18 @@ function ProvisionsApp({ scrollRootRef }) {
             {(
               <>
                 <div className="modal-field">
-                  <label className="modal-label">Item Name</label>
-                  <input className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus
+                  <label className="modal-label">Item</label>
+                  {/* autoComplete off: a grocery name, not a person's — iPhone offered "AutoFill Contact" here (Dan 2026-12-16). iOS
+                      ignores autocomplete="off" when it reads a field as a person's name (label, aria, placeholder, id / name), so
+                      no "name" in any of them (2026-12-20, prompt 11922e9: the label was "Item Name"); autocorrect off, a brand
+                      is not a typo. */}
+                  <input className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off" autoCorrect="off"
                     onChange={(e) => setNewItemName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
                 {showPrices && (
                 <div className="modal-field" style={{ opacity: newItemName.trim() ? 1 : 0.4, transition: "opacity 0.15s" }}>
                   <label className="modal-label">Price ($)</label>
-                  <input className="modal-input" type="text" inputMode="numeric" placeholder="0.00" value={centsToDisplay(newItemPrice)}
+                  <input className="modal-input" type="text" inputMode="numeric" autoComplete="off" placeholder="0.00" value={centsToDisplay(newItemPrice)}
                     onChange={(e) => newItemName.trim() && setNewItemPrice(e.target.value.replace(/\D/g, "").replace(/^0+/, "") || "")} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
                 )}
@@ -15520,7 +15567,7 @@ function ProvisionsApp({ scrollRootRef }) {
                       setNewItemCategory(raw);
                       setAddModalResetDone(false);
                     }}
-                    onNewCategory={() => { setNewCategoryOpen(true); setBrowseFilterOpen(true); }}
+                    onNewCategory={() => setCategorySheet({ mode: "new", from: "add" })}
                   />
                   {isSignedIn && newItemCategory && !newItemName.trim() && (
                     addModalResetDone ? (
@@ -15569,6 +15616,21 @@ function ProvisionsApp({ scrollRootRef }) {
           header and the status-bar strip), anchored at the top under the inset so the title is whole,
           and never taller than the viewport, so the overlay has nothing to scroll: the sheet is the one
           scroller, and the page behind it is locked (useScrollLock). */}
+      {/* THE CATEGORY SHEET (2026-12-20, prompt 11922e9): over View & filter or New item, whichever opened it. Keyed per
+          open, so each starts fresh. */}
+      {categorySheet && (
+        <CategorySheet
+          key={`${categorySheet.mode}:${categorySheet.oldName || ""}`}
+          mode={categorySheet.mode}
+          initial={categorySheet.oldName || ""}
+          names={categories.map((c) => c.rawName)}
+          isBuiltIn={isBuiltInName}
+          builtInLine={BUILT_IN_CATEGORY_LINE}
+          onClose={() => setCategorySheet(null)}
+          closeButton={<SheetClose onClose={() => setCategorySheet(null)} />}
+          onSubmit={submitCategorySheet}
+        />
+      )}
       {browseFilterOpen && (
         <div className="modal-overlay" onClick={closeOrganize} style={{ zIndex: 1000, paddingTop: "calc(20px + var(--op-inset-top, 0px))", overflowY: "hidden" }}>
           <div className="modal op-anchor-top op-pinned-head" role="dialog" aria-modal="true" aria-label="View and organize" {...(ONE_ADD_ENABLED ? { "aria-label": "View and filter" } : {})} onClick={(e) => e.stopPropagation()}
@@ -15640,7 +15702,7 @@ function ProvisionsApp({ scrollRootRef }) {
               <span className="lib-sheet-lbl" style={{ display: "block", borderTop: "1px solid #e8ddd0", marginTop: "20px", paddingTop: "16px" }}>Manage</span>
             )}
             {/* Categories (Dan, 2026-11-10): one row per CUSTOM category (name · "{n} items"); a tap on the
-                row turns the name into an inline input (Save / Cancel → renameCategory); a trash opens a
+                row opens the Category sheet on Rename (2026-12-20: no text field in this sheet); a trash opens a
                 centred confirmation with the required move-items picker (Pantry preselected; never
                 deletes items). Standard categories are not listed; the helper line says so (2026-11-13).
                 "+ New category" at the end. The
@@ -15656,62 +15718,54 @@ function ProvisionsApp({ scrollRootRef }) {
                   {/* One add: "Other" is built in — the fallback aisle for guesses — so it is never listed or deleted here. */}
                   {categories.filter(cat => !CATEGORY_ORDER.includes(cat.rawName) && !(ONE_ADD_ENABLED && isBuiltInOther(cat.rawName))).map(cat => {
                     const n = cat.items.length;
-                    const renaming = renamingCategory === cat.rawName;
                     const iconButton = { flex: "0 0 44px", minHeight: "44px", border: "none", background: "transparent", color: "#8A5F3A", cursor: "pointer", display: "grid", placeItems: "center" };
                     return (
-                      <div key={cat.rawName} role="listitem" style={{ display: "flex", alignItems: "stretch", borderBottom: "1px solid #F0E4D2" }}>
-                        {renaming ? (
-                          <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", gap: "6px", alignItems: "center", padding: "6px 0" }}>
-                            <input className="modal-input" aria-label="Category name" value={renameValue} autoFocus
-                              onChange={e => setRenameValue(e.target.value)}
-                              onKeyDown={e => { if (e.key === "Enter") renameCategory(cat.rawName, renameValue); if (e.key === "Escape") setRenamingCategory(null); }}
-                              style={{ flex: 1, minWidth: 0 }} />
-                            <button className="modal-confirm" onClick={() => renameCategory(cat.rawName, renameValue)}
-                              disabled={!renameValue.trim() || renameValue.trim() === cat.rawName}
-                              style={{ opacity: renameValue.trim() && renameValue.trim() !== cat.rawName ? 1 : 0.5 }}>Save</button>
-                            <button className="modal-cancel" onClick={() => setRenamingCategory(null)}>Cancel</button>
-                          </div>
-                        ) : (
+                      <div key={cat.rawName} role="listitem" ref={cat.rawName === landedCategory ? landedCategoryRef : undefined} style={{ display: "flex", alignItems: "stretch", borderBottom: "1px solid #F0E4D2" }}>
                           <>
-                            {/* The row itself opens the rename (Dan 2026-11-10): tap to edit, trash to delete, as the ask rows. */}
-                            <button type="button" aria-label="Rename this category" onClick={() => { setRenamingCategory(cat.rawName); setRenameValue(cat.rawName); }}
-                              style={{ flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "2px", textAlign: "left",
-                                padding: "10px 4px", border: "none", background: "transparent", fontFamily: "'Lato', sans-serif", color: "#2C1A0E", cursor: "pointer" }}>
-                              <span style={{ fontSize: "0.95rem", fontWeight: 700, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cat.name}</span>
-                              <span style={{ fontSize: "12.5px", color: "#8A5F3A" }}>{categoryCountText(n)}</span>
-                            </button>
+                            {/* The row itself opens the rename (Dan 2026-11-10): tap to edit, trash to delete, as the ask rows.
+                                An EMPTY category's row reads "0 items · + Add item" (SPEC_household_categories H6): the link
+                                opens New item with this category picked. It sits beside the rename button, never inside it,
+                                and its aria-label is fixed text, never the category's name. */}
+                            <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "stretch" }}>
+                              <button type="button" aria-label="Rename this category" onClick={() => setCategorySheet({ mode: "rename", from: "organize", oldName: cat.rawName })}
+                                style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "2px", textAlign: "left",
+                                  padding: n === 0 ? "10px 4px 2px" : "10px 4px", border: "none", background: "transparent", fontFamily: "'Lato', sans-serif", color: "#2C1A0E", cursor: "pointer" }}>
+                                <span style={{ fontSize: "0.95rem", fontWeight: 700, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cat.name}</span>
+                                {n > 0 && <span style={{ fontSize: "12.5px", color: "#8A5F3A" }}>{categoryCountText(n)}</span>}
+                              </button>
+                              {n === 0 && (
+                                <span className="cat-empty-line" style={{ display: "flex", alignItems: "center", gap: "4px", padding: "0 4px 8px", fontFamily: "'Lato', sans-serif", fontSize: "12.5px", color: "#8A5F3A" }}>
+                                  {categoryCountText(0)} ·
+                                  <button type="button" className="cat-add-item" aria-label={CATEGORY_COPY.addItemLabel}
+                                    onClick={() => { setBrowseFilterOpen(false); openAddItem({ category: cat.rawName }); }}
+                                    style={{ border: "none", background: "transparent", padding: "4px 2px", margin: "-4px 0", fontFamily: "inherit", fontSize: "inherit", fontWeight: 700, color: "#0A776D", cursor: "pointer" }}>
+                                    {CATEGORY_COPY.addItem}
+                                  </button>
+                                </span>
+                              )}
+                            </div>
                             <button type="button" aria-label="Delete this category" style={iconButton}
                               onClick={() => {
                                 setDeleteAskId(null);
+                                // Empty: deleted at once, with Undo (H6). With items: the confirm and its required move
+                                // picker (Pantry preselected; no "delete all items" choice).
+                                if (n === 0) { deleteEmptyCategory(cat.rawName); return; }
                                 setDeletingCategory({ rawName: cat.rawName, name: cat.name, itemCount: n });
-                                // The move picker is required: preselected, no "delete all items" choice.
-                                setDeleteMoveTarget(n > 0 ? defaultMoveTarget(categories, cat.rawName, CATEGORY_ORDER) : "");
+                                setDeleteMoveTarget(defaultMoveTarget(categories, cat.rawName, CATEGORY_ORDER));
                               }}>
                               <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                                 <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
                               </svg>
                             </button>
                           </>
-                        )}
                       </div>
                     );
                   })}
                 </div>
-                {newCategoryOpen ? (
-                  <div style={{ display: "flex", gap: "6px", alignItems: "center", marginTop: "10px" }}>
-                    <input className="modal-input" aria-label="New category name" placeholder="e.g. Frozen Foods" value={newCategoryName} autoFocus
-                      onChange={e => setNewCategoryName(e.target.value)}
-                      onKeyDown={e => { if (e.key === "Enter" && newCategoryName.trim()) { createCategory(newCategoryName); setNewCategoryOpen(false); } if (e.key === "Escape") { setNewCategoryOpen(false); setNewCategoryName(""); } }}
-                      style={{ flex: 1, minWidth: 0 }} />
-                    <button className="modal-confirm" disabled={!newCategoryName.trim()} style={{ opacity: newCategoryName.trim() ? 1 : 0.5 }}
-                      onClick={() => { createCategory(newCategoryName); setNewCategoryOpen(false); }}>Create</button>
-                    <button className="modal-cancel" onClick={() => { setNewCategoryOpen(false); setNewCategoryName(""); }}>Cancel</button>
-                  </div>
-                ) : (
-                  <button className="cat-pill cat-pill-new" style={{ marginTop: "10px" }} onClick={() => setNewCategoryOpen(true)}>
-                    <span className="cat-em">+</span>New category
-                  </button>
-                )}
+                {/* "+ New category" opens the Category sheet (2026-12-20): no text field in this long sheet any more. */}
+                <button className="cat-pill cat-pill-new" style={{ marginTop: "10px" }} onClick={() => setCategorySheet({ mode: "new", from: "organize" })}>
+                  <span className="cat-em">+</span>New category
+                </button>
               </div>
             )}
 
@@ -15894,7 +15948,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {/* Budget Goal Modal */}
       {showBudgetModal && (
         <div className="modal-overlay" onClick={() => setShowBudgetModal(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Set budget goal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Set budget goal" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
             <SheetClose onClose={() => setShowBudgetModal(false)} />
             <h2>Set Budget Goal</h2>
             <p className="modal-subtitle">Get alerts when your list is approaching or over your limit.</p>
@@ -15903,7 +15957,7 @@ function ProvisionsApp({ scrollRootRef }) {
               <div className="modal-input-prefix">
                 <span className="modal-prefix-symbol">$</span>
                 <input
-                  className="modal-input-inner"
+                  className="modal-input-inner" autoComplete="off"
                   type="number" placeholder="e.g. 150.00" min="0" step="1"
                   value={budgetInput} autoFocus
                   onChange={(e) => setBudgetInput(e.target.value)}
@@ -15996,19 +16050,21 @@ function ProvisionsApp({ scrollRootRef }) {
       {/* Edit Item Modal */}
       {editModalItem && (
         <div className="modal-overlay" onClick={() => setEditModalItem(null)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Edit item" onClick={e => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Edit item" onClick={e => e.stopPropagation()} style={KB_MODAL_STYLE}>
             <SheetClose onClose={() => setEditModalItem(null)} />
             <h2>Edit Item</h2>
 
             {editModalItem.isCustom && (
               <div className="modal-field">
-                <label className="modal-label">Item Name</label>
+                <label className="modal-label">Item</label>
                 <input
                   className="modal-input"
                   value={editModalName}
                   onChange={e => setEditModalName(e.target.value)}
                   onKeyDown={e => { if (e.key === "Enter") commitEditModal(); if (e.key === "Escape") setEditModalItem(null); }}
                   autoFocus
+                  autoComplete="off"
+                  autoCorrect="off"
                 />
               </div>
             )}
@@ -16031,6 +16087,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     className="modal-input"
                     type="tel"
                     inputMode="numeric"
+                    autoComplete="off"
                     value={centsToDisplay(editModalPrice)}
                     onChange={e => setEditModalPrice(e.target.value.replace(/[^0-9]/g, ""))}
                     onKeyDown={e => { if (e.key === "Enter") commitEditModal(); if (e.key === "Escape") setEditModalItem(null); }}
@@ -16179,7 +16236,7 @@ function ProvisionsApp({ scrollRootRef }) {
       )}
       <ListPicker search={picker} items={pickerList} statusOf={pickerStatus} hiddenFor={pickerHidden}
         onAdd={pickerAdd} onCreate={pickerCreate} onReveal={pickerReveal} onUndo={pickerUndo} onTapListed={pickerTapListed} onClosed={onPickerClosed}
-        feeder={feeder} />
+        feeder={feeder} toastHost={toastSlot} />
       {EVENTS_ENABLED && createEventOpen && (
         <CreateEventSheet
           homes={placesSplit ? placesSplit.places : []}
@@ -16685,6 +16742,10 @@ const DESKTOP_COLUMN_CSS = `
        transparent edges sit outside the viewport instead of leaving a pale halo. */
     .desk-bg { display: block; position: fixed; inset: -3%; z-index: 0; pointer-events: none;
                background: var(--op-desk-bg, #FAF4EC); filter: blur(7px) saturate(.92); }
+    /* The one toast host is a <body> child (components/ToastHost): in the frame it sits 24 px higher (the frame's bottom
+       edge) and no wider than 90% of the frame. */
+    :root { --op-toast-frame: 24px; --op-toast-max-w: calc(min(${COLUMN_MAX_WIDTH}px, 100vw - 48px) * 0.9); }
+    .bottom-stack > * { max-width: 100% !important; }   /* a toast's own 90vw cap is the window's, not the frame's */
     /* The honest frame (mockup A): phone-width, centred, soft radius, shadow, a hairline of light. */
     .phone-frame { position: fixed; top: 24px; bottom: 24px; left: 50%; z-index: 1;
                    width: ${COLUMN_MAX_WIDTH}px; max-width: calc(100vw - 48px);

@@ -186,8 +186,8 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     await step("+ Add: type + return, Done");
     // ── the sheets from the List, with and without a focused field ──
     await sheet("Places", () => clickSel('button[aria-label="Manage place"]'));
-    await sheet("Places → + Create new place", async () => (await clickSel('button[aria-label="Manage place"]')) && (await sleep(900), await clickButton(/^\+ Create new place$/)), 'input[placeholder="Place name"]');
-    await sheet("Edit place", async () => (await clickSel('button[aria-label="Manage place"]')) && (await sleep(900), await clickSel('button[aria-labelledby^="hh-verb-edit"]')), "after:Place name");
+    await sheet("Places → + Create new place", async () => (await clickSel('button[aria-label="Manage place"]')) && (await sleep(900), await clickButton(/^\+ Create new place$/)), 'input[placeholder="e.g. Lake house"]');
+    await sheet("Edit place", async () => (await clickSel('button[aria-label="Manage place"]')) && (await sleep(900), await clickSel('button[aria-labelledby^="hh-verb-edit"]')), "after:Place");
     await sheet("Account", async () => (await clickSel('button[aria-label="Open profile"]')) && (await sleep(900), await p.evaluate(() => {
       const d = document.querySelector('[role=dialog][aria-label="Account and preferences"]');
       const n = d && [...d.querySelectorAll("div")].find((e) => e.style.cursor === "pointer" && e.style.fontWeight === "600"); n?.click(); return !!d; })), '[role=dialog][aria-label="Account and preferences"] input');

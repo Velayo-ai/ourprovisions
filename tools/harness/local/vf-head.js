@@ -6,6 +6,10 @@
 //   - AISLES: Other shows 🛒, the walk's own aisle 📦
 //   - finger swipes scroll the body to its end; the ✕ and the title haven't moved and are still wholly inside the
 //     sheet, the ✕ on top at its centre with its 44 px tap area; a tap on it closes the sheet
+//   - (2026-12-20, prompts 11922e9 / af624e2) the sheet has no text field; its "+ New category" opens the Category card over it:
+//     a compact card at the top under the safe area (its height its content, the backdrop over the whole screen), the ✕
+//     and "New category" whole at its top, the field focused right under them, Cancel and Create below, all in the top
+//     part of the screen; its ✕ closes it back onto View & filter
 // Its two catalog items (one in Other, one in its own aisle) are made with the app's RPC and deleted at the end, read
 // back. Flag-on (one add) build, signed in; local or `remote`.
 const lib = require("../lib.js");
@@ -86,6 +90,32 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
     check("scrolled to the end: the ✕ and the title are still wholly inside the sheet", whole(s), JSON.stringify({ sheet: s.sheet, x: s.x, h2: s.h2 }));
     check("… and haven't moved (the head is pinned)", s.x.top === a.x.top && s.h2.top === a.h2.top, `✕ ${a.x.top} → ${s.x.top} · title ${a.h2.top} → ${s.h2.top}`);
     check("… the ✕ is on top at its centre", s.xOnTop);
+    // ── the Category sheet (2026-12-20): no field in View & filter; + New category opens its own sheet ──
+    const fields = await p.evaluate((SHEET) => [...document.querySelector(SHEET).querySelectorAll("input, textarea")].filter((e) => !["checkbox", "radio", "button", "submit", "range"].includes((e.getAttribute("type") || "text").toLowerCase())).length, SHEET);
+    check("View & filter has no text field (New category and Rename are their own sheet)", fields === 0, `${fields} text field(s)`);
+    const nc = await p.evaluate((SHEET) => { const b = document.querySelector(`${SHEET} .cat-pill-new`); if (!b) return null; b.scrollIntoView({ block: "center" }); const q = b.getBoundingClientRect(); return { x: Math.round(q.left + q.width / 2), y: Math.round(q.top + q.height / 2) }; }, SHEET);
+    if (nc) await p.touchscreen.tap(nc.x, nc.y);
+    await sleep(700);
+    const cs = await p.evaluate(() => {
+      const d = document.querySelector("[role=dialog].op-cat-sheet");
+      if (!d) return null;
+      const r = (e) => { if (!e) return null; const q = e.getBoundingClientRect(); return { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height) }; };
+      const f = d.querySelector('input[aria-label="Category"]');
+      const sc = d.closest(".op-cat-scrim");
+      const inset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--op-inset-top")) || 0;
+      return { sheet: r(d), scrim: r(sc), inset, x: r(d.querySelector(".sheet-close")), h2: r(d.querySelector("h2")), title: d.querySelector("h2")?.textContent.trim(), field: r(f), go: r(d.querySelector(".op-cat-sheet-go")), goText: d.querySelector(".op-cat-sheet-go")?.textContent.trim(), cancelText: d.querySelector(".op-cat-sheet-cancel")?.textContent.trim(), focused: document.activeElement === f, vh: window.innerHeight };
+    });
+    // (2026-12-20, prompt af624e2) a compact card at the top over the dimmed backdrop, not a full-height page
+    check('"+ New category" opens the Category card at the top (under the safe area) over View & filter, its height its content',
+      !!cs && cs.title === "New category" && Math.abs(cs.sheet.top - (cs.inset + 12)) <= 1 && cs.sheet.h < cs.vh * 0.5 && cs.scrim.top <= 0 && cs.scrim.bottom >= cs.vh && !!(await p.$(SHEET)),
+      JSON.stringify(cs && { sheet: cs.sheet, scrim: cs.scrim, inset: cs.inset, vh: cs.vh, title: cs.title }));
+    check("… its ✕ and title whole at the top; the field focused right under them; Cancel and Create below it",
+      !!cs && cs.x.top >= 0 && cs.h2.top >= 0 && cs.focused && cs.field.top >= cs.h2.bottom && cs.field.top - cs.h2.bottom <= 40 && cs.goText === "Create" && cs.cancelText === "Cancel" && cs.go.top >= cs.field.bottom && cs.go.top - cs.field.bottom <= 90,
+      JSON.stringify(cs && { x: cs.x, h2: cs.h2, field: cs.field, go: cs.go, focused: cs.focused }));
+    check("… field and Create in the top part of the screen (above any keyboard: under 45% of the height)", !!cs && cs.go.bottom <= cs.vh * 0.45, JSON.stringify(cs && { goBottom: cs.go.bottom, vh: cs.vh }));
+    await p.evaluate(() => document.querySelector("[role=dialog].op-cat-sheet .sheet-close")?.click()); await sleep(500);
+    check("its ✕ closes it back onto View & filter", !(await p.$("[role=dialog].op-cat-sheet")) && !!(await p.$(SHEET)));
+    s = await st();
     await p.touchscreen.tap(s.x.x, s.x.y); await sleep(700);
     check("a tap on the ✕ closes the sheet", !(await p.$(SHEET)));
   } catch (e) {

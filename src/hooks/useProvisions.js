@@ -19,6 +19,7 @@ import { inviteFailureNotice } from "../lib/inviteFailure";
 import { readHeld, clearHeld, heldStore, INVITE_KEY, REF_KEY, INVITE_MAX_AGE_MS, REF_MAX_AGE_MS } from "../lib/preRum";
 import { inviteConsumedAttributes, inviteWorkflowName } from "../lib/inviteLink";
 import { updateItemCategory, applyItemCategory } from "../lib/itemCategory";
+import { createSavedCategoriesStore, createCategoryRpc, renameCategoryRpc, deleteCategoryRpc } from "../lib/householdCategories";
 import { useConnectivity } from "../contexts/ConnectivityContext";
 import { normalizeHouseholdPhoto, renderMealPhoto, mealPhotoPaths } from "../lib/image";
 import { trace } from "@opentelemetry/api";
@@ -35,6 +36,8 @@ import { ASK_ENABLED, ONE_ADD_ENABLED, EVENTS_ENABLED } from "../lib/featureFlag
 import { mergeHostMembers, hostedLiveEvents } from "../lib/events";
 import { unknownContributors, catchUpDue, contributorName, memberCountDisagrees } from "../lib/memberCatchUp";
 import { ensureTripSession } from "../lib/tripSession";
+import { readPlacements } from "../lib/placementsRead";
+import { assertNotTruncated, ROW_CAP } from "../lib/readCap";
 
 // RUM custom events ride the provider SplunkOtelWeb.init() registers in src/rum.js
 // (same module-level pattern as ActiveHouseholdContext). @splunk/otel-web 3.0.0
@@ -130,6 +133,13 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // rather than composing a naked URL, which D8 forbids outright.
   const [referralCode, setReferralCode] = useState(null);
   const [catalogMap, setCatalogMap] = useState({});
+  // The household's saved categories (migration 100, SPEC_household_categories H2): names only, read with the catalog
+  // and on its poll. What this phone shows is the server's list merged with its own writes in flight, and a read that
+  // started before a write of ours is dropped (lib/householdCategories createSavedCategoriesStore), so a poll never
+  // undoes a fresh create.
+  const [savedCategories, setSavedCategories] = useState([]);
+  const catsRef = useRef(null);
+  if (!catsRef.current) catsRef.current = createSavedCategoriesStore();
   const [listRows, setListRows] = useState([]); // raw surviving RPC rows — source of truth for the SHOP list
   // Events slice 2, E5 (flag on): the rows of the live household events the open home hosts, read on the same poll
   // (get_list_items_for_households). Each keeps its own household_id; they never enter listRows, quantities or
@@ -449,7 +459,24 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       .from("household_staples")
       .select("catalog_item_id")
       .eq("household_id", householdId);
+    assertNotTruncated(data, ROW_CAP, "household_staples");   // bounded by the catalog (ff32fda audit)
     return new Set((data || []).map((r) => r.catalog_item_id));
+  }
+
+  // The household's saved categories (migration 100), read with the catalog (boot and the 20 s poll). Best-effort: a
+  // failed read (offline, or a database without 100) keeps what this phone already shows, and the list still has the
+  // standard set and every category found on an item. A read that a write of ours overtook is dropped.
+  function showSavedCategories() {
+    setSavedCategories(catsRef.current.shown());
+  }
+  async function fetchSavedCategories(db, householdId) {
+    const startedAt = catsRef.current.readStarted();
+    const { data, error } = await db
+      .from("household_categories")
+      .select("name")
+      .eq("household_id", householdId);
+    if (error || householdRef.current?.id !== householdId) return;
+    if (catsRef.current.applyRead((data || []).map((r) => r.name), startedAt)) showSavedCategories();
   }
 
   // Tray attribution — who last checked each bought row, read back from the
@@ -473,6 +500,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       .order("sequence", { ascending: false })
       .limit(500);
     if (evErr) { console.warn("refreshCheckedBy:", evErr.message); return; }
+    assertNotTruncated(data, 500, "list_item_events.checked_by");   // its own limit: the newest 500 (ff32fda audit)
     const map = {};
     const seen = new Set();
     (data || []).forEach(e => {
@@ -619,6 +647,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const res = await db.rpc("get_list_items_for_household", { p_household_id: householdId });
       polled = res.data; listErr = res.error; listStatus = res.status;
     }
+    if (plural && plural.data) assertNotTruncated(plural.data, ROW_CAP, "get_list_items_for_households");   // bounded by the catalog
+    else if (!listErr) assertNotTruncated(polled, ROW_CAP, "get_list_items_for_household");
 
     if (listErr) {
       if (stopOnAuthFailure(listErr, listStatus)) return;
@@ -1207,6 +1237,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     hiddenIdsRef.current = new Set();
     setCatalogMap({});
     catalogRef.current = {};
+    catsRef.current.reset();
+    setSavedCategories([]);
     setPrices({});
     setCategoryAvgPrices({});
     setActiveCycle(null);
@@ -1446,6 +1478,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           .select("catalog_item_id, catalog_items(id, name, category, is_global, price_hint, created_by)")
           .eq("clerk_id", clerkIdRef.current);
         if (cancelled) return;
+        assertNotTruncated(hiddenRows, ROW_CAP, "user_hidden_items");   // bounded by the catalog (ff32fda audit)
 
         const hiddenIds = new Set((hiddenRows || []).map(h => h.catalog_item_id));
         hiddenIdsRef.current = hiddenIds;
@@ -1475,6 +1508,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           if (cancelled) return;
         }
         if (catalogErr) { setError(`Could not load catalog: ${catalogErr.message}`); setLoading(false); return; }
+        assertNotTruncated(catalog, ROW_CAP, "catalog_items.global");   // the seed list (ff32fda audit)
 
         // Custom catalog (household-scoped)
         const { data: customItems, error: customErr } = await db
@@ -1485,6 +1519,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           .is("deleted_at", null);
         if (customErr) { setError(`Could not load custom items: ${customErr.message}`); setLoading(false); return; }
         if (cancelled) return;
+        assertNotTruncated(customItems, ROW_CAP, "catalog_items.custom");   // grows with every typed item (ff32fda audit)
 
         // Per-household staples (row-presence). is_staple is stamped from this
         // set, NOT the shared catalog_items column (migration 016).
@@ -1500,6 +1535,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         });
         setCatalogMap(cMap);
         catalogRef.current = cMap;
+        await fetchSavedCategories(db, hh.id);
+        if (cancelled) return;
         setCatalogLoadedFor(hh.id);
         const hintPrices = {};
         Object.values(cMap).forEach(item => {
@@ -2110,6 +2147,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       p_since: sinceMs ? new Date(sinceMs).toISOString() : null,
     });
     if (err) { console.warn("[list] removals read failed (non-fatal):", err.code); return null; }
+    assertNotTruncated(data, 200, "get_list_removals");   // the RPC's own limit 200 (ff32fda audit)
     if (householdRef.current?.id !== hh.id) return null;   // switched places while it was in flight
     return (data || []).map((r) => ({ catalogItemId: r.catalog_item_id, name: r.name, category: r.category, deletedBy: r.deleted_by || null, deletedAt: r.deleted_at }));
   }, []);
@@ -2142,6 +2180,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     if (householdRef.current?.id !== hhId) return null;
     if (seq < photosAppliedSeqRef.current) return null;
     if (err) { console.warn("[item photo] read failed (non-fatal):", err.code); return null; }
+    assertNotTruncated(data, ROW_CAP, "household_item_photos");   // bounded by the catalog (ff32fda audit)
     photosAppliedSeqRef.current = seq;
     const byItem = {};
     (data || []).forEach((r) => { byItem[r.catalog_item_id] = { id: r.id, thumbPath: r.thumb_path, viewPath: r.view_path }; });
@@ -3697,6 +3736,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           .eq("household_id", hhData.id)
           .eq("is_global", false)
           .is("deleted_at", null);
+        assertNotTruncated(catalog, ROW_CAP, "catalog_items.global");
+        assertNotTruncated(customItems, ROW_CAP, "catalog_items.custom");
 
         const cMap = {};
         [...(catalog || []), ...(customItems || [])].forEach((item) => {
@@ -3980,6 +4021,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if (classifyFetchError(catalogErr) === 'transient') { reportTransientFailure(); } else { failWith("catalog", `Could not refresh catalog: ${catalogErr.message}`); }
       return;
     }
+    assertNotTruncated(catalog, ROW_CAP, "catalog_items.global");
 
     // Same retry on the custom-items read. It runs after the global one, so in the
     // ordinary skew case the wait above has already cleared the window and this
@@ -3996,6 +4038,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if (classifyFetchError(customErr) === 'transient') { reportTransientFailure(); } else { failWith("catalog", `Could not refresh catalog: ${customErr.message}`); }
       return;
     }
+    assertNotTruncated(customItems, ROW_CAP, "catalog_items.custom");
 
     reportSuccess();
     // Both catalog reads came back clean. THIS is the fix for the observed bug:
@@ -4008,6 +4051,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     // instead of the shared catalog_items.is_staple column — is what makes a
     // global-item staple PERSIST across the poll instead of reverting to grey.
     const stapleSet = await fetchStapleSet(db, hh.id);
+    // The saved categories ride the same tick (H2: another member's new category shows within one poll).
+    await fetchSavedCategories(db, hh.id);
 
     const next = {};
     (catalog || []).forEach((item) => {
@@ -4038,11 +4083,61 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       catalogRef.current = next;
       setCatalogMap(next);
     }
+  // fetchSavedCategories reads only refs and a state setter (stable), as fetchStapleSet does.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reportTransientFailure, reportSuccess, failWith, clearErrorFrom]);
 
   // Keep the ref pointing at the latest refreshCatalog so the boot-effect
   // catalog poll can call it without taking it as an effect dependency.
   refreshCatalogRef.current = refreshCatalog;
+
+  // ── Saved categories: the three writes (migration 100's RPCs; SPEC_household_categories H3, H6) ──────────────────
+  // Each answers { ok, value, error }. Create is optimistic: the name shows at once and goes again if the call fails
+  // (App says why). Delete takes the name off at once, back if refused. Rename waits for the server (it re-labels
+  // items), then re-reads the catalog. A poll read already in flight when a write starts or ends is dropped.
+  const createHouseholdCategory = useCallback(async (name) => {
+    const db = supabaseRef.current;
+    const hh = householdRef.current;
+    const trimmed = String(name ?? "").trim();
+    if (!db || !hh || !trimmed) return { ok: false, value: null, error: null };
+    const store = catsRef.current;
+    store.beginAdd(trimmed);
+    showSavedCategories();
+    const r = await createCategoryRpc(db, hh.id, trimmed);
+    if (householdRef.current?.id !== hh.id) return r;   // switched away mid-call: that household's store was reset
+    store.endAdd(trimmed, r);
+    showSavedCategories();
+    return r;
+  }, []);
+
+  const renameHouseholdCategory = useCallback(async (oldName, newName) => {
+    const db = supabaseRef.current;
+    const hh = householdRef.current;
+    const trimmed = String(newName ?? "").trim();
+    if (!db || !hh || !trimmed) return { ok: false, value: null, error: null };
+    const r = await renameCategoryRpc(db, hh.id, oldName, trimmed);
+    if (r.ok && householdRef.current?.id === hh.id) {
+      catsRef.current.renamed(oldName, trimmed);
+      showSavedCategories();
+      await refreshCatalog();
+    }
+    return r;
+  }, [refreshCatalog]);
+
+  const deleteHouseholdCategory = useCallback(async (name, moveTo) => {
+    const db = supabaseRef.current;
+    const hh = householdRef.current;
+    if (!db || !hh || !name) return { ok: false, value: null, error: null };
+    const store = catsRef.current;
+    store.beginRemove(name);
+    showSavedCategories();
+    const r = await deleteCategoryRpc(db, hh.id, name, moveTo);
+    if (householdRef.current?.id !== hh.id) return r;
+    store.endRemove(name, r);
+    showSavedCategories();
+    if (r.ok && r.value > 0) await refreshCatalog();   // the moved items, under their new aisle
+    return r;
+  }, [refreshCatalog]);
 
   // (assigned below, after refreshMembers) — the catch-up and the member-count trigger call it through the ref
   const refreshMembers = useCallback(async () => {
@@ -4605,6 +4700,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       .order("uploaded_at", { ascending: false })
       .order("id", { ascending: false });
     if (err) { console.warn("[meal photo] read failed (non-fatal):", err.message); return null; }
+    assertNotTruncated(data, ROW_CAP, "meal_photos");   // grows with every cook photo; newest first, so a cut drops the oldest (ff32fda audit)
     return (data || []).map(({ meal_cooks: mc, ...r }) => ({ ...r, cooked_at: mc ? mc.cooked_at : null }));
   }, []);
 
@@ -4770,6 +4866,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       .select("id, name, kind, from_meal_ids, occasion, attribution, base_servings, instructions, created_by, created_at, meal_ingredients(id, catalog_item_id, quantity_per_serving, on_hand, deleted_at, catalog_items(name, category))")
       .eq("household_id", hh.id)
       .is("deleted_at", null)
+      // ff32fda: the embed's live-row filter. Soft-deleted ingredients stay on the server, and the lookup can use
+      // the partial index on meal_ingredients (meal_id) WHERE deleted_at IS NULL (it could not without this).
+      .is("meal_ingredients.deleted_at", null)
       .order("created_at", { ascending: false });
     if (err) {
       if (stopOnAuthFailure(err, mealsStatus)) return [];
@@ -4778,7 +4877,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     }
     reportSuccess();
     clearErrorFrom("meals");
-    // The embed doesn't filter soft-deleted ingredients — drop them here.
+    assertNotTruncated(data, ROW_CAP, "meals");   // live meals only; nothing else bounds the library (ff32fda audit)
+    // The embed filters soft-deleted ingredients on the server now (ff32fda); this stays as the belt to it.
     return (data || []).map((m) => ({
       ...m,
       meal_ingredients: (m.meal_ingredients || []).filter((mi) => mi.deleted_at == null),
@@ -5416,8 +5516,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // ─────────────────────────────────────────────────────────────
   // Plan board placements (migration 047). Three pieces:
   //
-  // loadPlacements / refreshPlacements — the household's rows as a
-  //   meal_id → sort_order map. Only sets state when the map actually changed,
+  // loadPlacements / refreshPlacements — the board's rows as a meal_id →
+  //   placement map: open placements on live meals plus the last day's cooks
+  //   (lib/placementsRead, ff32fda — never every row the household ever had;
+  //   skipped and older cooked rows stay on the server). Only sets state when the map actually changed,
   //   so the 2s Plan poll does not re-render the board on every tick.
   //   refreshPlacements is the polled entry point and skips while a reorder
   //   write is in flight.
@@ -5495,6 +5597,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if (!stopOnAuthFailure(err, ckStatus)) console.warn("loadCooks (non-fatal):", err.message);
       return;
     }
+    assertNotTruncated(data, 1000, "meal_cooks");   // newest 1000: a cut drops the oldest cooks' counts (ff32fda audit)
     if (householdRef.current?.id !== hh.id) return;   // switched households mid-read
     setCooks(cooksFromRows(data));   // always rebuilt from the server's rows (src/lib/cooks.js)
     setCooksLoadedFor(hh.id);
@@ -5502,10 +5605,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
 
   async function loadPlacements(db, hh) {
     const mark = readMark(placementHoldsRef.current);   // A1: this read is older than any hold settled after now
-    const { data, error: err, status: plStatus } = await db
-      .from("meal_placements")
-      .select("meal_id, sort_order, ready_at, cooked_at, skipped_at, planned_at")
-      .eq("household_id", hh.id);
+    // The open read, paged (ff32fda): a reply of exactly 1000 rows is never taken as the whole board.
+    const { data, error: err, status: plStatus, truncated } = await readPlacements(db, hh.id);
     if (err) {
       if (stopOnAuthFailure(err, plStatus)) return;
       const b = placementsBackoffRef.current;
@@ -5518,7 +5619,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     if (householdRef.current?.id !== hh.id) return;   // switched households mid-read
     if (!freshRead(placementHoldsRef.current, mark)) return;   // a read sent later is already on screen (A1)
     placementsLoadedForRef.current = hh.id;
-    const read = {};
+    // Truncated (MAX_PAGES full pages; the read_truncated span has gone): what came back updates the map and
+    // nothing is dropped for being absent, since absent may only mean cut.
+    const read = truncated ? { ...placementsRef.current } : {};
     (data || []).forEach((r) => { read[r.meal_id] = rowToPlacement(r); });
     // A placement shown before its write landed stays until a read sent after the write settled (pendingHolds).
     const next = applyHoldsToMap(read, placementHoldsRef.current, mark);
@@ -5549,8 +5652,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   }, []);
 
   // THE CONFIRMATION FIX (2026-12-02): the ✓ / "This week" shows at the tap, not after two round trips. The next
-  // sort_order comes from the placements already read (every row, closed ones too — the same max the old read
-  // found); only before the first read of this household does it still ask the server. The placement is shown and
+  // sort_order comes from the placements already read (the open ones and the last day's cooks, ff32fda: max+1
+  // over them still lands after every open card, and the server's max over all rows, below, is never lower); only before the first read of this household does it still ask the server. The placement is shown and
   // HELD (pendingHolds) before the upsert is sent, settled when it lands, and on a failure released with the old
   // entry put back — the caller's error says why. Nothing in the order changed: the same row is written.
   async function appendPlacement(db, hh, mealId) {
@@ -6038,6 +6141,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     queuedChecks: shown.queuedChecks, queuedWrap, needsSignal, clearNeedsSignal,
     landAskPicks, asks, fetchAsks, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, fetchListRemovals, itemPhotos, setItemPhoto,
     hideItem, deleteItem, removeFromList, createInvite, acceptInvite, restoreHiddenByCategory, unhideItem, toggleStaple, renameItem, setItemCategory, refreshCatalog,
+    savedCategories, createHouseholdCategory, renameHouseholdCategory, deleteHouseholdCategory,
     createHousehold, renameHousehold, refreshMembers,
     referralCode, joinHouseholdByCode, discardUnclaimedHousehold,
     fetchMeals, createMeal, updateMeal, setMealOccasion, deleteMeal, requestMealSuggestion, requestRecipeImport, removeMealFromList, decrementMealBatch, createCatalogItem, materializePendingIngredients, createCatalogItemNow, addMealToList, fetchMealProvenance, onListChangedRef, onItemAddedRef,

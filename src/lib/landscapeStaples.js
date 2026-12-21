@@ -14,12 +14,16 @@ export const PRESET_FILTERS = {
 
 // The header is the portrait pill's star + this word, and nothing else — no exit instructions.
 export const LANDSCAPE_HEADER = "Staples";
+// The one line for "no staples yet" (Dan 2026-12-20): the upright Add view's empty Staples note (oneAdd.js's
+// STAPLES_EMPTY_NOTE) and this screen's "how" line are this constant, so the two can never say different things.
+// The Add view is "Add to our list" (its title); it is not "Browse" any more.
+export const STAPLES_EMPTY_LINE = "No staples yet. In Add to our list, swipe left on anything you always buy and tap Staple.";
 // No staples yet: three lines of text, centred under the header rule. What the view is for,
 // then how to fill it. No emoji in the text (the header keeps its star), no button.
 export const LANDSCAPE_EMPTY = {
   title: "Your everyday essentials",
   body: "Star the items you buy most, and they'll be one turn of your phone away.",
-  how: "In Browse, swipe left on any item and tap Staple.",
+  how: STAPLES_EMPTY_LINE,
 };
 export const HOLD_HINT = "Hold to remove";
 

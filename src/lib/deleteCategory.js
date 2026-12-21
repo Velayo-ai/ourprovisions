@@ -34,20 +34,9 @@ export function categoryDeletePlan(itemCount, moveTo) {
   return "delete";
 }
 
-// The one database write a category delete makes: re-home the household's live items. An empty
-// category is household state only (no rows to touch). Never deletes a catalog row.
-// Returns { plan, error }.
-export async function runCategoryDelete(db, householdId, rawName, moveTo, itemCount) {
-  const plan = categoryDeletePlan(itemCount, moveTo);
-  if (plan !== "move") return { plan, error: null };
-  const { error } = await db
-    .from("catalog_items")
-    .update({ category: moveTo })
-    .eq("household_id", householdId)
-    .eq("category", rawName)
-    .is("deleted_at", null);
-  return { plan, error: error || null };
-}
+// The database write is migration 100's delete_household_category (lib/householdCategories deleteCategoryRpc,
+// SPEC_household_categories H3, 2026-12-17): the server moves the household's live items and drops the saved name in
+// one transaction, and never deletes a catalog row. The client-side move (runCategoryDelete) is gone with it.
 
 // A category's name, renamed wherever a set of names holds it (2026-11-14). The household's created
 // categories and the Browse filter both keep names; a rename that moved the items but left the old
