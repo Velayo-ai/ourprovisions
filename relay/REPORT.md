@@ -1,72 +1,76 @@
-Reported: 2026-12-20 20:02 ET · dev d2b5fc7 · main 5271d0d · re: Promote dev to prod — Stage 1, the gate · prompt 200c777
+Reported: 2026-12-20 21:00 ET · dev d2b5fc7 (local b0424fc, 1 unpushed) · main 5271d0d · re: The Category sheet becomes a compact card at the top · prompt af624e2
 
-Preconditions: dev is d2b5fc7, which includes the category-sheet round and is pushed. `git log origin/dev..dev` is empty.
+- **Before anything:** `git log origin/dev..dev` was empty (dev = d2b5fc7).
+- **Promotion paused:** the promotion (200c777) was paused at Stage 1. Its gate ran before this prompt was taken; it is reported in relay 4ead279 and waits on Dan. It was not run further, and nothing was written to prod.
+- **Test plan:** per Dan's 21:00 instruction: Jest in all four modes, plus sheet-keyboard, categories-persist and vf-head, one view. No full set.
 
-No prod writes were made. Stage 2 has not started.
+## 1. The card: one commit, b0424fc
 
-## The gate is NOT green in one run
+- **Placement:**
+  - The card is anchored to the top of the visible area: the safe-area inset (`--op-inset-top`) + 12 px, centred, with the 20 px side margins of other sheets.
+  - It is a `.modal` with `margin: 0 auto auto`, `height: auto` and `min-height: 0`. Its height is its content (about 220 px for New category, 180 px for Rename), never the viewport's.
+- **Backdrop:**
+  - The app's own scrim, `.modal-overlay` (rgba(44,26,14,0.55)), at z 2000. It covers the whole frame, keyboard area included; the helm, wrapbar and toast rules that key off `.modal-overlay` apply as before.
+  - It carries `data-op-own-keyboard`, so useKeyboardLift no longer fits it to the visible area. That fitting is what left the band.
+  - The screen underneath (View & filter, New item, the meal sheet) stays visible under the dim.
+  - A tap on the backdrop does what ✕ does. A press that starts in the field and ends on the dim doesn't count.
+- **Keyboard:**
+  - The card follows `visualViewport` itself. Its top stays put (it adds `offsetTop`, which is 0 unless iOS pans).
+  - Its max-height is the visible area less the top offset and 12 px, so on a very short screen the middle (field, help, line) scrolls and the button row stays on screen.
+- **Contents, top to bottom:**
+  - The title ("New category" / "Rename category", `.modal h2`) with the ✕ (SheetClose) on the right.
+  - The field, unchanged: "e.g. Boat Stores", autocomplete and autocorrect off, autocapitalize words, focused on open; Rename filled in and selected.
+  - The help line, New category only: "A shelf of your own, for things that don't fit the usual aisles." It is linked to the field by aria-describedby.
+  - The message line, only when there is one.
+  - Cancel and Create / Save in one row, right-aligned: New item's `.modal-cancel` / `.modal-confirm`.
+- **Motion:** a 180 ms fade on the backdrop and a fade plus 10 px drop-in on the card. None under prefers-reduced-motion.
+- **Accessibility:**
+  - role="dialog", aria-modal, aria-labelledby the title; no aria-label, so no category name in one.
+  - The focus goes to the field on open, and back to the trigger on close (the card does this, as SheetClose does).
+- **Unchanged:**
+  - Where it opens from: View & filter's + New category and its rows, New item's + New category, the meal sheet's grid.
+  - What Create and Save do, the returns (the row in view, or the category picked) and the errors.
+  - App.js is untouched.
+- **One reading to confirm:** "disabled until the name is valid or changed". Create and Save stay disabled while the field is empty, and for Rename while the name is unchanged, as before. A built-in or existing name still enables the button, and tapping it shows the line ("Dairy" → the built-in line, "{Name} already exists."). That way the line says why. I can disable on those too if you'd rather.
 
-I used the one labelled rerun. Each run had exactly one FAIL, in a different walk each time, and both happened on the preview.
+## 2. Tests
 
-| Pass | Run 1 | Run 2 (labelled rerun) |
-|---|---|---|
-| Local events build, both views | 18/18 | 18/18 |
-| Local one-add build, both views | 50/50 | 50/50 |
-| Local flag-off build (Ask on), both views | 30/30 | 30/30 |
-| Preview (dev.ourprovisions.velayo.ai, events build), both views | 17/18 | 17/18 |
-| House resets | all PASS | all PASS |
+- **Jest:** 1872/1872 in 111 suites, in all four modes (none, ASK, ASK+ONE_ADD, ASK+ONE_ADD+EVENTS).
+  - CategorySheet.test.js now has 15 tests (was 11). New tests:
+    - the card is not the full-height sheet (no `.ask-editor`, no 100dvh / inset 0 / filler, anchored top, capped);
+    - the backdrop is `.modal-overlay` (fixed, inset 0) with data-op-own-keyboard, so `sheetOverlayOf(field)` is null;
+    - a backdrop tap closes it, a tap on the card or a drag from the field doesn't, and nothing is saved;
+    - Cancel saves nothing;
+    - the focus returns to the opener;
+    - the help line (New only) and the Cancel / Create row.
+- **Walks on a local CI=true one-add build of the working tree** (then committed as b0424fc), phone view:
 
-Every walk passed in at least one run, and every local walk passed in both. The run details:
-- All three local builds are CI=true builds of d2b5fc7.
-- Jest at d2b5fc7 passed 1868/1868 in all four modes; HEAD has not changed since then.
-- Dev still serves main.bfc92115.js (dpl_BKAksKRj…).
+| Walk | Result |
+|---|---|
+| sheet-keyboard | 87/87 PASS |
+| categories-persist | 42/42 PASS |
+| vf-head | 17/17 PASS |
+| House resets | all PASS |
 
-### Run 1: header-top, desktop, on the preview (22/24)
-- **What failed:** two precondition checks: "both pages scroll (precondition: else the step proves nothing)".
-  - After the switch from the event to home, home's List read `scroll 0 of 0`, with the root at `0…800` instead of `24…776`. The List had not laid out yet when the walk measured it.
-  - The next step then started from that unscrolled page and failed the same precondition.
-- **What passed:** every header check passed. The same switch passed on its next try in the same walk.
-- **Elsewhere:** phone passed on the preview. Both views passed on the local events build in both runs, and desktop passed on the preview in run 2 (24/24).
-- **Cause I named:** remote load timing (the List hadn't finished loading). Nothing in this promotion touches the header or place switching.
+- **sheet-keyboard covers the card** at 390×844 (380 px keyboard) and 375×667 (300 px keyboard), for New category and Rename. With the honest fake keyboard it checks:
+  - the card's top under the safe area, unmoved when the keyboard rises, its height its content;
+  - no pan;
+  - the ✕, title, field, Create / Save and Cancel all above the keyboard;
+  - the backdrop over the whole screen, never fitted;
+  - `elementFromPoint` halfway between the card's bottom and the keyboard is the backdrop itself (no page in a band);
+  - Cancel and a real touch on the backdrop each close it with nothing saved, and the aisle keeps its name.
+- **The first run caught a walk problem, not an app one** (80/86). The walk's earlier New meal round leaves the Meals feeder open (z 2100): New meal's ✕ hands back to it, and a hash change doesn't close it. The feeder then covered the card's backdrop.
+  - In the app each feeder suspends while the sheet it opened is up, so the card never sits under one there.
+  - The walk now reloads before the Category rounds and checks that no feeder is open. The failing check now names the layer on top.
+- **tier.js on d2b5fc7..b0424fc:** INCUBATE, no escalation (no data, auth or sync path). It reads the CSS as layout, so it would also run both views plus toast-place and view-filter. Not run, per Dan.
+- **CI=true build:** compiled clean.
 
-### Run 2: household-events-walk, desktop, on the preview (112/113)
-- **What failed:** "the walk ran to its end": `net::ERR_SSL_PROTOCOL_ERROR at https://dev.ourprovisions.velayo.ai?hev=…#/home`.
-  - The TLS connection dropped on a page load near the end of the walk.
-  - That came after every functional check had passed (E19 host detach, 095 guest privacy).
-  - The clean-up then ran and passed.
-- **Cause:** the test machine's network, a TLS drop the run policy names.
+## 3. Owed
 
-### Watch item: "no row flipped back"
-**It passed every time it ran: 119/119 in both views on the local events build in both runs, 119/119 on the preview's phone view in both runs and on its desktop view in run 1, and the check itself (line 37) also passed in run 2's desktop walk, before the TLS drop.**
-- No flip-back was seen anywhere in this gate.
-
-## Dev's 100 and 101 read back against their files (read-only, through the CLI's --read-only role)
-
-Database: sysid 7642734024280108049 (dev).
-
-- **Function bodies** (md5 with CR stripped) all equal their files:
-
-| Function | md5 | File version |
-|---|---|---|
-| is_standard_category | 0ff5a20f… | 101 |
-| create_household_category | 5fac1e41… | 100 |
-| rename_household_category | 7014d048… | 100 |
-| delete_household_category | 0652e978… | 101 |
-| catalog_items_register_category | 7e0cf628… | 100 |
-
-- **ACLs:**
-  - create, rename and delete: owner plus authenticated=EXECUTE.
-  - is_standard_category and the register function: owner only.
-  - All five have search_path "". All are definer except is_standard_category.
-- **Table:** relacl `{postgres=arwdDxtm, service_role=arwdDxtm, authenticated=r}`, so authenticated has SELECT only and anon has nothing.
-  - RLS is on, with one policy, household_categories_select (SELECT, authenticated, `is_member_of(household_id)`).
-  - The unique key is (household_id, lower(btrim(name))).
-- **Constraints:** name_shape and not_standard, both validated.
-- **Trigger:** trg_catalog_items_register_category, AFTER INSERT OR UPDATE OF category, deleted_at.
-- **Ledger:** 20261218033903 (100) and 20261218055733 (101).
-- **Data:** 14 rows in 7 households. 0 saved names are built-ins, "bakery & bread" included.
-- **The prod copies** (100_…_prod.sql, 101_…_prod.sql) carry the same five bodies, md5 for md5. Their preflight accepts only 7606130613603586966.
-
-## Waiting on Dan
-
-The prompt asks for green in one run. Neither run was, though both failures were on the preview's desktop view and had machine-side causes, and the watch item never failed. I have not started Stage 2.
+- **Not pushed:** dev is still d2b5fc7 on origin; b0424fc waits for Dan's yes.
+- **Dan's phone walk is the real test:**
+  - New category and Rename from View & filter, New item's door, the meal sheet;
+  - the card at the top, the keyboard below it, no band;
+  - a backdrop tap and Cancel;
+  - an SE-size check if one is handy.
+- **The promotion (200c777)** waits after this, still at Stage 1, for Dan's ruling on the gate.
