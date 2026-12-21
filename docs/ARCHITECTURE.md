@@ -1,5 +1,5 @@
 # OurProvisions — Architecture
-*Last updated: 2026-12-21 SESSION END + design handoff `9476ad1`: **household categories (100 + 101) on dev + prod (main `0597c8a`); reads never drop rows silently (`lib/readCap`, `read_truncated`); the text-entry card (`components/FieldCard`); every sheet's backdrop covers the whole screen (`--op-kb-backdrop`); observability's prod-database gap; the Phase III direction (not built).***
+*Last updated: 2026-12-21 (evening) SESSION END + design handoff `5fa0270`: **velayo.ai's hosting and publish flow (Cloudflare Worker `sparkling-morning-e71c`, Worker Previews, `.assetsignore`); the hosting map for the factory diagram; `lib/budgetGoal` `goalAmount`; Fast-dev mode's harness (`tier.js --pre-push` / `--post-push`, hunk-kind escalation, quarantine, GATE-ELIGIBLE, `PROMOTION_TEMPLATE.md`).***
 
 ---
 
@@ -170,6 +170,22 @@ Consequence for RUM triage: a `"Script error."` with no stack is **browser cross
 - **Preview deployments point at the production Supabase project.** `SUPABASE_URL` / `SUPABASE_ANON_KEY` are set for production AND preview, so a survey submitted on a preview writes a **real** prod `beta_signups` row; test rows must be deleted afterwards (the service-role SQL editor is the only reader or deleter, by design — the anon role has INSERT only). Previews sit behind Vercel Authentication (`all_except_custom_domains`). **Verification of record:** serve the branch locally with the public prod `config.js` (fetched from `ourprovisions.app`) and drive Chrome with puppeteer-core at 375 and 1280 — the repo is static, so that IS the deployed page; then re-check on `ourprovisions.app` after the production deploy with the door's insert blocked. Deployment protection is never weakened to get at a preview; Dan opens it in his own browser.
 
 ---
+
+## velayo.ai — the company site's operating facts *(recorded 2026-12-21; repo `Velayo-ai/velayo-web` (private; Dan's git credentials, not visible to the Claude GitHub connector); main `8bfb33c`; design handoff `5fa0270`)*
+
+- **Hosting:** the Cloudflare Worker `sparkling-morning-e71c` in account "Velayo - Core", static assets only (no variables, bindings or triggers possible). Domains: velayo.ai, www, and its workers.dev route. Not Vercel.
+- **Builds:** Workers Builds from `Velayo-ai/velayo-web`, build token `velayo-web builds`.
+  - `main` → `npx wrangler deploy`: the live site.
+  - Any other branch → `npx wrangler preview`: `https://<branch>-sparkling-morning-e71c.daniel-l-holmes.workers.dev`, sent with `X-Robots-Tag: noindex` by Cloudflare.
+  - The build's result is the "Workers Builds" check on the GitHub commit; the log and the preview URL are only in the Cloudflare dashboard.
+- **The repo root is the site.** `wrangler.jsonc` (name, assets `"."`, compatibility_date 2026-06-04, `nodejs_compat`, observability, `"previews": {}`) must keep its `previews` block: `wrangler preview` refuses to run without one, where `deploy` would generate a config. `.assetsignore` decides what's public; before it (`a0eb0d3`), `/.git/*` and `/wrangler.jsonc` answered 200.
+- **Publish flow:** branch → preview → checks → Dan's phone walk → main → re-check live (velayo-web `README.md`). No staging site; previews are never linked or canonical.
+- **Pages** live as `folder/index.html` (`/privacy`, `/support`, `/terms`, `/blog/`); 307 adds the trailing slash. The nav and footer are copied into each page and kept the same (the menu rule, DECISIONS 2026-12-21). The Journal pages don't follow it yet.
+- **Mail:** Google Workspace (MX + SPF); support@ and privacy@ are aliases on dan@.
+- **The hosting map (for the factory diagram):**
+  - Cloudflare: DNS for the app (`ourprovisions.velayo.ai` → Vercel), plus hosting for velayo.ai and the Harbour (Worker `velayo-os`, `harbour.velayo.ai`).
+  - Vercel: the `ourprovisions` project only (prod `ourprovisions.velayo.ai`, dev `dev.ourprovisions.velayo.ai`); the landing page `ourprovisions.app` is its own project (above).
+  - Clerk: two instances, dev and prod.
 
 ## Monitoring & Alerting *(stood up 2026-07-15 — Splunk Observability Cloud; no app code)*
 
@@ -817,6 +833,15 @@ An event reuses every household path: it is a `households` row with `kind = 'eve
 - **After a card opened from New item closes, New item's `.sheet-body` scrolls just enough to show the ITEM field** (8 px above its label). It runs on the next frame and again at 400 ms. It never calls `scrollIntoView`.
 - **Observability as it stands:** Splunk RUM on both apps. The EC2 OpenTelemetry collector watches the **dev** database only. **The prod database is unwatched** (a gap flagged 2026-12-21; ROADMAP NEXT).
 - **Direction, not built (Phase III):** the Harbour owns identity, households and crew, sharing (its three rings and photo rules), payments, notifications, the AI gateway, analytics, the design system and photo safety. Apps are thin, built from three templates.
+
+## The goal's cents; Fast-dev mode's harness *(2026-12-21; dev `8f84eb4` (prompt `c75e58a`) and `4799e9e` (prompt `0ef24fa`); spec `docs/specs/active/SPEC_fast_dev_push.md`; design handoff `5fa0270`)*
+
+- **`lib/budgetGoal` `goalAmount(goal)` is the one place the goal is formatted** (the Shop chip, the empty-list chip, Home's budget line): whole dollars as "150", otherwise two decimals ("0.86", "150.50"). Price fields are cents entry on `inputMode="numeric"` (no "." key); the budget is `inputMode="decimal"`.
+- **`tier.js --pre-push`** builds the head locally (`tools/harness/out/prepush/`, reused per sha) and serves it; runs Jest in four modes (Ask off, Ask on, one add on, events on), the smoke set (`walkmap.json` `smoke.events`), then the `policy.fastDev.closest` (3) closest mapped walks. VERDICT: PUSH (exit 0), ASK BEFORE PUSH (4), RED (1).
+- **Escalation reads hunks by kind:** `policy.incubateEscalate.always` (`migrations/**`, `supabase/**`) always asks; the listed files ask on a code hunk, not a comment; other `src/` files escalate by their changed lines.
+- **`tier.js --post-push`** waits for the dev bundle to carry the sha, runs the remaining mapped walks detached (`out/tier/postpush-<sha>.log`), and appends them to `relay/REPORT.md`.
+- **Quarantine:** `walkmap.json` `quarantine` (`{walk, since, reason}`); tier.js adds a walk after two machine-reason failures in 7 days (`out/tier/machine-fails.json`, `--record-machine-fail`). A quarantined walk leaves smoke and every verdict but still runs nightly; RELEASE CANDIDATE after 3 clean nightlies. Walks marked `"simulated": "keyboard"` report as simulated. A short form (`shortOf`, `OP_SHORT=1`) shares its parent's command.
+- **The nightly** skips `policy.fastDev.nightlySkipExp` and writes `GATE-ELIGIBLE <sha>` to `relay/NIGHTLY.md` when dev's three builds are green on one head; a promotion starts from that sha (`tools/harness/PROMOTION_TEMPLATE.md`). `src/harnessPolicy.test.js` pins the policy in Jest.
 
 ## Meal placements — the board is a queue; plan first, lock in later *(047 → 050 → 052, 2026-09-12 → 09-14; **schema LIVE ON PROD 2026-09-20** — 047, 048, 049, 050, 052 applied as the Wrap Up fix; **client LIVE ON PROD 2026-09-23 (`87bd674`)** — schema and client are level on both databases; `src/hooks/useProvisions.js`, `src/App.js`; specs `docs/specs/built/SPEC_meal_planning_v1_board{,_queue,_planned}.md`)*
 
