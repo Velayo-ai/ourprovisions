@@ -1,4 +1,4 @@
-Reported: 2026-12-21 14:24 ET · dev 4799e9e · main 0597c8a · re: PUBLISH SPEC_velayo_web_privacy_support — preview built and verified; main waits on Dan's phone walk · prompt 2563f47
+Reported: 2026-12-21 14:40 ET · dev 4799e9e · main 0597c8a · re: PUBLISH SPEC_velayo_web_privacy_support — preview built, verified, nav + footer + legibility round; main waits on Dan's phone walk · prompt 2563f47
 
 # velayo.ai /privacy + /support: on a preview, not yet live
 
@@ -46,3 +46,19 @@ Live home, /privacy and /terms were byte-identical to velayo-web `main` (CRLF as
 2. Open /support: tap a question, it opens; the two email cards read whole.
 3. Tap privacy@ and support@: Mail opens addressed correctly.
 4. Home page: scroll to the footer, tap Support → the support page.
+
+## Update: nav, footer and legibility (Dan's two fixes), commit 19bf402
+- **Same nav on every page** (home, /privacy, /support, /terms): Story · Apps · Journal · Join. The legal pages gained Journal and now show the nav on phones, as home does (they hid it at ≤640 px).
+- **Same footer links everywhere:** Privacy Policy · Terms of Service · Support. Journal left home's footer; Terms gained Support. The footer layouts themselves still differ (home: wordmark and © left, serif tagline; legal pages: stacked, small-caps tagline).
+- **Contrast** (measured in Chrome from computed colour × opacity on #020f1a; before → after):
+  - footer links 3.02 → **6.23:1**; date line on /privacy and /terms 3.02 → **6.23:1**
+  - © 2026: 1.61 (home) / 1.87 (legal) → **6.23:1**
+  - tagline: 2.56 (home, seafoam) → **6.07:1**; 1.87 (legal) → **6.23:1**
+  - Colours: the site's text colour (rgba 200,221,232) or seafoam at 65%; separators at 40%.
+- **Size on phones (≤640 px):** footer links, ©, legal tagline and date line 14 px, letter-spacing 0.3–1 px (was 10–12 px at 1–2 px); home's serif tagline 17 px. Desktop sizes unchanged.
+- **Not changed, flagged to Dan:**
+  - top-nav links 4.11:1, 8 px on phones on every page (home's existing mobile style);
+  - footer VELAYO wordmark 3.53:1 (a logotype, exempt from AA);
+  - the wordmark crowds STORY in the phone nav;
+  - /terms keeps its March 23 date, and blog pages keep their own nav/footer.
+- **Preview re-verified** (identical to branch): 375 and 1280 px all PASS, no sideways scroll; /.git/HEAD, /wrangler.jsonc 404; noindex.
