@@ -1,45 +1,22 @@
-Reported: 2026-12-21 00:57 ET · dev 9e3913c · main 0597c8a · re: UI round after the 0597c8a promotion: decimal keypad, Create new place card, full-screen backdrops, ITEM scroll-back (dev only) · prompt 23093b7
+Reported: 2026-12-21 10:23 ET · dev 8f84eb4 · main 0597c8a · re: 23093b7 follow-up — price digit pad (cents entry kept), goal chip shows cents · prompt c75e58a
 
-# ON DEV: four phone findings (dev 9e3913c, main.1a122b21.js)
-Pushed on Dan's instruction (green, or the only miss cleared by one labelled rerun). Prod untouched (0597c8a).
+# Prompt c75e58a — price digit pad, goal with cents: ON DEV
 
-## Commits (one per item; then a walkmap commit and a tests-only commit)
-1. **493e75c Decimal keypad.**
-   - inputMode="decimal" on every price field (the Browse row's inline price, New item, Edit item) and on the budget.
-   - The budget was `type="number"`, which iOS answers with its full keyboard on the numbers page. It's now `type="text" inputMode="decimal"`.
-   - Parsing unchanged: saveBudget's parseFloat; min / step went with type=number.
-   - **Heads-up:** the price fields are cents entry (digits shift in from the right, anything else is dropped). The "." is accepted and ignored: "4.99" → $4.99, but "4.5" → $0.45. Kept as the prompt says. Free decimal entry would be a separate change.
-2. **2fc4a72 New place in the compact top card.**
-   - The card's shell moves out of CategorySheet into components/FieldCard, shared by New / Rename category and New place.
-   - Places' "+ Create new place" opens it: title "New place", aria-label "Place", placeholder "e.g. Lake house" (no "name"), Cancel and Create.
-   - On Create it switches to the new place, and Places stays open on it, as before. A failed create shows "Couldn't create the place. Try again." in the card (the error banner is under its backdrop).
-   - The Category card's classes and behaviour are unchanged.
-3. **c1ab92d Whole-screen backdrops, fixed once in useKeyboardLift.**
-   - While a sheet's layer is fitted to the visible area, its own colour moves to a full-screen `position:fixed ::before` (via --op-kb-backdrop); the layer itself goes transparent, so there's no seam.
-   - Covers every fitted sheet: New item, New ask, New event, Places, Budget, Profile, Edit place. A tap there still counts as the backdrop.
-4. **d77a7e6 ITEM back in view.** When a card opened from New item closes (Create, Cancel, ✕, backdrop), New item's own body scrolls the ITEM field (and its label) back into view, once on the next frame and once after the keyboard drops. It never scrolls the page.
-- ec54c37: walkmap maps FieldCard.js and this round's two App.js hunks.
-- 9e3913c: aisleIcons.test follows the round's intended source changes (no app code).
+Pushed dev f9f7dda..8f84eb4 (Dan's yes). Deployment dpl_Fz5vVgN6XCxbFnMDkRsBJCLDwRop READY; dev serves **main.c0705d78.js** (was main.1a122b21.js), carrying 8f84eb4. Bundle markers: inputMode "numeric" ×3 (the price fields), "decimal" ×1 (the budget); the goal chip calls goalAmount; no toFixed(0) left. Prod main 0597c8a untouched. UI only: no migration, data, RLS, auth, sync or offline change.
 
-## Tests (Incubate: Jest + mapped walks, both views since this is layout; CI=true local builds of ec54c37; app code = 9e3913c)
-- **Jest:** 1884/1884 in each of the 4 modes, after 9e3913c. The first run had 3 failures, all source-pinning asserts in aisleIcons.test that the changes made stale; fixed in that commit.
-- **Events build (main.ec058c2d.js):** 7/7 — list-scroll, header-top ×2, checkoff-jump ×2, toast-place, categories-persist.
-- **One-add build (main.d2a2dc44.js):** 17/19 first run. One labelled rerun of the two misses: 2/2.
-  - sheet-frame desktop: "Edit meal: opens" — the Meals feeder didn't open within 15 s.
-  - week-card: its cleanup found 1 live meal.
-  - Neither is in code this round touched. I can't name the cause beyond timing.
-  - Every house reset PASS (three runs).
-- **New checks in the walks:**
-  - sheet-keyboard: New item / New meal with the stand-in keyboard up — three points below the visible area hit the scrim, its colour is on a fixed ::before, the layer is transparent. 89/89.
-  - sheet-frame: every fitted sheet's point below the visible area is its own layer; New ask gets a keyboard check; the New place field is accepted in its own card. Phone 55/55, desktop pass on rerun.
-  - categories-persist step 10: ITEM in view after Create and after Cancel.
-  - The harness keyboard is a simulation: none of this claims real keyboard or AutoFill behaviour.
-- **Not walked:** New event and Budget with the keyboard up (no walk drives them). They get the same shared rule.
-- **Dev bundle main.1a122b21.js** (dpl_8JJ9FPtE…, READY) carries 9e3913c, inputMode:"decimal" ×4, "op-place", "New place", the place error line, --op-kb-backdrop and the ::before rule.
+## What changed
+1. **Price fields: the digit pad, no "."** (a651c9f). inputMode="numeric" on the Browse row's inline price, New item and Edit item. Cents entry unchanged (450 reads $4.50). The budget stays type="text" inputMode="decimal". Known and accepted: "399" is $3.99 in a price, $399 in the budget.
+2. **The goal reads with its cents** (f73a123). Checked on dev first: My Test Household's budget_goal is **0.86** (dev system identifier 7642734024280108049), so the 4¢ was display only; the math is unchanged. New lib/budgetGoal goalAmount(): whole dollars when the goal is a whole dollar ($150), cents when it isn't ($0.86, $150.50; the "$151" expectation is superseded). Used everywhere the goal shows: the Shop goal chip, the empty-list "Budget: $X" chip, and Home's line ("of $X" / "over $X"). The empty-list chip is beyond the two places the prompt named, but it shows the same goal.
+3. **New walk budget-goal** (264c309): in the Budget sheet on the phone view, it types 0.86 / 150 / 150.50 and checks the server value, the chip, left/over = goal − total exactly, and Home's line; then puts the goal back as found. Mapped (lib/budgetGoal.js + App.js's budget lines) and added to the one-add and events full sets. 8f84eb4 corrects one walk-map entry's wording only.
 
-## Dan's phone walk card (dev)
-1. **Price "." key:** List → New item → type an item → Price. The keypad shows a "." key. Type 4.99 → it reads 4.99. (Also try Edit item's price.)
-2. **Budget keypad:** with prices on and items on the list, tap the Estimated Total banner's "+ Set Budget" (or the goal ✎). A number pad with "." comes up, not the full keyboard. 150.50 → Save → the goal reads $151 (whole dollars on the banner).
-3. **Create new place card:** Places → "+ Create new place". A short card at the top over the dimmed screen: "New place", the field focused, keyboard up, no AutoFill Contact bar. Cancel closes it. (Create makes a real place on dev.)
-4. **No page band:** New item (tap the Item field) and New ask (tap its title field) with the keyboard up. The dim / sand reaches the keyboard's edge, with no strip of the page between. If you can, glance at New event, Places' Edit place and Budget too.
-5. **ITEM back in view:** New item → scroll down to "+ New category" → tap it → Cancel. The Item field is in view again. Repeat with Create.
+## Tests (local builds at 8f84eb4)
+- Jest, 4 modes: 1894/1894 ×4.
+- Events build (main.8649f55e.js), phone + desktop: 6/6 PASS. budget-goal 15/15, list-scroll 18/18, header-top 18/18 + 19/19, checkoff-jump 15/15 + 15/15.
+- One-add build (main.dfc5f6cf.js), phone + desktop: 8/8 PASS. sheet-keyboard 89/89, sheet-frame 55/55 + 64/64, picker-frame 8/8 + 4/4, vf-head 17/17, meal-head 10/10, item-head 10/10.
+- No reruns.
+
+## Phone card for Dan (dev, hard-refresh first)
+1. New item → tap Price: the digit pad, **no "." key**. Type 450 → $4.50.
+2. Set the budget goal to 0.86: the banner's chip reads **"$0.86 GOAL"**, and the "left" figure is $0.86 minus the total.
+
+Stopped at dev.
