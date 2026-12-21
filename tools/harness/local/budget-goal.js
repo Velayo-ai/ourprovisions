@@ -13,6 +13,9 @@
 //   c       goal 150: "of $150" (no cents) and "to spare" = goal − total exactly; Home "of $150"
 //   d       goal 150.50: "of $150.50"; Home "of $150.50"
 //   e       the item unpriced: "Getting to know your prices · $150.50 goal" — never "to spare"
+//   g       a half swipe (touch, and a mouse drag) springs back and opens nothing; a full swipe hides the line and the row
+//           prices, the setting off, the toast with Undo, the goal still saved; Undo brings it back; the sheet's "Hide
+//           prices & budget" does the same and closes the sheet
 //   f       Plan shows no budget line
 // Tidy: the goal and the item's price put back as found (REST), the walk's item off the List, the prices setting as
 // found.
@@ -140,6 +143,32 @@ const cents = (n) => Math.round(n * 100);
     const le = await waitFor(async () => { await shop(); const x = await line(); return x && /Getting to know/.test(x.left) ? x : null; }, 12000, 500) || await line();
     check("e: unpriced → \"Getting to know your prices · $150.50 goal\", no bar", !!le && le.left === "Getting to know your prices"
       && le.right === "$150.50 goal" && !le.bar, JSON.stringify(le));
+
+    // ── g: swipe the line left to hide prices & budget (B10) ──
+    await setPrice(PRICE); await shop();
+    const sheetOpen = async () => !!(await p.$(SHEET));
+    const lineBox = async () => { const h = await p.$("button.budget-line"); return h ? h.boundingBox() : null; };
+    let bx = await lineBox();
+    const gy = bx.y + bx.height / 2, gx = bx.x + bx.width * 0.7;
+    const t1 = await lib.touch(p); await t1.start(gx, gy); await t1.move(gx - 45, gy, 6); await t1.end(); await sleep(700);
+    check("g: a half swipe (touch) springs back and opens no sheet", !(await sheetOpen()) && !!(await line()));
+    await p.mouse.move(gx, gy); await p.mouse.down(); await p.mouse.move(gx - 40, gy, { steps: 6 }); await p.mouse.up(); await sleep(700);
+    check("g: a half drag (mouse) springs back and opens no sheet (a swipe is not a tap)", !(await sheetOpen()) && !!(await line()));
+    await lib.touchDrag(p, gx, gy, gx - 200, gy, 10); await sleep(900);
+    const hid = await p.evaluate(() => ({ line: !!document.querySelector(".budget-line"), prices: document.querySelectorAll(".li-subtotal").length,
+      setting: localStorage.getItem("op_showPrices"), toast: (document.querySelector(".op-toast")?.textContent || "").replace(/\s+/g, " ") }));
+    check("g: a full swipe hides the line and the row prices, turns the setting off, and toasts with Undo",
+      !hid.line && hid.prices === 0 && hid.setting === "false" && /Prices & budget hidden\. Turn them back on in Preferences\./.test(hid.toast) && /Undo/i.test(hid.toast) && !(await sheetOpen()), JSON.stringify(hid));
+    const srvAfter = await goalNow();
+    check("g: the goal stays saved", Number(srvAfter) === 150.5, String(srvAfter));
+    await p.evaluate(() => [...document.querySelectorAll(".op-toast button")].find((x) => /undo/i.test(x.textContent))?.click());
+    check("g: Undo brings the line back", !!(await waitFor(line, 3000)) && (await p.evaluate(() => localStorage.getItem("op_showPrices"))) === "true");
+    await openSheet();
+    await p.evaluate((S) => [...document.querySelectorAll(`${S} button`)].find((x) => x.textContent.trim() === "Hide prices & budget")?.click(), SHEET);
+    await sleep(600);
+    check("g: the sheet's \"Hide prices & budget\" does the same and closes the sheet", !(await sheetOpen()) && !(await p.$(".budget-line"))
+      && (await p.evaluate(() => localStorage.getItem("op_showPrices"))) === "false");
+    await p.evaluate(() => localStorage.setItem("op_showPrices", "true"));
 
     // ── f: Plan has no budget figure ──
     await p.goto(`${BASE}?bg=${Date.now()}#/plan`, { waitUntil: "networkidle2" }); await sleep(1500);

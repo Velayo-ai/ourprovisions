@@ -274,7 +274,10 @@ const ts = (px, k = 1) =>
 // A touch screen (a phone, a tablet): matchMedia "(pointer: coarse)", false where it can't be read. The staples hint
 // names a swipe there and a mouse drag elsewhere (prompt 81d72ec).
 const coarsePointer = () => { try { return !!window.matchMedia && window.matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } };
-function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", style: outerStyle, children }) {
+// panelColor: the swipe-to-remove panel behind the row (default the rows' #8A7968; the budget line's is brown #6F5A45,
+// SPEC_budget_line B10 — nothing is lost). swallowClick: a released swipe, finished or not, never reaches the child as a
+// click (the budget line is a button: a mouse drag ends in a click on it). Keyboard clicks (detail 0) always pass.
+function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", panelColor = "#8A7968", swallowClick = false, style: outerStyle, children }) {
   // Reveal width scales with the number of actions the caller actually wired,
   // at a constant 80px per action. Counting HANDLERS (not rendered buttons) is
   // deliberate: `canEdit` hides the Edit button on non-editable catalog rows,
@@ -290,6 +293,7 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
   const startX = useRef(null);
   const startY = useRef(null);
   const isHoriz = useRef(false);
+  const swiped = useRef(false);   // this gesture went sideways: its click (if any) is not a tap
   const baseOffset = useRef(0);
   // Live mirror of offsetX. The gesture logic MUST NOT read the state value:
   // `mousemove`/`touchmove` are continuous-priority events in React 18, so
@@ -309,6 +313,7 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
     startX.current = clientX;
     startY.current = clientY;
     isHoriz.current = false;
+    swiped.current = false;
     baseOffset.current = offsetXRef.current;
     setSwiping(true);
   };
@@ -320,6 +325,7 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
     if (!isHoriz.current) {
       if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
       isHoriz.current = Math.abs(dx) > Math.abs(dy);
+      if (isHoriz.current) swiped.current = true;
     }
     if (!isHoriz.current) return;
     if (onEdit) {
@@ -332,6 +338,9 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
   const handleEnd = () => {
     startX.current = null;
     setSwiping(false);
+    // The click a mouse-up makes arrives in the same task; clear the mark after it, so a later keyboard or tap click
+    // is never mistaken for this swipe's.
+    if (swiped.current) setTimeout(() => { swiped.current = false; }, 350);
     if (onEdit) {
       // The flat 60px SWIPE_THRESHOLD was tuned when REVEAL_WIDTH was always
       // 240 — a quarter of the travel. On a 1-action row (80px) it becomes
@@ -421,7 +430,7 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
         </div>
       ) : (
         <div style={{
-          position: "absolute", inset: 0, background: "#8A7968", borderRadius: "8px",
+          position: "absolute", inset: 0, background: panelColor, borderRadius: "8px",
           display: "flex", alignItems: "center", justifyContent: "flex-end",
           paddingRight: "18px", opacity: isRevealing ? 1 : 0, transition: "opacity 0.15s"
         }}>
@@ -444,6 +453,7 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
         onMouseMove={(e) => { if (e.buttons === 1) handleMove(e.clientX, e.clientY); }}
         onMouseUp={handleEnd}
         onMouseLeave={() => { if (swiping) handleEnd(); }}
+        onClickCapture={swallowClick ? (e) => { if (swiped.current && e.detail !== 0) { e.preventDefault(); e.stopPropagation(); } } : undefined}
       >
         {children}
       </div>
@@ -10099,6 +10109,15 @@ function ProvisionsApp({ scrollRootRef }) {
     setShowBudgetModal(false);
   };
 
+  // B10: the line's swipe and the sheet's "Hide prices & budget" — the existing Show prices & budget setting off
+  // (op_showPrices, this device only). One switch: the line, the row prices and Home's budget line go together; the
+  // goal and every price stay saved. Undo turns it back on; later, Preferences › Show prices & budget.
+  const hidePrices = () => {
+    setShowBudgetModal(false);
+    setShowPrices(false);
+    showToast("Prices & budget hidden. Turn them back on in Preferences.", { label: "Undo", onClick: () => setShowPrices(true) }, { ms: 6000 });
+  };
+
   const clearBudget = () => {
     updateBudgetGoal(null);
     setShowBudgetModal(false);
@@ -12650,7 +12669,7 @@ function ProvisionsApp({ scrollRootRef }) {
            under the List's header that scrolls away with the list. Left and right share one baseline row that wraps
            (at XXL the right side drops below). The bar is clay (#A0724A), never teal: teal is the Wrap up bar's trip
            progress. Over is #A3452C (no ⚠). Every text colour measures ≥ 4.5:1 on the cream page. */
-        .budget-line { display: block; width: 100%; box-sizing: border-box; margin-top: 14px; padding: 10px 0 12px; min-height: 44px; background: none; border: 0; border-radius: 0; text-align: left; font-family: 'Lato', sans-serif; color: #6E5A4A; -webkit-tap-highlight-color: transparent; }
+        .budget-line { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 10px 0 12px; min-height: 44px; background: none; border: 0; border-radius: 0; text-align: left; font-family: 'Lato', sans-serif; color: #6E5A4A; -webkit-tap-highlight-color: transparent; }
         button.budget-line { cursor: pointer; }
         .budget-line .bl-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; row-gap: 2px; }
         .budget-line .bl-left { font-size: calc(15px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; min-width: 0; overflow-wrap: anywhere; }
@@ -12683,6 +12702,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .budget-sheet .bs-field .modal-input-inner { min-width: 0; height: 100%; padding: 0; font-size: calc(18px * var(--op-text-scale)); color: #2C1A0E; }
         .budget-sheet .bs-shared { margin: 8px 0 0; font-family: 'Lato', sans-serif; font-size: calc(13px * var(--op-text-scale)); color: #6E5A4A; }
         .budget-sheet .bs-save { display: block; width: 100%; min-height: 48px; margin-top: 18px; border: 0; border-radius: 24px; background: #2C1A0E; color: #FAF4EC; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(16px * (1 + (var(--op-text-scale) - 1) * 0.8)); cursor: pointer; }
+        .budget-sheet .bs-hide { display: block; width: 100%; min-height: 44px; margin-top: 2px; border: 0; background: none; color: #6E5A4A; font-family: 'Lato', sans-serif; font-weight: 400; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
         .budget-sheet .bs-remove { display: block; width: 100%; min-height: 44px; margin-top: 6px; border: 0; background: none; color: #6E5A4A; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); cursor: pointer; }
 
         .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
@@ -15188,8 +15208,13 @@ function ProvisionsApp({ scrollRootRef }) {
                     follows (event pills, notes, aisles). Prices on and a non-empty list only; Aisles and A–Z alike;
                     gone while the All done card shows (B11 says it there, once). Tap → the Budget sheet; on an
                     event's own pill it is plain text with no goal (B5). */}
-                {showPrices && !shopAllDone && (
-                  <BudgetLine line={listBudget} onOpen={onEventPill ? null : openBudgetModal} />
+                {/* B10: swipe the line left to hide prices & budget (this device's Show prices & budget setting); the
+                    panel is brown, not a delete colour: the goal and every price stay saved. Undo in the toast. */}
+                {showPrices && !shopAllDone && listBudget.state !== "none" && (
+                  <SwipeToRemove onRemove={hidePrices} removeLabel="Hide" panelColor="#6F5A45" swallowClick
+                    style={{ borderRadius: 0, background: "transparent", marginTop: "14px" }}>
+                    <BudgetLine line={listBudget} onOpen={onEventPill ? null : openBudgetModal} />
+                  </SwipeToRemove>
                 )}
                 {hostedEvents.length > 0 && <ListFilterPills events={hostedEvents} value={listFilter} onChange={setListFilter} />}
                 {ONE_ADD_ENABLED && removedNoteText && (
@@ -15947,6 +15972,7 @@ function ProvisionsApp({ scrollRootRef }) {
             {hasEarnedOur && <p className="bs-shared">Everyone in <span className="op-name">{household?.name || "this place"}</span> shares this goal.</p>}
             <button type="button" className="bs-save" onClick={saveBudget}>Save</button>
             {budgetNum !== null && <button type="button" className="bs-remove" onClick={clearBudget}>Remove goal</button>}
+            <button type="button" className="bs-hide" onClick={hidePrices}>Hide prices &amp; budget</button>
           </div>
         </div>
       )}
