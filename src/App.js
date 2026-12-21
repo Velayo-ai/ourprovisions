@@ -10028,6 +10028,28 @@ function ProvisionsApp({ scrollRootRef }) {
     else setLandedCategory(name);
     return { ok: true };
   };
+  // Back in New item (2026-12-21, prompt 23093b7; Dan's phone): when the Category card it opened closes (Create, Cancel,
+  // the ✕ or the backdrop), New item's body scrolls its ITEM field (with its label) back into view: "+ New category" sits
+  // low in the grid, so the body was scrolled down to it, and the card's focus goes back there. Its own body only (never
+  // the page); once on the next frame and once after the keyboard has gone down and the sheet has grown back.
+  const newItemFieldRef = useRef(null);
+  const prevCategorySheetRef = useRef(null);
+  useEffect(() => {
+    const was = prevCategorySheetRef.current;
+    prevCategorySheetRef.current = categorySheet;
+    if (!was || categorySheet || was.from !== "add") return undefined;
+    const show = () => {
+      const f = newItemFieldRef.current;
+      const body = f && f.isConnected ? f.closest(".sheet-body") : null;
+      if (!body) return;
+      const at = (f.closest(".modal-field") || f).getBoundingClientRect();
+      const box = body.getBoundingClientRect();
+      if (at.top < box.top || at.bottom > box.bottom) body.scrollTop += at.top - box.top - 8;
+    };
+    const raf = requestAnimationFrame(show);
+    const later = setTimeout(show, 400);
+    return () => { cancelAnimationFrame(raf); clearTimeout(later); };
+  }, [categorySheet]);
   // Back in View & filter: the new (or renamed) row scrolled into view inside the sheet's body, once.
   useEffect(() => {
     if (!landedCategory) return;
@@ -15516,7 +15538,7 @@ function ProvisionsApp({ scrollRootRef }) {
                       ignores autocomplete="off" when it reads a field as a person's name (label, aria, placeholder, id / name), so
                       no "name" in any of them (2026-12-20, prompt 11922e9: the label was "Item Name"); autocorrect off, a brand
                       is not a typo. */}
-                  <input className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off" autoCorrect="off"
+                  <input ref={newItemFieldRef} className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off" autoCorrect="off"
                     onChange={(e) => setNewItemName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
                 {showPrices && (

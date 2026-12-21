@@ -231,3 +231,15 @@ describe("where it opens from (App, 2026-12-20)", () => {
     expect(APP).toContain('ref={cat.rawName === landedCategory ? landedCategoryRef : undefined}');
   });
 });
+test("New item: when the card it opened closes (any way), its ITEM field scrolls back into view in its own body (App.js)", () => {
+  const APP = require("fs").readFileSync(require("path").join(__dirname, "..", "App.js"), "utf8");
+  expect(APP).toMatch(/<input ref=\{newItemFieldRef\} className="modal-input" placeholder="e\.g\. Kombucha"/);
+  const at = APP.indexOf("const prevCategorySheetRef = useRef(null);");
+  expect(at).toBeGreaterThan(-1);
+  const eff = APP.slice(at, APP.indexOf("}, [categorySheet]);", at));
+  expect(eff).toMatch(/if \(!was \|\| categorySheet \|\| was\.from !== "add"\) return undefined;/);   // closed, and it came from New item
+  expect(eff).toMatch(/f\.closest\("\.sheet-body"\)/);                                              // its own body, never the page
+  expect(eff).not.toMatch(/scrollIntoView|window\.scroll/);
+  expect(eff).toMatch(/requestAnimationFrame\(show\)/);
+  expect(eff).toMatch(/setTimeout\(show, 400\)/);                                                     // again once the keyboard is down
+});

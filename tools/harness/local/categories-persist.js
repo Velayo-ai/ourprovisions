@@ -255,6 +255,16 @@ async function openPair(HH, rpc) {
     await p.evaluate(() => { const c = document.querySelector(".item-picker .pick-create"); c?.scrollIntoView({ block: "center" }); c?.click(); });
     await lib.waitSel(p, '[role=dialog][aria-label="New item"] input.modal-input', { visible: true });
     await p.type('[role=dialog][aria-label="New item"] input.modal-input', ITEM, { delay: 8 });
+    // ITEM BACK IN VIEW (prompt 23093b7, Dan's phone): "+ New category" sits low in the grid, so the body is scrolled
+    // down to it (the walk caps the body at 160 px so it scrolls headless too, and scrolls it to its end); when the card
+    // closes — Create here, Cancel below — New item's ITEM field (with its label) is back in view inside the body.
+    const lowDown = () => p.evaluate(() => { const b = document.querySelector('[role=dialog][aria-label="New item"] .sheet-body');
+      if (!b) return null; b.style.maxHeight = "160px"; b.scrollTop = b.scrollHeight; return Math.round(b.scrollTop); });
+    const itemInView = () => p.evaluate(() => { const d = document.querySelector('[role=dialog][aria-label="New item"]'); const b = d?.querySelector(".sheet-body");
+      const f = d?.querySelector('input[placeholder="e.g. Kombucha"]'); if (!b || !f) return null;
+      const q = (f.closest(".modal-field") || f).getBoundingClientRect(), r = b.getBoundingClientRect();
+      return { inView: q.top >= r.top - 1 && q.bottom <= r.bottom + 1, field: [Math.round(q.top), Math.round(q.bottom)], body: [Math.round(r.top), Math.round(r.bottom)], scrollTop: Math.round(b.scrollTop) }; });
+    const scrolled1 = await lowDown(); await sleep(200);
     await p.evaluate(() => [...document.querySelectorAll('[role=dialog][aria-label="New item"] .cat-pill-new')].find((x) => /New category/.test(x.textContent))?.click());
     await lib.waitSel(p, CF, { visible: true }); await sleep(300);
     const over = await p.evaluate((CS) => ({ cat: document.querySelector(CS)?.querySelector("h2")?.textContent.trim(), item: !!document.querySelector('[role=dialog][aria-label="New item"]'), vf: !!document.querySelector('[role=dialog][aria-label="View and filter"]'), focused: document.activeElement?.getAttribute("aria-label") }), CS);
@@ -264,6 +274,15 @@ async function openPair(HH, rpc) {
     const back = await p.evaluate(() => { const d = document.querySelector('[role=dialog][aria-label="New item"]'); return d ? { picked: d.querySelector(".cat-pill.on")?.textContent.trim() || null, name: d.querySelector("input.modal-input")?.value } : null; });
     check("10: Create → back on New item with the new category picked and the item's name still typed", !(await p.$(CS)) && !!back && (back.picked || "").includes(CAT3) && back.name === ITEM, JSON.stringify(back));
     check("10: the new category is saved (read back)", (await saved()).includes(CAT3), JSON.stringify(await saved()));
+    await sleep(400);
+    const iv1 = await itemInView();
+    check("10: after Create, New item's ITEM field is back in view in its body (it had been scrolled down to + New category)", scrolled1 > 0 && !!iv1 && iv1.inView, JSON.stringify({ scrolledBefore: scrolled1, ...iv1 }));
+    const scrolled2 = await lowDown(); await sleep(200);
+    await p.evaluate(() => [...document.querySelectorAll('[role=dialog][aria-label="New item"] .cat-pill-new')].find((x) => /New category/.test(x.textContent))?.click());
+    await lib.waitSel(p, CF, { visible: true }); await sleep(300);
+    await p.evaluate((CS) => document.querySelector(`${CS} .op-cat-sheet-cancel`)?.click(), CS); await sleep(900);
+    const iv2 = await itemInView();
+    check("10: after Cancel, the same: the ITEM field back in view, the card gone", !(await p.$(CS)) && scrolled2 > 0 && !!iv2 && iv2.inView, JSON.stringify({ scrolledBefore: scrolled2, ...iv2 }));
     await p.evaluate(() => document.querySelector('[role=dialog][aria-label="New item"] .sheet-close')?.click()); await sleep(500);
     await nav.closeFeeder(p);
     check("10: New item closed with ✕ — no item saved", !(await itemRow()), JSON.stringify(await itemRow()));
