@@ -48,7 +48,7 @@ Vercel hosting, Anthropic Claude API.
   prompt it answers>`, then the report exactly as shown here. Write only
   `relay/REPORT.md` on that branch (the nightly run's script writes `relay/NIGHTLY.md`;
   both go through `tools/harness/relay-put.sh`, which replaces one file and keeps the
-  other). Never merge it or check it out into the working
+  other; `tier.js --post-push` appends its walks to `REPORT.md`). Never merge it or check it out into the working
   tree: build the commit with a temporary worktree or `git commit-tree`. Pushing to
   `relay` needs no approval (it deploys nothing and touches no code); every other push
   rule stands. The report is still shown here as usual; the relay is a copy for the
@@ -146,37 +146,50 @@ commits — if the spec carves out follow-on work, do NOT bundle it. Respect the
 Commit + push dev, then verify on dev.ourprovisions.velayo.ai — NOT localhost.
 Local edits don't reach the deployed domain. Report what you verified.
 
-**Run policy — Incubate mode, in force until the App Store launch** (Dan 2026-12-10;
-`tools/harness/tier.js`, `walkmap.json` `policy.mode: "incubate"`). Prod users are my family and a few
-households: speed of learning beats catching every bug, as long as no one loses data or trust.
-- **Per prompt (dev):**
-  - Jest (both of the build's modes) + the walks `walkmap.json` maps to the change, on the build that matters
-    (Events while it has a flag, else One add). One view is enough unless the change is layout.
-    `node tier.js --base <rev> --head <rev> --run` plans it (incubate is the default) and prints any escalation.
-  - Push dev on my yes and report. Then my phone walk covers the look and feel.
-  - No preview reruns unless a mapped walk failed there.
-- **The full set** (every build, both views, then the preview) runs:
-  - nightly (a green nightly on the same dev head counts);
-  - before any promotion to main / prod, on the exact commit, plus the deployed-build checks;
-  - on "full test".
-  - The Events round's "once per round" sets fold into this.
-- **Escalate to the full set per prompt only for:** migrations or anything changing data, RLS or grants; auth;
-  the sync / poll / offline queues (`policy.shared`'s data paths, listed in `policy.incubateEscalate`); anything
-  bound for main. **Plain UI or copy changes in shared files don't escalate.**
+**Run policy — Fast-dev mode: fast to dev, careful to prod, in force until the App Store launch**
+(`docs/specs/active/SPEC_fast_dev_push.md`, built 2026-12-21; `tools/harness/tier.js`, `walkmap.json`
+`policy.mode: "fast-dev"`; replaces Incubate mode, Dan 2026-12-10). Prod users are my family and a few households:
+dev is the test kitchen, prod is careful. Each thing is tested where the test is truthful: logic in Jest, the
+paths that must never break in the smoke set, look and feel on my phone, data in SQL proofs and read-backs,
+"did we break something else?" in the nightly full set.
+- **Before a dev push:** `node tools/harness/tier.js --pre-push --base origin/dev --run`. It runs Jest in all four
+  modes, the smoke set (`walkmap.json` `smoke.events`, ≤ 10 min) and the 1–3 closest mapped walks, on a local
+  build of the head that it makes itself. It ends with a VERDICT:
+  - **PUSH:** all green and no data / auth / sync hunk. **Push to dev without asking.** The report opens with
+    "Pushed to dev without asking" and lists what ran.
+  - **ASK BEFORE PUSH:** a hunk of kind data, RLS, grants, auth, or the sync / poll / offline queues
+    (`policy.incubateEscalate`, read hunk by hunk), or anything bound for main or prod. Ask me, as before.
+  - **RED:** push only if each red is a named setup miss or sits in an area the change doesn't touch (say
+    which); otherwise fix it.
+  - Either chat may recommend the slow path up front with a one-line reason (a new feature, a change across
+    areas, fragile code, a risk the walks don't cover). I decide.
+- **After the push:** `node tools/harness/tier.js --post-push --base <old dev> --head <pushed sha> --run` runs
+  the rest of the mapped walks against dev in the background and appends them to `relay/REPORT.md`. Reds are
+  fixed forward on dev; they don't block.
+- **Look and feel is my call:** layout, keyboard, AutoFill, gestures, motion and copy need my phone. A harness
+  PASS is not evidence for them. Walks with the stand-in keyboard report "simulated".
+- **The full set** (every build, both views) runs nightly at 02:30 and on "full test". A green nightly on a dev
+  head writes `GATE-ELIGIBLE <sha>` to `relay/NIGHTLY.md`. **A promotion starts from the latest GATE-ELIGIBLE
+  sha** (`tools/harness/PROMOTION_TEMPLATE.md`). If dev's head differs, ask me: wait for tonight's nightly, or
+  run a same-day gate (the full set on local builds plus one pass of the live dev site in one view).
+- **Quarantine:** a walk with two machine-reason failures in 7 days goes into `walkmap.json` `quarantine`
+  (tier.js adds it). It's out of smoke and every verdict, still runs nightly, and every report lists it. Fix it,
+  then release it after 3 clean nightlies. A walk that catches a real bug is never quarantined.
 - **Reruns:** at most one labelled rerun. If it smells like the test machine (network stalls, TLS drops), note it
-  in the report and move on.
+  in the report, record it (`tier.js --record-machine-fail <walk> --reason …`) and move on.
 - **Feature switches:** only for genuinely risky changes, not by default.
 - Docs-, tests- or harness-only changes: Jest only. Keep `walkmap.json` current: a new walk or a new file area is
-  mapped in the same round (an unmapped file runs the build's smoke set, and tier.js says to map it).
+  mapped in the same round (an unmapped file runs the smoke set, and tier.js says to map it).
 - Every run that resets the harness houses holds the **house lock** first (a lease on dev,
-  `tools/harness/houselock.js`); a second runner waits, then refuses, naming the holder.
+  `tools/harness/houselock.js`); a second runner waits, then refuses, naming the holder. A post-push run holds
+  it too, so a pre-push started while one runs waits for it.
 
 **Always, in either mode:** migration read-backs and the grants rule; never a destructive data change without a
 backup path; ask before every push to main and every prod write; prod rollback = Vercel Instant Rollback; the
 relay report.
 
 **Scale mode — from the App Store launch** (not in force now). To switch: set `walkmap.json` `policy.mode` to
-`"scale"` and mark this block in force in place of Incubate mode. Quick and close modes, as written 2026-12-09
+`"scale"` and mark this block in force in place of Fast-dev mode. Quick and close modes, as written 2026-12-09
 (SPEC_parallel_testing, revised 2026-12-01; `tools/harness/tier.js`, `walkmap.json` "policy"):
 - While building, after each change: Jest + the walks `walkmap.json` maps to it.
 - **Close mode (the default):** at the end of every build prompt, before reporting —
