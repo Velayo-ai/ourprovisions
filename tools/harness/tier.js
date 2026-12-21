@@ -1,7 +1,25 @@
 // tier.js — what a build prompt runs, and (with --run) runs it (SPEC_parallel_testing; run policy revised 2026-12-01).
 //
 // THE RUN POLICY (walkmap.json "policy"; policy.mode picks the default for a diff):
-//   INCUBATE (policy.mode "incubate", Dan 2026-12-10, until the App Store launch; or --incubate): per prompt, Jest (the
+//   FAST-DEV (policy.mode "fast-dev", SPEC_fast_dev_push, 2026-12-21; the default for a diff): the diff is read as incubate
+//     reads it (below), hunk by hunk, then split three ways:
+//       --pre-push   before a dev push: Jest in all four modes + THE SMOKE SET (walkmap smoke[build]) + the 1–3 CLOSEST
+//                    mapped walks (policy.fastDev.closest: the most changed-line matches, then the shortest), on a local
+//                    build of the head that tier.js makes and serves itself (out/prepush/). It ends with a VERDICT:
+//                      PUSH       all green, no data / auth / sync hunk: push to dev without asking (exit 0)
+//                      ASK        a hunk of kind data / grants / auth / sync, or bound for main: ask before push; every
+//                                 mapped walk ran before the push instead of after it (exit 4)
+//                      RED        a walk or Jest failed: push only if each red is a named setup miss or sits in an area
+//                                 the change doesn't touch (say which), else fix (exit 1)
+//                    Docs, tests or harness only: Jest only, PUSH (--smoke runs the smoke set anyway).
+//       --post-push  after the push: the rest of the mapped walks, against dev (waits until dev serves the head), in the
+//                    background (--foreground to stay attached), appended to relay/REPORT.md when done. Reds are fixed
+//                    forward on dev; they don't block.
+//     QUARANTINE (walkmap quarantine): out of smoke, closest and every verdict; still runs post-push and nightly, marked
+//     "(quarantined)". A walk with 2 machine-reason FAILs in 7 days (out/tier/machine-fails.json: an infra retry that
+//     failed too, a reset / house-lock failure, no RESULT line; or --record-machine-fail) is added to the list here.
+//     SIMULATED: a walk with "simulated" (the stand-in iOS keyboard) says so in its summary: not evidence for look and feel.
+//   INCUBATE (policy.mode "incubate", Dan 2026-12-10 → 2026-12-21; --incubate): per prompt, Jest (the
 //     build's two modes) + the walks walkmap.json maps to the diff, on policy.incubate.build (Events while it has a flag,
 //     else one-add), phone only unless the change is layout (--both-views forces both). A mapped walk not on that build
 //     is listed with the command that runs it on its own. An unmapped file or global code adds the build's smoke set and
@@ -35,6 +53,10 @@
 //   node tier.js --events-round --base <rev> --head <rev> [--base-url <preview>] --run   EVENTS ROUND (escalates as above)
 //                                                            (--tier, the old name, is the same plus smoke)
 //   node tier.js --baseline --only wagon,… [--repeat 3] --run  speed baselines, each walk alone (timings-baseline.json)
+//   node tier.js --pre-push --base <origin/dev> [--head HEAD|WORKTREE] [--smoke] [--run]   FAST-DEV, before the push
+//                                                            (WORKTREE: plan the uncommitted tree, no --run)
+//   node tier.js --post-push --base <rev> --head <pushed sha> --run [--foreground]       FAST-DEV, after the push
+//   node tier.js --record-machine-fail <walk> --reason "<why>"   a machine miss tier.js can't see (quarantine count)
 // Options: --workers N (default: 4 for the full set, 1 otherwise; worker w = houses.json's house + user, phone Chrome
 // :934w profile-w<w>, desktop Chrome :935w profile-desk-w<w>, the pair's :936w profile-pair-w<w>) · --no-final-reset
 // (default: a reset per house at the end of a pooled run, the same refuse-to-stray guard) · --no-jest · --only a,b ·
@@ -61,18 +83,65 @@ const git = (...a) => execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxB
 const sh = (s) => { try { return git("rev-parse", "--short", s); } catch (e) { return s; } };
 const sleepS = (s) => spawnSync("bash", ["-c", `sleep ${Number(s)}`]);
 
+// ── quarantine + machine-reason history (SPEC_fast_dev_push) ──
+const MACHINE_FILE = path.join(HERE, "out", "tier", "machine-fails.json");
+const QUARANTINE = MAP.quarantine || [];
+const isQuarantined = (ref) => QUARANTINE.some((q) => q.walk === ref || q.walk === String(ref).split(":")[0]);
+const readMachine = () => { try { return JSON.parse(fs.readFileSync(MACHINE_FILE, "utf8")); } catch (e) { return []; } };
+// A walk with 2 machine-reason FAILs in the last 7 days goes into walkmap.json's quarantine (this checkout's copy: commit
+// it; the nightly reports it). Returns the walks added.
+function quarantineCheck(today = new Date()) {
+  const week = today.getTime() - 7 * 864e5;
+  const by = new Map();
+  for (const e of readMachine()) if (Date.parse(e.at) >= week) { if (!by.has(e.walk)) by.set(e.walk, []); by.get(e.walk).push(e); }
+  const added = [];
+  for (const [walk, list] of by) {
+    if (list.length < 2 || isQuarantined(walk)) continue;
+    const q = { walk, since: today.toISOString().slice(0, 10), reason: `machine: ${list.slice(-2).map((e) => `${e.at.slice(0, 10)} ${e.reason}`).join("; ")}`.slice(0, 300) };
+    QUARANTINE.push(q); added.push(q);
+  }
+  if (added.length) {
+    const raw = JSON.parse(fs.readFileSync(path.join(HERE, "walkmap.json"), "utf8"));
+    raw.quarantine = QUARANTINE;
+    fs.writeFileSync(path.join(HERE, "walkmap.json"), JSON.stringify(raw, null, 2) + "\n");
+    for (const q of added) console.log(`QUARANTINED: ${q.walk} — ${q.reason} (walkmap.json quarantine; commit it)`);
+  }
+  return added;
+}
+function recordMachine(walk, reason, extra = {}) {
+  const all = readMachine();
+  all.push({ walk, at: new Date().toISOString(), reason: String(reason).slice(0, 160), ...extra });
+  fs.mkdirSync(path.dirname(MACHINE_FILE), { recursive: true });
+  fs.writeFileSync(MACHINE_FILE, JSON.stringify(all.slice(-500), null, 1) + "\n");
+}
+if (flag("--record-machine-fail")) {
+  const walk = opt("--record-machine-fail");
+  if (!walk || !MAP.walks[walk.split(":")[0]]) { console.error(`--record-machine-fail: unknown walk ${walk}`); process.exit(2); }
+  recordMachine(walk.split(":")[0], opt("--reason", "recorded by hand"), { by: "hand" });
+  console.log(`recorded a machine-reason FAIL for ${walk.split(":")[0]} (${MACHINE_FILE})`);
+  quarantineCheck();
+  process.exit(0);
+}
+
 const branch = opt("--branch");
 let base = opt("--base"), head = opt("--head", branch ? null : "HEAD");
 const EVENTS_ROUND = flag("--events-round");
 const BASELINE = flag("--baseline");
 const QUICK = flag("--quick");
 const MANUAL_TIER = flag("--tier") || QUICK;
-// INCUBATE (Dan 2026-12-10): the default for a diff while walkmap.json policy.mode is "incubate"; --close plans close mode
+// FAST-DEV (SPEC_fast_dev_push, 2026-12-21): the default for a diff while policy.mode is "fast-dev"; --incubate plans
+// incubate, --close plans close mode. It reads the diff with incubate's code (INCUBATE is true under it too).
 const MODE = MAP.policy.mode || "scale";
-const INCUBATE = flag("--incubate") || (MODE === "incubate" && !flag("--close") && !flag("--full") && !BASELINE && !EVENTS_ROUND && !MANUAL_TIER);
+const PRE = flag("--pre-push"), POST = flag("--post-push");
+const FASTDEV = PRE || POST || (MODE === "fast-dev" && !flag("--incubate") && !flag("--close") && !flag("--full") && !BASELINE && !EVENTS_ROUND && !MANUAL_TIER);
+const INCUBATE = FASTDEV || flag("--incubate") || ((MODE === "incubate" || MODE === "fast-dev") && !flag("--close") && !flag("--full") && !BASELINE && !EVENTS_ROUND && !MANUAL_TIER);
 const build = opt("--build", EVENTS_ROUND ? "events" : INCUBATE ? MAP.policy.incubate.build : "one-add");
 if (EVENTS_ROUND && build !== "events") { console.error(`--events-round runs the events build (got --build ${build})`); process.exit(2); }
-const target = opt("--target", "remote");
+const target = opt("--target", PRE ? "local" : "remote");
+// WORKTREE: plan the uncommitted tree against --base (git diff <base>; new files need `git add -N`). Plan only.
+const WT = head === "WORKTREE";
+if (WT && flag("--run")) { console.error("--head WORKTREE plans only: commit, then --run"); process.exit(2); }
+const range = () => (WT ? [base] : [`${base}..${head}`]);
 const baseUrl = opt("--base-url");
 const out = opt("--out");
 const only = opt("--only") ? new Set(opt("--only").split(",")) : null;
@@ -94,7 +163,7 @@ if (branch) {
   if (!base) base = tested[`${branch} · ${build} · ${target}`]?.head || null;
   if (!base) { console.error(`--branch ${branch}: no head tested yet for ${build} · ${target} — give --base the last head you tested`); process.exit(2); }
 }
-const covers = base && head ? git("log", "--format=%h %s", `${base}..${head}`).split("\n").filter(Boolean) : [];
+const covers = base && head ? git("log", "--format=%h %s", `${base}..${WT ? "HEAD" : head}`).split("\n").filter(Boolean) : [];
 
 // ── glob → RegExp (** any depth, * within a segment); a glob with no "/" also matches the basename ──
 const esc = (s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
@@ -116,11 +185,12 @@ const expand = (refs, b = build) => {
   return outRefs;
 };
 
-const files = base ? git("diff", "--name-only", `${base}..${head}`).split("\n").filter(Boolean) : [];
+const files = base ? git("diff", "--name-only", ...range()).split("\n").filter(Boolean) : [];
 const plan = new Map();   // ref → Set(reasons)
 const add = (refs, why) => { for (const r of expand(refs)) { if (!plan.has(r)) plan.set(r, new Set()); plan.get(r).add(why); } };
 const fileNotes = [];
 let tier, why = [], roundNote = null;
+let FAST = null;   // fast-dev: { ask, closest, post, smokeSet }
 
 if (BASELINE) {
   tier = "BASELINE (each walk alone)";
@@ -192,7 +262,8 @@ if (BASELINE) {
   // An unmapped file runs the build's smoke set (and says to map it); it never escalates by itself.
   const P = MAP.policy, IN = P.incubate, IE = P.incubateEscalate;
   const escRe = new RegExp(IE.lines), layRe = new RegExp(IN.layoutLines);
-  const walkCmds = new Map(Object.entries(MAP.walks).map(([id, w]) => [`tools/harness/${w.cmd}`, id]));
+  // a walk file maps to its own walk (a short form, shortOf, shares its cmd and never takes it)
+  const walkCmds = new Map(Object.entries(MAP.walks).filter(([, w]) => !w.shortOf).map(([id, w]) => [`tools/harness/${w.cmd}`, id]));
   const esc = [], smokeWhy = [], layoutWhy = flag("--both-views") ? ["--both-views"] : [];
   const offBuild = new Map();   // build → Map(ref → Set(why)): mapped walks that aren't on this build
   let app = 0;
@@ -211,13 +282,20 @@ if (BASELINE) {
   if (flag("--for-main")) esc.push("bound for main (--for-main)");
   if (branch && branch !== "dev" && !/^exp\//.test(branch)) esc.push(`--branch ${branch}: bound for main (incubate is for dev and exp/*)`);
   if (!base) esc.push("no diff given (incubate reads the diff)");
-  const changedOf = (f, u = 0) => git("diff", `-U${u}`, `${base}..${head}`, "--", f);
+  const changedOf = (f, u = 0) => git("diff", `-U${u}`, ...range(), "--", f);
   for (const f of files) {
     if (matches(f, P.tests)) { fileNotes.push(`${f}: tests (Jest)`); continue; }
     if (matches(f, P.docs)) { fileNotes.push(`${f}: docs (Jest)`); continue; }
     if (matches(f, P.harness)) { fileNotes.push(`${f}: harness (Jest)`); continue; }
     app++;
-    if (matches(f, IE.files)) { esc.push(`${f} — data / auth / sync path (policy.incubateEscalate.files)`); continue; }
+    // ESCALATION BY HUNK KIND (2026-12-21): migrations / edge functions ask on any change; a queue / auth / client file asks
+    // when a hunk changes code (a comment-only change is kind "comment"); any other src/ file by its changed lines, below.
+    if (matches(f, IE.always || [])) { esc.push(`${f} — kind data: migrations / edge functions (policy.incubateEscalate.always)`); continue; }
+    if (matches(f, IE.files)) {
+      const code = changedOf(f).split("\n").filter((l) => /^[+-](?![+-]{2} )/.test(l)).map((l) => l.slice(1)).filter((l) => l.trim() && !/^\s*(\/\/|\/\*|\*)/.test(l));
+      if (code.length) { esc.push(`${f} — kind data / auth / sync: a code change in "${code[0].trim().slice(0, 70)}" (policy.incubateEscalate.files)`); continue; }
+      fileNotes.push(`${f}: kind comment (comment lines only) — no escalation`);
+    }
     if (matches(f, IN.layout)) layoutWhy.push(`${f} (a layout file)`);
     if (/^src\//.test(f)) {
       const changed = changedOf(f).split("\n").filter((l) => /^[+-](?![+-]{2} )/.test(l)).map((l) => l.slice(1));
@@ -260,7 +338,64 @@ if (BASELINE) {
     if (!covered) smokeWhy.push(`${f} — not in walkmap.json (map it this round)`);
   }
   const otherBuilds = Object.keys(MAP.full).filter((b) => b !== build);
-  if (esc.length) {
+  if (FASTDEV) {
+    // ── FAST-DEV (SPEC_fast_dev_push): the mapped walks split into smoke / closest (before the push) and post-push ──
+    const FD = P.fastDev || {};
+    const both = layoutWhy.length > 0;
+    const addTo = (m, r, w) => { if (!m.has(r)) m.set(r, new Set()); m.get(r).add(w); };
+    const mapped = new Map(plan); plan.clear();
+    if (!both) for (const m of [mapped, ...offBuild.values()]) for (const r of [...m.keys()]) {
+      const [id, view] = r.split(":");
+      if (view && view !== "phone" && MAP.walks[id].views?.phone) m.delete(r);
+    }
+    // smokeIf hits (every reason "(smoke)") join the smoke set; the smoke set runs for any app change (or --smoke)
+    const smokeSet = new Map();
+    for (const [r, w] of [...mapped.entries()]) if ([...w].every((x) => /\(smoke\)$/.test(x))) { for (const x of w) addTo(smokeSet, r, x); mapped.delete(r); }
+    const runSmoke = app > 0 || flag("--smoke");
+    if (runSmoke) for (const r of expand(MAP.smoke[build] || [])) addTo(smokeSet, r, flag("--smoke") && !app ? "smoke (--smoke)" : "smoke");
+    const qOut = [];
+    for (const r of [...smokeSet.keys()]) if (isQuarantined(r)) { smokeSet.delete(r); qOut.push(`${r} (smoke)`); }
+    // closest: the most direct (a changed-line match counts 2, a context match 1), then the shortest; ASK runs them all
+    const score = (w) => [...w].reduce((s, x) => s + (/\(by its context\)/.test(x) ? 1 : 2), 0);
+    const minsOf = (r) => MAP.walks[r.split(":")[0]].mins || 1;
+    const ranked = [...mapped.entries()].filter(([r]) => !smokeSet.has(r) && !isQuarantined(r))
+      .sort((a, b) => score(b[1]) - score(a[1]) || minsOf(a[0]) - minsOf(b[0]));
+    const ask = esc.length > 0;
+    const closest = new Map(ranked.slice(0, ask ? ranked.length : Math.min(FD.closest ?? 3, ranked.length)));
+    const post = new Map([...mapped.entries()].filter(([r]) => !closest.has(r) && !smokeSet.has(r)));
+    for (const r of post.keys()) if (isQuarantined(r)) qOut.push(`${r} (post-push, still runs)`);
+    if (POST) { for (const [r, w] of post) for (const x of w) addTo(plan, r, x); }
+    else {
+      for (const [r, w] of smokeSet) for (const x of w) addTo(plan, r, x);
+      for (const [r, w] of closest) for (const x of w) addTo(plan, r, `${ask ? "mapped (ASK: before the push)" : "closest"}: ${x}`);
+    }
+    FAST = { ask, closest, post, smokeSet };
+    const viewNote = both ? "both views" : "one view (phone)";
+    if (POST) {
+      tier = `FAST-DEV POST-PUSH — the rest of the mapped walks (${post.size}), against dev, ${viewNote}`;
+      why = ask ? ["the change asked before push: every mapped walk ran before it (nothing left for post-push)"] : [`after the push: ${post.size ? "fixed forward on dev, never blocking" : "nothing left — smoke and closest covered every mapped walk"}`];
+    } else if (ask) {
+      tier = `FAST-DEV PRE-PUSH — ASK BEFORE PUSH · Jest (4 modes) + smoke + every mapped walk (${closest.size}), ${viewNote}`;
+      why = esc;
+    } else if (!app) {
+      tier = `FAST-DEV PRE-PUSH — JEST ONLY (docs, tests or harness)${runSmoke ? " + smoke (--smoke)" : ""} · verdict PUSH if green`;
+      why = ["docs, tests or harness only"];
+    } else {
+      tier = `FAST-DEV PRE-PUSH — Jest (4 modes) + smoke (${smokeSet.size}) + closest (${closest.size}), ${viewNote}`;
+      why = ["plain UI / copy / layout: no data, grants, auth or sync hunk"];
+      if (smokeWhy.length) why.push(`unmapped (map it this round): ${smokeWhy.join("; ")}`);
+      if (both) why.push(`layout: ${layoutWhy.join("; ")}`);
+    }
+    const sim = [...plan.keys()].filter((r) => MAP.walks[r.split(":")[0]].simulated);
+    const extra = [...offBuild.entries()].filter(([, m]) => m.size).map(([b, m]) => `--build ${b}: ${[...m.keys()].join(", ")}`);
+    roundNote = [
+      ...(!POST && !ask && post.size ? [`After the push (${post.size}): node tier.js --post-push --base ${sh(base)} --head <the pushed sha> --run — ${[...post.keys()].join(", ")}`] : []),
+      ...(!POST ? [`Verdict if green: ${ask ? "ASK BEFORE PUSH" : "PUSH (to dev without asking)"}`] : []),
+      ...(qOut.length ? [`Quarantined (walkmap quarantine): ${qOut.join(", ")}`] : []),
+      ...(sim.length ? [`Simulated keyboard (not evidence for look and feel — Dan's phone): ${sim.join(", ")}`] : []),
+      ...(extra.length ? [`Mapped on other builds (the nightly covers them): ${extra.join(" · ")}`] : []),
+    ].join("\n") || null;
+  } else if (esc.length) {
     tier = "FULL SET (incubate escalated)"; why = esc; plan.clear(); offBuild.clear(); add(MAP.full[build], "the full set");
     roundNote = `The full set is every build: also ${otherBuilds.map((b) => `tier.js --full --build ${b}`).join(" and ")}, both views, then the preview.`;
   } else if (!app) {
@@ -284,7 +419,7 @@ if (BASELINE) {
 } else if (MANUAL_TIER) {
   // ── the manual per-push tier (Phase 1): smoke + the walks walkmap.json maps to the diff ──
   let full = flag("--full") ? ["requested (--full)"] : [];
-  const walkCmds = new Map(Object.entries(MAP.walks).map(([id, w]) => [`tools/harness/${w.cmd}`, id]));
+  const walkCmds = new Map(Object.entries(MAP.walks).filter(([, w]) => !w.shortOf).map(([id, w]) => [`tools/harness/${w.cmd}`, id]));
   const P0 = MAP.policy;
   if (QUICK && branch && !/^exp\//.test(branch)) full.push(`--quick is for exp/* only; ${branch} runs close mode`);
   for (const f of files) {
@@ -345,8 +480,8 @@ if (BASELINE) {
   } else { tier = "JEST ONLY"; why = [`docs, tests or harness only: ${[...byKind.docs, ...byKind.tests, ...byKind.harness].join(", ") || "(no files)"}`]; }
   if (tier === "FULL SET") add(MAP.full[build], "the full set");
 }
-const runJest = !flag("--no-jest") && !BASELINE && (/^FULL SET/.test(tier) || /^JEST ONLY/.test(tier) || /^QUICK/.test(tier) || /^EVENTS ROUND/.test(tier) || /^INCUBATE/.test(tier));
-const WORKERS = Number(opt("--workers", BASELINE ? 1 : /^(FULL SET|EVENTS ROUND)/.test(tier) || (/^INCUBATE/.test(tier) && plan.size > 1) ? 4 : 1));
+const runJest = !flag("--no-jest") && !BASELINE && !POST && (/^FULL SET/.test(tier) || /^JEST ONLY/.test(tier) || /^QUICK/.test(tier) || /^EVENTS ROUND/.test(tier) || /^INCUBATE/.test(tier) || /^FAST-DEV/.test(tier));
+const WORKERS = Number(opt("--workers", BASELINE ? 1 : /^(FULL SET|EVENTS ROUND)/.test(tier) || (/^(INCUBATE|FAST-DEV)/.test(tier) && plan.size > 1) ? 4 : 1));
 const entries = [...plan.entries()].filter(([r]) => !only || BASELINE || only.has(r.split(":")[0]) || only.has(r));
 
 // ── the plan ──
@@ -367,12 +502,71 @@ if (entries.length) {
 console.log(lines.join("\n"));
 if (!flag("--run")) process.exit(0);
 
+// ── --post-push runs in the background (SPEC_fast_dev_push): detach, log to out/tier/postpush-<sha>.log ──
+if (POST && !flag("--foreground") && !process.env.OP_POSTPUSH_CHILD) {
+  if (!entries.length) { console.log("post-push: nothing left to run"); process.exit(0); }
+  fs.mkdirSync(path.join(HERE, "out", "tier"), { recursive: true });
+  const logf = path.join(HERE, "out", "tier", `postpush-${sh(head)}.log`);
+  const fd = fs.openSync(logf, "a");
+  const child = spawn(process.execPath, [__filename, ...args, "--foreground"], { cwd: HERE, detached: true, stdio: ["ignore", fd, fd], env: { ...process.env, OP_POSTPUSH_CHILD: "1" }, windowsHide: true });
+  child.unref();
+  console.log(`post-push: ${entries.length} walk${entries.length > 1 ? "s" : ""} in the background (pid ${child.pid}) → ${logf}; appended to relay/REPORT.md when done`);
+  process.exit(0);
+}
+const DEV_SITE = baseUrl || process.env.OP_BASE_URL || "https://dev.ourprovisions.velayo.ai/";
+const etNow = () => new Date().toLocaleString("sv-SE", { timeZone: "America/New_York", hour12: false }).slice(0, 16);
+// post-push: wait (gently: every 45 s, at most --deploy-wait minutes, default 10) until dev serves the head
+function waitForDev(sha) {
+  const short = sh(sha), mins = Number(opt("--deploy-wait", 10));
+  for (let i = 0; i <= Math.ceil(mins * 60 / 45); i++) {
+    const r = spawnSync("bash", ["-c", `js=$(curl -s -A 'op-harness' '${DEV_SITE}' | grep -o 'static/js/main\\.[a-z0-9]*\\.js' | head -1); [ -n "$js" ] && curl -s -A 'op-harness' '${DEV_SITE}'"$js" | grep -c '${short}'; echo " $js"`], { encoding: "utf8" });
+    const [n, js] = (r.stdout || "").trim().split(/\s+/);
+    if (Number(n) > 0) return `dev serves ${short} (${js})`;
+    if (i === 0) console.log(`post-push: waiting for dev to serve ${short} (now ${js || "no bundle read"})`);
+    sleepS(45);
+  }
+  return `dev was NOT on ${short} after ${mins} min: walked what it serves`;
+}
+// pre-push: build the head for this build and serve it (out/prepush/, reused per sha); stopped at exit
+const BUILD_FLAGS = { events: { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on" }, "one-add": { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }, "flag-off": { REACT_APP_FEATURE_ASK: "on" } };
+function startLocalBuild() {
+  const want = git("rev-parse", head), at = git("rev-parse", "HEAD");
+  if (want !== at) { console.error(`--pre-push builds the checked-out tree: check out ${sh(want)} (HEAD is ${sh(at)})`); process.exit(2); }
+  const dirty = git("status", "--porcelain", "--", "src", "public", "package.json", "package-lock.json");
+  if (dirty && !flag("--allow-dirty")) { console.error(`--pre-push: uncommitted app files (commit first, or --allow-dirty):\n${dirty}`); process.exit(2); }
+  const dir = path.join(HERE, "out", "prepush", `build-${build}-${sh(want)}`);
+  if (fs.existsSync(path.join(dir, "index.html")) && !dirty) return { dir, done: Promise.resolve({ ok: true, secs: 0, cached: true }) };
+  fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(path.dirname(dir), { recursive: true });
+  const env = { ...process.env, CI: "true", ...BUILD_FLAGS[build], REACT_APP_GIT_SHA: want, REACT_APP_DEPLOY_ENV: "harness-local", REACT_APP_RUM_TOKEN: "harness-local-not-a-token", BUILD_PATH: dir };
+  for (const k of ["REACT_APP_FEATURE_ASK", "REACT_APP_FEATURE_ONE_ADD", "REACT_APP_FEATURE_EVENTS"]) if (!BUILD_FLAGS[build][k]) delete env[k];
+  const t = Date.now(), logf = `${dir}.log`;
+  const fd = fs.openSync(logf, "w");
+  const child = spawn(process.execPath, [path.join(ROOT, "node_modules", "react-scripts", "bin", "react-scripts.js"), "build"], { cwd: ROOT, env, stdio: ["ignore", fd, fd], windowsHide: true });
+  return { dir, done: new Promise((res) => child.on("close", (code) => res({ ok: code === 0 && fs.existsSync(path.join(dir, "index.html")), secs: Math.round((Date.now() - t) / 1000), log: logf }))) };
+}
+async function serveLocal(dir) {
+  for (const port of [3000, 3005, 3006, 3007]) {
+    const busy = spawnSync("bash", ["-c", `curl -s -o /dev/null -w '%{http_code}' http://localhost:${port}/`], { encoding: "utf8" }).stdout;
+    if (busy !== "000") continue;
+    const pidf = path.join(HERE, "out", "prepush", `serve-${port}.pid`); fs.rmSync(pidf, { force: true });
+    const child = spawn(process.execPath, [path.join(HERE, "local", "serve.js"), dir, String(port)], { cwd: HERE, env: { ...process.env, OP_SERVE_PIDFILE: pidf }, stdio: "ignore", windowsHide: true });
+    for (let i = 0; i < 20 && !fs.existsSync(pidf); i++) sleepS(0.5);
+    if (!fs.existsSync(pidf)) { try { child.kill(); } catch (e) { /* gone */ } continue; }
+    process.on("exit", () => { try { process.kill(Number(fs.readFileSync(pidf, "utf8"))); } catch (e) { /* gone */ } });
+    return port;
+  }
+  console.error("--pre-push: no free port among 3000 / 3005–3007 for the local build"); process.exit(2);
+}
+
 // ── Jest: the build's flag off and on (one-add: Ask on, one add off | on; flag-off: Ask off | on) ──
 function jest() {
   const at = git("rev-parse", "HEAD");
   const want = head ? git("rev-parse", head) : at;
   // events (2026-12-06): Preview's flags (Ask + one add) with Events off | on
-  const modes = build === "one-add"
+  const modes = FASTDEV
+    // fast-dev (SPEC_fast_dev_push): all four modes, whatever the build
+    ? [["Ask off", {}], ["Ask on", { REACT_APP_FEATURE_ASK: "on" }], ["one add on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }], ["events on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on" }]]
+    : build === "one-add"
     ? [["one add off", { REACT_APP_FEATURE_ASK: "on" }], ["one add on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }]]
     : build === "events"
       ? [["events off", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }], ["events on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on" }]]
@@ -443,7 +637,8 @@ function runJob(job, worker) {
       if (job.venv._expect === "FAIL, not retried") { const ok = status === "FAIL" && !retry; sum = `expected FAIL, not retried → ${status}, ${retry || "not retried"}`; status = ok ? "PASS" : "FAIL"; }
       const tl = text.split("\n").reverse().find((l) => l.startsWith("TIMINGS "));
       let timings = null; try { timings = tl ? JSON.parse(tl.slice(8)) : null; } catch (e) { timings = null; }
-      resolve({ label: job.label, job, worker: tag, chrome: job.desk ? "desktop" : "usual", status, sum, retry, slow: (slow || "").trim(), timings, secs: Number(secs) });
+      if (job.w.simulated) sum = `[simulated ${job.w.simulated}] ${sum}`;
+      resolve({ label: job.label, job, worker: tag, chrome: job.desk ? "desktop" : "usual", status, sum, retry, slow: (slow || "").trim(), timings, secs: Number(secs), quarantined: isQuarantined(job.r) });
     });
   });
 }
@@ -451,7 +646,18 @@ function runJob(job, worker) {
 let lockToken = null;
 (async () => {
   const t0 = Date.now();
+  const preNotes = [];
+  // pre-push: the local build of the head starts first and runs while Jest does
+  const LB = FASTDEV && !POST && target === "local" && jobs.length && !flag("--no-build") ? startLocalBuild() : null;
   const J = runJest ? jest() : null;
+  if (LB) {
+    const b = await LB.done;
+    if (!b.ok) { console.error(`--pre-push: the ${build} build FAILED (${b.log})`); process.exit(1); }
+    process.env.OP_LOCAL_PORT = String(await serveLocal(LB.dir));
+    preNotes.push(`local ${build} build of ${sh(head)}: ${b.cached ? "reused" : `built in ${(b.secs / 60).toFixed(1)} min`} (${path.relative(HERE, LB.dir).replace(/\\/g, "/")}), served on :${process.env.OP_LOCAL_PORT}`);
+    console.log(preNotes[preNotes.length - 1]);
+  }
+  if (POST && target === "remote" && !flag("--no-wait")) { preNotes.push(waitForDev(head)); console.log(preNotes[preNotes.length - 1]); }
   const results = [];
   const finalLines = [];
   if (jobs.length) {
@@ -539,7 +745,9 @@ let lockToken = null;
   }
 
   const mins = ((Date.now() - t0) / 60000).toFixed(1);
-  const failed = results.filter((x) => x.status !== "PASS");
+  // quarantined walks run and report, but count in no verdict (SPEC_fast_dev_push)
+  const failed = results.filter((x) => x.status !== "PASS" && !x.quarantined);
+  const shown = (x) => `${x.status}${x.quarantined ? " (quarantined)" : ""}`;
   const slowed = results.filter((x) => x.slow);
   const serial = (results.reduce((s, x) => s + x.secs, 0) / 60).toFixed(1);
   const order = new Map(jobs.map((j, i) => [j.label, i]));
@@ -549,18 +757,60 @@ let lockToken = null;
   const rep = [lines.join("\n"), ""];
   if (J) rep.push(`**Jest on ${J.tree}:** ${J.res.map((r) => `${r.name} ${r.ok ? "PASS" : "FAIL"} (${r.line})`).join(" · ")}`, "");
   if (jobs.length) rep.push(
+    ...preNotes.map((n) => `- ${n}`), ...(preNotes.length ? [""] : []),
     `**Ran ${results.length} walks in ${mins} min on ${WORKERS} worker${WORKERS > 1 ? "s" : ""}${WORKERS > 1 ? ` (their summed walk time ${serial} min)` : ""} — ${results.length - failed.length} PASS, ${failed.length} FAIL${results.some((x) => x.retry && !/^expected/.test(x.sum)) ? `, ${results.filter((x) => x.retry && !/^expected/.test(x.sum)).length} with an infra retry` : ""}${slowed.length ? `, ${slowed.length} SLOW (a note, not a FAIL)` : ""}.**`, "",
     `| walk | worker · house | Chrome | result | summary | retry | speed | time |`, `|---|---|---|---|---|---|---|---|`,
-    ...results.map((x) => `| ${x.label} | ${x.worker} | ${x.chrome} | ${x.status} | ${x.sum} | ${x.retry || ""} | ${x.slow ? `SLOW: ${x.slow}` : x.timings ? "ok" : ""} | ${Math.round(x.secs / 6) / 10} min |`));
+    ...results.map((x) => `| ${x.label} | ${x.worker} | ${x.chrome} | ${shown(x)} | ${x.sum} | ${x.retry || ""} | ${x.slow ? `SLOW: ${x.slow}` : x.timings ? "ok" : ""} | ${Math.round(x.secs / 6) / 10} min |`));
   if (unbased.length && !BASELINE) rep.push("", `Waits with no baseline for ${TIMING_SET} (not judged for speed; \`--baseline\`): ${[...new Set(unbased)].join(", ")}`);
   if (baseLines.length) rep.push("", `**Baselines written (${TIMING_SET}, timings-baseline.json):**`, "", ...baseLines.map((l) => `- ${l}`));
   if (finalLines.length) rep.push("", "**Final read-back (a reset per house):**", "", ...finalLines.map((l) => `- ${l}`));
   const ok = !failed.length && !finalLines.some((l) => !/reset: PASS/.test(l)) && (!J || (J.ok && J.res.every((r) => r.ok)));
+  // machine-reason FAILs (an infra retry that failed too, a reset / house-lock failure, no RESULT line) → the quarantine count
+  if (!BASELINE) {
+    for (const x of results) if (x.status === "FAIL" && (/infra/.test(x.retry || "") || /\(reset\)|house lock|no RESULT line|no worker could take/.test(x.sum || "")))
+      recordMachine(x.job.id, `${x.retry || x.sum}`.slice(0, 120), { sha: head ? sh(head) : null, runner: opt("--runner", "manual") });
+    // a quarantined walk's nightly passes: 3 clean nightlies in a row → RELEASE CANDIDATE (released by hand, once fixed)
+    if (opt("--runner") === "nightly") for (const x of results.filter((r) => r.quarantined)) {
+      const f = path.join(HERE, "out", "tier", "quarantine-runs.json");
+      let h = []; try { h = JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { /* first */ }
+      h.push({ walk: x.job.id, at: new Date().toISOString(), status: x.status }); fs.writeFileSync(f, JSON.stringify(h.slice(-500), null, 1) + "\n");
+      const last3 = h.filter((e) => e.walk === x.job.id).slice(-3);
+      if (last3.length === 3 && last3.every((e) => e.status === "PASS")) rep.push("", `RELEASE CANDIDATE: ${x.job.id} — 3 clean nightlies in quarantine (release it in walkmap.json once its fix is in)`);
+    }
+    const added = quarantineCheck();
+    if (added.length) rep.push("", ...added.map((q) => `QUARANTINED: ${q.walk} — ${q.reason}`));
+    if (QUARANTINE.length) rep.push("", `In quarantine (walkmap.json): ${QUARANTINE.map((q) => `${q.walk} since ${q.since}`).join(", ")}`);
+  }
+  // fast-dev pre-push: the verdict
+  let exitCode = ok ? 0 : 1;
+  if (FASTDEV && !POST) {
+    const reds = [...failed.map((x) => x.label), ...(J ? J.res.filter((r) => !r.ok).map((r) => `Jest ${r.name}`) : []), ...(J && !J.ok ? ["Jest ran on another tree"] : []), ...finalLines.filter((l) => !/reset: PASS/.test(l))];
+    const verdict = FAST && FAST.ask
+      ? `VERDICT: ASK BEFORE PUSH — ${why.join("; ")}${reds.length ? ` · and RED: ${reds.join(", ")}` : ""}`
+      : reds.length ? `VERDICT: RED — ${reds.join(", ")}: push only if each is a named setup miss or sits in an area the change doesn't touch (say which), else fix`
+        : `VERDICT: PUSH — push to dev without asking; the report opens "Pushed to dev without asking".${FAST && FAST.post.size ? ` Then: node tier.js --post-push --base ${sh(base)} --head <the pushed sha> --run` : ""}`;
+    rep.push("", `**${verdict}**`);
+    exitCode = FAST && FAST.ask ? 4 : reds.length ? 1 : 0;
+  }
   console.log("\n" + rep.join("\n"));
+  // post-push: append to relay/REPORT.md (a new report when the last one is about another dev head)
+  if (POST && !flag("--no-relay")) {
+    try {
+      git("fetch", "-q", "origin", "relay");
+      let cur = ""; try { cur = git("show", "origin/relay:relay/REPORT.md"); } catch (e) { /* none */ }
+      const s7 = sh(head);
+      const section = [`## Post-push walks — dev ${s7} · ${etNow()} ET · ${results.length - failed.length} PASS, ${failed.length} FAIL`, "", ...rep].join("\n");
+      const body = cur.split("\n")[0].includes(`dev ${s7}`) ? `${cur}\n\n${section}\n`
+        : `Reported: ${etNow()} ET · dev ${s7} · main ${sh("origin/main")} · re: post-push walks for dev ${s7}\n\n${section}\n`;
+      const tmp = path.join(HERE, "out", "tier", `postpush-${s7}.md`); fs.writeFileSync(tmp, body);
+      const r = spawnSync("bash", [path.join(HERE, "relay-put.sh"), tmp, "REPORT.md", `relay: post-push dev ${s7} — ${results.length - failed.length} PASS, ${failed.length} FAIL`], { cwd: ROOT, encoding: "utf8" });
+      console.log((r.stdout || r.stderr || "").trim() || "relay: no answer");
+    } catch (e) { console.log(`relay append failed: ${e.message}`); }
+  }
   if (out) fs.writeFileSync(out, rep.join("\n") + "\n");
   if (branch && !BASELINE) {
     tested[`${branch} · ${build} · ${target}`] = { head, at: new Date().toISOString(), result: ok ? "PASS" : "FAIL", covers: covers.map((c) => c.split(" ")[0]) };
     fs.writeFileSync(TESTED_FILE, JSON.stringify(tested, null, 2) + "\n");
   }
-  process.exit(ok ? 0 : 1);
+  process.exit(exitCode);
 })();

@@ -2,8 +2,18 @@
   "about": "Which walks a push runs (SPEC_parallel_testing; policy ruled by Dan 2026-11-30). THE POLICY: a push changing src/, migrations/, supabase/, public/, the package files, the Vercel config or tools/harness/ runs Jest + the FULL SET (every walk of the build, both views, 4 workers); a docs- and tests-only push runs Jest only; a file the policy names nowhere runs the full set (fail safe) and gets named here in the same round. Several close pushes: one run of the newest head (tier.js --branch), the report lists the shas it covers. The smoke / rules / lineRules below are the MANUAL tier only (tier.js --tier). Keep it current: a new walk goes in walks and full.",
   "updated": "2026-12-21",
   "policy": {
-    "mode": "incubate",
-    "modeAbout": "Dan 2026-12-10: \"incubate\" until the App Store launch, then \"scale\". incubate = tier.js --incubate is the default for a diff (per prompt: Jest + the mapped walks on policy.incubate.build, one view unless layout; the full set nightly, before any promotion and on \"full test\"). scale = close mode is the default, as before. --full, --quick, --events-round and --close plan as before in either mode.",
+    "mode": "fast-dev",
+    "modeAbout": "fast-dev (SPEC_fast_dev_push, built 2026-12-21, prompt 0ef24fa): before a dev push, tier.js --pre-push (Jest in all four modes, the smoke set, the 1-3 closest mapped walks, on the incubate build, local); a green plain-UI change is pushed to dev without asking; the rest of the mapped walks run after the push against dev (--post-push, in the background, appended to relay/REPORT.md). Escalation by hunk kind: data, grants, auth or the sync / poll / offline queues (incubateEscalate) still ask before push. The full set runs nightly (GATE-ELIGIBLE) and on 'full test'. incubate (Dan 2026-12-10 → 12-21) stays available with --incubate; scale (close mode) is parked for the App Store launch.",
+    "fastDev": {
+      "about": "SPEC_fast_dev_push. build: policy.incubate.build. closest: how many mapped walks run before the push (the most direct: the most changed-line matches, then the shortest). smokeTargetMins: the smoke set's wall-time target on this desktop (4 workers); a walk that busts it gets a short form (shortOf). jestModes: all four (Ask off, Ask on, one add on, Events on). simulatedNote: what a walk with \"simulated\" claims.",
+      "closest": 3,
+      "smokeTargetMins": 10,
+      "simulatedNote": "simulated keyboard: a stand-in visualViewport, not iOS — layout and keyboard behaviour need Dan's phone",
+      "nightlySkipExp": [
+        "exp/one-add"
+      ],
+      "nightlySkipExpWhy": "exp/one-add is abandoned (Dan 2026-12-21, prompt 0ef24fa): out of the nightly; the branch itself is left alone."
+    },
     "incubate": {
       "about": "Incubate mode (prompt b4b0b5d). build: the build that matters (Events while it has a flag, else one-add); a mapped walk not on it is listed with the command that runs it on its own build. Views: phone only, unless the change is layout (a layout file, or a changed line matching layoutLines; --both-views forces both). A file the rules don't map, a lineRules hunk no rule matches, or a rule's \"FULL\" (global code) runs the build's smoke set and says so (map it this round); it never escalates by itself.",
       "build": "events",
@@ -15,8 +25,6 @@
     "incubateEscalate": {
       "about": "What still runs the full set per prompt in incubate mode: data, RLS and grants (migrations, edge functions, a changed line that reads or writes the database), auth, and the sync / poll / offline queues (policy.shared's data paths). files escalate on any change; any other src/ file escalates only when a changed code line (comment lines skipped) matches lines: a write RPC (reads, get_ / preview_ / search_ / list_, don't), a table insert / upsert / update / delete, realtime, Clerk / tokens, the poll machinery (intervals, pollers, mergePolled …), a queue, navigator.onLine, or a localStorage write. Plain UI or copy in a shared file (App.js, useProvisions.js, shopCheck, othersChanges …) doesn't. Plus a branch other than dev / exp/* (bound for main), or --for-main.",
       "files": [
-        "migrations/**",
-        "supabase/**",
         "src/lib/supabaseClient.js",
         "src/lib/supabaseAnon.js",
         "src/lib/authHealth.js",
@@ -32,7 +40,12 @@
         "src/lib/placementsRead.js",
         "src/lib/readCap.js"
       ],
-      "lines": "\\.rpc\\(\\s*['\"`](?!get_|preview_|search_|list_)|\\.(?:insert|upsert)\\(|\\.update\\(\\s*\\{|\\.delete\\(\\s*\\)|\\.channel\\(|getToken|useAuth\\b|useUser\\b|useSession\\b|@clerk|\\bClerk|\\bsignOut\\b|createClient\\(|setInterval\\(|clearInterval\\(|\\bpoll\\(|\\b(?:poll(?:Interval|er|ers|ActiveCycle)|\\w+PollInterval|isPollingOpen|mergePolled\\w*|cyclePollBusyRef|mealsPoll)\\b|[a-z]Queue\\b|\\benqueue|navigator\\.onLine|localStorage\\.(?:setItem|removeItem|clear)"
+      "lines": "\\.rpc\\(\\s*['\"`](?!get_|preview_|search_|list_)|\\.(?:insert|upsert)\\(|\\.update\\(\\s*\\{|\\.delete\\(\\s*\\)|\\.channel\\(|getToken|useAuth\\b|useUser\\b|useSession\\b|@clerk|\\bClerk|\\bsignOut\\b|createClient\\(|setInterval\\(|clearInterval\\(|\\bpoll\\(|\\b(?:poll(?:Interval|er|ers|ActiveCycle)|\\w+PollInterval|isPollingOpen|mergePolled\\w*|cyclePollBusyRef|mealsPoll)\\b|[a-z]Queue\\b|\\benqueue|navigator\\.onLine|localStorage\\.(?:setItem|removeItem|clear)",
+      "always": [
+        "migrations/**",
+        "supabase/**"
+      ],
+      "kindsAbout": "Escalation by hunk kind (2026-12-21): always (migrations, edge functions) asks on any change; a files entry (a queue, auth or client file) asks when a hunk changes code, and a comment-only hunk is kind 'comment' (no ask); any other src/ file asks only for a hunk whose changed code lines match lines. Plain UI, copy or layout in a shared file never asks."
     },
     "about": "Run policy (2026-12-01, quick and close modes; SPEC_parallel_testing). CLOSE MODE, the default (the end of every build prompt, any push to dev, any promotion on the exact commit, nightly, \"full test\"): each changed file is classified in order: tests -> Jest only; harness -> Jest only; full -> the full set, both views; docs -> Jest only; anything else -> the full set (fail safe). QUICK (tier.js --quick; design iteration on exp/* only): Jest + the mapped walks, reported as \"Quick — full set pending\"; it escalates to close mode for any file in \"shared\", any file the rules do not map, or a branch that is not exp/*. EVENTS ROUND (tier.js --events-round; dev work gated by EVENTS_ENABLED, nothing bound for main; 2026-12-09): Jest (events off and on) + the mapped walks + eventsRound.walks (the Events build set, both views), reported as \"Events round: flag-off / one-add sets pending\"; those two sets run once per round. It escalates to close mode for any file in \"shared\", an app change outside the Events flag (a src/ hunk with no eventsRound.gate match in it or its context, or a build / config file), a file the rules do not map, or a branch that is not dev. Globs: ** any depth, * one segment; a glob with no / also matches a basename.",
     "tests": [
@@ -114,7 +127,8 @@
     "one-add": {
       "cmd": "local/one-add.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "events"
       ],
       "mins": 0.9
     },
@@ -128,7 +142,8 @@
     "toasts": {
       "cmd": "local/toasts.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "events"
       ],
       "mins": 0.9
     },
@@ -144,7 +159,8 @@
       "builds": [
         "one-add"
       ],
-      "mins": 0.8
+      "mins": 0.8,
+      "simulated": "keyboard"
     },
     "vf-head": {
       "cmd": "local/vf-head.js",
@@ -182,7 +198,8 @@
       ],
       "mins": 1.5,
       "timeout": 300,
-      "note": "2026-12-16: New item (5 own aisles) and New meal with the keyboard up (a stand-in visualViewport): capped to the visible area, the head at the top, only the body scrolls; the item name autocomplete=off"
+      "note": "2026-12-16: New item (5 own aisles) and New meal with the keyboard up (a stand-in visualViewport): capped to the visible area, the head at the top, only the body scrolls; the item name autocomplete=off",
+      "simulated": "keyboard"
     },
     "rail-desktop": {
       "cmd": "local/rail-desktop.js",
@@ -228,6 +245,21 @@
       "needsPair": true,
       "note": "SPEC_household_categories (migration 100, 2026-12-17): a category is saved for the household. Rows 1–9a of the spec: create in View & filter, close / reopen / reload (still there, the faded empty aisle), the pair sees it within one poll, Edit item offers every standard category + the own ones, the last item moved out keeps it, \"+ Add item\", empty delete + Undo, rename (the pair follows), delete with items (the move picker), refused and duplicate names. Two sessions: always the worker whose house has a pair (Harness A + harness-a2)"
     },
+    "categories-persist-short": {
+      "cmd": "local/categories-persist.js",
+      "builds": [
+        "one-add",
+        "events"
+      ],
+      "env": {
+        "OP_SHORT": "1"
+      },
+      "shortOf": "categories-persist",
+      "timeout": 400,
+      "tee": true,
+      "mins": 1.5,
+      "note": "2026-12-21 (SPEC_fast_dev_push, the smoke set): categories-persist's short form, row 1 only: create in View & filter, close / reopen, reload, still there and saved on the server; the same tidy. No pair."
+    },
     "search-rank": {
       "cmd": "local/search-rank.js",
       "builds": [
@@ -268,10 +300,25 @@
     "meal-auto-add": {
       "cmd": "local/meal-auto-add.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "events"
       ],
       "timeout": 900,
       "mins": 4.1
+    },
+    "meal-auto-add-short": {
+      "cmd": "local/meal-auto-add.js",
+      "builds": [
+        "one-add",
+        "events"
+      ],
+      "env": {
+        "OP_SHORT": "1"
+      },
+      "shortOf": "meal-auto-add",
+      "timeout": 400,
+      "mins": 1.5,
+      "note": "2026-12-21 (SPEC_fast_dev_push, the smoke set): meal-auto-add's short form, 'plan' only: a meal planned in the Meals feeder gets its This Week card, nothing on the list, no toast; the same tidy."
     },
     "week-card": {
       "cmd": "local/week-card.js",
@@ -304,7 +351,8 @@
     "others": {
       "cmd": "local/others.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "events"
       ],
       "timeout": 900,
       "tee": true,
@@ -362,7 +410,8 @@
       "cmd": "shop-burst.js",
       "builds": [
         "one-add",
-        "flag-off"
+        "flag-off",
+        "events"
       ],
       "tee": true,
       "views": {
@@ -428,7 +477,8 @@
       "cmd": "local/picker-frame.js",
       "builds": [
         "one-add",
-        "flag-off"
+        "flag-off",
+        "events"
       ],
       "timeout": 300,
       "views": {
@@ -457,7 +507,8 @@
           "OP_SHEET_VIEWS": "desktop"
         }
       },
-      "mins": 3
+      "mins": 3,
+      "simulated": "keyboard"
     },
     "list-scroll": {
       "cmd": "local/list-scroll.js",
@@ -472,13 +523,15 @@
         "phone": {}
       },
       "mins": 2.5,
-      "note": "ed35698 (2026-12-07): the List still scrolls — a real touch drag moves it, the page lock count is 0 and no lift styles stay — after + Add (with and without the keyboard), the sheets from the List (focused and not), and on an events build the home ↔ event switches (the welcome over the picker: the out-of-order locks)"
+      "note": "ed35698 (2026-12-07): the List still scrolls — a real touch drag moves it, the page lock count is 0 and no lift styles stay — after + Add (with and without the keyboard), the sheets from the List (focused and not), and on an events build the home ↔ event switches (the welcome over the picker: the out-of-order locks)",
+      "simulated": "keyboard"
     },
     "idle-tap": {
       "cmd": "local/idle-tap.js",
       "builds": [
         "one-add",
-        "flag-off"
+        "flag-off",
+        "events"
       ],
       "timeout": 400,
       "env": {
@@ -492,7 +545,8 @@
       "cmd": "local/cold-shop.js",
       "builds": [
         "one-add",
-        "flag-off"
+        "flag-off",
+        "events"
       ],
       "timeout": 300,
       "mins": 0.6
@@ -731,7 +785,8 @@
       "timeout": 400,
       "tee": true,
       "mins": 1.5,
-      "note": "2026-12-19 (prompt 105e71c): one toast placement. A toast with Undo is in the one host (a <body> child), wholly on screen and what a finger at the Undo hits, the Undo tapped for real: (a) nothing open, the List swipe-remove, 92 px over the bottom; (c) View & filter open, Category deleted, the same place; (b) the keyboard up (stand-in visualViewport, 380 px) over that sheet, 12 px above the keyboard"
+      "note": "2026-12-19 (prompt 105e71c): one toast placement. A toast with Undo is in the one host (a <body> child), wholly on screen and what a finger at the Undo hits, the Undo tapped for real: (a) nothing open, the List swipe-remove, 92 px over the bottom; (c) View & filter open, Category deleted, the same place; (b) the keyboard up (stand-in visualViewport, 380 px) over that sheet, 12 px above the keyboard",
+      "simulated": "keyboard"
     }
   },
   "smoke": {
@@ -751,10 +806,18 @@
     ],
     "flag-off-note": "the spec names the one-add smoke only; this flag-off smoke (for a hotfix on main) is Claude Code's proposal",
     "events": [
-      "events-walk:phone",
-      "household-events-walk:phone",
-      "event-delete:phone"
-    ]
+      "one-add",
+      "shop-burst:phone",
+      "toasts",
+      "others",
+      "cold-shop",
+      "categories-persist-short",
+      "meal-auto-add-short",
+      "wagon:phone",
+      "picker-frame",
+      "budget-goal"
+    ],
+    "events-note": "2026-12-21 (SPEC_fast_dev_push, Dan's list + budget-goal; prompt 0ef24fa): the smoke set tier.js --pre-push runs before every dev push, on the events build (policy.incubate.build). cold-shop or ask-offline, whichever is faster (measured 2026-12-21). idle-tap only through smokeIf. Was the three Events walks (events-walk, household-events-walk, event-delete; phone), which stay mapped to the Events files and run as closest / post-push walks when Events code changes. one-add (incubate --build one-add) and flag-off (a hotfix on main) are unchanged."
   },
   "smokeIf": [
     {
@@ -774,6 +837,8 @@
       "lines": "canReach|canActNow|offline|Offline|OFF GRID|reportTransientFailure|navigator\\.onLine|beacon"
     }
   ],
+  "quarantine-about": "SPEC_fast_dev_push: a walk that fails for machine reasons (network, TLS, timing, setup) twice in 7 days is listed here {walk, since, reason}. It is left out of the smoke set, the closest walks and every pass / fail verdict (the pre-push verdict, the nightly's GATE-ELIGIBLE), still runs in post-push and the nightly, and is reported '(quarantined)'. tier.js adds a walk itself (out/tier/machine-fails.json, the runs on this machine; --record-machine-fail <walk> --reason … for a machine miss it can't see, e.g. a timing one); release by hand after the walk or the harness is fixed and 3 clean nightlies (tier.js prints RELEASE CANDIDATE). A walk catching a real bug is never quarantined.",
+  "quarantine": [],
   "full": {
     "one-add": [
       "rail-desktop",
