@@ -2,11 +2,17 @@
 # THE NIGHTLY RUN (SPEC_parallel_testing, Nightly run; 2026-12-01) — interim until Phase 4 CI.
 # Dan's Windows desktop ONLY, from Windows Task Scheduler at 2:30 am (register-task.ps1), no Claude session, in its OWN
 # clone (setup-clone.sh: C:\Users\mr_dh\op-nightly), never a working copy anyone edits. Each night:
-#   1. every exp/* branch's Vercel preview: the full one-add set, both views (tier.js --full --build one-add);
+#   1. every exp/* branch's Vercel preview: the full one-add set, both views (tier.js --full --build one-add) — except
+#      walkmap policy.fastDev.nightlySkipExp (exp/one-add, abandoned: Dan 2026-12-21);
 #   2. dev's code built locally three times, each served on localhost with its full set, both views, and Jest (its two
 #      modes): Events (Preview's flags + Events), One add (Ask + one add on), and flag-off (one add OFF, Ask on).
 #      (2026-12-11: Incubate mode leans on the nightly for dev's full set, which had run flag-off only.)
 # A target whose head hasn't changed since its last GREEN nightly is skipped — but each runs at least weekly.
+# GATE-ELIGIBLE (SPEC_fast_dev_push, 2026-12-21): when all three dev builds are green on one dev head (tonight, or skipped
+# as green on that same head), the report's first lines carry "GATE-ELIGIBLE <full sha>" — the promotion prompt starts from
+# it (tools/harness/PROMOTION_TEMPLATE.md). Otherwise the report names the latest gate-eligible head and why tonight's isn't.
+# Quarantined walks (walkmap quarantine) still run, marked "(quarantined)", and count in no green; a walk tier.js
+# quarantines tonight, or one with 3 clean nightlies in quarantine, is listed for Claude Code to commit.
 # Dev DB only, never prod (the harness refuses anything else). Credentials: the clone's gitignored .env.test.local.
 # Holds the house lock (runner "nightly") for the whole run, renewing its 90-min lease every 20 min while it runs (a night
 # of all three dev sets runs past one lease); a crashed night still frees the houses within 90 min. Reports to relay/NIGHTLY.md (relay-put.sh): heads tested,
@@ -85,7 +91,9 @@ if [ -n "$TOKEN" ]; then
   trap 'kill $RENEWER 2>/dev/null; cd "$H" && node houselock.js release "$TOKEN" >/dev/null 2>&1' EXIT
 
   # 1. exp/* previews
+  SKIPEXP=$(node -e "console.log(((require('$(nw "$H")/walkmap.json').policy.fastDev||{}).nightlySkipExp||[]).join(' '))")
   for b in $(git for-each-ref --format='%(refname:strip=3)' 'refs/remotes/origin/exp/'); do
+    case " $SKIPEXP " in *" $b "*) SECTIONS+=("## $b preview — not run: out of the nightly (walkmap policy.fastDev.nightlySkipExp; the branch is left alone)"); continue;; esac
     head=$(git rev-parse "origin/$b"); key="exp:$b"; slug=$(echo "$b" | tr '/' '-')
     url="https://ourprovisions-git-${slug}-dan-valeyos-projects.vercel.app/"
     if ! due "$key" "$head"; then SECTIONS+=("## $b preview — skipped: ${head:0:7} was green on $(state_get "$key" greenAt)"); continue; fi
@@ -140,6 +148,13 @@ if [ -n "$TOKEN" ]; then
   dev_build events "Events (Ask + one add + Events on), both views" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on REACT_APP_FEATURE_EVENTS=on
   dev_build one-add "One add (Ask + one add on), both views" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on
   dev_build flag-off "one add OFF" REACT_APP_FEATURE_ASK=on
+  # GATE-ELIGIBLE: all three dev builds green on this dev head
+  if [ "$(state_get dev:events greenHead)" = "$DEV" ] && [ "$(state_get dev:one-add greenHead)" = "$DEV" ] && [ "$(state_get dev:flag-off greenHead)" = "$DEV" ]; then
+    node -e "const f='$STATE_N',s=require(f);s.gateEligible={sha:'$DEV',at:'$ET'};require('fs').writeFileSync(f,JSON.stringify(s,null,1))"
+  fi
+  # what tier.js quarantined tonight, and release candidates (Claude Code commits walkmap.json)
+  QL=$(cat "$OUT/$STAMP"-dev-*.log 2>/dev/null | grep -E '^(QUARANTINED|RELEASE CANDIDATE):' | sort -u)
+  [ -n "$QL" ] && SECTIONS+=("## Quarantine changes tonight — commit them to walkmap.json on dev"$'\n\n'"$QL")
   grep -q FAILED "$RENEW_LOG" && SECTIONS+=("## House lock — a lease renewal FAILED tonight (see $RENEW_LOG): another runner may have taken the houses mid-run")
 else
   SECTIONS+=("## Not run — $NOTRUN")
@@ -151,6 +166,19 @@ R="$OUT/NIGHTLY-$STAMP.md"
   echo "# Nightly harness run"
   echo
   echo "**Last run: $ET ET** · $(hostname) · dev ${DEV:0:7} · main ${MAIN:0:7} (main is never tested here: dev DB only)"
+  echo
+  GE=$(node -e "const g=(require('$STATE_N').gateEligible)||{};console.log((g.sha||'')+' '+(g.at||''))")
+  GSHA=${GE%% *}; GAT=${GE#* }
+  if [ -n "$GSHA" ] && [ "$GSHA" = "$DEV" ]; then
+    echo "GATE-ELIGIBLE $DEV"
+    echo
+    echo "(the full set — Events, One add, flag-off, both views, Jest — green on dev ${DEV:0:7}; first green $GAT ET)"
+  else
+    echo "Not gate-eligible: dev ${DEV:0:7} is not green on all three builds tonight. Latest gate-eligible: ${GSHA:-none yet}${GSHA:+ ($GAT ET)}."
+  fi
+  echo
+  Q=$(node -e "console.log((require('$(nw "$H")/walkmap.json').quarantine||[]).map(q=>q.walk+' since '+q.since).join(', '))")
+  echo "Quarantine: ${Q:-none}"
   echo
   for s in "${SECTIONS[@]}"; do printf "%s\n\n" "$s"; done
   echo "_Skip rule: a head green on its last nightly is skipped, but every target runs at least weekly. Logs: $OUT on $(hostname)._"
