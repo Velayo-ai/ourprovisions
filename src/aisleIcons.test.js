@@ -138,8 +138,8 @@ describe("every sheet with a text field stays above the keyboard (2026-12-20)", 
     off(/className="noshop-input"\s+autoComplete="off"/);
     off(/className="modal-input-inner" autoComplete="off"\s+type="text" inputMode="decimal"/);   // the budget: a keypad with "." (prompt 23093b7)
     off(/value=\{editModalName\}[\s\S]{0,250}?autoFocus\s+autoComplete="off"/);
-    off(/type="tel"\s+inputMode="decimal"[^\n]*\s+autoComplete="off"\s+value=\{centsToDisplay\(editModalPrice\)\}/);   // decimal: prompt 23093b7
-    off(/type="text" inputMode="decimal" autoComplete="off" placeholder="0\.00" value=\{centsToDisplay\(newItemPrice\)\}/);
+    off(/type="tel"\s+inputMode="numeric"[^\n]*\s+autoComplete="off"\s+value=\{centsToDisplay\(editModalPrice\)\}/);   // numeric: prompt c75e58a
+    off(/type="text" inputMode="numeric" autoComplete="off" placeholder="0\.00" value=\{centsToDisplay\(newItemPrice\)\}/);
     // New place types in the field card (prompt 23093b7): its one field, autocomplete / autocorrect off
     expect(fs.readFileSync(path.join(__dirname, "components", "FieldCard.js"), "utf8")).toMatch(/autoComplete="off" autoCorrect="off"/);
     off(/autoComplete="off"\s+value=\{welcomeName\}/);

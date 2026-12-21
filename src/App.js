@@ -1983,7 +1983,7 @@ function CatalogItemRow({
               {/* inputMode decimal (2026-12-21, prompt 23093b7): the iPhone keypad with a "." key. The entry is still
                   cents (digits shift in from the right, anything else is dropped), so "4.99" reads $4.99. */}
               <input
-                className="price-input" type="tel" inputMode="decimal"
+                className="price-input" type="tel" inputMode="numeric"
                 value={centsToDisplay(priceInput)} autoFocus
                 onChange={(e) => onPriceInput(e.target.value.replace(/[^0-9]/g, ""))}
                 onKeyDown={(e) => { if (e.key === "Enter") onCommitPrice(item.name); if (e.key === "Escape") onCancelEditPrice(); }}
@@ -15544,8 +15544,8 @@ function ProvisionsApp({ scrollRootRef }) {
                 {showPrices && (
                 <div className="modal-field" style={{ opacity: newItemName.trim() ? 1 : 0.4, transition: "opacity 0.15s" }}>
                   <label className="modal-label">Price ($)</label>
-                  {/* inputMode decimal (prompt 23093b7): the keypad has a "." key; the entry is still cents, as before. */}
-                  <input className="modal-input" type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={centsToDisplay(newItemPrice)}
+                  {/* inputMode numeric (prompt c75e58a, Dan 12-21): the digit pad, no "." key; the entry is cents (450 reads $4.50). */}
+                  <input className="modal-input" type="text" inputMode="numeric" autoComplete="off" placeholder="0.00" value={centsToDisplay(newItemPrice)}
                     onChange={(e) => newItemName.trim() && setNewItemPrice(e.target.value.replace(/\D/g, "").replace(/^0+/, "") || "")} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
                 )}
@@ -16091,7 +16091,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   <input
                     className="modal-input"
                     type="tel"
-                    inputMode="decimal"   // the keypad with a "." (prompt 23093b7); still cents entry, as before
+                    inputMode="numeric"   // the digit pad, no "." (prompt c75e58a): cents entry, 450 reads $4.50
                     autoComplete="off"
                     value={centsToDisplay(editModalPrice)}
                     onChange={e => setEditModalPrice(e.target.value.replace(/[^0-9]/g, ""))}
