@@ -92,6 +92,7 @@ import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMat
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
+import { goalAmount } from './lib/budgetGoal';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
 // LAND AT THE TOP on resume (2026-12-08, prompt 6c07180): away this long counts as opening the app (the header shows
@@ -1836,8 +1837,8 @@ function HomeListLine({ openCount, checkedCount, firstItem, shopping, onStartLis
 function HomeBudgetLine({ totalCost, budgetNum, budgetPct, overBudget, budgetRemaining, hasEstimatedPrices }) {
   const fill = overBudget ? "#e05c5c" : budgetPct > 85 ? "#C9A97A" : "#A0724A";
   const label = overBudget
-    ? `$${Math.abs(budgetRemaining).toFixed(2)} over $${budgetNum.toFixed(0)}`
-    : `${hasEstimatedPrices ? "~" : ""}$${totalCost.toFixed(2)} of $${budgetNum.toFixed(0)}`;
+    ? `$${Math.abs(budgetRemaining).toFixed(2)} over $${goalAmount(budgetNum)}`
+    : `${hasEstimatedPrices ? "~" : ""}$${totalCost.toFixed(2)} of $${goalAmount(budgetNum)}`;
   return (
     <div className="home-budget" role="status" aria-label="Budget">
       <div className="home-budget-bar" aria-hidden="true"><div className="home-budget-fill" style={{ width: `${budgetPct}%`, background: fill }} /></div>
@@ -14598,7 +14599,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 </div>
                 <div style={{ marginTop: "4px" }}>
                   <button className="set-budget-btn" onClick={openBudgetModal}>
-                    ${budgetNum.toFixed(0)} goal ✎
+                    ${goalAmount(budgetNum)} goal ✎
                   </button>
                 </div>
               </>
@@ -14612,7 +14613,7 @@ function ProvisionsApp({ scrollRootRef }) {
       {!signedOutWelcome && view !== "home" && showPrices && totalItems === 0 && (
         <div style={{ display: "flex", justifyContent: "flex-end", padding: "10px 20px", background: "#2C1A0E", borderBottom: "2px solid #c8973a" }}>
           <button className="set-budget-btn" onClick={openBudgetModal}>
-            {budgetNum !== null ? `Budget: $${budgetNum.toFixed(0)} ✎` : "+ Set Budget"}
+            {budgetNum !== null ? `Budget: $${goalAmount(budgetNum)} ✎` : "+ Set Budget"}
           </button>
         </div>
       )}
