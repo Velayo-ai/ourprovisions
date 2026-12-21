@@ -1,7 +1,10 @@
 # SPEC — velayo.ai privacy policy rewrite + new support page
 
 **Scope:** Velayo OS / Cross (company site `Velayo-ai/velayo-web`; describes OurProvisions)
-**Date:** 2026-12-17 · **Author:** design chat · **Status:** approved by Dan, ready to publish
+**Date:** 2026-12-17 · **Author:** design chat · **Status:** **LIVE 2026-12-21**
+
+**Shipped 2026-12-21** (prompt 2563f47): https://velayo.ai/privacy and https://velayo.ai/support, policy dated December 21, 2026. velayo-web main 8bfb33c (production build d81166c8), via the branch preview privacy-support-2026-12 and Dan's phone walk. The same change added .assetsignore (live served /.git/ until then), wrangler.jsonc with "previews": {}, one nav and footer on every page, AA contrast, and the README publish note.
+
 **Why now:** App Store prerequisite (privacy policy URL + support URL), and the live policy (2026-03-23) is
 **inaccurate**: it says we don't collect precise location (the app does), and names none of the processors.
 
