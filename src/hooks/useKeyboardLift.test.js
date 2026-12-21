@@ -78,4 +78,35 @@ describe("useKeyboardLift", () => {
     expect(scrim.style.height).toBe("");
     expect(document.documentElement.style.getPropertyValue("--op-vv-h")).toBe("");
   });
+
+  test("the whole-screen backdrop: a fitted layer's colour goes to --op-kb-backdrop (read before the mark); dropped with the lift", async () => {
+    const vv = fakeViewport(window.innerHeight);
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: vv });
+    function Host() { useKeyboardLift(); return null; }
+    render(<Host />);
+    const scrim = document.createElement("div");
+    scrim.className = "modal-overlay";
+    scrim.setAttribute("style", "position: fixed; top: 0px; right: 0px; bottom: 0px; left: 0px; background-color: rgba(44, 26, 14, 0.55);");
+    scrim.innerHTML = `<div role="dialog"><input id="item"></div>`;
+    document.body.appendChild(scrim);
+    const input = document.getElementById("item");
+    act(() => { input.focus(); });
+    act(() => { vv.set(window.innerHeight - 380); });
+    await frames();
+    expect(scrim.getAttribute("data-op-kb-lift")).toBe("fit");
+    expect(scrim.style.getPropertyValue("--op-kb-backdrop")).toBe("rgba(44, 26, 14, 0.55)");
+    act(() => { vv.set(window.innerHeight - 300); });   // the keyboard settles: still the layer's own colour
+    await frames();
+    expect(scrim.style.getPropertyValue("--op-kb-backdrop")).toBe("rgba(44, 26, 14, 0.55)");
+    act(() => { input.blur(); vv.set(window.innerHeight); });
+    await frames();
+    expect(scrim.style.getPropertyValue("--op-kb-backdrop")).toBe("");
+    expect(scrim.style.backgroundColor).toBe("rgba(44, 26, 14, 0.55)");   // its own inline colour untouched
+  });
+
+  test("App.js paints it: a fitted layer is transparent and its fixed ::before covers the whole screen behind its content", () => {
+    const APP = require("fs").readFileSync(require("path").join(__dirname, "..", "App.js"), "utf8");
+    expect(APP).toContain('[data-op-kb-lift="fit"] { background: transparent !important; }');
+    expect(APP).toMatch(/\[data-op-kb-lift="fit"\]::before \{ content: ""; position: fixed; top: -50vh; bottom: -50vh; left: 0; right: 0; z-index: -1; background: var\(--op-kb-backdrop, transparent\); \}/);
+  });
 });

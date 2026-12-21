@@ -148,6 +148,12 @@ const clickX = (p, spec) => p.evaluate((spec) => {
       const own = !!f.closest("[data-op-own-keyboard]");
       const out = { field: true, own, focused: document.activeElement === f, before: Math.round(pre.bottom), y: [Math.round(q.top), Math.round(q.bottom)], visible: [Math.round(top), Math.round(bottom)],
         inside: q.top >= top - 1 && q.bottom <= bottom + 1, onTop: !!hit && (hit === f || f.contains(hit)), lift, wouldHide: pre.bottom > bottom };
+      // the whole-screen backdrop (prompt 23093b7): a fitted layer covers below the visible area too (its ::before)
+      const L = document.querySelector('[data-op-kb-lift="fit"]');
+      if (L) {
+        const e = document.elementFromPoint(Math.round(innerWidth / 2), Math.min(innerHeight - 4, Math.round(bottom + 10)));
+        out.band = e === L ? "layer" : e ? String(e.className || e.tagName).slice(0, 40) : null;
+      }
       f.blur(); window.__opKb(0);
       await new Promise((res) => setTimeout(res, 250)); await frame();
       out.dropped = !document.querySelector("[data-op-kb-lift]") && !document.documentElement.style.getPropertyValue("--op-vv-h");
@@ -156,6 +162,7 @@ const clickX = (p, spec) => p.evaluate((spec) => {
     if (!r.field) { check(`phone · ${name}: keyboard — a text field to focus`, false, "none found"); return; }
     check(`phone · ${name}: keyboard up (${KB_PX}px) — the focused field wholly visible above it, on top${r.own ? " (its own card, not lifted)" : ""}`, r.focused && r.inside && r.onTop && (r.own ? !r.lift : r.lift),
       `${JSON.stringify(r)}${r.wouldHide ? " · without the lift it sat under the keyboard" : ""}`);
+    if (r.band !== undefined) check(`phone · ${name}: keyboard up — the backdrop covers the whole screen (below the visible area is the sheet's own layer, never the page)`, r.band === "layer", `below: ${r.band}`);
     check(`phone · ${name}: keyboard down — the sheet drops back`, r.dropped, JSON.stringify(r));
   };
   // CLOSED, NOTHING LEFT LOCKED (ed35698, Dan's iPhone 2026-12-07: the List stopped scrolling until the app was
@@ -253,7 +260,7 @@ const clickX = (p, spec) => p.evaluate((spec) => {
   };
   const SHEETS = [
     { key: "view-filter", name: "View & filter", spec: { dialog: '[role=dialog][aria-label="View and filter"], [role=dialog][aria-label="View and organize"]' }, open: openViewFilter },
-    { key: "new-ask", name: "New ask", spec: { dialog: '.ask-editor[aria-label="New ask"]', footer: ".ask-form-actions button" },
+    { key: "new-ask", name: "New ask", kb: { dialog: '.ask-editor[aria-label="New ask"]' }, spec: { dialog: '.ask-editor[aria-label="New ask"]', footer: ".ask-form-actions button" },
       open: async () => { const r = await openViewFilter(); if (r !== "ok") return r; if (!(await clickBtn("New ask$"))) return "no + New ask"; await sleep(1200); return "ok"; } },
     { key: "edit-ask", name: "Edit ask", spec: { dialog: '.ask-editor[aria-label="Edit ask"]', footer: ".ask-form-actions button" },
       open: async () => { const r = await openViewFilter(); if (r !== "ok") return r; if (!(await clickSel('button[aria-label="Edit this ask"]'))) return "no Edit this ask"; await sleep(2000); return "ok"; } },

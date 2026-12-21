@@ -16,6 +16,15 @@ import { useEffect } from "react";
 // field blurs or the keyboard closes, the overlay's inline geometry is removed and the sheet drops back.
 // Views that already follow the visible area themselves (the item picker / feeder / new shelf: .ask-search) are left
 // alone. A desktop has no on-screen keyboard: the visual viewport never shrinks, so nothing happens there.
+//
+// THE WHOLE-SCREEN BACKDROP (2026-12-21, prompt 23093b7; Dan's phone: in New item and New ask a band of the page showed
+// above the keyboard). A fitted layer is only as big as the visible area, so whatever iOS shows outside it (the band
+// between the layer's bottom and the keyboard, or above a panned top) was the page. So while a layer is fitted its own
+// background moves to a full-screen ::before: the hook copies its computed background into --op-kb-backdrop before it
+// marks it, App.js's rule makes the layer itself transparent and paints that colour on a position:fixed ::before over
+// the whole screen, behind the layer's content. Every fitted sheet gets it here (New item, New ask, New event, Places,
+// Budget, Profile, Edit place...), none by hand. A tap on it is a tap on the layer, so a scrim's own backdrop tap
+// still closes it. Dropped with the lift.
 
 const KEYBOARD_MIN_PX = 80;   // smaller gaps are browser chrome settling, not a keyboard
 const OWN_KEYBOARD = ".ask-search, [data-op-own-keyboard]";
@@ -71,6 +80,7 @@ export function useKeyboardLift() {
           if (saved[k]) lifted.style.setProperty(k, saved[k]); else lifted.style.removeProperty(k);
         }
         lifted.removeAttribute("data-op-kb-lift");
+        lifted.style.removeProperty("--op-kb-backdrop");
         lifted = null; saved = null;
       }
       root.style.removeProperty("--op-vv-h");
@@ -88,6 +98,10 @@ export function useKeyboardLift() {
       if (lifted && lifted !== overlay) drop();
       if (!lifted) saved = { top: overlay.style.top, height: overlay.style.height, bottom: overlay.style.bottom };
       lifted = overlay;
+      // the layer's own colour, read before the mark makes it transparent (once per lift: then it reads transparent)
+      if (layer.mode === "fit" && overlay.getAttribute("data-op-kb-lift") !== "fit") {
+        overlay.style.setProperty("--op-kb-backdrop", window.getComputedStyle(overlay).backgroundColor || "transparent");
+      }
       overlay.setAttribute("data-op-kb-lift", layer.mode);
       if (layer.mode === "fit") {
         overlay.style.top = `${kb.top}px`;

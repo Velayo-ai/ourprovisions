@@ -13357,6 +13357,12 @@ function ProvisionsApp({ scrollRootRef }) {
            align-items: center — a dialog that fits is centred exactly as before, a taller one
            starts at the 20px padding and the overlay scrolls to its footer. No JS, no swipe. */
         .modal-overlay { position: fixed; inset: 0; background: rgba(44,26,14,0.55); display: flex; justify-content: center; z-index: 100; padding: 20px; overflow-y: auto; overscroll-behavior: contain; }
+        /* THE WHOLE-SCREEN BACKDROP (prompt 23093b7): a layer useKeyboardLift fits to the visible area paints its own background
+           over the whole screen, keyboard area and any pan included, so no band of the page shows outside it. The hook copies
+           the layer's colour into --op-kb-backdrop; the layer goes transparent (no darker seam), its ::before carries the colour
+           (fixed, behind its content: the layer is its stacking context). Taps on it are taps on the layer. */
+        [data-op-kb-lift="fit"] { background: transparent !important; }
+        [data-op-kb-lift="fit"]::before { content: ""; position: fixed; top: -50vh; bottom: -50vh; left: 0; right: 0; z-index: -1; background: var(--op-kb-backdrop, transparent); }
         .modal-overlay > * { margin: auto; }
         /* New Meal while asking the Galley hides the fields: anchored at the top, never re-centred (2026-10-25). */
         .modal-overlay > .modal.op-anchor-top { margin: 0 auto auto; }
