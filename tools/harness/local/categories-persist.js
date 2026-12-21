@@ -24,13 +24,16 @@
 //      category picked and the item's name still typed (closed with ✕, nothing saved)
 // The walk's item is made through the app's New item sheet and deleted the app's way at the end (read back), and every
 // category it made is deleted through the RPC (read back). Flag-on (one add) build, signed in; local or `remote`.
+// SHORT FORM (OP_SHORT=1; the smoke set, SPEC_fast_dev_push, 2026-12-21): row 1 only (create, close / reopen, reload:
+// still there, saved on the server), then the same tidy. No pair session (the smoke's categories-persist-short).
 const lib = require("../lib.js");
 const nav = require("../oneadd-nav.js");
 const { restFor } = require("./rest.js");
 const REMOTE = process.argv[2] === "remote";
 const BASE = REMOTE ? lib.DEV_URL : require("./use-local.js").LOCAL_URL;
 const HOUSE = process.env.OP_HOUSE || "Harness A";
-const PAIR = !!process.env.OP_PAIR_PORT;
+const SHORT = process.env.OP_SHORT === "1";
+const PAIR = !!process.env.OP_PAIR_PORT && !SHORT;
 const { sleep, log, connect, firstPage } = lib;
 
 let checks = 0, fails = 0;
@@ -182,7 +185,7 @@ async function openPair(HH, rpc) {
   try {
     if (!(await nav.isOneAdd(p))) throw new Error("not a one-add build");
     if (PAIR) ({ pb, q } = await openPair(HH, rpc));
-    else log("no pair (OP_PAIR_PORT unset): rows 2 and 8's second session are not walked — run under tier.js (Harness A)");
+    else log(SHORT ? "short form (OP_SHORT=1): row 1 only, no pair" : "no pair (OP_PAIR_PORT unset): rows 2 and 8's second session are not walked — run under tier.js (Harness A)");
 
     // ── 1: create, close / reopen, reload ──
     await openSheet(p);
@@ -214,6 +217,8 @@ async function openPair(HH, rpc) {
     check('1: after a reload, View & filter still lists it, "0 items", and its chip', !!rowOf(s, CAT) && /0 items/.test(rowOf(s, CAT).text) && s.chips.includes(CAT), JSON.stringify(rowOf(s, CAT)));
     check("9a: View & filter's Aisles: the standard set first, Bakery included, then the household's own", JSON.stringify(s.chips.slice(0, STANDARD.length).map((c) => c.replace(" & Bread", ""))) === JSON.stringify(STANDARD.map((c) => c.replace(" & Bread", ""))), JSON.stringify(s.chips));
 
+    rest: {   // the short form (OP_SHORT=1) stops after row 1
+    if (SHORT) { await closeSheet(p); await nav.closeFeeder(p); break rest; }
     // ── 9: refused and duplicate names ──
     await createInSheet(p, "dairy");
     s = await readSheet(p);
@@ -387,6 +392,7 @@ async function openPair(HH, rpc) {
     const it = await itemRow();
     check("7: the item lands in Pantry, not deleted; the name is gone (read back)", it?.category === "Pantry" && !it.deleted_at && !(await saved()).includes(CAT2), JSON.stringify({ it, saved: await saved() }));
     await closeSheet(p); await nav.closeFeeder(p);
+    }   // rest
   } catch (e) {
     check("the walk ran to the end", false, e.message);
   } finally {
