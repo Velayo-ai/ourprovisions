@@ -93,7 +93,7 @@ import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { goalAmount } from './lib/budgetGoal';
-import { budgetLine, countPriced, coverageLine, cartSplit } from './lib/budgetLine';
+import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
@@ -13385,6 +13385,9 @@ function ProvisionsApp({ scrollRootRef }) {
         .all-done-sub { font-family: 'Playfair Display', serif; font-style: italic; font-size: calc(16px * var(--op-text-scale)); color: #8A5F3A; margin: 0 0 16px; }
         .all-done-meta { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; letter-spacing: 0.5px; }
         .all-done-meta b { color: #2C1A0E; font-weight: 700; }
+        .all-done-money { margin: 8px auto 0; font-family: 'Lato', sans-serif; font-weight: 400; font-size: calc(15px * var(--op-text-scale)); color: #6E5A4A; text-align: center; overflow-wrap: anywhere; }
+        .all-done-money b { color: #2C1A0E; font-weight: 700; }
+        .all-done-money .under { color: #0A776D; }
         .all-done-learn { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; margin-top: 6px; }
         .all-done-btn { display: inline-block; margin-top: 20px; background: #0D9488; color: #fff; border: none; cursor: pointer;
                         font-family: 'Lato', sans-serif; font-size: calc(12.5px * (1 + (var(--op-text-scale) - 1) * 0.8)); letter-spacing: 1.6px; text-transform: uppercase; font-weight: 900;
@@ -15253,6 +15256,20 @@ function ProvisionsApp({ scrollRootRef }) {
                           ? <>&nbsp;&nbsp;·&nbsp;&nbsp;<b>under a minute</b></>
                           : <>&nbsp;&nbsp;·&nbsp;&nbsp;<b>{minutes}</b> {minutes === 1 ? "minute" : "minutes"}</>)}
                       </div>
+                      {/* B11 (SPEC_budget_line): one money line, under the count and above the learning line. Every
+                          item priced and prices on, or nothing. Under the goal: "About $112 · $38 under our goal";
+                          over, exactly on it, no goal, or an event's own pill: the amount only (this is the
+                          celebration — the List already said "over" while there was time to act). Status text. */}
+                      {(() => {
+                        const m = allDoneLine({ total: totalCost, priced: listBudget.priced, items: totalItems, goal: onEventPill ? null : budgetNum, prices: showPrices });
+                        if (!m) return null;
+                        return (
+                          <p className="all-done-money">
+                            About <b>${m.amount}</b>
+                            {m.under && <> · <span className="under">${m.under} under {hasEarnedOur ? "our" : "your"} goal</span></>}
+                          </p>
+                        );
+                      })()}
                       {learning && <div className="all-done-learn">We're learning how you shop this store.</div>}
                       {/* At 100% there is nothing to roll forward, so this goes
                           straight to the wrap-up with no modal (openWrapUp) —
