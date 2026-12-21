@@ -1975,8 +1975,10 @@ function CatalogItemRow({
           {isEditing ? (
             <div className="price-edit-wrap">
               <span style={{ fontFamily: "'Lato',sans-serif", fontSize: "0.82rem", color: "#8a7a60" }}>$</span>
+              {/* inputMode decimal (2026-12-21, prompt 23093b7): the iPhone keypad with a "." key. The entry is still
+                  cents (digits shift in from the right, anything else is dropped), so "4.99" reads $4.99. */}
               <input
-                className="price-input" type="tel" inputMode="numeric"
+                className="price-input" type="tel" inputMode="decimal"
                 value={centsToDisplay(priceInput)} autoFocus
                 onChange={(e) => onPriceInput(e.target.value.replace(/[^0-9]/g, ""))}
                 onKeyDown={(e) => { if (e.key === "Enter") onCommitPrice(item.name); if (e.key === "Escape") onCancelEditPrice(); }}
@@ -15543,7 +15545,8 @@ function ProvisionsApp({ scrollRootRef }) {
                 {showPrices && (
                 <div className="modal-field" style={{ opacity: newItemName.trim() ? 1 : 0.4, transition: "opacity 0.15s" }}>
                   <label className="modal-label">Price ($)</label>
-                  <input className="modal-input" type="text" inputMode="numeric" autoComplete="off" placeholder="0.00" value={centsToDisplay(newItemPrice)}
+                  {/* inputMode decimal (prompt 23093b7): the keypad has a "." key; the entry is still cents, as before. */}
+                  <input className="modal-input" type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={centsToDisplay(newItemPrice)}
                     onChange={(e) => newItemName.trim() && setNewItemPrice(e.target.value.replace(/\D/g, "").replace(/^0+/, "") || "")} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
                 )}
@@ -15956,9 +15959,12 @@ function ProvisionsApp({ scrollRootRef }) {
               <label className="modal-label">My Budget</label>
               <div className="modal-input-prefix">
                 <span className="modal-prefix-symbol">$</span>
+                {/* type text + inputMode decimal (2026-12-21, prompt 23093b7): type="number" brought up iOS's full keyboard
+                    on its numbers page, not a keypad; inputMode decimal is the number pad with a "." key. saveBudget's
+                    parseFloat reads the text as before (min / step were only type="number"'s spinner and went with it). */}
                 <input
                   className="modal-input-inner" autoComplete="off"
-                  type="number" placeholder="e.g. 150.00" min="0" step="1"
+                  type="text" inputMode="decimal" placeholder="e.g. 150.00"
                   value={budgetInput} autoFocus
                   onChange={(e) => setBudgetInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") saveBudget(); if (e.key === "Escape") setShowBudgetModal(false); }}
@@ -16086,7 +16092,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   <input
                     className="modal-input"
                     type="tel"
-                    inputMode="numeric"
+                    inputMode="decimal"   // the keypad with a "." (prompt 23093b7); still cents entry, as before
                     autoComplete="off"
                     value={centsToDisplay(editModalPrice)}
                     onChange={e => setEditModalPrice(e.target.value.replace(/[^0-9]/g, ""))}
