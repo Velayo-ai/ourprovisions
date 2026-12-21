@@ -1563,6 +1563,21 @@
           "new-meal"
         ],
         "lines": "typedCategory|CATEGORY_LABEL\\b|isBuiltInCategoryName|BUILT_IN_CATEGORY_LINE|categoryWriteError|CATEGORY_COPY|existingCategoryFor|CATEGORY_EXISTS_TAIL|categoryExists|submitNewCategory|closeNewCategory|cat-exists-line|setCategoryError"
+      },
+      {
+        "why": "the money fields' keypad (2026-12-21, prompt 23093b7: inputMode decimal on the price fields and the budget)",
+        "walks": [
+          "sheet-keyboard"
+        ],
+        "lines": "inputMode=|centsToDisplay|priceInput|newItemPrice|editModalPrice|budgetInput|saveBudget"
+      },
+      {
+        "why": "Places' + Create new place and the New place card (2026-12-21, prompt 23093b7: components/FieldCard)",
+        "walks": [
+          "sheet-frame:phone",
+          "list-scroll"
+        ],
+        "lines": "Create new place|NEW_PLACE_CARD|FieldCard|setCreating|createHousehold|op-place"
       }
     ]
   }
