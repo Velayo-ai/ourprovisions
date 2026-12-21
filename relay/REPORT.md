@@ -1,4 +1,4 @@
-Reported: 2026-12-21 12:59 ET · dev 4799e9e · main 0597c8a · re: BUILD SPEC_fast_dev_push — smoke set confirmed + budget-goal, exp/one-add out of the nightly, extend per-build smoke · prompt 0ef24fa
+Reported: 2026-12-21 11:59 ET · dev 4799e9e · main 0597c8a · re: BUILD SPEC_fast_dev_push — smoke set confirmed + budget-goal, exp/one-add out of the nightly, extend per-build smoke · prompt 0ef24fa
 
 # SPEC_fast_dev_push: built, on dev
 
