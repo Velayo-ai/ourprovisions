@@ -1,4 +1,38 @@
-Reported: 2026-12-21 17:28 ET · dev 4799e9e · main 0597c8a · re: PUBLISH SPEC_velayo_web_privacy_support — preview built, verified, nav + footer + legibility rounds 1-2; main waits on Dan's phone walk · prompt 2563f47
+Reported: 2026-12-21 17:39 ET · dev b7ed4a3 · main 0597c8a · re: PUBLISH SPEC_velayo_web_privacy_support — LIVE on velayo.ai · prompt 2563f47
+
+Pushed to dev without asking: b7ed4a3 (docs only: the spec → built/). tier.js --pre-push verdict PUSH: Jest ×4, 1903/1903 each. Nothing for --post-push to run.
+
+# LIVE: velayo.ai/privacy + /support (2026-12-21)
+
+- **Shipped on Dan's "ship it"** after his iPhone walk of round 2.
+  - velayo-web `main` fast-forwarded 7f8d127 → **8bfb33c**: the 5 walked commits plus the README publish note.
+  - Production build **d81166c8** succeeded. PR #1 untouched.
+- **Verification on https://velayo.ai: all PASS.**
+  - /privacy/ and /support/ 200 (the bare paths 307 to the slash form); home, /terms/, /blog/ 200.
+  - Every served page is identical to `main`.
+  - 375 and 1280 px: no sideways scroll on home, /privacy, /support, /terms.
+  - Nav: Story · Apps · Journal · Join, 14 px on phones, 6.23:1. Footer: Privacy Policy · Terms of Service · Support, 6.07–6.23:1. Date line 6.23:1. Placeholders 5.8:1.
+  - Mailtos: privacy@ (7) and support@ (4) only. Provider table names all eight. Policy dated December 21, 2026; nothing says "we don't collect precise location".
+  - **/.git/HEAD, /.git/config, /.git/index, /wrangler.jsonc, /.assetsignore, /.gitignore, /README.md: 404** on velayo.ai and www.velayo.ai, five passes each. One early /.git/config 200 was the old deployment still answering while the new one spread; it was 404 seconds later and has stayed 404.
+  - Live has no X-Robots-Tag (indexable), as intended.
+- **README publish note** in velayo-web: branch → workers.dev preview → checks → Dan's phone walk → main → re-check live.
+  - It also says why `"previews": {}` must stay in wrangler.jsonc, and that .assetsignore decides what's public.
+- **OurProvisions dev:** SPEC_velayo_web_privacy_support moved to docs/specs/built/ with a Shipped line (live URLs, the date, main 8bfb33c). The payload HTML stays on origin/handoff for the design chat to drop.
+
+## Next velayo.ai round (Dan, queued, not started)
+Journal pages (/blog/ index + every post):
+- the shared nav (they have none on phones);
+- the shared footer;
+- the same contrast and letter-spacing fixes for "From the Harbour", "All posts", and the date and tag labels.
+
+Same flow: branch → preview → Dan's walk → main.
+
+Also still open from earlier rounds:
+- /terms keeps its March 23, 2026 date, and still names Stripe and hello@ (the Terms refresh, a spec follow-up);
+- home's hero line "Technology in service of a beautiful life" is faint and widely tracked on phones.
+
+---
+Earlier in this prompt:
 
 # velayo.ai /privacy + /support: on a preview, not yet live
 
