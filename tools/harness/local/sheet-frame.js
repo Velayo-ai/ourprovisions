@@ -144,7 +144,9 @@ const clickX = (p, spec) => p.evaluate((spec) => {
       const top = vv.offsetTop, bottom = vv.offsetTop + vv.height;
       const hit = document.elementFromPoint((q.left + q.right) / 2, (q.top + q.bottom) / 2);
       const lift = !!document.querySelector("[data-op-kb-lift]");
-      const out = { field: true, focused: document.activeElement === f, before: Math.round(pre.bottom), y: [Math.round(q.top), Math.round(q.bottom)], visible: [Math.round(top), Math.round(bottom)],
+      // a layer that follows the keyboard itself (data-op-own-keyboard: the New place card, 2026-12-21) is never lifted
+      const own = !!f.closest("[data-op-own-keyboard]");
+      const out = { field: true, own, focused: document.activeElement === f, before: Math.round(pre.bottom), y: [Math.round(q.top), Math.round(q.bottom)], visible: [Math.round(top), Math.round(bottom)],
         inside: q.top >= top - 1 && q.bottom <= bottom + 1, onTop: !!hit && (hit === f || f.contains(hit)), lift, wouldHide: pre.bottom > bottom };
       f.blur(); window.__opKb(0);
       await new Promise((res) => setTimeout(res, 250)); await frame();
@@ -152,7 +154,7 @@ const clickX = (p, spec) => p.evaluate((spec) => {
       return out;
     }, dialogSel, sel || null, KB_PX);
     if (!r.field) { check(`phone · ${name}: keyboard — a text field to focus`, false, "none found"); return; }
-    check(`phone · ${name}: keyboard up (${KB_PX}px) — the focused field wholly visible above it, on top`, r.focused && r.inside && r.onTop && r.lift,
+    check(`phone · ${name}: keyboard up (${KB_PX}px) — the focused field wholly visible above it, on top${r.own ? " (its own card, not lifted)" : ""}`, r.focused && r.inside && r.onTop && (r.own ? !r.lift : r.lift),
       `${JSON.stringify(r)}${r.wouldHide ? " · without the lift it sat under the keyboard" : ""}`);
     check(`phone · ${name}: keyboard down — the sheet drops back`, r.dropped, JSON.stringify(r));
   };
@@ -284,7 +286,8 @@ const clickX = (p, spec) => p.evaluate((spec) => {
     { key: "give", name: "Give (gift)", spec: { dialog: ".rv-psheet" },
       open: async () => { const r = await openRecipe(); if (r !== "ok") return r; if (!(await clickSel(".rv-give"))) return "no Give button"; await sleep(1500); return "ok"; } },
     { key: "place", name: "Place panel (Invite aboard)", kb: { dialog: null, sel: 'input[placeholder="e.g. Lake house"]', before: async () => {
-        // "+ Create new place" opens its name field (Invite aboard itself is a share button: no field)
+        // "+ Create new place" opens the New place card (2026-12-21: components/FieldCard at the top; Invite aboard itself
+        // is a share button: no field)
         await p.evaluate(() => { [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "+ Create new place")?.click(); });
         await sleep(500);
       } }, spec: { dialogByText: "^Your Places$", footerText: "^(Invite aboard|Preparing…|Copied ✓|Share the app|Leave place)" },

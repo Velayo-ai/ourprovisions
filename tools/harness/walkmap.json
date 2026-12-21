@@ -1090,7 +1090,7 @@
       ]
     },
     {
-      "why": "the Category sheet (2026-12-20, prompt 11922e9): New category / Rename category, opened from View & filter, New item and the meal sheet; it shares New ask's shell (AskScreen's ASK_EDITOR_CSS)",
+      "why": "the Category sheet (2026-12-20, prompt 11922e9): New category / Rename category, opened from View & filter, New item and the meal sheet; a compact card on components/FieldCard since 2026-12-21",
       "walks": [
         "sheet-keyboard",
         "categories-persist",
@@ -1100,6 +1100,21 @@
       ],
       "files": [
         "src/components/CategorySheet.js"
+      ]
+    },
+    {
+      "why": "the field card (2026-12-21, prompt 23093b7): the compact top card's shell, shared by New / Rename category (CategorySheet) and New place (Places' + Create new place)",
+      "walks": [
+        "sheet-keyboard",
+        "categories-persist",
+        "vf-head",
+        "toast-place",
+        "view-filter",
+        "sheet-frame",
+        "list-scroll"
+      ],
+      "files": [
+        "src/components/FieldCard.js"
       ]
     },
     {

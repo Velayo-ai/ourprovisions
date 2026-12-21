@@ -29,6 +29,7 @@ import { VersionNotice } from './components/VersionNotice';
 import { BuildTag, BUILD_TAG_ON } from './components/BuildTag';
 import { KbDebug, KB_DEBUG_ON } from './components/KbDebug';
 import { CategorySheet } from './components/CategorySheet';
+import { FieldCard } from './components/FieldCard';
 import { useVersionCheck } from './hooks/useVersionCheck';
 import { ShelfPhotoStrip } from './components/ShelfPhotoStrip';
 import { manageRow, shelfNote, saveOutcome } from './lib/askManage';
@@ -203,6 +204,10 @@ const typedCategory = (name) => typedCategoryName(name, { standard: CATEGORY_ORD
 // Rail-only shortening — the row is space-constrained. Display string ONLY;
 // the stored category value never changes.
 const CATEGORY_RAIL_SHORT = { "Bakery & Bread": "Bakery" };
+// The New place card's words (2026-12-21, prompt 23093b7): Places' "+ Create new place" opens it (components/FieldCard).
+// No "name" in the field's label or placeholder (iOS's AutoFill Contact). failed: createHousehold answered no id (its
+// error banner sits under the card's backdrop, so the card says it too).
+const NEW_PLACE_CARD = { title: "New place", placeholder: "e.g. Lake house", button: "Create", busy: "Creating…", failed: "Couldn't create the place. Try again." };
 const categoryRailLabel = (raw) => {
   const full = categoryLabel(raw);
   return CATEGORY_RAIL_SHORT[full] || full;
@@ -8673,9 +8678,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const [edCvBusy, setEdCvBusy] = useState(false);
   const edFileInputRef = useRef(null);
   const edDragRef = useRef(null); // { startX, startY, baseX, baseY }
-  const [creating, setCreating] = useState(false);
-  const [newHouseholdName, setNewHouseholdName] = useState("");
-  const [creatingInFlight, setCreatingInFlight] = useState(false);
+  const [creating, setCreating] = useState(false);   // the New place card is up (it owns its text and its busy state)
   // View & organize (2026-11-13): the sheet the funnel at the top right of Browse's search row opens.
   // Organize items (the declutter phases), Your categories and Asks — the old Manage categories &
   // asks sheet folded in, its sections as they were. Changes apply as they are made; Done closes.
@@ -13661,7 +13664,7 @@ function ProvisionsApp({ scrollRootRef }) {
         <div
           onClick={() => {
             setShowHouseholdModal(false);
-            setCreating(false); setNewHouseholdName("");
+            setCreating(false);
           }}
           style={{
             position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)",
@@ -13681,7 +13684,7 @@ function ProvisionsApp({ scrollRootRef }) {
             }}
           >
             {/* The close-✕ standard (Dan 2026-12-07): every sheet, card and modal has SheetClose top-right */}
-            <SheetClose onClose={() => { setShowHouseholdModal(false); setCreating(false); setNewHouseholdName(""); }} />
+            <SheetClose onClose={() => { setShowHouseholdModal(false); setCreating(false); }} />
 
             {/* ── Zone 1: Your Households (name-only rows; bare pencil on the active row) ── */}
             <div>
@@ -13738,69 +13741,37 @@ function ProvisionsApp({ scrollRootRef }) {
                 />
               ))}
 
-              {/* Create new household — below the list */}
-              {!creating ? (
-                <button
-                  onClick={() => setCreating(true)}
-                  style={{
-                    width: "100%", background: "none", border: "1.5px dashed #A0724A",
-                    borderRadius: "8px", padding: "11px 14px", marginTop: "2px",
-                    fontFamily: "'Lato', sans-serif", fontSize: ts(14, 0.8), color: "#8A5F3A",
-                    cursor: "pointer", textAlign: "center", boxSizing: "border-box",
+              {/* Create new household — below the list. "+ Create new place" opens the NEW PLACE CARD (2026-12-21, prompt
+                  23093b7; Dan's rule of 12-20: a text field never sits low in a long scrolling sheet): components/FieldCard,
+                  New category's compact card at the top over a dimmed backdrop, the field in it, Cancel and Create. The
+                  field: aria-label "Place", placeholder "e.g. Lake house" (no "name" anywhere for AutoFill to read). On
+                  Create the place is made and switched to, and the card closes over the Places sheet, which stays open on
+                  the new place (2026-12-13). Rendered inside the sheet's card, so its taps never reach the sheet's scrim. */}
+              <button
+                onClick={() => setCreating(true)}
+                style={{
+                  width: "100%", background: "none", border: "1.5px dashed #A0724A",
+                  borderRadius: "8px", padding: "11px 14px", marginTop: "2px",
+                  fontFamily: "'Lato', sans-serif", fontSize: ts(14, 0.8), color: "#8A5F3A",
+                  cursor: "pointer", textAlign: "center", boxSizing: "border-box",
+                }}
+              >+ Create new place</button>
+              {creating && (
+                <FieldCard classPrefix="op-place" titleId="op-place-sheet-title" title={NEW_PLACE_CARD.title} label="Place"
+                  placeholder={NEW_PLACE_CARD.placeholder} button={NEW_PLACE_CARD.button} busyLabel={NEW_PLACE_CARD.busy}
+                  check={(t) => (t.trim() ? null : { kind: "empty" })}
+                  closeButton={<SheetClose onClose={() => setCreating(false)} />}
+                  onClose={() => setCreating(false)}
+                  onSubmit={async (n) => {
+                    const newId = await createHousehold(n);
+                    if (!newId) return { ok: false, line: { kind: "error", text: NEW_PLACE_CARD.failed } };
+                    await refreshHouseholds();
+                    switchHousehold(newId);         // the sheet stays open on the new place (2026-12-13)
+                    setCreating(false);
+                    if (!ONE_ADD_ENABLED) showToast(`"${n}" created`);   // one add: the header names it
+                    return { ok: true };
                   }}
-                >+ Create new place</button>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "2px" }}>
-                  <input
-                    autoFocus
-                    autoComplete="off"
-                    value={newHouseholdName}
-                    onChange={(e) => setNewHouseholdName(e.target.value)}
-                    placeholder="e.g. Lake house"
-                    style={{
-                      width: "100%", padding: "10px 12px", borderRadius: "8px",
-                      border: "1.5px solid #A0724A", fontFamily: "'Lato', sans-serif",
-                      fontSize: "0.9rem", boxSizing: "border-box", background: "#FAF4EC",
-                    }}
-                  />
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <button
-                      onClick={() => { setCreating(false); setNewHouseholdName(""); }}
-                      style={{
-                        flex: 1, padding: "10px", background: "#E8D5B7", border: "none",
-                        borderRadius: "8px", fontFamily: "'Lato', sans-serif",
-                        fontSize: "0.8rem", cursor: "pointer", color: "#2C1A0E",
-                      }}
-                    >Cancel</button>
-                    <button
-                      disabled={creatingInFlight}
-                      onClick={async () => {
-                        if (creatingInFlight) return;            // guard: ignore taps while in flight
-                        const n = newHouseholdName.trim();
-                        if (!n) return;
-                        setCreatingInFlight(true);               // raise BEFORE the await
-                        try {
-                          const newId = await createHousehold(n);
-                          if (newId) {
-                            await refreshHouseholds();
-                            switchHousehold(newId);         // the sheet stays open on the new place (2026-12-13)
-                            setCreating(false); setNewHouseholdName("");
-                            if (!ONE_ADD_ENABLED) showToast(`"${n}" created`);   // one add: the header names it
-                          }
-                        } finally {
-                          setCreatingInFlight(false);            // clear on every exit path
-                        }
-                      }}
-                      style={{
-                        flex: 2, padding: "10px",
-                        background: creatingInFlight ? "#C9A87E" : "#A0724A",
-                        border: "none", borderRadius: "8px", fontFamily: "'Lato', sans-serif",
-                        fontSize: "0.8rem", fontWeight: 700,
-                        cursor: creatingInFlight ? "default" : "pointer", color: "#FAF4EC",
-                      }}
-                    >{creatingInFlight ? "Creating…" : "Create"}</button>
-                  </div>
-                </div>
+                />
               )}
               {placesSplit && (
                 <EventPlaces
@@ -13809,7 +13780,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   activeHouseholdId={activeHouseholdId}
                   onEdit={openEditHousehold}
                   onSwitch={(id) => switchHousehold(id)}
-                  onNewEvent={() => { setShowHouseholdModal(false); setCreating(false); setNewHouseholdName(""); setCreateEventError(""); setCreateEventOpen(true); }}
+                  onNewEvent={() => { setShowHouseholdModal(false); setCreating(false); setCreateEventError(""); setCreateEventOpen(true); }}
                   hostNameOf={(ev) => hostNameFor(ev, myHouseholds, ev.id === household?.id ? householdMembers : null)}
                 />
               )}

@@ -57,12 +57,12 @@ test("a compact card at the top of the app's frame over the app's scrim: not the
   expect(sheet().querySelector('[aria-label="Close"]')).not.toBeNull();
   const css = cssOf();
   // anchored to the top, its height its content: no min-height, no filler, never the viewport's height
-  expect(css).toMatch(/\.modal-overlay\.op-cat-scrim \{[^}]*align-items: flex-start;[^}]*padding: calc\(var\(--op-inset-top, 0px\) \+ 12px\) 20px 0;/);
-  expect(css).toMatch(/\.modal-overlay\.op-cat-scrim > \.modal\.op-cat-sheet \{[^}]*margin: 0 auto auto;[^}]*height: auto; min-height: 0;/);
+  expect(css).toMatch(/\.modal-overlay\.op-card-scrim \{[^}]*align-items: flex-start;[^}]*padding: calc\(var\(--op-inset-top, 0px\) \+ 12px\) 20px 0;/);
+  expect(css).toMatch(/\.modal-overlay\.op-card-scrim > \.modal\.op-card \{[^}]*margin: 0 auto auto;[^}]*height: auto; min-height: 0;/);
   expect(css).not.toMatch(/100dvh|100vh|inset: 0|bottom: 0|flex: 1 1/);
   expect(sheet().style.maxHeight).toMatch(/var\(--op-inset-top, 0px\) - 24px\)$/);   // capped to the visible area
   // motion: a short fade and drop-in, none under reduced motion
-  expect(css).toMatch(/animation: op-cat-drop 180ms ease-out/);
+  expect(css).toMatch(/animation: op-card-drop 180ms ease-out/);
   expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^}]*animation: none;/);
   frame.remove();
 });
@@ -72,7 +72,7 @@ test("the backdrop is the app's scrim over the whole screen, keyboard area inclu
   expect(APP).toContain(".modal-overlay { position: fixed; inset: 0; background: rgba(44,26,14,0.55);");
   expect(scrim().hasAttribute("data-op-own-keyboard")).toBe(true);
   expect(sheetOverlayOf(field())).toBeNull();                             // never fitted (the band), never raised
-  expect(cssOf()).toMatch(/\.modal-overlay\.op-cat-scrim \{ z-index: 2000; overflow: hidden;/);
+  expect(cssOf()).toMatch(/\.modal-overlay\.op-card-scrim \{ z-index: 2000; overflow: hidden;/);
   expect(scrim().getAttribute("style")).toBeNull();                       // no inline top / height to shorten it
 });
 test("a tap on the backdrop closes it, saving nothing; a tap on the card, or a press that starts in the field, doesn't", () => {
@@ -133,7 +133,7 @@ test("New: the title and ✕, one field, the help line, then Cancel and Create i
   const row = sheet().querySelector(".op-cat-sheet-btns");
   expect([...row.children].map((b) => [b.textContent, b.className])).toEqual([
     ["Cancel", "modal-cancel op-cat-sheet-cancel"], ["Create", "modal-confirm op-cat-sheet-go"]]);   // New item's footer buttons
-  expect(cssOf()).toMatch(/\.op-cat-sheet-btns \{[^}]*display: flex;[^}]*justify-content: flex-end;/);
+  expect(cssOf()).toMatch(/\.op-card-btns \{[^}]*display: flex;[^}]*justify-content: flex-end;/);
   const go = screen.getByRole("button", { name: "Create" });
   expect(go.disabled).toBe(true);
   type("Pet Supplies");
