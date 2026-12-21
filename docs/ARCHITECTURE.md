@@ -1,5 +1,5 @@
 # OurProvisions — Architecture
-*Last updated: 2026-12-17 SESSION END + design handoff `981d748` (carrying `f3894d0` + `c5944c5`): **099 `get_place_loss` on dev + prod; ★ an edit sheet belongs to its id; the pinned sheet head and the keyboard cap (`KB_SHEET_MAX`); `categoryGlyph` the one aisle icon; inner scrollers (`data-scroller="y"`); the event card's states and Home's frozen order; gratitude planned (no DB).***
+*Last updated: 2026-12-21 SESSION END + design handoff `9476ad1`: **household categories (100 + 101) on dev + prod (main `0597c8a`); reads never drop rows silently (`lib/readCap`, `read_truncated`); the text-entry card (`components/FieldCard`); every sheet's backdrop covers the whole screen (`--op-kb-backdrop`); observability's prod-database gap; the Phase III direction (not built).***
 
 ---
 
@@ -781,6 +781,42 @@ An event reuses every household path: it is a `households` row with `kind = 'eve
 - **Empty aisle header:** `AisleHead` takes the aisle's glyph in `.pick-aisle-glyph` at opacity 0.4 for an aisle with no items; the name in #8A5F3A.
 - **Edit sheet creator line:** `creatorLine` (src/lib/events.js) from `households.created_by` / `created_at` (created_at added to the household read) and `firstNameOf` (members incl. an event's host members); `.op-created-by`, the name in `.op-name`.
 - **A sheet with a text field stays above the keyboard (2026-12-17, dev `b5b1160`):** `KB_SHEET_MAX` (exported from App.js) = `calc(min(var(--op-frame-h, 100vh) * 0.88, var(--op-vv-h, 100vh) - 40px))`. `useKeyboardLift` sets `--op-vv-h` on `:root` (the visualViewport height) and fits the `.modal-overlay` to the visible area while a field inside it has focus and the keyboard is up, and removes both on blur or close. With the sheet capped to that height, the scrim has nothing to scroll, so the pinned head stays put and `.sheet-body` is the only scroller. Used by New item and New meal / Edit meal; any pinned-head sheet with a text field uses it (View & filter anchors at the top instead; More asks has no field). Walk `sheet-keyboard` drives it with a stand-in `visualViewport`. Name fields for things (an item, a meal) carry `autoComplete="off"`.
+
+## Household categories — 100 + 101; reads never drop rows silently; the text-entry card; the whole-screen backdrop *(2026-12-18 → 21; 100 + 101 on dev 2026-12-18, **ON PROD 2026-12-20** (read back by object, prod has no ledger; main `0597c8a` / `main.d46eb103.js`, rollback `dpl_B3fPp2Vp…` (`5271d0d`)); read guard dev `ff32fda`; FieldCard + backdrop dev `9e3913c` (prompt `23093b7`); spec `docs/specs/built/SPEC_household_categories.md`; design handoff `9476ad1`)*
+
+- **`public.household_categories`:** one row per name a household saved (`household_id`, `name`, `created_at`).
+  - Unique per household ignoring case and surrounding spaces: index `household_categories_household_name_key` on `(household_id, lower(btrim(name)))`.
+  - `household_categories_name_shape`: `btrim(name) = name`, 1–40 characters.
+  - `household_categories_not_standard`: `not is_standard_category(name)`. 101 dropped and re-added it after widening the helper.
+  - Grants exactly `authenticated=SELECT` (revoked from public, anon, authenticated first), RLS on, one policy `household_categories_select`. No client writes the table.
+- **Writes are SECURITY DEFINER RPCs, `search_path ''`, EXECUTE to `authenticated` only:**
+  - `create_household_category(p_household_id uuid, p_name text) returns text`.
+  - `rename_household_category(p_household_id uuid, p_old text, p_new text) returns integer`, which renames the items too.
+  - `delete_household_category(p_household_id uuid, p_name text, p_move_to text) returns integer`, which moves the items to the target. A built-in target given as its label lands under the raw name ("Bakery & Bread" → "Bakery").
+  - Items keep their text label (`catalog_items.category`), matched by `lower(btrim(category))`.
+- **Helpers granted to nobody:**
+  - `is_standard_category(text)`: the raw built-in names plus "bakery & bread" (101), trimmed, ignoring case. 101 added the one label that differs from its raw name (App.js `CATEGORY_LABEL`).
+  - `catalog_items_register_category()` behind `trg_catalog_items_register_category`, AFTER INSERT OR UPDATE OF `category`, `deleted_at` ON `catalog_items`. It saves a custom item's category (`on conflict do nothing`).
+  - Backfill: the most common spelling per household. Prod gave 25 names in 5 households, keys missing 0.
+- **The client list = the standard set + the household's saved names A–Z** (`lib/householdCategories`). A read started before a write of ours is dropped.
+- **Proofs:** `100_proofs.sql`, `101_proofs.sql`. Rollbacks: `100_rollback.sql`, `101_rollback.sql`. Prod got its own `_prod.sql` files.
+  - On prod, the proofs are user-free (Dan, 2026-12-20): read-backs, then checks in a savepoint rolled back by a RAISE inside it. A `rollback to savepoint` before the RAISE wipes the result rows.
+- **No read drops rows silently (`src/lib/readCap.js`, dev `ff32fda`):** PostgREST answers at most 1000 rows (`ROW_CAP`) and says so only in its headers.
+  - `assertNotTruncated(rows, limit, read)` sends one `read_truncated` span when a reply fills its limit. The span carries the read's name and the limit, never a household id, a name or a row.
+  - `readAllPages(makeQuery, { read })` pages by `.range()` over a stable `.order()`, up to `MAX_PAGES` (20).
+  - Every client read either can't reach the cap by design or uses one of the two. Harness A carries a year of history (the aged house; never purge it).
+- **UI pattern, the text-entry card (`src/components/FieldCard.js`):** short text entry opens a compact card near the top over a full-screen dimmed backdrop, never a field low in a long scrolling sheet (Dan's rule, 2026-12-20).
+  - The card sits on the app's `.modal-overlay` scrim at z 2000 over the whole frame, with `data-op-own-keyboard`. It sits under the safe area and follows `visualViewport`.
+  - Contents: the ✕, the field (autocomplete / autocorrect off), an optional help line, the message line, Cancel / primary. Focus goes in on open and back to the opener on close.
+  - `check(text)` returns null, `{kind:"empty"|"unchanged"}` or `{line}`. `onSubmit(text)` returns `{ok, line}`.
+  - `classPrefix` names its classes (`op-cat-*`, `op-place-*`); the shared look is `.op-card-*`.
+  - Users: `CategorySheet` (New / Rename category) and New place (Places' "+ Create new place").
+- **Every sheet's backdrop covers the whole screen, keyboard up (`useKeyboardLift`, dev `c1ab92d`):** a fitted layer (`data-op-kb-lift="fit"`) copies its computed background into `--op-kb-backdrop` once per lift, then turns transparent.
+  - A `position: fixed` `::before` (top / bottom −50vh) paints that colour behind the layer's content, so a backdrop tap still closes.
+  - Dropped with the lift. No sheet does it by hand.
+- **After a card opened from New item closes, New item's `.sheet-body` scrolls just enough to show the ITEM field** (8 px above its label). It runs on the next frame and again at 400 ms. It never calls `scrollIntoView`.
+- **Observability as it stands:** Splunk RUM on both apps. The EC2 OpenTelemetry collector watches the **dev** database only. **The prod database is unwatched** (a gap flagged 2026-12-21; ROADMAP NEXT).
+- **Direction, not built (Phase III):** the Harbour owns identity, households and crew, sharing (its three rings and photo rules), payments, notifications, the AI gateway, analytics, the design system and photo safety. Apps are thin, built from three templates.
 
 ## Meal placements — the board is a queue; plan first, lock in later *(047 → 050 → 052, 2026-09-12 → 09-14; **schema LIVE ON PROD 2026-09-20** — 047, 048, 049, 050, 052 applied as the Wrap Up fix; **client LIVE ON PROD 2026-09-23 (`87bd674`)** — schema and client are level on both databases; `src/hooks/useProvisions.js`, `src/App.js`; specs `docs/specs/built/SPEC_meal_planning_v1_board{,_queue,_planned}.md`)*
 
@@ -3079,7 +3115,7 @@ Reusable order: *is there load? → what's the actual error code? → what does 
 > - **Category delete invariant:** `deleteCategory` (src/lib/deleteCategory.js) never deletes a catalog row. With items it requires a target, defaulting to Pantry, else the first standard category. The only write is the household-scoped move.
 > - **Item category edit:** `setItemCategory` updates one custom row by id (`household_id`, `is_global = false`, `deleted_at is null`) and counts as saved only if exactly one row returns. Realtime watches `list_items`, not `catalog_items`, so the save triggers one list read for Shop.
 > - **Finding (read-only, 11-06):** every seed catalog item on dev and prod sits in a `CATEGORY_ORDER` category. Only custom items carry other categories (dev 26 / 11 categories, prod 101 / 27). `Other` is not standard but is quick-add's destination.
-> - **Planned, not built (D9):** `household_categories` (household_id, name, created_at; unique per household, case-insensitive) with `rename_household_category`, in the next free migration (082+; 078 became `create_ask` and 079–081 the roll-forward fix on 2026-11-07). Category reads union these names with item labels.
+> - **D9, built 2026-12-18 → 20 as migrations 100 + 101 (dev + prod):** `household_categories`, with create / rename / delete RPCs and a registering trigger. See "Household categories — 100 + 101" (corrected 2026-12-21; this line read "Planned, not built" until then).
 
 ### Shared catalog row — `CatalogItemRow` renders Browse + Search *(2026-06-29 — `src/App.js`)*
 The inner `.item-row` body (qty stepper, price row, subtotal) is a single top-level component, `CatalogItemRow`, rendered from BOTH the Browse call site and the search-results call site. Extracted so the two presentations cannot drift (the search row had previously diverged into a +1-only button). It takes `item`, `qty`, `rawCategory`, `showPrices`, `price`, plus the price-edit state/handlers as props (`centsToDisplay` is passed in since it closes over `ProvisionsApp` state). `SwipeToRemove` wraps it at the Browse call site only — search rows render the bare component (swipe-parity is a pending follow-up). Implements the "filtered views render the same row component" design principle.
