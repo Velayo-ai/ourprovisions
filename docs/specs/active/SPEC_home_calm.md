@@ -199,3 +199,56 @@ Dan likes the direction; this is refinement. Built on `exp/calm-home` only: no m
 - "Change of plan?" open, once with a meal next and once with Eating out next;
 - new household;
 - no photo.
+
+## Amendment 2 — Round 3: money in words, and the first family news (2026-12-22; prompt `ad59504`)
+
+> Dan: nudge and inspire, don't nag, and don't put dollars and cents in front of people at the front door. "$13 over budget" is stress; "slightly over budget" is aware and in control. **Home speaks about money in words. The figures live on the List.**
+
+**A. The shopping list says one thing (replaces Amendment 1 A, and `SPEC_budget_line` B8 for Home).** One line under "Shopping list": Newsreader 22 px in the normal text colour, 6 px under the label, then "Open list →". It replaces the headline's "For {event}…" and "…and N more." sentences, the quiet count and the budget line. Their code and tests are removed (`calmListHeadline`, `calmBudgetLine`).
+
+Checked in this order; the first match wins. The figures are the All view's (`lib/homeCalm` `allViewFigures`), and "over" is judged to the cent, as `lib/budgetLine` judges it:
+
+| When | The line |
+|---|---|
+| Show prices & budget is off, or there's no goal | "17 things to get." |
+| More than 10% over the goal | "17 things to get, over budget." |
+| Over the goal by up to and including 10% | "17 things to get, slightly over budget." |
+| Every item priced, total at or under the goal | "17 things to get, all in budget." |
+| Anything else (some items unpriced, not over) | "17 things to get." |
+
+- **No dollar figure and no over colour anywhere on Home.**
+- "17" counts what's still to get. The budget words judge the whole list, as the List's own line does.
+- **1 to 3 items:** their names replace the count, with the same endings: "Apples and carrots, all in budget." Newest added first. A catalog name goes lower case after the first word; an item someone typed (a household's own catalog row) keeps its casing.
+- The names are household text, masked in replay; nothing is added to `CHROME_ALLOW_LIST`.
+- "All 17 in the cart" and "Let's build our list." keep their words. The List and its budget line don't change.
+- One pure helper, `lib/homeCalm` `calmListLine`, with `calmOpenNames` for the 1-to-3 names; Jest covers every row, including exactly 10% over, prices off while over, a goal with some items unpriced, and 1, 2 and 3 items.
+
+**B. The first family news ("Dan went shopping at Market Basket.") — NOT BUILT: it needs a database change.** The design: one quiet line between the date and "Shopping list", shown to the rest of the household when a member's trip ended in a wrap-up today. Step 0 found:
+- **Reading is allowed.** `shopping_sessions` RLS (`sessions_select_household`: `is_member_of(household_id) AND deleted_at IS NULL`), `provision_cycles` (`is_member_of`) and `stores` (`deleted_at IS NULL`) already let a member read the other members' ended trips and the store name; `authenticated` holds SELECT on all three.
+- **A wrap-up can't be told from an expired or abandoned session.** Both only set `ended_at`: the expiry path (`endSessionRow`) and the wrap-up path write the same thing, and `close_cycle` records neither the user nor the session.
+  - Guessing from timing (`ended_at` near the cycle's `closed_at`) fails for an offline wrap-up (`ended_at` is the tap time) and for a second shopper's wrap-up, which closes the next cycle.
+  - On dev in the last 30 days, 1,163 of 3,096 ended sessions ended within 60 s of a cycle close.
+- **"Nothing in the cart" can't be told** without the item counts, which B must not read.
+- The testing mark exists: `reality_answer = 'testing'`.
+- **What it needs:** a wrap-up marker on `shopping_sessions`, set by the wrap-up path only. For example, `ended_reason` ('wrap' | 'expired' | 'abandoned') or `wrapped_at`, plus a had-cart flag, with a write RPC or column grant to match. That makes it a migration and a write path, Dan's call.
+- **Side finding (not changed):** `authenticated` holds UPDATE on `shopping_sessions.reality_answer` (and other columns), contrary to migration 059's comment "Clients hold no UPDATE on these columns". `sessions_update_own` limits it to the user's own rows.
+
+**C. Two small ones.**
+1. At the largest text size, "DEC 27" stays on one line: a no-break space between the month and the day (`calmEventDateLine`).
+2. The round 1 and 2 checks still hold, 44 px tap areas included. With no news line (B not built), the report gives how far dinner's "Ingredients are on the list" sits above the nav at 390×844, and an estimate with the news line. Nothing is shrunk.
+
+**D. Verification (round 3).**
+- Jest for every row of A, with calm on and off.
+- Flag off, Home is today's.
+- `tools/harness/local/calm-home.js` checks A's line in every state:
+  - prices off;
+  - all in budget;
+  - slightly over;
+  - over;
+  - a goal with one item unpriced;
+  - meal only;
+  - 14 items;
+  - 2 items.
+- It also checks that no "$" or over colour appears on Home, that the List keeps its figure, C1 at XXL, and the round 2 spacing with A's 6 px.
+- Screenshots at 390 and at XXL: all in budget, slightly over, prices off, 2 items, and the rest of round 2's set.
+- The two-person walk and the news-line screenshots wait for B.
