@@ -133,6 +133,20 @@ async function walkSheet(p, which) {
   check(`${NAME}: keyboard up — a field in the sheet has focus`, !!a.active, `active ${a.active}`);
   check(`${NAME}: keyboard up — the focused field was already above the keyboard (no pan)`, a.pan === 0, `offsetTop ${a.pan}`);
   check(`${NAME}: keyboard up — the scrim is fitted to the visible area`, a.ovLift === "fit" && a.ov.top === a.pan && a.ov.bottom === a.pan + VIS && a.vvh === `${VIS}px`, JSON.stringify({ lift: a.ovLift, ov: a.ov, vvh: a.vvh, pan: a.pan }));
+  // THE WHOLE-SCREEN BACKDROP (prompt 23093b7, Dan's phone: a band of the page above the keyboard): the fitted scrim is
+  // transparent and paints its colour on a fixed ::before over the whole screen, so every point below the visible area
+  // (the keyboard's place here: the stand-in keyboard is not drawn) is the scrim, never the page.
+  const band = await p.evaluate((SHEET, VIS) => {
+    const ov = document.querySelector(SHEET)?.closest(".modal-overlay");
+    if (!ov) return null;
+    const hits = [VIS + 4, VIS + Math.round((innerHeight - VIS) / 2), innerHeight - 4].map((y) => {
+      const e = document.elementFromPoint(Math.round(innerWidth / 2), y);
+      return e === ov ? "scrim" : e ? String(e.className || e.tagName).slice(0, 40) : null; });
+    const b = getComputedStyle(ov, "::before");
+    return { hits, own: getComputedStyle(ov).backgroundColor, before: b.backgroundColor, pos: b.position, z: b.zIndex };
+  }, SHEET, VIS);
+  check(`${NAME}: keyboard up — the backdrop covers the whole screen: below the visible area is the scrim (its colour on a fixed ::before), never the page`,
+    !!band && band.hits.every((h) => h === "scrim") && band.before === "rgba(44, 26, 14, 0.55)" && band.pos === "fixed" && band.own === "rgba(0, 0, 0, 0)", JSON.stringify(band));
   check(`${NAME}: keyboard up — the sheet ends inside the visible area (capped to it, less the scrim's padding)`, inVis(a.sheet) && a.sheet.h <= VIS - 40 + 1, JSON.stringify({ sheet: a.sheet, maxH: a.maxH }));
   check(`${NAME}: keyboard up — the scrim has nothing to scroll`, a.ovMax <= 1 && a.ovTop === 0, `scrim scrollTop ${a.ovTop} · max ${a.ovMax}`);
   check(`${NAME}: keyboard up — the ✕ and the title are wholly visible at the sheet's top`, inVis(a.x) && inVis(a.h2) && a.x.top >= a.sheet.top && a.h2.top >= a.sheet.top + 8 && a.h2.top < a.sheet.top + 80, JSON.stringify({ sheet: a.sheet, x: a.x, h2: a.h2 }));

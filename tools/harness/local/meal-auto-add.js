@@ -24,6 +24,8 @@
 // Tidy: ⋯ Remove (and take its items off the list) → the app's delete (recipe → Edit → Delete meal); the DB read
 // back: no live meal, no open placement, nothing on the list. Flag-on build, signed in; local or `remote`. Needs an
 // empty list and an empty This Week in the test house to start.
+// SHORT FORM (OP_SHORT=1; the smoke set, SPEC_fast_dev_push, 2026-12-21): "plan" only (a planned meal gets its This Week
+// card, nothing on the list, no toast), then the same tidy (meal-auto-add-short).
 const lib = require("../lib.js");
 const { restFor } = require("./rest.js");
 const REMOTE = process.argv[2] === "remote";
@@ -162,6 +164,7 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     await clearField(".meals-feeder .item-search-field input");
   };
   const reload = async () => { await p.reload({ waitUntil: "networkidle2" }); await sleep(3000); };
+  const SHORT = process.env.OP_SHORT === "1";
 
   try {
     // a clean start: this phone has never seen the test house reordered, nothing reviewed
@@ -184,6 +187,8 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     let t = await toast();
     check("Done: no toast — the meal's card glows on This Week", JSON.stringify(g1) === JSON.stringify([A]) && !t, JSON.stringify({ g1, t }));
     await sleep(1500);
+    rest: {   // the short form (OP_SHORT=1) stops after "plan"
+    if (SHORT) { const wa0 = await weekCard(A); check("short form: the planned meal's card is on This Week", !!wa0, JSON.stringify(wa0)); break rest; }
     // ── single: one waiting → no bulk card; its own button ──
     let wa = await weekCard(A);
     check("one meal waiting: no bulk card; its card shows \"Add to list\", no mark", !(await bulk()) && !!wa && !wa.mark && wa.buttons.join() === "Add to list", JSON.stringify({ bulk: await bulk(), wa }));
@@ -329,6 +334,7 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     const wf = await weekCard(F);
     rows = await listRows();
     check("all on hand: nothing added; \"✓ Everything's in\" with Cooked it; toast \"We already have all 1\" + Review", JSON.stringify(rows) === JSON.stringify(before) && !!wf && wf.mark === "✓Everything's in" && wf.buttons.join() === "Cooked it" && t?.text === "We already have all 1" && t.action === "Review" && t.tone === "tone-headsup", JSON.stringify({ wf, t }));
+    }   // rest
   } catch (e) {
     check("the walk ran to the end", false, e.message);
   } finally {

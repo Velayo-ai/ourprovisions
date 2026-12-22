@@ -29,6 +29,7 @@ import { VersionNotice } from './components/VersionNotice';
 import { BuildTag, BUILD_TAG_ON } from './components/BuildTag';
 import { KbDebug, KB_DEBUG_ON } from './components/KbDebug';
 import { CategorySheet } from './components/CategorySheet';
+import { FieldCard } from './components/FieldCard';
 import { useVersionCheck } from './hooks/useVersionCheck';
 import { ShelfPhotoStrip } from './components/ShelfPhotoStrip';
 import { manageRow, shelfNote, saveOutcome } from './lib/askManage';
@@ -91,6 +92,8 @@ import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMat
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
+import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
+import BudgetLine from './components/BudgetLine';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
 // LAND AT THE TOP on resume (2026-12-08, prompt 6c07180): away this long counts as opening the app (the header shows
@@ -203,6 +206,10 @@ const typedCategory = (name) => typedCategoryName(name, { standard: CATEGORY_ORD
 // Rail-only shortening — the row is space-constrained. Display string ONLY;
 // the stored category value never changes.
 const CATEGORY_RAIL_SHORT = { "Bakery & Bread": "Bakery" };
+// The New place card's words (2026-12-21, prompt 23093b7): Places' "+ Create new place" opens it (components/FieldCard).
+// No "name" in the field's label or placeholder (iOS's AutoFill Contact). failed: createHousehold answered no id (its
+// error banner sits under the card's backdrop, so the card says it too).
+const NEW_PLACE_CARD = { title: "New place", placeholder: "e.g. Lake house", button: "Create", busy: "Creating…", failed: "Couldn't create the place. Try again." };
 const categoryRailLabel = (raw) => {
   const full = categoryLabel(raw);
   return CATEGORY_RAIL_SHORT[full] || full;
@@ -266,7 +273,10 @@ const ts = (px, k = 1) =>
 // A touch screen (a phone, a tablet): matchMedia "(pointer: coarse)", false where it can't be read. The staples hint
 // names a swipe there and a mouse drag elsewhere (prompt 81d72ec).
 const coarsePointer = () => { try { return !!window.matchMedia && window.matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } };
-function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", style: outerStyle, children }) {
+// panelColor: the swipe-to-remove panel behind the row (default the rows' #8A7968; the budget line's is brown #6F5A45,
+// SPEC_budget_line B10 — nothing is lost). swallowClick: a released swipe, finished or not, never reaches the child as a
+// click (the budget line is a button: a mouse drag ends in a click on it). Keyboard clicks (detail 0) always pass.
+function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", panelColor = "#8A7968", swallowClick = false, style: outerStyle, children }) {
   // Reveal width scales with the number of actions the caller actually wired,
   // at a constant 80px per action. Counting HANDLERS (not rendered buttons) is
   // deliberate: `canEdit` hides the Edit button on non-editable catalog rows,
@@ -282,6 +292,7 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
   const startX = useRef(null);
   const startY = useRef(null);
   const isHoriz = useRef(false);
+  const swiped = useRef(false);   // this gesture went sideways: its click (if any) is not a tap
   const baseOffset = useRef(0);
   // Live mirror of offsetX. The gesture logic MUST NOT read the state value:
   // `mousemove`/`touchmove` are continuous-priority events in React 18, so
@@ -301,6 +312,7 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
     startX.current = clientX;
     startY.current = clientY;
     isHoriz.current = false;
+    swiped.current = false;
     baseOffset.current = offsetXRef.current;
     setSwiping(true);
   };
@@ -312,6 +324,7 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
     if (!isHoriz.current) {
       if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
       isHoriz.current = Math.abs(dx) > Math.abs(dy);
+      if (isHoriz.current) swiped.current = true;
     }
     if (!isHoriz.current) return;
     if (onEdit) {
@@ -324,6 +337,9 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
   const handleEnd = () => {
     startX.current = null;
     setSwiping(false);
+    // The click a mouse-up makes arrives in the same task; clear the mark after it, so a later keyboard or tap click
+    // is never mistaken for this swipe's.
+    if (swiped.current) setTimeout(() => { swiped.current = false; }, 350);
     if (onEdit) {
       // The flat 60px SWIPE_THRESHOLD was tuned when REVEAL_WIDTH was always
       // 240 — a quarter of the travel. On a 1-action row (80px) it becomes
@@ -413,7 +429,7 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
         </div>
       ) : (
         <div style={{
-          position: "absolute", inset: 0, background: "#8A7968", borderRadius: "8px",
+          position: "absolute", inset: 0, background: panelColor, borderRadius: "8px",
           display: "flex", alignItems: "center", justifyContent: "flex-end",
           paddingRight: "18px", opacity: isRevealing ? 1 : 0, transition: "opacity 0.15s"
         }}>
@@ -436,6 +452,7 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
         onMouseMove={(e) => { if (e.buttons === 1) handleMove(e.clientX, e.clientY); }}
         onMouseUp={handleEnd}
         onMouseLeave={() => { if (swiping) handleEnd(); }}
+        onClickCapture={swallowClick ? (e) => { if (swiped.current && e.detail !== 0) { e.preventDefault(); e.stopPropagation(); } } : undefined}
       >
         {children}
       </div>
@@ -1408,7 +1425,8 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 
 // HOME v1 ESSENTIALS (SPEC_home_v1_essentials.md; supersedes the Tonight card
 // + list card of 5a7a255). Four things, top to bottom, nothing else (D1):
-// greeting + date, the ON-DECK card, the LIST LINE, the BUDGET LINE. "On deck"
+// greeting + date, the ON-DECK card, the LIST LINE (the BUDGET LINE left Home 2026-12-21 from Dan's budget walk; it
+// returns with calm Home, SPEC_budget_line B8). "On deck"
 // is the board's first open card (boardMeals[0]): Plan stores no planned_for
 // date until Days v2, so position decides, never time of day (D2). `ready` is
 // homeReady — this household's board, list AND provenance have loaded (D10) —
@@ -1426,7 +1444,7 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 // whether it was ever shopped) the event card waits (an appearing card is not a reorder), at most HOME_ORDER_WAIT_MS,
 // then it is placed as if started.
 const HOME_ORDER_WAIT_MS = 4000;
-export function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard = null }) {
+export function Home({ firstName, ready, deck, list, listCard = null, eventCard = null }) {
   const evId = eventCard?.ev?.id || null;
   const evState = eventCard ? eventCardState(eventCard.count, eventCard.shoppedAt) : null;
   const decidable = !!(ready && evId && (evState !== null || homeEventCardFirst(eventCard.ev, null)));
@@ -1455,7 +1473,6 @@ export function Home({ firstName, ready, deck, list, budget, listCard = null, ev
           {eventBelow && <EventCountdownCard {...eventCard} />}
           <OnDeckCard {...deck} />
           {!listCard && <HomeListLine {...list} />}
-          {budget && <HomeBudgetLine {...budget} />}
         </>
       )}
     </div>
@@ -1823,24 +1840,6 @@ function HomeListLine({ openCount, checkedCount, firstItem, shopping, onStartLis
   );
 }
 
-// THE BUDGET LINE (D7) — measures exactly what Shop's Trip Total measures, and
-// renders only when Shop would show it (the caller gates on showPrices,
-// budget_goal set, list non-empty). No new arithmetic: totalCost, budgetNum,
-// budgetPct, overBudget, budgetRemaining and hasEstimatedPrices are the budget
-// banner's own values; the bar colours are its thresholds. Not tappable in v1.
-function HomeBudgetLine({ totalCost, budgetNum, budgetPct, overBudget, budgetRemaining, hasEstimatedPrices }) {
-  const fill = overBudget ? "#e05c5c" : budgetPct > 85 ? "#C9A97A" : "#A0724A";
-  const label = overBudget
-    ? `$${Math.abs(budgetRemaining).toFixed(2)} over $${budgetNum.toFixed(0)}`
-    : `${hasEstimatedPrices ? "~" : ""}$${totalCost.toFixed(2)} of $${budgetNum.toFixed(0)}`;
-  return (
-    <div className="home-budget" role="status" aria-label="Budget">
-      <div className="home-budget-bar" aria-hidden="true"><div className="home-budget-fill" style={{ width: `${budgetPct}%`, background: fill }} /></div>
-      <div className={`home-budget-label${overBudget ? " over" : ""}`}>{label}</div>
-    </div>
-  );
-}
-
 // The wide rail (<Rail />, D5) was retired 2026-09-20: on desktop the app is a
 // phone-width column and the helm lives inside it at every width. A nav rail
 // outside a framed column is a second navigation for the same four doors.
@@ -1975,6 +1974,8 @@ function CatalogItemRow({
           {isEditing ? (
             <div className="price-edit-wrap">
               <span style={{ fontFamily: "'Lato',sans-serif", fontSize: "0.82rem", color: "#8a7a60" }}>$</span>
+              {/* inputMode decimal (2026-12-21, prompt 23093b7): the iPhone keypad with a "." key. The entry is still
+                  cents (digits shift in from the right, anything else is dropped), so "4.99" reads $4.99. */}
               <input
                 className="price-input" type="tel" inputMode="numeric"
                 value={centsToDisplay(priceInput)} autoFocus
@@ -8671,9 +8672,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const [edCvBusy, setEdCvBusy] = useState(false);
   const edFileInputRef = useRef(null);
   const edDragRef = useRef(null); // { startX, startY, baseX, baseY }
-  const [creating, setCreating] = useState(false);
-  const [newHouseholdName, setNewHouseholdName] = useState("");
-  const [creatingInFlight, setCreatingInFlight] = useState(false);
+  const [creating, setCreating] = useState(false);   // the New place card is up (it owns its text and its busy state)
   // View & organize (2026-11-13): the sheet the funnel at the top right of Browse's search row opens.
   // Organize items (the declutter phases), Your categories and Asks — the old Manage categories &
   // asks sheet folded in, its sections as they were. Changes apply as they are made; Done closes.
@@ -10023,6 +10022,28 @@ function ProvisionsApp({ scrollRootRef }) {
     else setLandedCategory(name);
     return { ok: true };
   };
+  // Back in New item (2026-12-21, prompt 23093b7; Dan's phone): when the Category card it opened closes (Create, Cancel,
+  // the ✕ or the backdrop), New item's body scrolls its ITEM field (with its label) back into view: "+ New category" sits
+  // low in the grid, so the body was scrolled down to it, and the card's focus goes back there. Its own body only (never
+  // the page); once on the next frame and once after the keyboard has gone down and the sheet has grown back.
+  const newItemFieldRef = useRef(null);
+  const prevCategorySheetRef = useRef(null);
+  useEffect(() => {
+    const was = prevCategorySheetRef.current;
+    prevCategorySheetRef.current = categorySheet;
+    if (!was || categorySheet || was.from !== "add") return undefined;
+    const show = () => {
+      const f = newItemFieldRef.current;
+      const body = f && f.isConnected ? f.closest(".sheet-body") : null;
+      if (!body) return;
+      const at = (f.closest(".modal-field") || f).getBoundingClientRect();
+      const box = body.getBoundingClientRect();
+      if (at.top < box.top || at.bottom > box.bottom) body.scrollTop += at.top - box.top - 8;
+    };
+    const raf = requestAnimationFrame(show);
+    const later = setTimeout(show, 400);
+    return () => { cancelAnimationFrame(raf); clearTimeout(later); };
+  }, [categorySheet]);
   // Back in View & filter: the new (or renamed) row scrolled into view inside the sheet's body, once.
   useEffect(() => {
     if (!landedCategory) return;
@@ -10059,6 +10080,15 @@ function ProvisionsApp({ scrollRootRef }) {
     setShowBudgetModal(true);
   };
 
+  // B6: the field takes focus only with no goal set (with one, people open the sheet to look, and the keyboard would
+  // cover the numbers). An effect, not autoFocus: SheetClose focuses itself in its own effect, which runs after the
+  // field's autoFocus and took it (the 12-20 lesson); a parent's effect runs after its children's, so this one wins.
+  useEffect(() => {
+    if (!showBudgetModal || budgetNum !== null) return;
+    const f = document.getElementById("budget-goal-input");
+    if (f) f.focus({ preventScroll: true });
+  }, [showBudgetModal]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const saveBudget = () => {
     const val = parseFloat(budgetInput);
     if (!isNaN(val) && val > 0) {
@@ -10067,6 +10097,15 @@ function ProvisionsApp({ scrollRootRef }) {
       updateBudgetGoal(null);
     }
     setShowBudgetModal(false);
+  };
+
+  // B10: the line's swipe and the sheet's "Hide prices & budget" — the existing Show prices & budget setting off
+  // (op_showPrices, this device only). One switch: the line, the row prices and All done's money line go together; the
+  // goal and every price stay saved. Undo turns it back on; later, Preferences › Show prices & budget.
+  const hidePrices = () => {
+    setShowBudgetModal(false);
+    setShowPrices(false);
+    showToast("Prices & budget hidden. Turn them back on in Preferences.", { label: "Undo", onClick: () => setShowPrices(true) }, { ms: 6000 });
   };
 
   const clearBudget = () => {
@@ -11314,7 +11353,6 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const totalItems = shoppingList.reduce((acc, c) => acc + c.items.length, 0);
   const totalCost = shoppingList.reduce((acc, c) => acc + c.items.reduce((a, i) => a + i.subtotal, 0), 0);
-  const hasEstimatedPrices = shoppingList.some(c => c.items.some(i => !prices[i.name]));
   // Counted from the SAME set as totalItems, never from the raw `checked` map.
   // `checked` is keyed by list_item.id for every row the server returned,
   // including rows shoppingList drops (quantity <= 0). Counting the map could
@@ -11365,8 +11403,6 @@ function ProvisionsApp({ scrollRootRef }) {
     firstAddDoneRef.current = true;
     firstItemAdded(m.after, Date.now() - m.at, household?.id);
   };
-  const checkedCost = shoppingList.reduce((acc, c) =>
-    acc + c.items.reduce((a, i) => a + (checked[i.listItemId] ? i.subtotal : 0), 0), 0);
 
   // A row stays in its aisle while it is leaving ("out"), and stays out of it
   // while it is returning from the tray ("in"), so the motion can play where
@@ -11416,9 +11452,17 @@ function ProvisionsApp({ scrollRootRef }) {
   }).length;
 
  
-  const budgetRemaining = budgetNum !== null ? budgetNum - totalCost : null;
-  const budgetPct = budgetNum !== null ? Math.min((totalCost / budgetNum) * 100, 100) : null;
-  const overBudget = budgetNum !== null && totalCost > budgetNum;
+  // The Budget sheet's "In the cart" (B6.4): the checked rows' subtotals, from the same rows as totalCost.
+  const checkedCost = shoppingList.reduce((acc, c) =>
+    acc + c.items.reduce((a, i) => a + (checked[i.listItemId] ? i.subtotal : 0), 0), 0);
+  // The List's budget line (SPEC_budget_line B2): the same rows as totalItems; "priced" = a price above 0, a merged
+  // row only when every part is. On an event's own pill the home's goal doesn't apply (B5): no goal, no "Set a goal".
+  // When the open place IS an event, budgetNum is already that place's own goal.
+  const onEventPill = EVENTS_ENABLED && listFilter !== "home" && listFilter !== "all";
+  const listBudget = budgetLine({
+    total: totalCost, priced: countPriced(shoppingList.flatMap((c) => c.items)), items: totalItems,
+    goal: budgetNum, offerGoal: !onEventPill,
+  });
 
   // ── OurBanner header state (migration 024) ──
   // Photo-gated by construction: no photoUrl → today's espresso header and no
@@ -12563,19 +12607,14 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck-x:hover { color: #6f5a45; }
         .deck-x:disabled { cursor: default; opacity: 0.5; }
         .deck .hold-night { margin-top: 18px; }
-        /* THE LIST LINE and THE BUDGET LINE — one ruled block under the card. The line reads as one sentence; only the link is a tap
-           target (a leaf button with fixed copy — RUM). The budget bar is the budget banner's bar at 6px, on the page. */
+        /* THE LIST LINE — a ruled block under the card. The line reads as one sentence; only the link is a tap target (a leaf
+           button with fixed copy — RUM). Home's budget strip left 2026-12-21 (Dan's budget walk; back with calm Home, B8). */
         .home-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; margin-top: 16px; padding: 8px 0 4px; border-top: 1px solid #EADCC6;
                      font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.45; }
         .home-line-text { color: #2C1A0E; overflow-wrap: anywhere; }
         .home-line-tail { white-space: nowrap; color: #2C1A0E; }
         .home-line-link { padding: 10px 0; margin: -10px 0; border: none; background: none; cursor: pointer; white-space: nowrap;
                           font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); font-weight: 700; color: #6f5a45; text-decoration: underline; text-underline-offset: 3px; }
-        .home-budget { margin-top: 10px; padding-top: 14px; border-top: 1px solid #EADCC6; }
-        .home-budget-bar { height: 6px; background: #F1E6D6; border-radius: 3px; overflow: hidden; }
-        .home-budget-fill { height: 100%; border-radius: 3px; transition: width 0.4s ease, background 0.3s; }
-        .home-budget-label { margin-top: 8px; font-family: 'Lato', sans-serif; font-size: calc(14.4px * var(--op-text-scale)); color: #6E5A4A; }
-        .home-budget-label.over { color: #e05c5c; }
         /* §6 — every scrolling root clears the pill. The pill is present at EVERY width (rail retired 2026-09-20);
            on phones the document is the scroll root, on desktop the phone column's inner scroller is. */
         .app-root { min-height: 100vh; padding-bottom: calc(96px + var(--op-inset-bottom)); }
@@ -12607,22 +12646,49 @@ function ProvisionsApp({ scrollRootRef }) {
            the arrival sheet's Open it sat under the pill. The same six surfaces as the Wrap Up bar's rule below. */
         .container { max-width: 680px; margin: 0 auto; padding: 24px 16px; }
 
-        /* Budget banner */
-        .budget-banner { background: #2C1A0E; color: #FAF4EC; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; max-width: 100%; border-bottom: 2px solid #c8973a; gap: 12px; }
-        .budget-banner.over { border-bottom-color: #e05c5c; }
-        .budget-label { font-family: 'Lato', sans-serif; font-size: 0.75rem; letter-spacing: 2px; text-transform: uppercase; color: #c8b89a; }
-        .budget-amount { font-family: 'Playfair Display', serif; font-size: 1.6rem; font-weight: 700; color: #c8973a; }
-        .budget-amount.over { color: #e05c5c; }
-        .budget-items { font-family: 'Lato', sans-serif; font-size: 0.8rem; color: #c8b89a; margin-top: 2px; }
-        .budget-goal-section { text-align: right; }
-        .budget-goal-label { font-family: 'Lato', sans-serif; font-size: 0.7rem; letter-spacing: 1.5px; text-transform: uppercase; color: #c8b89a; }
-        .budget-goal-remaining { font-family: 'Playfair Display', serif; font-size: 1.1rem; font-weight: 700; margin-top: 2px; }
-        .budget-goal-remaining.ok { color: #8A5F3A; }
-        .budget-goal-remaining.over { color: #e05c5c; }
-        .budget-bar-wrap { width: 100%; height: 4px; background: rgba(255,255,255,0.15); border-radius: 2px; margin-top: 6px; overflow: hidden; }
-        .budget-bar-fill { height: 100%; border-radius: 2px; transition: width 0.4s ease, background 0.3s; }
-        .set-budget-btn { font-family: 'Lato', sans-serif; font-size: 0.7rem; letter-spacing: 1px; text-transform: uppercase; padding: 5px 10px; border: 1px solid #c8b89a; background: transparent; color: #c8b89a; cursor: pointer; border-radius: 4px; transition: all 0.2s; white-space: nowrap; }
-        .set-budget-btn:hover { border-color: #c8973a; color: #c8973a; }
+        /* The List's budget line (SPEC_budget_line B1 / B4, components/BudgetLine). No card, no background: one line
+           under the List's header that scrolls away with the list. Left and right share one baseline row that wraps
+           (at XXL the right side drops below). The bar is clay (#A0724A), never teal: teal is the Wrap up bar's trip
+           progress. Over is #A3452C (no ⚠). Every text colour measures ≥ 4.5:1 on the cream page. */
+        .budget-line { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 10px 0 12px; min-height: 44px; background: none; border: 0; border-radius: 0; text-align: left; font-family: 'Lato', sans-serif; color: #6E5A4A; -webkit-tap-highlight-color: transparent; }
+        button.budget-line { cursor: pointer; }
+        .budget-line .bl-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; row-gap: 2px; }
+        .budget-line .bl-left { font-size: calc(15px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; min-width: 0; overflow-wrap: anywhere; }
+        .budget-line .bl-total { font-size: calc(19px * var(--op-text-scale)); font-weight: 700; color: #2C1A0E; }
+        .budget-line .bl-right { font-size: calc(15px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; overflow-wrap: anywhere; }
+        .budget-line .bl-right.spare { color: #0A776D; }
+        .budget-line .bl-right.over { color: #A3452C; font-weight: 700; }
+        .budget-line .bl-right.link { color: #0A776D; font-weight: 700; }
+        .budget-line .bl-bar { display: block; height: 4px; border-radius: 2px; margin-top: 9px; background: #E8DDCE; overflow: hidden; }
+        .budget-line .bl-fill { display: block; height: 100%; border-radius: 2px; background: #A0724A; transition: width 0.4s ease; }
+        .budget-line .bl-bar.over .bl-fill { background: #A3452C; }
+        @media (prefers-reduced-motion: reduce) { .budget-line .bl-fill { transition: none; } }
+        /* The Budget sheet (B6): the line's state larger (total 28, side text 16, bar 6px), then coverage, the cart
+           split, a hairline, the goal field (48px, #D8BF94 border, #FFFDF9 fill, text 18), Save (48px pill, espresso)
+           and Remove goal (a 44px text button). */
+        .budget-line.sheet { margin-top: 2px; padding: 4px 0 2px; min-height: 0; }
+        /* The line slides over its brown Hide panel (B10): it carries the page's own cream, so the panel shows only
+           where the line has moved away, never through the figures. */
+        .budget-line:not(.sheet) { background: #FAF4EC; }
+        .budget-line.sheet .bl-total { font-size: calc(28px * var(--op-text-scale)); }
+        .budget-line.sheet .bl-left, .budget-line.sheet .bl-right { font-size: calc(16px * var(--op-text-scale)); }
+        .budget-line.sheet .bl-bar { height: 6px; border-radius: 3px; margin-top: 10px; }
+        .budget-line.sheet .bl-fill { border-radius: 3px; }
+        .budget-sheet .bs-coverage { margin: 10px 0 0; font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #6E5A4A; }
+        .budget-sheet .bs-split { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+        .budget-sheet .bs-split-row { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); color: #6E5A4A; }
+        .budget-sheet .bs-split-row b { color: #2C1A0E; font-weight: 700; }
+        .budget-sheet .bs-split-none { color: #6E5A4A; font-weight: 400; }
+        .budget-sheet .bs-rule { height: 1px; background: #E8DDCE; margin: 18px 0 16px; }
+        .budget-sheet .bs-label { display: block; margin-bottom: 8px; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(14px * var(--op-text-scale)); color: #2C1A0E; }
+        .budget-sheet .bs-field { display: flex; align-items: center; height: 48px; box-sizing: border-box; border: 1.5px solid #D8BF94; border-radius: 10px; background: #FFFDF9; padding: 0 12px; }
+        .budget-sheet .bs-field:focus-within { border-color: #A0724A; }
+        .budget-sheet .bs-dollar { font-family: 'Lato', sans-serif; font-size: calc(18px * var(--op-text-scale)); color: #6E5A4A; margin-right: 4px; }
+        .budget-sheet .bs-field .modal-input-inner { min-width: 0; height: 100%; padding: 0; font-size: calc(18px * var(--op-text-scale)); color: #2C1A0E; }
+        .budget-sheet .bs-shared { margin: 8px 0 0; font-family: 'Lato', sans-serif; font-size: calc(13px * var(--op-text-scale)); color: #6E5A4A; }
+        .budget-sheet .bs-save { display: block; width: 100%; min-height: 48px; margin-top: 18px; border: 0; border-radius: 24px; background: #2C1A0E; color: #FAF4EC; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(16px * (1 + (var(--op-text-scale) - 1) * 0.8)); cursor: pointer; }
+        .budget-sheet .bs-hide { display: block; width: 100%; min-height: 44px; margin-top: 2px; border: 0; background: none; color: #6E5A4A; font-family: 'Lato', sans-serif; font-weight: 400; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+        .budget-sheet .bs-remove { display: block; width: 100%; min-height: 44px; margin-top: 6px; border: 0; background: none; color: #6E5A4A; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); cursor: pointer; }
 
         .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
         .hint { font-family: 'Lato', sans-serif; font-size: 0.8rem; color: #8a7a60; letter-spacing: 0.5px; }
@@ -12833,7 +12899,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .price-edit-wrap { display: flex; align-items: center; gap: 4px; width: 100%; }
         .price-input { font-family: 'Lato', sans-serif; font-size: 0.82rem; border: 1.5px solid #c8973a; border-radius: 4px; padding: 3px 6px; width: 70px; color: #2C1A0E; background: #F5EDE0; outline: none; }
         .price-save-btn { font-family: 'Lato', sans-serif; font-size: 0.7rem; background: #c8973a; color: white; border: none; border-radius: 3px; padding: 4px 8px; cursor: pointer; }
-        .item-subtotal { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #c8973a; font-weight: 700; text-align: right; }
+        .item-subtotal { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #6E5A4A; font-weight: 700; text-align: right; }
         /* THE GUIDE (SPEC_one_list R10, mockup screen 1): the ask, three quiet rows (72px, a 16px radius, a ›),
            Add items in teal, then the footer. Body type on the knob, like the rest of List. */
         .list-guide { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 24px; }
@@ -13287,9 +13353,9 @@ function ProvisionsApp({ scrollRootRef }) {
         .checkbox.checked { background: #c8973a; border-color: #c8973a; }
         .checkmark { color: white; font-size: 0.7rem; font-weight: bold; }
         .li-name { font-family: 'Lato', sans-serif; font-size: calc(0.95rem * var(--op-text-scale)); flex: 1; cursor: pointer; }
-        .li-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
         .li-qty { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #8a7a60; }
-        .li-subtotal { font-family: 'Playfair Display', serif; font-size: calc(0.95rem * var(--op-text-scale)); color: #c8973a; font-weight: 700; }
+        /* Row prices go quiet (SPEC_budget_line B7): Lato 400 14, #6E5A4A, right-aligned — money is never gold. */
+        .li-subtotal { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #6E5A4A; font-weight: 400; text-align: right; flex-shrink: 0; }
         .li-subtotal.done { color: #a89878; }
         .clear-btn { font-family: 'Lato', sans-serif; font-size: 0.75rem; letter-spacing: 1px; text-transform: uppercase; padding: 8px 16px; border: 1.5px solid #c8b89a; background: transparent; color: #8a7a60; cursor: pointer; border-radius: 4px; transition: all 0.2s; }
         .clear-btn:hover { border-color: #e05c5c; color: #e05c5c; }
@@ -13304,6 +13370,9 @@ function ProvisionsApp({ scrollRootRef }) {
         .all-done-sub { font-family: 'Playfair Display', serif; font-style: italic; font-size: calc(16px * var(--op-text-scale)); color: #8A5F3A; margin: 0 0 16px; }
         .all-done-meta { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; letter-spacing: 0.5px; }
         .all-done-meta b { color: #2C1A0E; font-weight: 700; }
+        .all-done-money { margin: 8px auto 0; font-family: 'Lato', sans-serif; font-weight: 400; font-size: calc(15px * var(--op-text-scale)); color: #6E5A4A; text-align: center; overflow-wrap: anywhere; }
+        .all-done-money b { color: #2C1A0E; font-weight: 700; }
+        .all-done-money .under { color: #0A776D; }
         .all-done-learn { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; margin-top: 6px; }
         .all-done-btn { display: inline-block; margin-top: 20px; background: #0D9488; color: #fff; border: none; cursor: pointer;
                         font-family: 'Lato', sans-serif; font-size: calc(12.5px * (1 + (var(--op-text-scale) - 1) * 0.8)); letter-spacing: 1.6px; text-transform: uppercase; font-weight: 900;
@@ -13335,15 +13404,6 @@ function ProvisionsApp({ scrollRootRef }) {
         .trip-reality-ask .tr-btns button { flex: 1 1 auto; white-space: nowrap; padding: 13px 10px; border-radius: 12px; border: 1.5px solid #C9A97A; background: transparent; color: #2C1A0E; font-family: 'Lato', sans-serif; font-weight: 500; font-size: calc(14px * (1 + (var(--op-text-scale) - 1) * 0.8)); cursor: pointer; }
         .trip-reality-line { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; text-align: center; margin: 10px 0 14px; }
         .trip-reality-line .trip-reality-countit { background: none; border: 0; padding: 0 0 0 4px; color: #2C1A0E; font-family: 'Lato', sans-serif; font-weight: 500; font-size: calc(14px * var(--op-text-scale)); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-        .list-total { background: #F5EDE0; border: 2px solid #c8973a; border-radius: 10px; padding: 16px 18px; margin-top: 24px; display: flex; justify-content: space-between; align-items: center; }
-        .list-total.over { border-color: #e05c5c; }
-        .lt-left .lt-label { font-family: 'Lato', sans-serif; font-size: 0.8rem; letter-spacing: 1px; text-transform: uppercase; color: #8a7a60; }
-        .lt-amount { font-family: 'Playfair Display', serif; font-size: 1.6rem; font-weight: 700; color: #2C1A0E; }
-        .lt-amount.over { color: #e05c5c; }
-        .lt-checked { font-family: 'Lato', sans-serif; font-size: 0.78rem; color: #8a7a60; margin-top: 4px; }
-        .lt-budget-row { font-family: 'Lato', sans-serif; font-size: 0.78rem; margin-top: 6px; font-weight: 700; }
-        .lt-budget-row.ok { color: #4a9e4a; }
-        .lt-budget-row.over { color: #e05c5c; }
 
         /* Modals */
         /* Scroll, never clip (2026-10-05: at XXL on a 375×553 screen Already on hand, Add new item,
@@ -13352,6 +13412,12 @@ function ProvisionsApp({ scrollRootRef }) {
            align-items: center — a dialog that fits is centred exactly as before, a taller one
            starts at the 20px padding and the overlay scrolls to its footer. No JS, no swipe. */
         .modal-overlay { position: fixed; inset: 0; background: rgba(44,26,14,0.55); display: flex; justify-content: center; z-index: 100; padding: 20px; overflow-y: auto; overscroll-behavior: contain; }
+        /* THE WHOLE-SCREEN BACKDROP (prompt 23093b7): a layer useKeyboardLift fits to the visible area paints its own background
+           over the whole screen, keyboard area and any pan included, so no band of the page shows outside it. The hook copies
+           the layer's colour into --op-kb-backdrop; the layer goes transparent (no darker seam), its ::before carries the colour
+           (fixed, behind its content: the layer is its stacking context). Taps on it are taps on the layer. */
+        [data-op-kb-lift="fit"] { background: transparent !important; }
+        [data-op-kb-lift="fit"]::before { content: ""; position: fixed; top: -50vh; bottom: -50vh; left: 0; right: 0; z-index: -1; background: var(--op-kb-backdrop, transparent); }
         .modal-overlay > * { margin: auto; }
         /* New Meal while asking the Galley hides the fields: anchored at the top, never re-centred (2026-10-25). */
         .modal-overlay > .modal.op-anchor-top { margin: 0 auto auto; }
@@ -13659,7 +13725,7 @@ function ProvisionsApp({ scrollRootRef }) {
         <div
           onClick={() => {
             setShowHouseholdModal(false);
-            setCreating(false); setNewHouseholdName("");
+            setCreating(false);
           }}
           style={{
             position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)",
@@ -13679,7 +13745,7 @@ function ProvisionsApp({ scrollRootRef }) {
             }}
           >
             {/* The close-✕ standard (Dan 2026-12-07): every sheet, card and modal has SheetClose top-right */}
-            <SheetClose onClose={() => { setShowHouseholdModal(false); setCreating(false); setNewHouseholdName(""); }} />
+            <SheetClose onClose={() => { setShowHouseholdModal(false); setCreating(false); }} />
 
             {/* ── Zone 1: Your Households (name-only rows; bare pencil on the active row) ── */}
             <div>
@@ -13736,69 +13802,37 @@ function ProvisionsApp({ scrollRootRef }) {
                 />
               ))}
 
-              {/* Create new household — below the list */}
-              {!creating ? (
-                <button
-                  onClick={() => setCreating(true)}
-                  style={{
-                    width: "100%", background: "none", border: "1.5px dashed #A0724A",
-                    borderRadius: "8px", padding: "11px 14px", marginTop: "2px",
-                    fontFamily: "'Lato', sans-serif", fontSize: ts(14, 0.8), color: "#8A5F3A",
-                    cursor: "pointer", textAlign: "center", boxSizing: "border-box",
+              {/* Create new household — below the list. "+ Create new place" opens the NEW PLACE CARD (2026-12-21, prompt
+                  23093b7; Dan's rule of 12-20: a text field never sits low in a long scrolling sheet): components/FieldCard,
+                  New category's compact card at the top over a dimmed backdrop, the field in it, Cancel and Create. The
+                  field: aria-label "Place", placeholder "e.g. Lake house" (no "name" anywhere for AutoFill to read). On
+                  Create the place is made and switched to, and the card closes over the Places sheet, which stays open on
+                  the new place (2026-12-13). Rendered inside the sheet's card, so its taps never reach the sheet's scrim. */}
+              <button
+                onClick={() => setCreating(true)}
+                style={{
+                  width: "100%", background: "none", border: "1.5px dashed #A0724A",
+                  borderRadius: "8px", padding: "11px 14px", marginTop: "2px",
+                  fontFamily: "'Lato', sans-serif", fontSize: ts(14, 0.8), color: "#8A5F3A",
+                  cursor: "pointer", textAlign: "center", boxSizing: "border-box",
+                }}
+              >+ Create new place</button>
+              {creating && (
+                <FieldCard classPrefix="op-place" titleId="op-place-sheet-title" title={NEW_PLACE_CARD.title} label="Place"
+                  placeholder={NEW_PLACE_CARD.placeholder} button={NEW_PLACE_CARD.button} busyLabel={NEW_PLACE_CARD.busy}
+                  check={(t) => (t.trim() ? null : { kind: "empty" })}
+                  closeButton={<SheetClose onClose={() => setCreating(false)} />}
+                  onClose={() => setCreating(false)}
+                  onSubmit={async (n) => {
+                    const newId = await createHousehold(n);
+                    if (!newId) return { ok: false, line: { kind: "error", text: NEW_PLACE_CARD.failed } };
+                    await refreshHouseholds();
+                    switchHousehold(newId);         // the sheet stays open on the new place (2026-12-13)
+                    setCreating(false);
+                    if (!ONE_ADD_ENABLED) showToast(`"${n}" created`);   // one add: the header names it
+                    return { ok: true };
                   }}
-                >+ Create new place</button>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "2px" }}>
-                  <input
-                    autoFocus
-                    autoComplete="off"
-                    value={newHouseholdName}
-                    onChange={(e) => setNewHouseholdName(e.target.value)}
-                    placeholder="e.g. Lake house"
-                    style={{
-                      width: "100%", padding: "10px 12px", borderRadius: "8px",
-                      border: "1.5px solid #A0724A", fontFamily: "'Lato', sans-serif",
-                      fontSize: "0.9rem", boxSizing: "border-box", background: "#FAF4EC",
-                    }}
-                  />
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <button
-                      onClick={() => { setCreating(false); setNewHouseholdName(""); }}
-                      style={{
-                        flex: 1, padding: "10px", background: "#E8D5B7", border: "none",
-                        borderRadius: "8px", fontFamily: "'Lato', sans-serif",
-                        fontSize: "0.8rem", cursor: "pointer", color: "#2C1A0E",
-                      }}
-                    >Cancel</button>
-                    <button
-                      disabled={creatingInFlight}
-                      onClick={async () => {
-                        if (creatingInFlight) return;            // guard: ignore taps while in flight
-                        const n = newHouseholdName.trim();
-                        if (!n) return;
-                        setCreatingInFlight(true);               // raise BEFORE the await
-                        try {
-                          const newId = await createHousehold(n);
-                          if (newId) {
-                            await refreshHouseholds();
-                            switchHousehold(newId);         // the sheet stays open on the new place (2026-12-13)
-                            setCreating(false); setNewHouseholdName("");
-                            if (!ONE_ADD_ENABLED) showToast(`"${n}" created`);   // one add: the header names it
-                          }
-                        } finally {
-                          setCreatingInFlight(false);            // clear on every exit path
-                        }
-                      }}
-                      style={{
-                        flex: 2, padding: "10px",
-                        background: creatingInFlight ? "#C9A87E" : "#A0724A",
-                        border: "none", borderRadius: "8px", fontFamily: "'Lato', sans-serif",
-                        fontSize: "0.8rem", fontWeight: 700,
-                        cursor: creatingInFlight ? "default" : "pointer", color: "#FAF4EC",
-                      }}
-                    >{creatingInFlight ? "Creating…" : "Create"}</button>
-                  </div>
-                </div>
+                />
               )}
               {placesSplit && (
                 <EventPlaces
@@ -13807,7 +13841,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   activeHouseholdId={activeHouseholdId}
                   onEdit={openEditHousehold}
                   onSwitch={(id) => switchHousehold(id)}
-                  onNewEvent={() => { setShowHouseholdModal(false); setCreating(false); setNewHouseholdName(""); setCreateEventError(""); setCreateEventOpen(true); }}
+                  onNewEvent={() => { setShowHouseholdModal(false); setCreating(false); setCreateEventError(""); setCreateEventOpen(true); }}
                   hostNameOf={(ev) => hostNameFor(ev, myHouseholds, ev.id === household?.id ? householdMembers : null)}
                 />
               )}
@@ -14563,58 +14597,9 @@ function ProvisionsApp({ scrollRootRef }) {
 
       </div>{/* /OurBanner region wrapper */}
 
-      {/* The budget banner renders on every door EXCEPT Home (SPEC_home_v1_essentials D1,
-          2026-10-03): Home's own budget line replaces it there. And never while the welcome
-          is up (signedOutWelcome — signed out, session lost, or booting): the welcome shows
-          only the sign-in pair, and `view` keeps the hash's door (#/shop) while signed out,
-          so the Home guard alone does not cover it. Every other view is unchanged. */}
-      {!signedOutWelcome && view !== "home" && showPrices && totalItems > 0 && (
-        <div className={`budget-banner ${overBudget ? "over" : ""}`}>
-          <div style={{ flex: 1 }}>
-            <div className="budget-label">Estimated Total</div>
-            <div className={`budget-amount ${overBudget ? "over" : ""}`}>{hasEstimatedPrices ? "~" : ""}${totalCost.toFixed(2)}</div>
-            <div className="budget-items">{totalItems} item{totalItems !== 1 ? "s" : ""} selected</div>
-            {budgetNum !== null && (
-              <div className="budget-bar-wrap">
-                <div
-                  className="budget-bar-fill"
-                  style={{
-                    width: `${budgetPct}%`,
-                    background: overBudget ? "#e05c5c" : budgetPct > 85 ? "#C9A97A" : "#A0724A"
-                  }}
-                />
-              </div>
-            )}
-          </div>
-          <div className="budget-goal-section">
-            {budgetNum !== null ? (
-              <>
-                <div className="budget-goal-label">Budget</div>
-                <div className={`budget-goal-remaining ${overBudget ? "over" : "ok"}`}>
-                  {overBudget
-                    ? `−$${Math.abs(budgetRemaining).toFixed(2)} over`
-                    : `$${budgetRemaining.toFixed(2)} left`}
-                </div>
-                <div style={{ marginTop: "4px" }}>
-                  <button className="set-budget-btn" onClick={openBudgetModal}>
-                    ${budgetNum.toFixed(0)} goal ✎
-                  </button>
-                </div>
-              </>
-            ) : (
-              <button className="set-budget-btn" onClick={openBudgetModal}>+ Set Budget</button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {!signedOutWelcome && view !== "home" && showPrices && totalItems === 0 && (
-        <div style={{ display: "flex", justifyContent: "flex-end", padding: "10px 20px", background: "#2C1A0E", borderBottom: "2px solid #c8973a" }}>
-          <button className="set-budget-btn" onClick={openBudgetModal}>
-            {budgetNum !== null ? `Budget: $${budgetNum.toFixed(0)} ✎` : "+ Set Budget"}
-          </button>
-        </div>
-      )}
+      {/* The budget banner and the empty list's "Set Budget" strip are gone (SPEC_budget_line B1, 2026-12-21): the
+          List's one budget surface is its budget line (components/BudgetLine), under the List's header. Plan and
+          Browse show no budget figure; Home keeps its own line (D7). */}
 
       <div className="container">
         {signedOutWelcome && (pendingGiftCode
@@ -14667,10 +14652,6 @@ function ProvisionsApp({ scrollRootRef }) {
               onStartList: () => goToDoor("list"),   // SPEC_one_list R11: List (the guide, Slice 3), not Browse
               onShop: () => goToDoor("list"),
             }}
-            // D7: only when Shop would show it — prices on, a budget set, a non-empty list.
-            budget={showPrices && budgetNum !== null && totalItems > 0
-              ? { totalCost, budgetNum, budgetPct, overBudget, budgetRemaining, hasEstimatedPrices }
-              : null}
           />
         )}
 
@@ -15207,6 +15188,18 @@ function ProvisionsApp({ scrollRootRef }) {
                     <HeaderAction verb="add" label="Add something" onClick={() => openPicker("list_add")} />
                   </div>
                 </div>
+                {/* THE BUDGET LINE (SPEC_budget_line B1): the List's one budget surface, between the header and what
+                    follows (event pills, notes, aisles). Prices on and a non-empty list only; Aisles and A–Z alike;
+                    gone while the All done card shows (B11 says it there, once). Tap → the Budget sheet; on an
+                    event's own pill it is plain text with no goal (B5). */}
+                {/* B10: swipe the line left to hide prices & budget (this device's Show prices & budget setting); the
+                    panel is brown, not a delete colour: the goal and every price stay saved. Undo in the toast. */}
+                {showPrices && !shopAllDone && listBudget.state !== "none" && (
+                  <SwipeToRemove onRemove={hidePrices} removeLabel="Hide" panelColor="#6F5A45" swallowClick
+                    style={{ borderRadius: 0, background: "transparent", marginTop: "14px" }}>
+                    <BudgetLine line={listBudget} onOpen={onEventPill ? null : openBudgetModal} />
+                  </SwipeToRemove>
+                )}
                 {hostedEvents.length > 0 && <ListFilterPills events={hostedEvents} value={listFilter} onChange={setListFilter} />}
                 {ONE_ADD_ENABLED && removedNoteText && (
                   <div className="op-since" role="status">
@@ -15244,6 +15237,20 @@ function ProvisionsApp({ scrollRootRef }) {
                           ? <>&nbsp;&nbsp;·&nbsp;&nbsp;<b>under a minute</b></>
                           : <>&nbsp;&nbsp;·&nbsp;&nbsp;<b>{minutes}</b> {minutes === 1 ? "minute" : "minutes"}</>)}
                       </div>
+                      {/* B11 (SPEC_budget_line): one money line, under the count and above the learning line. Every
+                          item priced and prices on, or nothing. Under the goal: "About $112 · $38 under our goal";
+                          over, exactly on it, no goal, or an event's own pill: the amount only (this is the
+                          celebration — the List already said "over" while there was time to act). Status text. */}
+                      {(() => {
+                        const m = allDoneLine({ total: totalCost, priced: listBudget.priced, items: totalItems, goal: onEventPill ? null : budgetNum, prices: showPrices });
+                        if (!m) return null;
+                        return (
+                          <p className="all-done-money">
+                            About <b>${m.amount}</b>
+                            {m.under && <> · <span className="under">${m.under} under {hasEarnedOur ? "our" : "your"} goal</span></>}
+                          </p>
+                        );
+                      })()}
                       {learning && <div className="all-done-learn">We're learning how you shop this store.</div>}
                       {/* At 100% there is nothing to roll forward, so this goes
                           straight to the wrap-up with no modal (openWrapUp) —
@@ -15280,12 +15287,8 @@ function ProvisionsApp({ scrollRootRef }) {
                             {item.qty > 1 && (
                               <span className="li-qty">×{item.qty}</span>
                             )}
-                            {showPrices && item.price > 0 && (
-                              <div className="li-right">
-                                <span className="li-qty">@ ${item.price.toFixed(2)}</span>
-                                <span className="li-subtotal">${item.subtotal.toFixed(2)}</span>
-                              </div>
-                            )}
+                            {/* B7 (SPEC_budget_line): one figure, the row's subtotal, beside the ×3; the "@ $1.50" line went. */}
+                            {showPrices && item.price > 0 && <span className="li-subtotal">${item.subtotal.toFixed(2)}</span>}
                           </div>
                         </SwipeToRemove>
                       ))}
@@ -15328,24 +15331,6 @@ function ProvisionsApp({ scrollRootRef }) {
                   pickPool={pickPool}
                   nameFor={ONE_ADD_ENABLED ? checkerNameFor : null}
                 />
-                {showPrices && (
-                <div className={`list-total ${overBudget ? "over" : ""}`}>
-                  <div className="lt-left">
-                    <div className="lt-label">Trip Total</div>
-                    {checkedCount > 0 && (
-                      <div className="lt-checked">${checkedCost.toFixed(2)} in cart · ${(totalCost - checkedCost).toFixed(2)} remaining</div>
-                    )}
-                    {budgetNum !== null && (
-                      <div className={`lt-budget-row ${overBudget ? "over" : "ok"}`}>
-                        {overBudget
-                          ? `⚠ $${Math.abs(budgetRemaining).toFixed(2)} over your $${budgetNum.toFixed(2)} budget`
-                          : `✓ $${budgetRemaining.toFixed(2)} under your $${budgetNum.toFixed(2)} budget`}
-                      </div>
-                    )}
-                  </div>
-                  <div className={`lt-amount ${overBudget ? "over" : ""}`}>{hasEstimatedPrices ? "~" : ""}${totalCost.toFixed(2)}</div>
-                </div>
-                )}
                 {/* The Wrap Up bar — the trip's one exit until 100%, when it hands
                     off to the All done card (the bar renders nothing there). The
                     spacer keeps the last rows above it; both go with the list. */}
@@ -15537,12 +15522,13 @@ function ProvisionsApp({ scrollRootRef }) {
                       ignores autocomplete="off" when it reads a field as a person's name (label, aria, placeholder, id / name), so
                       no "name" in any of them (2026-12-20, prompt 11922e9: the label was "Item Name"); autocorrect off, a brand
                       is not a typo. */}
-                  <input className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off" autoCorrect="off"
+                  <input ref={newItemFieldRef} className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off" autoCorrect="off"
                     onChange={(e) => setNewItemName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
                 {showPrices && (
                 <div className="modal-field" style={{ opacity: newItemName.trim() ? 1 : 0.4, transition: "opacity 0.15s" }}>
                   <label className="modal-label">Price ($)</label>
+                  {/* inputMode numeric (prompt c75e58a, Dan 12-21): the digit pad, no "." key; the entry is cents (450 reads $4.50). */}
                   <input className="modal-input" type="text" inputMode="numeric" autoComplete="off" placeholder="0.00" value={centsToDisplay(newItemPrice)}
                     onChange={(e) => newItemName.trim() && setNewItemPrice(e.target.value.replace(/\D/g, "").replace(/^0+/, "") || "")} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
@@ -15945,35 +15931,49 @@ function ProvisionsApp({ scrollRootRef }) {
         );
       })()}
 
-      {/* Budget Goal Modal */}
+      {/* THE BUDGET SHEET (SPEC_budget_line B6, 2026-12-21): the line's tap target, restyled from the old "Set Budget
+          Goal" modal (same state: openBudgetModal, saveBudget, clearBudget). Top to bottom: the title, the line's own
+          state larger, coverage, the cart split when anything is checked, then the goal field, who shares it, Save and
+          Remove goal. The field autofocuses only with no goal set: with one, people open this to look, and the keyboard
+          would cover the numbers. No Cancel: the × and the backdrop close it. No amount in any attribute. */}
       {showBudgetModal && (
         <div className="modal-overlay" onClick={() => setShowBudgetModal(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Set budget goal" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
+          <div className="modal budget-sheet" role="dialog" aria-modal="true" aria-label="Shopping budget" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
             <SheetClose onClose={() => setShowBudgetModal(false)} />
-            <h2>Set Budget Goal</h2>
-            <p className="modal-subtitle">Get alerts when your list is approaching or over your limit.</p>
-            <div className="modal-field">
-              <label className="modal-label">My Budget</label>
-              <div className="modal-input-prefix">
-                <span className="modal-prefix-symbol">$</span>
-                <input
-                  className="modal-input-inner" autoComplete="off"
-                  type="number" placeholder="e.g. 150.00" min="0" step="1"
-                  value={budgetInput} autoFocus
-                  onChange={(e) => setBudgetInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") saveBudget(); if (e.key === "Escape") setShowBudgetModal(false); }}
-                />
-              </div>
+            <h2>Shopping budget</h2>
+            <BudgetLine line={listBudget} size="sheet" idBase="budget-sheet-line" />
+            <p className="bs-coverage">{coverageLine(listBudget.priced, listBudget.items)}</p>
+            {checkedCost > 0 && (() => {
+              const split = cartSplit({ total: totalCost, checked: checkedCost, whole: listBudget.whole, left: totalItems - checkedCount });
+              return (
+                <div className="bs-split">
+                  <div className="bs-split-row"><span>In the cart</span><b>${split.cart}</b></div>
+                  {/* Items left and none priced: "No prices yet", quiet, not "$0.00" (Dan's budget walk 2026-12-21). */}
+                  <div className="bs-split-row"><span>Still to get</span>{split.still === null
+                    ? <span className="bs-split-none">No prices yet</span>
+                    : <b>${split.still}</b>}</div>
+                </div>
+              );
+            })()}
+            <div className="bs-rule" aria-hidden="true" />
+            <label className="bs-label" htmlFor="budget-goal-input">{hasEarnedOur ? "Our goal for a trip" : "Your goal for a trip"}</label>
+            <div className="bs-field">
+              <span className="bs-dollar" aria-hidden="true">$</span>
+              {/* type text + inputMode decimal (2026-12-21, prompt 23093b7): type="number" brought up iOS's full keyboard
+                  on its numbers page, not a keypad; inputMode decimal is the number pad with a "." key. saveBudget's
+                  parseFloat reads the text as before (min / step were only type="number"'s spinner and went with it). */}
+              <input
+                id="budget-goal-input" className="modal-input-inner" autoComplete="off"
+                type="text" inputMode="decimal" placeholder="e.g. 150.00"
+                value={budgetInput}
+                onChange={(e) => setBudgetInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") saveBudget(); if (e.key === "Escape") setShowBudgetModal(false); }}
+              />
             </div>
-            <div className="modal-actions-spaced">
-              {budgetNum !== null
-                ? <button className="modal-remove" onClick={clearBudget}>Remove Goal</button>
-                : <div />}
-              <div style={{ display: "flex", gap: "10px" }}>
-                <button className="modal-cancel" onClick={() => setShowBudgetModal(false)}>Cancel</button>
-                <button className="modal-confirm" onClick={saveBudget}>Save</button>
-              </div>
-            </div>
+            {hasEarnedOur && <p className="bs-shared">Everyone in <span className="op-name">{household?.name || "this place"}</span> shares this goal.</p>}
+            <button type="button" className="bs-save" onClick={saveBudget}>Save</button>
+            {budgetNum !== null && <button type="button" className="bs-remove" onClick={clearBudget}>Remove goal</button>}
+            <button type="button" className="bs-hide" onClick={hidePrices}>Hide prices &amp; budget</button>
           </div>
         </div>
       )}
@@ -16086,7 +16086,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   <input
                     className="modal-input"
                     type="tel"
-                    inputMode="numeric"
+                    inputMode="numeric"   // the digit pad, no "." (prompt c75e58a): cents entry, 450 reads $4.50
                     autoComplete="off"
                     value={centsToDisplay(editModalPrice)}
                     onChange={e => setEditModalPrice(e.target.value.replace(/[^0-9]/g, ""))}

@@ -25,6 +25,95 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-12-21] — [Cross] — Round `23093b7` closed on the phone (digit pad + goal cents on dev); Fast-dev mode built and in force; velayo.ai /privacy + /support live through Worker Previews, its `.git` leak closed (design handoff `5fa0270` merged)
+**Goal:** Close UI round `23093b7`, build `SPEC_fast_dev_push`, then publish the App Store legal pages on velayo.ai. Claude Code's session continued from the 12-21 SESSION END (`f9f7dda`) and carried prompts `c75e58a`, `0ef24fa` and `2563f47`.
+**Completed:**
+- **Closed round `23093b7` on Dan's iPhone (5/5), then shipped its follow-up** (prompt `c75e58a`, dev `8f84eb4`, walked green; relay `80cce25`).
+  - Price fields keep cents entry on the digit pad with no "." (`inputMode="numeric"`, `a651c9f`); the budget keeps its decimal pad.
+  - The goal shows cents when it isn't whole (`lib/budgetGoal` `goalAmount`, `f73a123`): the "$0.41 left" puzzle was a $0.86 goal shown as "$1".
+  - New walk `budget-goal` (`264c309`, 15 checks).
+- **Built `SPEC_fast_dev_push`; CLAUDE.md's run policy is now Fast-dev mode** (prompt `0ef24fa`, dev `4799e9e`, pushed on Dan's yes; relay `4402e92`).
+  - `tier.js --pre-push`: a local build of the head; Jest in four modes; the 11-walk smoke (Dan's list + `budget-goal`; `cold-shop` 0.7 min beat `ask-offline` 3.8); the 3 closest walks; a VERDICT of PUSH / ASK / RED. Hunks are read by kind: migrations and write RPCs ask; comments and copy push.
+  - `tier.js --post-push` runs the rest against dev, detached, and appends to `relay/REPORT.md`. Quarantine and `simulated` labels are proven; `categories-persist` and `meal-auto-add` gained short forms.
+  - The nightly drops `exp/one-add` and writes GATE-ELIGIBLE; `tools/harness/PROMOTION_TEMPLATE.md` is new.
+  - Smoke 11/11 in 7.6 min (5 min of walks); a UI no-op reached PUSH in 7.9 min. First real use: "Pushed to dev without asking" at `b7ed4a3` (docs only).
+- **Found velayo.ai's real hosting and fixed its pipeline.**
+  - It's the Cloudflare Worker `sparkling-morning-e71c` (static assets), with Workers Builds from `Velayo-ai/velayo-web`. Not Vercel; the Harbour is the Worker `velayo-os`.
+  - Dan replaced the revoked build token (`velayo-web builds`) and turned on Worker Previews.
+  - The first branch build (`32b060ec`) failed for lack of a `previews` block. The repo gained `wrangler.jsonc` with `"previews": {}` (`ac06d08`).
+- **Published velayo.ai /privacy + /support** (prompt `2563f47`): branch `privacy-support-2026-12` → noindex preview → Dan's iPhone walk → main `8bfb33c` (build `d81166c8`), verified live.
+  - The payloads were placed in the site's own page frame, text machine-checked identical, dated December 21, 2026 (`3c85484`).
+  - Two readability rounds on Dan's phone: one nav (Story · Apps · Journal · Join) and one footer (Privacy Policy · Terms of Service · Support) on every page; 6.07–6.23:1 contrast; 14 px on phones; the V mark alone on phones (`19bf402`, `7505820`).
+  - README publish note added (`8bfb33c`). Spec → `built/` (dev `b7ed4a3`). Relays `2ab81e6` → `f092cad` → `1b26794` → `14e5591`.
+- **Closed a live leak on velayo.ai.** `/.git/HEAD`, `/.git/config`, `/.git/index` and `/wrangler.jsonc` answered 200; the Worker serves the repo root. `.assetsignore` (`a0eb0d3`) makes them 404, proven on velayo.ai and www.
+- **Confirmed the policy's facts.**
+  - D4: support@ and privacy@ deliver from an outside address; MX and SPF are Google Workspace.
+  - D7: not enrolled in Anthropic's Development Partner Program (it covers only Claude Code sessions); commercial API data isn't trained on by default; screenshot kept.
+  - For the factory diagram: Cloudflare is DNS only for the app; Clerk has two instances.
+- **Set the order after legal:** calm Home → new screenshots from calm Home → light mode for velayo.ai. "Legal for Apple" = Privacy + Support (done) + the Terms refresh + in-app account deletion.
+**Unfinished:**
+- **Promotion owed:** dev `b7ed4a3` (digit pad, goal cents, the fast-dev harness) is not on prod. It waits for tonight's 02:30 nightly: the first GATE-ELIGIBLE line, the first without `exp/one-add`, and the live proof of the spec's nightly half.
+- **`SPEC_fast_dev_push` stays in `docs/specs/active/`** until GATE-ELIGIBLE lands; then it moves to `built/` with a Shipped line.
+- **`--post-push`'s relay append** hasn't run on a real push yet (`b7ed4a3` was docs only).
+- **Legal for Apple:**
+  - the Terms of Service refresh (/terms is dated March 23 and still names Stripe and hello@; writing work for the design chat);
+  - in-app account deletion (Apple requires it; the policy promises it; D2 governs; needs a spec).
+- **velayo.ai, queued:**
+  - the Journal pages (no nav on phones, the old footer, faint "From the Harbour", "All posts", date and tag labels);
+  - home's faint hero line;
+  - the waitlist placeholders, still 11 px.
+- **Housekeeping:**
+  - Cloudflare's bot PR #1 on velayo-web is now redundant; close it.
+  - `velayo-web` isn't visible to the Claude GitHub connector; grant access if the design chat should read it.
+  - Cloudflare build logs are dashboard-only for Claude Code.
+- **CI parked by Dan:** retire the one-add flag → the nightly on GitHub Actions → the pre-push on CI. "Harness on one home desktop" stays open. The Craig conversation is still pending.
+**Next session:**
+SESSION START
+Goal: Promote dev to prod off tonight's GATE-ELIGIBLE nightly (the first fast promotion, using `tools/harness/PROMOTION_TEMPLATE.md`), then start calm Home (`SPEC_home_calm`) on `exp/calm-home` with its own preview, so Dan can see it and decide.
+State:
+- **Prod:** main `0597c8a` (`dpl_HBPf7UbU…`); rollback `dpl_B3fPp2Vp…` (`5271d0d`); next migration 102.
+- **Dev:** `b7ed4a3` (= `4799e9e` + docs), carrying the digit pad, the goal cents and the fast-dev harness; all walked.
+- **velayo.ai:** main `8bfb33c`, with privacy and support live.
+- No `PROMPT.md` pending.
+Done when:
+- prod serves the walked dev head, promoted in 15 minutes or less from a GATE-ELIGIBLE sha;
+- calm Home is building or built on `exp/calm-home`, with a preview URL on Dan's phone.
+**Files updated:**
+- handoff/PROMPT.md: `c75e58a` → `0ef24fa` → `2563f47`.
+- Claude Code:
+  - src/App.js (price and budget fields, goal display), src/lib/budgetGoal.js (+ test), src/MoneyKeypad.test.js, src/aisleIcons.test.js, src/harnessPolicy.test.js;
+  - tools/harness: tier.js, walkmap.json, nightly/nightly.sh, PROMOTION_TEMPLATE.md, README.md, local/budget-goal.js, local/categories-persist.js, local/meal-auto-add.js;
+  - CLAUDE.md (run policy);
+  - docs/specs (`SPEC_velayo_web_privacy_support` → built/).
+- velayo-web (main `8bfb33c`): privacy/, support/, index.html, terms/, .assetsignore, wrangler.jsonc, README.md.
+**DB changes:** None. (Dev data only: Harness houses' `budget_goal` set and restored by the `budget-goal` walk.)
+
+### [2026-12-21] — [Cross] — Household categories live on prod (100 + 101, main `0597c8a`); the iPhone keyboard solved by design (the compact top card); the read guard; calm Home + privacy specs; the factory review and the 10x year; UI round `23093b7` on dev `9e3913c` (design handoff `9476ad1` merged)
+**Goal:** Ship household categories, fix what the real iPhone found, and reset how the factory works, from one fast app to a fleet in 2027. Claude Code's session ran 2026-12-17 → 12-21 (its last SESSION END was 12-17, `b362857`) and carried prompts `5ad43b1`, the 101 / chooser / toast / icon prompts, `105e71c`, `7e108cb`, `11922e9`, `af624e2`, `200c777` (superseded), `32f46e8` and `23093b7`.
+**Completed:**
+- Built **household categories** (`SPEC_household_categories`, now `built/`): migration **100** (`household_categories`, create / rename / delete SECURITY DEFINER RPCs, the register trigger, the backfill; dev ledger `20261218033903`) and **101** (a built-in label such as "Bakery & Bread" refused, typed built-in names file under the real aisle; `20261218055733`). The client reads the saved names on the catalog poll and writes through the RPCs; the quick-add aisle chooser, the aisle pill's aria, the chooser title ink and the Bakery icon by any spelling rode along.
+- Ruled and built **no read may silently drop rows** (`ff32fda`: `lib/readCap` `assertNotTruncated` on 14 capped reads, one `read_truncated` span; the placements read reworked). Harness A stays the aged house: its 1,127 placements found the bug. Also one toast placement app-wide (`ToastHost`, prompt `105e71c`) and the empty-Staples line.
+- **Solved the iPhone keyboard by design** after three harness-passed fixes failed on the real phone: `?kbdebug` readout (dev / preview only, `4bb3cee`); typing moved to its own sheet (`e12382c`), then the **compact card at the top over a dimmed backdrop** (`b0424fc`, prompt `af624e2`); no field label or placeholder says "name" (`c70f7ae`, AutoFill Contact ignores `autocomplete="off"`).
+- **Promoted dev `b0424fc` to prod** (prompt `32f46e8`; Dan pre-approved straight through, this promotion only): the gate on three CI=true local builds, both views, plus the preview; one local miss cleared by a labelled flag-off rerun (30/30); the preview's household-events-walk desktop miss ruled a timing exception (3/3 alone; the watch "no row flipped back" never failed). **100 + 101 on prod** (system id checked; md5 = dev; table grants exactly authenticated=SELECT; **25 names in 5 households** of 64); prod proofs **user-free** by Dan's ruling (20/20 after each, one transaction ending in RAISE). **Main `0597c8a`** = dev `b0424fc`'s tree, `dpl_HBPf7UbU…` / `main.d46eb103.js`, no `kbdebug` in the bundle; rollback `dpl_B3fPp2Vp…` (`5271d0d`); relay `64ae699`. Dan's phone walk on prod passed 12-21. Prompt `200c777` was superseded and never touched prod.
+- Ran **UI round `23093b7`** on dev (pushed on Dan's pre-approval, relay `c379b87`): decimal keypad on the price fields and the budget (`493e75c`); New place in the compact card, its shell now `components/FieldCard` shared with the Category card (`2fc4a72`); **every sheet's backdrop covers the whole screen** with the keyboard up, fixed once in `useKeyboardLift` (`c1ab92d`); New item's ITEM field back in view after the card closes (`d77a7e6`). Jest 1884 ×4; mapped walks green after one labelled rerun of two unrelated misses.
+- Specified **`SPEC_home_calm`** (calm Home restyle, three voices, a Lettering setting; not started, no `exp/calm-home` branch yet), **`SPEC_velayo_web_privacy_support`** (privacy rewrite + /support, payloads for `velayo-web`) and **`SPEC_fast_dev_push`**; wrote the **software factory review** for Craig ([today and next](https://claude.ai/artifact/PsiVRaqe4FozZ2nGNiBf29), Project doc `VELAYO_OS_factory_review_2026-12-20.md`: six leaks, five moves, a weekly scorecard, Phase III).
+- Set Dan's **2027 goal** (10 apps in three types, Game, Discovery, SmartList, on the Harbour, the factory still run solo) and the **Discovery principles** (three rings, attempts over results, photos of food and faces only, children's faces never public; `IDEA_discovery_learning_together.md`).
+**Unfinished:**
+- **Dan's 5-step phone walk of `23093b7`** on dev (price ".", budget keypad, the New place card, no page band in New item / New ask, ITEM back in view). New event and Budget with the keyboard up were not walked by the harness; the shared fix covers them.
+- **Decide the price fields' entry:** they are cents entry, so the new "." is accepted and dropped ("4.5" reads $0.45). Kept per the prompt; free decimal entry would be its own change.
+- **`velayo-web` payload pages** (`velayo-web_privacy_index.html`, `velayo-web_support_index.html`) ride only `origin/handoff`, never this airlock; whether they were applied to `Velayo-ai/velayo-web` is unconfirmed (Dan's call).
+- **Not built:** `SPEC_fast_dev_push`, `SPEC_harness_setup_retry`, `SPEC_retire_one_add_flag`, CI on GitHub Actions, automated iOS Simulator walks; `SPEC_home_calm`.
+- **The Craig conversation** is pending; the factory doc's questions are open. To confirm for the diagram: does Cloudflare do more than DNS for the app; one Clerk instance or two.
+- **Gaps:** the prod database isn't watched by the collector (dev only); the harness runs on one home desktop; the machine → preview network stalled in each of the last three gate runs (a TLS drop, a missing invite URL, a navigation timeout); two one-add walks missed once on `23093b7` for no named cause (sheet-frame desktop "Edit meal: opens", week-card's tidy).
+- **Open on Discovery:** one crew across the fleet or a crew per app; the crew size cap; whether withdrawing approval hides children's photos already shared (leaning yes). Parked: `IDEA_category_smart_filing`.
+**Next session:**
+SESSION START
+Goal: Close UI round `23093b7` (Dan's phone walk), then build `SPEC_fast_dev_push` in Claude Code: the smoke set, auto-push to dev on green, post-push walks, promote off the nightly, flaky-walk quarantine.
+State: Prod = main `0597c8a` (household categories live; 100 + 101 on both databases; next migration 102); rollback = Instant Rollback to `dpl_B3fPp2VpmvAT5S7ZtpbfMnKhYHTJ` (`5271d0d`). Dev = `9e3913c` (prod + the `23093b7` round, `main.1a122b21.js`), Dan's phone walk owed. No `PROMPT.md` on `origin/handoff` until the next prompt.
+Done when: a UI-only change goes from prompt to the dev preview in 15 minutes or less with Jest and the smoke set green and no push question, and the next promotion uses a green nightly on the walked dev head as its gate.
+**Files updated:** handoff/PROMPT.md (`5ad43b1` → `23093b7`); docs/specs (`SPEC_household_categories` → built/; `SPEC_fast_dev_push`, `SPEC_home_calm`, `SPEC_velayo_web_privacy_support` → active/); Claude Code: src/App.js, src/components/{CategorySheet,FieldCard,KbDebug,ToastHost,AskScreen,NewShelfSheet}.js, src/hooks/{useProvisions,useKeyboardLift}.js, src/lib/{householdCategories,deleteCategory,readCap,placementsRead,landscapeStaples,oneAdd,offlineMode}.js, their tests, migrations/100_* and 101_*, tools/harness (sheet-keyboard, categories-persist, vf-head, sheet-frame, toast-place, flagoff-extra, walkmap.json); project docs IDEA_category_smart_filing, IDEA_discovery_learning_together, VELAYO_OS_factory_review_2026-12-20.
+**DB changes:** 100 `household_categories` and 101 built-in labels: dev 2026-12-18 (ledger `20261218033903`, `20261218055733`), prod 2026-12-20 (no ledger there; read back by object, 25 names / 5 households). Next migration 102.
+
 ### [2026-12-16] — [Cross] — Empty aisles, who created a place, a deleted event under an open sheet (099), promotion 5271d0d; New item / New meal stay above the keyboard on dev (`eaa1429`) (design handoff `981d748` merged, carrying `f3894d0` + `c5944c5`)
 **Goal:** Close what Dan's phone found on dev on 12-15/16 (empty aisles, who can delete an event, the Edit sheet re-targeting after a delete) and take dev to prod. Claude Code's session ran 2026-12-14 → 12-17 (its last SESSION END was 12-13), carried prompts `db8826f`, `0a39b6c`, `badb8ef` and `b404039`, then fixed New item and New meal under the keyboard from Dan's phone.
 **Completed:**

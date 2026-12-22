@@ -98,7 +98,8 @@ describe("New item and New meal stay above the keyboard (2026-12-16)", () => {
     expect(LIFT).toContain('if (n.classList.contains("modal-overlay")');
   });
   test("the item name is not a contact field (no AutoFill Contact on iPhone)", () => {
-    expect(APP).toContain('<input className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off"');
+    // the ref (2026-12-21, prompt 23093b7): New item scrolls this field back into view after the Category card closes
+    expect(APP).toContain('<input ref={newItemFieldRef} className="modal-input" placeholder="e.g. Kombucha" value={newItemName} autoFocus autoComplete="off"');
   });
   test("the meal name is not a contact field either", () => {
     expect(APP).toMatch(/<input\s+className="modal-input"\s+autoComplete="off"\s+value=\{name\}\s+onChange=\{\(e\) => \{ setName\(e\.target\.value\); setNameTouched\(true\); \}\}\s+placeholder="Taco Night"/);
@@ -122,7 +123,7 @@ describe("every sheet with a text field stays above the keyboard (2026-12-20)", 
   test("the plain sheets with a field: New event, No-shop, Budget, Edit item take the cap and scroll themselves", () => {
     expect(APP).toContain('aria-label="New event" onClick={(e) => e.stopPropagation()}\n        style={{ display: "flex", flexDirection: "column", gap: "14px", ...KB_MODAL_STYLE }}>');
     expect(APP).toContain('aria-label={NO_SHOP_LABELS[noShopSheet.kind] || "Something else"} onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>');
-    expect(APP).toContain('aria-label="Set budget goal" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>');
+    expect(APP).toContain('aria-label="Shopping budget" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>');   // SPEC_budget_line B6
     expect(APP).toContain('aria-label="Edit item" onClick={e => e.stopPropagation()} style={KB_MODAL_STYLE}>');
   });
   test("Places (centred) and Welcome / Edit place (bottom sheets) take theirs; no full-screen-only cap is left on them", () => {
@@ -135,11 +136,12 @@ describe("every sheet with a text field stays above the keyboard (2026-12-20)", 
     const off = (re) => expect(APP).toMatch(re);
     off(/placeholder="Cassy's Bachelorette" autoComplete="off"/);
     off(/className="noshop-input"\s+autoComplete="off"/);
-    off(/className="modal-input-inner" autoComplete="off"\s+type="number"/);
+    off(/className="modal-input-inner" autoComplete="off"\s+type="text" inputMode="decimal"/);   // the budget: a keypad with "." (prompt 23093b7)
     off(/value=\{editModalName\}[\s\S]{0,250}?autoFocus\s+autoComplete="off"/);
-    off(/type="tel"\s+inputMode="numeric"\s+autoComplete="off"\s+value=\{centsToDisplay\(editModalPrice\)\}/);
+    off(/type="tel"\s+inputMode="numeric"[^\n]*\s+autoComplete="off"\s+value=\{centsToDisplay\(editModalPrice\)\}/);   // numeric: prompt c75e58a
     off(/type="text" inputMode="numeric" autoComplete="off" placeholder="0\.00" value=\{centsToDisplay\(newItemPrice\)\}/);
-    off(/autoFocus\s+autoComplete="off"\s+value=\{newHouseholdName\}/);
+    // New place types in the field card (prompt 23093b7): its one field, autocomplete / autocorrect off
+    expect(fs.readFileSync(path.join(__dirname, "components", "FieldCard.js"), "utf8")).toMatch(/autoComplete="off" autoCorrect="off"/);
     off(/autoComplete="off"\s+value=\{welcomeName\}/);
     off(/autoComplete="off"\s+value=\{welcomeCode\}/);
     off(/autoComplete="off"\s+value=\{edName\}/);
@@ -156,7 +158,8 @@ describe("every sheet with a text field stays above the keyboard (2026-12-20)", 
     expect(APP).toMatch(/<label className="modal-label">Item<\/label>\s*<input\s+className="modal-input"\s+value=\{editModalName\}[\s\S]{0,250}?autoComplete="off"\s+autoCorrect="off"/);
     expect(APP).toContain('<label className="modal-label">Meal</label>');
     expect(APP).toContain("<span style={label}>Event</span>");
-    expect(APP).toContain('placeholder="e.g. Lake house"');
+    expect(APP).toMatch(/NEW_PLACE_CARD = \{ title: "New place", placeholder: "e\.g\. Lake house"/);   // the New place card (prompt 23093b7)
+    expect(APP).toMatch(/<FieldCard classPrefix="op-place"[^>]*label="Place"/);
     expect(APP).toContain('}}>Place</div>');
     expect(APP).toContain('{openEvent ? "Event" : "Place"}');
     expect(APP).toContain('<div className="store-field-label">Store</div>');

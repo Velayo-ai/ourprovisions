@@ -66,7 +66,28 @@ line is a FAIL too. `OP_RESET_DRY=1 node local/reset-state.js remote` shows what
 OP_RESET=remote bash runwalk.sh "dev · one-list-walk" timeout 900 node one-list-walk.js
 ```
 
-**The run policy: quick and close modes** (SPEC_parallel_testing, revised 2026-12-01; `walkmap.json` → `policy`; the
+**The run policy today: fast-dev** (`docs/specs/active/SPEC_fast_dev_push.md`, 2026-12-21; `walkmap.json` `policy.mode:
+"fast-dev"`; CLAUDE.md says the same). **Before a dev push**, `--pre-push` builds the head locally (`out/prepush/`, the
+events build) while Jest runs in all four modes, serves it, and runs **the smoke set** (`smoke.events`, ≤ 10 min) plus
+the **1–3 closest** mapped walks (the most changed-line matches, then the shortest). It ends with a verdict: **PUSH** (to
+dev without asking), **ASK BEFORE PUSH** (a hunk of kind data / grants / auth / sync, read hunk by hunk:
+`policy.incubateEscalate` — `always` files on any change, `files` on a code change, other `src/` by their changed
+lines), or **RED**. **After the push**, `--post-push` runs the rest of the mapped walks against dev in the background
+(it waits until dev serves the head) and appends them to `relay/REPORT.md`. **Quarantine** (`walkmap.json` `quarantine`):
+a walk with 2 machine-reason FAILs in 7 days (`out/tier/machine-fails.json`; `--record-machine-fail` for one tier.js
+can't see) is added by tier.js, left out of smoke, closest and every verdict, and still runs post-push and nightly,
+marked "(quarantined)". Walks with `"simulated"` (the stand-in iOS keyboard) say so in their summary.
+
+```
+node tier.js --pre-push --base origin/dev --run                              # before a dev push (exit 0 PUSH · 4 ASK · 1 RED)
+node tier.js --pre-push --base origin/dev --head WORKTREE                    # plan the uncommitted tree (no --run)
+node tier.js --post-push --base <old dev> --head <pushed sha> --run          # after the push (background; --foreground)
+node tier.js --record-machine-fail <walk> --reason "<why>"                   # a machine miss (2 in 7 days → quarantine)
+```
+
+**Incubate** (`--incubate`, 2026-12-10 → 12-21) and the modes below stay available.
+
+**The run policy before fast-dev: quick and close modes** (SPEC_parallel_testing, revised 2026-12-01; `walkmap.json` → `policy`; the
 CLAUDE.md test step says the same). **Close mode, the default** — the end of every build prompt, any push to dev, any
 promotion (on the exact commit), the nightly run, "full test": a change to `src/`, `migrations/`, `supabase/`, `public/`,
 the package files or the Vercel config runs **Jest + the full set**: every walk of the build, both views, on 4 workers
@@ -136,7 +157,8 @@ reset.
 session. Each night `nightly/nightly.sh` fetches, holds the house lock as "nightly" (renewing its 90-min lease every 20
 min, `houselock.js renew`), and runs (1) every `exp/*` preview's full one-add set (it says when the preview isn't on the
 branch head) and (2) dev's code built locally three times on localhost, each with its full set, both views, and Jest:
-Events, One add, then flag-off (2026-12-11: Incubate mode counts on these). A dev build is green only when its walks
+Events, One add, then flag-off. When all three are green on one dev head the report starts with `GATE-ELIGIBLE <sha>`,
+which a promotion starts from (`PROMOTION_TEMPLATE.md`); `exp/one-add` is out (`policy.fastDev.nightlySkipExp`, 2026-12-21). A dev build is green only when its walks
 and its Jest pass. A target whose head was green on its last nightly is skipped, but each runs at least weekly. Dev DB only. It
 reports to `relay/NIGHTLY.md` (heads, the per-walk tables, SLOW notes, a "Last run" line — stale means the desktop was
 off) through `relay-put.sh`. Register (once): `powershell -NoProfile -File tools\harness\nightly\register-task.ps1`;

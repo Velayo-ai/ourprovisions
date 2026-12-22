@@ -1,5 +1,5 @@
 # OurProvisions — Roadmap
-*Last updated: 2026-12-17 SESSION END + design handoff `981d748` merged (carrying `f3894d0` + `c5944c5`): **→ DONE (prod)**: Home polish (main `6cb3f51`), the three Home changes (`67d8019`), the aisle sheet scroll + one aisle icon + pinned sheet heads, and the place-loss set with 099 (`5271d0d`); gratitude moments, harness setup retry and household categories specced (active/); debt round 1 reordered (fast dev push first); New item / New meal above the keyboard on dev (`eaa1429`).*
+*Last updated: 2026-12-21 (evening) SESSION END + design handoff `5fa0270` merged: **→ DONE (live)**: velayo.ai /privacy + /support (velayo-web main `8bfb33c`, through Worker Previews; the `.git` leak closed); Fast-dev mode built and in force (dev `4799e9e`; DONE once tonight's nightly writes GATE-ELIGIBLE); the digit pad + goal cents on dev; NOW: promote off GATE-ELIGIBLE, then calm Home on `exp/calm-home`; legal for Apple next.*
 
 ---
 
@@ -12,6 +12,29 @@
 ---
 
 ## NOW — Active Sprint
+
+> **2026-12-21 evening (SESSION END, design handoff `5fa0270` merged): VELAYO.AI PRIVACY + SUPPORT LIVE; FAST-DEV MODE IN FORCE; PROMOTE OFF THE FIRST GATE-ELIGIBLE NIGHTLY.**
+> - **Prod:** main `0597c8a` unchanged (`dpl_HBPf7UbUzXmoNjBkJUWirhvXr5P7` / `main.d46eb103.js`); prod migrations through 101 (next 102).
+> - **Rollback:** Instant Rollback to `dpl_B3fPp2VpmvAT5S7ZtpbfMnKhYHTJ` (`5271d0d`).
+> - **Dev:** `b7ed4a3` = prod + round `23093b7` + the digit pad and goal cents (`8f84eb4`, walked) + the fast-dev harness (`4799e9e`) + docs.
+> - **velayo.ai:** velayo-web main `8bfb33c` (build `d81166c8`): /privacy + /support live, one nav and footer, AA contrast, `.git` no longer served.
+> - **Run policy:** Fast-dev mode (CLAUDE.md; `tier.js --pre-push` / `--post-push`). Tonight's 02:30 nightly is the first to write GATE-ELIGIBLE and the first without `exp/one-add`.
+>
+> **NOW 0:**
+> 1. **Promote dev to prod off tonight's GATE-ELIGIBLE sha** (`tools/harness/PROMOTION_TEMPLATE.md`; the first fast promotion, 15 minutes or less). Then `SPEC_fast_dev_push` → `built/` with a Shipped line.
+> 2. **Calm Home** (`docs/specs/active/SPEC_home_calm.md`) on `exp/calm-home` with its own preview, so Dan can see it and decide.
+> 3. **Legal for Apple:** the Terms of Service refresh (design chat writes it) and in-app account deletion (a spec; D2 governs).
+
+> **2026-12-21 (SESSION END, design handoff `9476ad1` merged): PROD `0597c8a` (HOUSEHOLD CATEGORIES, 100 + 101); THE KEYBOARD SOLVED BY DESIGN; FAST DEV PUSH NEXT.**
+> - **Prod:** main `0597c8a` (= dev `b0424fc`), `dpl_HBPf7UbUzXmoNjBkJUWirhvXr5P7` / `main.d46eb103.js`, with Ask, One add, Events and the "where am I" bar on; prod migrations through 101 (next 102). Dan's phone walk on prod passed 12-21.
+> - **Rollback:** Instant Rollback to `dpl_B3fPp2VpmvAT5S7ZtpbfMnKhYHTJ` (`5271d0d`); safe with 100 + 101 present (5271d0d doesn't read them).
+> - **Dev:** `9e3913c` = prod + UI round `23093b7` (decimal keypad, the New place card on `FieldCard`, whole-screen backdrops, ITEM scroll-back), `main.1a122b21.js`, relay `c379b87`.
+> - **Pending:** Dan's 5-step phone walk of `23093b7`; the price-entry question (cents entry drops the "."); whether the `velayo-web` privacy / support pages were applied.
+>
+> **NOW 0:**
+> 1. **Close UI round `23093b7`** (Dan's phone walk; a fix round if it finds anything).
+> 2. **Build `SPEC_fast_dev_push`** (`docs/specs/active/`): Jest + ~10 min smoke + the closest walks, auto-push to dev on green (still ask for migrations, data, RLS, auth, sync, offline, prod), the rest after the push, the full set nightly, a green nightly on the walked dev head as the promotion gate, flaky walks quarantined after two machine failures in a week.
+> 3. **The Craig conversation** on the factory review (its open questions), then the five moves in order.
 
 > **2026-12-17 (SESSION END, design handoff `981d748` merged, carrying `f3894d0` + `c5944c5`): PROD `5271d0d` (099); GRATITUDE, SETUP RETRY AND HOUSEHOLD CATEGORIES SPECCED; FAST TO DEV, CAREFUL TO PROD.**
 > - **Prod:** main `5271d0d`, `dpl_B3fPp2VpmvAT5S7ZtpbfMnKhYHTJ` / `main.f1b2d24a.js`, with Ask, One add, Events and the "where am I" bar on; prod migrations through 099 (next 100).
@@ -390,8 +413,19 @@
 
 | # | Feature | Notes |
 |---|---|---|
-| **NEXT — 2026-12-17 (prompt `5ad43b1`), first** | **Household categories: saved for the household** (`SPEC_household_categories.md`, migration 100) | Builds `SPEC_manage_categories` D9 + D5 and D4's delete as an RPC; retires the 11-10 prune. Order: standard, then own A–Z; the standard set always offered. Spec in `docs/specs/active/`. |
-| **NEXT — 2026-12-16 (design handoff `981d748`), debt round 1, item 0** | **`SPEC_fast_dev_push`** | Design session first (the spec isn't written), then the CLAUDE.md run-policy text, walkmap's smoke set and `tier.js --post-push`. Direction in DECISIONS 2026-12-15. |
+| **NEXT — 2026-12-21 (design handoff `5fa0270`), legal for Apple** | **Terms of Service refresh** | /terms is dated March 23, 2026 and still names Stripe and hello@. The design chat writes it; it publishes through the velayo.ai preview flow. |
+| **NEXT — 2026-12-21 (design handoff `5fa0270`), legal for Apple** | **In-app account deletion** (spec needed) | Apple requires it and the new policy promises it "from inside the app". D2 governs: erase personal details (name, email, Clerk account, location readings), keep shared content unattributed, delete a sole member's household. `users.deleted_at` alone is not enough. |
+| **NEXT — 2026-12-21 (design handoff `5fa0270`), velayo.ai** | **The Journal pages: shared nav, shared footer, contrast** | `/blog/` index + every post have no nav on phones and the old footer; "From the Harbour", "All posts", the date and tag labels are faint and widely tracked. Same fixes as the 12-21 rounds (≥ 4.5:1, ≥ 14 px on phones). Branch → preview → Dan's walk → main. |
+| **NEXT — 2026-12-21 (design handoff `5fa0270`), velayo.ai** | **Home's hero line; the waitlist placeholders' size** | "Technology in service of a beautiful life" is faint and widely tracked on phones; the placeholders pass contrast (5.8:1) but are 11 px. |
+| **NEXT — 2026-12-21 (design handoff `5fa0270`), after calm Home** | **New OurProvisions screenshots from calm Home** (a demo household), **then light mode for velayo.ai** | Light mode follows the phone's setting plus a toggle, a warm sand palette. |
+| **NEXT (small) — 2026-12-21 (design handoff `5fa0270`), housekeeping** | **Close velayo-web PR #1; GitHub connector access** | Cloudflare's bot PR (its `wrangler.jsonc`) is redundant since `ac06d08`. `velayo-web` isn't visible to the Claude GitHub connector; grant it if the design chat should read it. |
+| **NEXT — 2026-12-21 (design handoff `9476ad1`), the factory moves after fast dev push** | **`SPEC_harness_setup_retry`, then `SPEC_retire_one_add_flag`** | The setup retry is in `docs/specs/active/`; retiring the one-add flag is a spec to write. |
+| **→ LATER 2026-12-21 (parked by Dan; design handoff `5fa0270`)** *(was NEXT — 2026-12-21)* | **CI on GitHub Actions** | Parallel slices, the full set in about 15–20 min, off the home desktop (the harness runs on one machine today). |
+| **NEXT — 2026-12-21 (design handoff `9476ad1`)** | **Watch the prod database like dev** | The AWS collector watches dev only. |
+| **NEXT — 2026-12-21 (design handoff `9476ad1`)** | **Scope automated iOS Simulator walks** | The harness keyboard is a simulation; keyboard, AutoFill and look-and-feel are judged on a real phone until then. |
+| **DONE 2026-12-21 (dev `8f84eb4`, walked; prompt `c75e58a`)** *(was NEXT — 2026-12-21, Claude Code)* | ~~**Price entry: cents vs free decimal**~~ | Ruled: cents entry stays, on the digit pad with no "."; the budget keeps decimal entry. The goal shows cents when it isn't whole (`goalAmount`). Rides the next promotion. |
+| **DONE 2026-12-21 (velayo.ai, velayo-web main `8bfb33c`; prompt `2563f47`)** *(was NEXT — 2026-12-21)* | ~~**`SPEC_velayo_web_privacy_support`**~~ | Live at velayo.ai/privacy and /support; spec in `docs/specs/built/`. See DONE. |
+| **BUILT 2026-12-21 (dev `4799e9e`, prompt `0ef24fa`; DONE once a nightly writes GATE-ELIGIBLE)** *(was → NOW 2026-12-21, design handoff `9476ad1`)* | **`SPEC_fast_dev_push`** | Design session first (the spec isn't written), then the CLAUDE.md run-policy text, walkmap's smoke set and `tier.js --post-push`. Direction in DECISIONS 2026-12-15. |
 | **NEXT — 2026-12-16 (design handoff `981d748`), debt round 1, item 1** | **`SPEC_harness_setup_retry`** | A miss before a walk's first check gets the one retry, reported; setup waits for readiness (60 s ceiling); SETUP UNSTABLE past 3 retries. Spec in `docs/specs/active/`. |
 | **NEXT — 2026-12-16 (design handoff `981d748`), debt round 1, item 3** | **The nightly's wake settings** | Wake to run and Start when available are OFF, so a sleeping laptop skips the 02:30 run (12-15 had none). Dan's call; a rule that leans on "a green nightly" needs it. |
 | **NEXT — 2026-12-16 (design handoff `981d748`), 1.0** | **Gratitude moments: Part A + slice 1** (`SPEC_gratitude_moments.md`) | Part A: "All set. / Shopped {when}" for 7 days after a wrap-up (closes the tone bug). Slice 1: wrapped, first ever, after a gap, event shopped. Slice 2 (Cooked it) after its On Deck placement design. Deterministic, no DB. |
@@ -405,7 +439,7 @@
 | **NEXT — 2026-12-13 (design handoff `3e87143`), debt round 1** | **`add_meal_to_list` clears contributors on revive** | It keeps the old contributors today (the 026/077 rule says a revive starts clean). |
 | **NEXT (small) — 2026-12-13 (design handoff `3e87143`), debt round 1** | **Remove the hook's dead `removeFromList`** | It's exported from `useProvisions.js` but has no callers since the swipe moved to `removeListRows`. |
 | **NEXT — 2026-12-13 (design handoff `3e87143`)** | **Home polish (instruction ready, no spec)** | Items:<br>• `.deck-primary`: visible height about 36px with a `::before` 44px hit area (the `.lib-settype` pattern); border 1px; font-weight 700 (Lato has no 500); horizontal padding 18px.<br>• A turquoise focus ring on `:focus-visible` only.<br>• The countdown card drops "at {host}". Its line reads "{Day, Month D} · Ready to start the list?" / "{n} thing(s) to get", and its button "Start the list" / "Open list". The title stays the event's name.<br>• The ordering rule (DECISIONS 2026-12-13).<br>• About 20% less space above the greeting, and slightly less deck-card padding. |
-| **NEXT — 2026-12-13 (design handoff `3e87143`), launch** | **The privacy policy and support page on velayo.ai; in-app account deletion** | Apple requires account deletion in the app. |
+| **NEXT — 2026-12-13 (design handoff `3e87143`), launch** *(privacy + support DONE 2026-12-21)* | ~~**The privacy policy and support page on velayo.ai**~~; **in-app account deletion** | Apple requires account deletion in the app; see the 2026-12-21 row above. |
 | **NEXT — 2026-12-13 (design handoff `3e87143`) *(Velayo OS)*** | **The test machine: the npm Supabase CLI; Harness B and C at the preview origin; promotion sets on CI** | The npm CLI is SIGKILLed on the Mac (invalid code signature): reinstall it, or retire it for Homebrew (3.5.0 works; the house lock already uses it). Sign in Harness B and C at the preview origin (`node signin.js`). Promotion sets run on CI with network profiles (Phase 4), not on one machine's cable. |
 | **DONE 2026-12-12 (prod, main `67585c7`)** *(was NEXT — 2026-12-12, design handoff `a53e30f`)* | ~~**Ask cart swipe-right fix**~~ | A real finger can't swipe the wagon right in Explorer or Shopper (on prod since 11-29, `42f89b4`); hold Done → finish → hold works. Cause: past 8 px the wagon takes pointer capture from its inner SVG, whose `lostpointercapture` bubbles to `onLostPointerCapture` and ends the drag as a release. Fix: ignore it when `e.target !== e.currentTarget`. The wagon walk does a real touch swipe (CDP `Input.dispatchTouchEvent`); Dan's phone check; its own small promotion. Relay `cb4d7d8`. |
 | **DONE 2026-12-13 (prod, main `6ba6f55`)** *(was NEXT — 2026-12-12, design handoff `a53e30f`)* | ~~**Undo toast for swipe-to-remove (home list)**~~ | ~5 s Undo that restores the same row; offline, the remove waits in the queue until the window closes. No confirmation dialog. Needs a short spec (it touches the offline queue; the home list's remove has never queued offline). |
@@ -875,6 +909,7 @@
 
 | Feature | Notes |
 |---|---|
+| **CI, in this order** *(NEW 2026-12-21 — parked by Dan; design handoff `5fa0270`)* | Retire the one-add flag (`SPEC_retire_one_add_flag`, to write) → the nightly on GitHub Actions (the home desktop becomes the backup) → the pre-push on CI. The factory review's gap "the harness runs on one home desktop" stays open until then. |
 | **Renew both Galley keys** *(2026-10-19)* | Prod and dev keys expire 2027-10-17; renew around 2027-09 (prove by usage grouped by key). |
 | **Prod Galley in its own capped Anthropic workspace** *(2026-10-18)* | The Default workspace cannot carry limits. Needs a new service-account membership, a new key, and the trace destination redone. |
 | **Prompt caching on `meal-suggestion`** *(2026-10-18)* | A Galley ask costs ~5¢; the system prompt is the stable prefix. |
@@ -1107,10 +1142,44 @@ Closes the loop. Turns data into action.
 | **Fold Browse into List** | Only if Helen and Elly never reach for Browse (the dashboard's two-week read). |
 | **The hidden-items "Show them" line** | Only if observed (designed and dropped 2026-11-27; search's reveal card covers real use). |
 
+## LATER — Phase III, the fleet and new ideas *(NEW 2026-12-21 — design handoff `9476ad1`)*
+- **Phase III: the Harbour core and three app templates** (Game, Discovery, SmartList; OurProvisions is the reference SmartList). The Harbour owns identity, households and crew, sharing (three rings, the photo rules), payments, notifications, the AI gateway, analytics, the design system and photo safety; apps are thin.
+- **Discovery** (`IDEA_discovery_learning_together`, Project doc): open on one crew across the fleet vs a crew per app, the crew size cap, and whether withdrawing approval hides children's photos already shared (leaning yes).
+- **Category smart filing** (`IDEA_category_smart_filing`, parked): describe a category; it files matching items.
+- **→ NOW 2026-12-21 (design handoff `5fa0270`), after the promotion.** **Calm Home** (`docs/specs/active/SPEC_home_calm.md`): calm restyle, three voices, a Lettering setting, hold-the-night as three outline buttons; to build on `exp/calm-home` (no branch yet).
+
 ## DECISIONS LOG
 
 | Date | Decision |
 |---|---|
+| 2026-12-21 | **Price entry stays cents entry on the digit pad (no "." key); the budget keeps decimal entry.** Dan likes not typing the dot; the "." did nothing on a cents field, so it's gone. "399" is $3.99 as a price and $399 as a budget, accepted. (Prompt `c75e58a`.) |
+| 2026-12-21 | **The budget goal shows cents when it isn't a whole dollar** (`lib/budgetGoal` `goalAmount`). Whole-dollar rounding hid a $0.86 goal as "$1" and made "left" look wrong. |
+| 2026-12-21 | **Fast-dev run policy in force** (replaces Incubate; `SPEC_fast_dev_push`, prompt `0ef24fa`): Jest + an 11-walk smoke (with `budget-goal`, `cold-shop`) + the closest walks, then auto-push to dev. It still asks for migrations, data, RLS, auth, sync, offline and prod. Post-push walks run in the background; promotion runs off a GATE-ELIGIBLE nightly; `exp/one-add` is out of the nightly. |
+| 2026-12-21 | **velayo.ai publishes through previews:** branch → Cloudflare Worker Preview (noindex) → Dan's phone walk → main → re-check live. No staging site. `wrangler.jsonc` keeps `"previews": {}`; `.assetsignore` decides what's public (the repo root is the site). |
+| 2026-12-21 | **velayo.ai menu rule:** every page shares the top nav (Story · Apps · Journal · Join) and the footer (Privacy Policy · Terms of Service · Support). Content on top; fine print and help at the bottom. Text ≥ 4.5:1 and ≥ 14 px on phones. |
+| 2026-12-21 | **Order after legal:** calm Home (see if we like it) → new OurProvisions screenshots from calm Home, with a demo household → light mode for velayo.ai (the phone's setting plus a toggle, a warm sand palette). Focus now is legal for Apple. |
+| 2026-12-21 | **"Legal for Apple"** = Privacy + Support (DONE 2026-12-21) + the Terms refresh + in-app account deletion (D2). |
+| 2026-12-21 | **Household categories → DONE (prod).** Main `0597c8a` (dev `b0424fc`'s tree, fast-forward on `5271d0d`), `dpl_HBPf7UbUzXmoNjBkJUWirhvXr5P7` / `main.d46eb103.js`; 100 + 101 on prod first (md5 = dev, authenticated=SELECT, 25 names in 5 households); rollback `dpl_B3fPp2VpmvAT5S7ZtpbfMnKhYHTJ`. `SPEC_household_categories` → `built/`. Prompt `32f46e8`; Dan pre-approved straight through for this promotion only. |
+| 2026-12-21 | **The text-entry card is one component.** `components/FieldCard` is the compact top card's shell (the app's scrim at z 2000 over the whole frame, `data-op-own-keyboard`, the card under the safe area following `visualViewport`); New / Rename category and New place use it. A new short text entry uses it, never a field low in a long sheet. (Claude Code, prompt `23093b7`.) |
+| 2026-12-21 | **Every sheet's backdrop covers the whole screen, fixed once in `useKeyboardLift`:** a fitted layer's colour moves to a full-screen fixed `::before` (`--op-kb-backdrop`), the layer transparent; no sheet fixes it by hand. (Prompt `23093b7`.) |
+| 2026-12-21 | **The price fields stay cents entry** with the decimal keypad (prompt `23093b7`: "keep the parsing"); the "." is accepted and dropped. Free decimal entry is a separate decision (NEXT). |
+| 2026-12-20 | **The machine → preview network is a named machine cause** for a promotion gate's preview misses when the walk passes alone (three stalls in three gate runs: a TLS drop, a missing share URL, a navigation timeout). A preview miss is a timing exception only on Dan's word; the watch item stays a finding if it fails. |
+| 2026-12-20 | A text field never sits low in a long scrolling sheet; typing goes in a compact card near the top over a dimmed backdrop. Why: three harness-passed keyboard fixes failed on a real iPhone. |
+| 2026-12-20 | No field label or placeholder contains the word "name". iOS AutoFill Contact ignores `autocomplete="off"` and reacts to the word. |
+| 2026-12-20 | The harness's keyboard is a simulation. Keyboard, AutoFill and look-and-feel are judged on a real phone (later, automated iOS Simulator), never claimed from the harness. |
+| 2026-12-20 | Prod proofs are user-free: no users are created or impersonated on prod. Proofs run in one transaction that ends in RAISE. |
+| 2026-12-20 | Fast dev push (`SPEC_fast_dev_push`): Jest + about 10 min of smoke + the closest walks, then auto-push to dev on green (still ask for migrations, data, RLS, auth, sync, offline, prod). The remaining walks run after the push. The full set runs nightly, and a green nightly on the walked dev head is the promotion gate. Flaky walks are quarantined after two machine failures in a week. |
+| 2026-12-20 | Factory review (for Craig, before building): six leaks; a Phase II factory where Dan touches one step (the phone walk) and small fixes go straight to Claude Code; five moves in order (standing approvals, fast dev push, setup retry + retire one-add, CI on GitHub Actions, iOS Simulator walks); a weekly scorecard in the relay. |
+| 2026-12-20 | 2027 goal (Dan): 10 apps in three types (Game, Discovery, SmartList; OurProvisions is the reference SmartList) on the Harbour. Dan stays solo founder and runs the factory one more year; may add a growth role plus contracted legal and finance. Platform-plus-templates; quarterly gates (Q1 factory + Harbour core + App Store; Q2 SmartList #2 + a Game; Q3 Discovery closed beta; Q4 ten apps). Headline metric: days from idea to TestFlight. |
+| 2026-12-20 | Discovery principles: a better social media is the moonshot, earned through grocery list → recipe box → collaborative → Harbour. The three rings are public (almost nothing), crew (mutual, capped) and household (everything). Nothing travels further than it was sent; no like or follower counts; attempts over results; paid by people, not ads; a published charter before users. |
+| 2026-12-20 | Photos are food and faces only, at every ring; no body or undressed photos anywhere ("you don't need software for that"). Children's faces are family-only by default, go to the crew only if both sides approve, and are **never public**. |
+| 2026-12-19 | No read may silently drop rows: every capped read detects truncation. Harness A stays the "aged house" because realistic history found the bug clean houses never would. |
+| 2026-12-19 | Toasts show at the bottom, in one placement app-wide. |
+| 2026-12-18 | A built-in label can't be saved as a custom category (101); a typed built-in name maps to the real aisle. Why: two "Bakery & Bread" rows would split one aisle. |
+| 2026-12-18 | Cloudflare: velayo.ai/.co stay on the personal account, with dan@velayo.ai as Super Administrator (no domain move). Accounts renamed "Velayo – Core" and "Velayo – Fleet". |
+| 2026-12-17 | The privacy policy names its processors and says the AI provider may process requests outside the US (inference routing is global). Support and privacy contacts are support@ and privacy@velayo.ai. Account deletion truly erases a member's personal details while the household keeps what they added, unattributed. Velayo never sells personal information; any future anonymised use is opt-in. |
+| 2026-12-17 | Household categories are saved per household (100). The list shows the standard set first, then the household's own A–Z, and the standard set is always offered. This retires the 11-10 prune. |
+| 2026-12-16 | Shopping-trip GPS capture stays and is disclosed plainly in the privacy policy. The earlier policy wrongly said no location is collected. |
 | 2026-12-17 | **A sheet with a text field stays above the keyboard.** New item and New meal (also Edit meal) cap at `KB_SHEET_MAX` = min(88% of the frame, `--op-vv-h` − 40px): `useKeyboardLift` publishes the visible height while a field in a scrim has focus, so the scrim has nothing to scroll, the pinned head stays at the top and only `.sheet-body` scrolls, as View & filter. Name fields for things (an item, a meal) are `autocomplete="off"`. Why: with 4+ own aisles and the keyboard up, the whole New item sheet scrolled and its ✕ went off the top (Dan's phone, dev `5866476`); iPhone offered "AutoFill Contact" for a grocery item. Dev `b5b1160` + `eaa1429`, walk sheet-keyboard `ec9b61a`. (Claude Code, on Dan's ask) |
 | 2026-12-17 | **`SPEC_household_categories` filed to `docs/specs/active/` at SESSION END** though the handoff's file list didn't name it (it arrived on the branch after the handoff). Dan's call; the BUILD prompt `5ad43b1` reads it from there. |
 | 2026-12-16 | **Place-loss set → DONE (prod).** Main `5271d0d` (dev `ebbebca`'s app tree + the 099 addendum `0be51dc`, fast-forward on `67d8019`), `dpl_B3fPp2VpmvAT5S7ZtpbfMnKhYHTJ` / `main.f1b2d24a.js`; 099 on prod 13:00 UTC, read back = dev (md5 `8acf5b78…`, ACL `authenticated=EXECUTE`); the gate 93/93 on the one labelled rerun. Rollback: Instant Rollback to `dpl_6vcHSPSwE7NyPKA5c2rtJB3dAzBb` (`67d8019`), safe with 099 present. Relay `f453fdd`, prompt `b404039`. |
@@ -2616,6 +2685,10 @@ Closes the loop. Turns data into action.
 ---
 
 ## DONE — Shipped & Live
+
+### velayo.ai /privacy + /support, one nav and footer on every page, AA contrast, the `.git` leak closed: LIVE ✓ *(2026-12-21, prompt `2563f47`: velayo-web main `7f8d127` → `8bfb33c` (fast-forward of branch `privacy-support-2026-12`), Workers Builds production build `d81166c8`; walked by Dan on his iPhone on the preview `privacy-support-2026-12-sparkling-morning-e71c.daniel-l-holmes.workers.dev` (two readability rounds); verified live (pages = main, 375 + 1280 px, mailtos, eight providers, `/.git/*` and `/wrangler.jsonc` 404 on velayo.ai and www); D4 + D7 confirmed; spec `docs/specs/built/SPEC_velayo_web_privacy_support.md`; relay `14e5591`; design handoff `5fa0270`)* — The policy names Clerk, Supabase, Anthropic, Splunk, Vercel, Cloudflare, Mailchimp and Apple, discloses one location reading per trip, and is dated December 21, 2026; /support is new. velayo-web gained `.assetsignore`, `wrangler.jsonc` (`"previews": {}`) and a README publish note. Journal pages, /terms and the hero line are next (NEXT).
+
+### Household categories, saved for the household (100 + 101), with the read guard, one toast host, the empty-Staples line and the compact top card: LIVE ON PROD ✓ *(2026-12-20, prompt `32f46e8`: main `0597c8a` (= dev `b0424fc`), `dpl_HBPf7UbUzXmoNjBkJUWirhvXr5P7` / `main.d46eb103.js`; 100 + 101 on prod first (read back = dev, 25 names in 5 households, user-free proofs 20/20); rollback `dpl_B3fPp2VpmvAT5S7ZtpbfMnKhYHTJ` (`5271d0d`); relay `64ae699`; Dan's prod walk passed 12-21; spec `docs/specs/built/SPEC_household_categories.md`; design handoff `9476ad1`)*
 
 ### The place-loss set: the empty-aisle header and short "＋ New item", the creator line on Edit place / Edit event, ★ the edit sheet bound to its id, the honest deleted-event notice + 099 `get_place_loss`: LIVE ON PROD ✓ *(2026-12-16, prompt `b404039`: main `5271d0d` (dev `ebbebca`'s app tree + `0be51dc`), `dpl_B3fPp2VpmvAT5S7ZtpbfMnKhYHTJ` / `main.f1b2d24a.js`; 099 on prod 13:00 UTC, read back = dev; the gate 93/93 on the one labelled rerun; rollback `dpl_6vcHSPSwE7NyPKA5c2rtJB3dAzBb` (`67d8019`); relay `f453fdd`; design handoff `981d748`)*
 
