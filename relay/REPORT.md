@@ -1,9 +1,6 @@
-Reported: 2026-12-21 22:20 ET · dev 0515d21 · main 0597c8a · re: ourprovisions-landing, "by VELAYO" in the header (pasted)
+Reported: 2026-12-21 22:35 ET · dev 0515d21 · main 0597c8a · re: ourprovisions-landing "by VELAYO", Dan "yes merge"
 
-**ourprovisions-landing branch `by-velayo-2026-12` (dc30adf) is on a Vercel preview; ourprovisions.app is untouched, waiting for Dan's look.**
-- No other ourprovisions.app changes were pending: no other branch, and nothing for the landing on origin/handoff. This branch is the one preview; more landing changes can join it.
-- Header: "by VELAYO" under the name. "by" is Lato 11px lowercase; VELAYO is Lato 700 11.5px (half the name's 23px), uppercase, 0.42em tracking (velayo.ai's wordmark is spaced the same way, but its 200 weight is too thin at this size). It links to https://velayo.ai, with a 93×45 tap area (negative margins keep it out of the layout); every corner hits the link at 320 and 390. The name is unchanged (Playfair 23px; only its line-height is tightened so the stack fits).
-- Contrast, measured on the rendered pixels: over the dark hero, sand #C9A97A is **8.6:1**. On the light nav, neither existing gold passes (sand 2.0:1, clay #A0724A 3.8:1), so it uses a deeper clay, #8B6239: **4.9:1**. It fades between the two over 0.3 s, like the name.
-- Height: **75 px at 390 and 1280, as before**. At 320 the header was already crowded on live: "Come aboard" wrapped to two lines, touching the name (0 px), and the header was 95 px. A ≤360 px rule (nav padding 14 px, button 9×12 px, tracking 0.6 px, never wraps) puts it on one line, 15 px from the name, 74 px tall. Gaps: 15 px at 320, 24 px at 390. No sideways scroll at any width.
-- Title and og:title: "OurProvisions by Velayo — the list your household can trust" (og:title is new; the page had none).
-- Preview: Vercel status "Deployment has completed" for dc30adf; dashboard https://vercel.com/dan-valeyos-projects/ourprovisions-landing/3uaUXPCftwX2deAm3w2dL8QJA4rY (Vercel Authentication; Claude's Vercel connection gets 403 on this project, so Dan opens it). Checked on a local serve of the same static files with the live config.js.
+**LIVE on ourprovisions.app: ourprovisions-landing main dc30adf** (fast-forward from 3134474; index.html + assets/css/chrome.css). Production deploy completed (Vercel 4vs3pHRp6D18H8VmELNrnq9q7pV2), serving about 20 s after the push.
+- Live checks: the title and og:title "OurProvisions by Velayo — the list your household can trust"; "by VELAYO" linked to https://velayo.ai. Header 74 / 75 / 75 px at 320 / 390 / 1280; 15 / 24 px from "Come aboard" at 320 / 390; tap area 93×45; contrast 8.6:1 dark, 4.9:1 light; no sideways scroll.
+- CSS revalidates on every load (max-age=0, must-revalidate), so returning visitors get the new header.
+- Rollback, if ever needed: Vercel Instant Rollback on ourprovisions-landing to the 3134474 deployment, or a revert of dc30adf on main.
