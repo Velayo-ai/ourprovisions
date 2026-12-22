@@ -10100,7 +10100,7 @@ function ProvisionsApp({ scrollRootRef }) {
   };
 
   // B10: the line's swipe and the sheet's "Hide prices & budget" — the existing Show prices & budget setting off
-  // (op_showPrices, this device only). One switch: the line, the row prices and Home's budget line go together; the
+  // (op_showPrices, this device only). One switch: the line, the row prices and All done's money line go together; the
   // goal and every price stay saved. Undo turns it back on; later, Preferences › Show prices & budget.
   const hidePrices = () => {
     setShowBudgetModal(false);
