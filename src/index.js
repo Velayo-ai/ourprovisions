@@ -6,6 +6,12 @@ import './index.css';
 import App from './App';
 import reportWebVitals from './reportWebVitals';
 import { ClerkProvider } from '@clerk/clerk-react';
+import { CALM_HOME_ENABLED } from './lib/featureFlags';
+import { applyLettering, readLettering, loadContentFont } from './lib/lettering';
+
+// Calm Home (SPEC_home_calm C4): the Lettering face and calm Home's content font go on the page before React's first
+// paint, so no label flashes in the wrong hand. Flag off: nothing runs, and no font is requested.
+if (CALM_HOME_ENABLED) { loadContentFont(); applyLettering(readLettering()); }
 
 // ?invite= / ?ref= (and a /g/<code> path) are held in localStorage and cleared
 // from the URL by src/lib/preRum.js — the FIRST import above, so it runs before
