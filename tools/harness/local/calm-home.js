@@ -1,28 +1,30 @@
-// calm-home.js — CALM HOME (SPEC_home_calm; round 1 prompt cd20625, round 2 = Amendment 1, prompt 08f41ad, 2026-12-22): a
-// calm-on build only (REACT_APP_FEATURE_CALM_HOME=on, with Events and one add, as the exp/calm-home preview). Phone view
-// 390×844, signed in as a harness house's user. Each scene is checked, and the ones Dan looks at are saved to out/calm/
-// twice: at default text and at XXL (`-xxl`), full page, 390 wide.
+// calm-home.js — CALM HOME (SPEC_home_calm; round 1 prompt cd20625, round 2 = Amendment 1, prompt 08f41ad; round 3 =
+// Amendment 2, prompt ad59504, 2026-12-22): a calm-on build only (REACT_APP_FEATURE_CALM_HOME=on, with Events and one add,
+// as the exp/calm-home preview). Phone view 390×844, signed in as a harness house's user. Each scene is checked, and the
+// ones Dan looks at are saved to out/calm/ twice: at default text and at XXL (`-xxl`), full page, 390 wide.
+// Round 3 (Amendment 2 A): the list says one thing — "11 things to get, all in budget." — the count (or 1 to 3 names) and
+// the budget in words; no figure, no over colour anywhere on Home. The List keeps its figures.
 //   new        an empty list, nothing planned, no event, no photo: "Let's build our list." + "Everyone in the house can add
 //              to it." (D2), the one filled button, "Invite your household"; the staples tip (if shown) under the buttons,
 //              no "·" (D3); no "Coming up"                                                     → calm-new-household
-//   prices     prices off (the device default): the count, no budget line; then prices on for the rest
-//   no photo   six priced items + a meal on deck + an event: the wordmark 30 px, "Provisions" 500, the greeting larger (D1)
-//                                                                                              → calm-no-photo
-//   both       a header photo (uploaded for the walk): the headline "For Holiday dinner, Lemon Chicken and the house." (A),
-//              the quiet "11 things to get", the budget line; "Coming up" with its quiet count; On deck tonight with
-//              "Change of plan?"; the spacing table (B) measured; B's target (the dinner and "Ingredients are on the list"
-//              above the nav); the Helm compacts once the greeting and date are off screen, full again back at the top (E);
-//              Home's amount = the List's (All pill)                                           → calm-event-meal-budget
-//   pill       the List's event pill picked, then Home: the numbers don't change
+//   prices off the device default, eleven items all priced, a $150 goal: "11 things to get." (no words) → calm-prices-off
+//   no photo   prices on: the wordmark 30 px, "Provisions" 500, the greeting larger (D1)         → calm-no-photo
+//   both       a header photo (uploaded for the walk): "11 things to get, all in budget." (A), Newsreader 22, the text
+//              colour; "Coming up" with its quiet count and "DEC 27" kept together at XXL (C1); On deck tonight with
+//              "Change of plan?"; the spacing table (B, A's 6 px) measured; the dinner's clearance above the nav (C2); the
+//              Helm compacts once the greeting and date are off screen (E); the List keeps its figure
+//                                                                                              → calm-all-in-budget
+//   slightly   goal $42 (the list ~$45, under 10 % over): "11 things to get, slightly over budget." → calm-slightly-over
+//   pill       the List's event pill picked, then Home: the line doesn't change
 //   change     a meal next ("Tacos"): one "Change of plan?", no swap button; its own row "Tacos · Next in your week", the
 //              three buttons, no "Or hold the night"; a second tap closes                       → calm-change-meal-next
 //              Eating out next: shown once, as its button with "Next in your week"; a tap swaps (no second night made)
 //                                                                                              → calm-change-out-next
 //              then Eating out tonight: the link shows, tonight's kind left out, the × stays; the meal row swaps back
-//   over       goal $25: "~$… of $25" and "$… over"
-//   meal only  the event deleted, Eating out skipped: "For Lemon Chicken and the house."     → calm-meal-only
-//   14 items   the meal skipped, 14 home items: "{newest three} and 11 more.", "14 things to get" → calm-14-items
-//   2 items    "{newer} and {older}." and no count line                                       → calm-2-items
+//   over       goal $25: "11 things to get, over budget."; one item unpriced, goal $150: "11 things to get."
+//   meal only  the event deleted: "8 things to get, all in budget.", no Coming up                → calm-meal-only
+//   14 items   the meal skipped, 14 home items: "14 things to get, all in budget."               → calm-14-items
+//   2 items    "Apples and carrots, all in budget." (newest first, a catalog name lower case)  → calm-2-items
 //   prefs      Display (Text size, Lettering: 4 choices in their own hands), Shopping (Show prices); Print applies
 // Tidy: the photo, the event, the meals and their placements, the list, the goal, Lettering / prices / text size as found.
 // Run it after a reset (OP_RESET=… runwalk.sh) or `node local/reset-state.js` with the same env, under the lock.
@@ -81,7 +83,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
       title: t(s.querySelector(".calm-title, .deck-title")), subs: [...s.querySelectorAll(":scope > .calm-sub")].map(t),
       links: [...s.querySelectorAll(".calm-link")].map(t), fill: [...s.querySelectorAll(".calm-fill")].map(t) }));
     return { greeting: t(h.querySelector(".home-greeting")), secs, date: t(h.querySelector(".home-date")),
-      budget: t(h.querySelector(".calm-budget")), fills: h.querySelectorAll(".calm-fill").length };
+      dollar: /\$/.test(t(h)), tone: h.querySelectorAll(".over, .spare, .calm-budget, .budget-line").length, fills: h.querySelectorAll(".calm-fill").length };
   });
   const sec = (r, label) => r && r.secs.find((s) => s.label === label);
   const changeLink = () => p.evaluate(() => { const bt = [...document.querySelectorAll(".home.calm .calm-link")].find((e) => e.textContent.trim() === "Change of plan?"); if (bt) bt.click(); return bt ? true : false; });
@@ -161,7 +163,9 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await p.evaluate(() => localStorage.setItem("op_showPrices", "false"));
     await home(); await sleep(1500);
     r = await read();
-    check("prices off: no budget line, the count still shows", !r.budget && (sec(r, "Shopping list")?.subs || []).some((x) => /things? to get/.test(x)), JSON.stringify({ budget: r.budget, list: sec(r, "Shopping list") }));
+    const allN = ITEMS.length + MEAL_ITEMS.length + EVENT_ITEMS.length;
+    check(`prices off (A): "${allN} things to get." — no budget words though a goal is set and every item priced, no figure`, sec(r, "Shopping list")?.title === `${allN} things to get.` && !r.dollar && !r.tone, JSON.stringify({ list: sec(r, "Shopping list"), dollar: r.dollar }));
+    await shotBoth("calm-prices-off");
     await p.evaluate(() => localStorage.setItem("op_showPrices", "true"));
     await home(); await sleep(1500);
 
@@ -194,15 +198,13 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     const order = r ? r.secs.map((s) => s.label) : [];
     check("both: the order Shopping list → Coming up → On deck tonight", JSON.stringify(order) === JSON.stringify(["Shopping list", "Coming up", "On deck tonight"]), JSON.stringify(order));
     const L2 = sec(r, "Shopping list");
-    check("both (A): the headline \"For Holiday dinner, Lemon Chicken and the house.\"", L2 && L2.title === "For Holiday dinner, Lemon Chicken and the house.", L2 && L2.title);
-    const allN = ITEMS.length + MEAL_ITEMS.length + EVENT_ITEMS.length;
-    check(`both (A): the count goes quiet beneath it — "${allN} things to get" (the All view: home ${ITEMS.length + MEAL_ITEMS.length} + the event's ${EVENT_ITEMS.length})`, L2 && L2.subs[0] === `${allN} things to get`, JSON.stringify(L2 && L2.subs));
+    check(`both (A): one line — "${allN} things to get, all in budget." (the All view: home ${ITEMS.length + MEAL_ITEMS.length} + the event's ${EVENT_ITEMS.length}, every one priced, under $150)`, L2 && L2.title === `${allN} things to get, all in budget.`, L2 && L2.title);
+    check("both (A): nothing else under it — no count line, no budget line; no \"$\" and no over/spare colour anywhere on Home", L2 && L2.subs.length === 0 && !r.dollar && !r.tone, JSON.stringify({ subs: L2 && L2.subs, dollar: r.dollar, tone: r.tone }));
     const styles = await p.evaluate(() => {
-      const cs = (sel) => { const e = document.querySelector(sel); if (!e) return null; const s = getComputedStyle(e); return { f: s.fontFamily.split(",")[0].replace(/["']/g, ""), px: parseFloat(s.fontSize), w: s.fontWeight }; };
-      return { headline: cs(".home.calm .calm-list .calm-title"), count: cs(".home.calm .calm-list .calm-count-line"), event: cs(".home.calm .calm-event .op-event-status") };
+      const cs = (sel) => { const e = document.querySelector(sel); if (!e) return null; const s = getComputedStyle(e); return { f: s.fontFamily.split(",")[0].replace(/["']/g, ""), px: parseFloat(s.fontSize), w: s.fontWeight, color: s.color }; };
+      return { line: cs(".home.calm .calm-list .calm-title"), event: cs(".home.calm .calm-event .op-event-status") };
     });
-    check("both (A): the headline Newsreader 22 px; the counts (list and event) quiet Lato 15", styles.headline?.f === "Newsreader" && styles.headline?.px === 22 && styles.count?.f === "Lato" && styles.count?.px === 15 && styles.event?.f === "Lato" && styles.event?.px === 15, JSON.stringify(styles));
-    check("both: every item priced — \"~$… of $150 · $… to spare\"", /^~\$[\d.]+ of \$150 · \$[\d.]+ to spare$/.test(r.budget), r.budget);
+    check("both (A): the line Newsreader 22 px in the normal text colour; the event's count quiet Lato 15", styles.line?.f === "Newsreader" && styles.line?.px === 22 && styles.line?.color === "rgb(43, 33, 27)" && styles.event?.f === "Lato" && styles.event?.px === 15, JSON.stringify(styles));
     const E = sec(r, "Coming up");
     check("both: Coming up — the event's name as its headline, \"IN 5 DAYS · <WEEKDAY>, <MON> <D>\", \"3 things to get\"", !!E && E.title === "Holiday dinner" && /IN 5 DAYS · [A-Z]+DAY, [A-Z]{3} \d{1,2}/.test(E.text) && E.subs.includes("3 things to get"), E && E.text);
     const D1 = sec(r, "On deck tonight");
@@ -218,10 +220,8 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
       const rule = (s) => (s ? { top: s.getBoundingClientRect().top, bottom: s.getBoundingClientRect().top } : null);
       return {
         "date → first label (28)": g(box(h.querySelector(".home-date")), q(ls, ".calm-label")),
-        "label → headline (4)": g(q(ls, ".calm-label"), q(ls, ".calm-title")),
-        "headline → count (6)": g(q(ls, ".calm-title"), q(ls, ".calm-count-line")),
-        "count → budget (6)": g(q(ls, ".calm-count-line"), q(ls, ".calm-budget")),
-        "budget → Open list (12)": g(q(ls, ".calm-budget"), q(ls, ".calm-link")),
+        "label → the line (6)": g(q(ls, ".calm-label"), q(ls, ".calm-title")),
+        "the line → Open list (12)": g(q(ls, ".calm-title"), q(ls, ".calm-link")),
         "Open list → rule (20)": g(q(ls, ".calm-link"), rule(es)),
         "rule → Coming up (20)": g(rule(es), q(es, ".calm-label")),
         "event name → date (6)": g(q(es, ".calm-title"), q(es, ".calm-caps")),
@@ -232,7 +232,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
         "status → Change of plan (12)": g(q(ds, ".deck-mark"), q(ds, ".calm-change")),
       };
     });
-    const want = { "date → first label (28)": 28, "label → headline (4)": 4, "headline → count (6)": 6, "count → budget (6)": 6, "budget → Open list (12)": 12, "Open list → rule (20)": 20, "rule → Coming up (20)": 20, "event name → date (6)": 6, "event action → rule (20)": 20, "rule → On deck (20)": 20, "On deck label → meal (4)": 4, "meal → its status (6)": 6, "status → Change of plan (12)": 12 };
+    const want = { "date → first label (28)": 28, "label → the line (6)": 6, "the line → Open list (12)": 12, "Open list → rule (20)": 20, "rule → Coming up (20)": 20, "event name → date (6)": 6, "event action → rule (20)": 20, "rule → On deck (20)": 20, "On deck label → meal (4)": 4, "meal → its status (6)": 6, "status → Change of plan (12)": 12 };
     const off = Object.entries(want).filter(([k, v]) => !near(gaps[k], v));
     check("both (B): the spacing table, each gap within 3 px (line boxes)", off.length === 0, JSON.stringify(gaps));
     const taps = await p.evaluate(() => { const ls = [...document.querySelectorAll(".home.calm .calm-link, .home.calm .deck-primary:not(.add), .home.calm .onhand-review")].map((e) => e.getBoundingClientRect());
@@ -245,6 +245,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
       const m = document.querySelector(".home.calm .deck .deck-mark")?.getBoundingClientRect().bottom ?? null;
       return { navTop: Math.round(nav), dinnerBottom: Math.round(t), markBottom: m === null ? null : Math.round(m), clear: m === null ? null : Math.round(nav - m) };
     });
+    log(`NOTE  C2: dinner's "Ingredients are on the list" sits ${target.clear} px above the nav at 390×844 (photo, no news line — B isn't built)`);
     check(`both (B target): at 390×844 with the photo, the dinner and "Ingredients are on the list" above the nav${target.clear !== null ? ` (${target.clear >= 0 ? `${target.clear} px clear` : `${-target.clear} px short`})` : ""}`, target.clear !== null && target.clear >= 0 && target.dinnerBottom <= target.navTop, JSON.stringify(target));
     // E — the Helm compacts once the greeting and date are off screen, full again when they're back
     const helm = async (y) => p.evaluate(async (y2) => {
@@ -262,22 +263,49 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
       check("E: at default text the greeting and date never leave the screen — the Helm stays full scrolled to the bottom", !top0.compact, JSON.stringify({ ...rm, top0 }));
       await p.evaluate(() => localStorage.setItem("op_list_text_size", "4")); await home(); rm = await room();
     }
+    // C1: at the largest text size the event's "DEC 27" stays on one line (month and day share one line box)
+    if (!(atDefault.scrollable <= atDefault.dateBottom + 20)) { await p.evaluate(() => localStorage.setItem("op_list_text_size", "4")); await home(); rm = await room(); }
+    const md = await p.evaluate(() => {
+      const caps = document.querySelector(".home.calm .calm-event .calm-caps"); if (!caps) return null;
+      const node = [...caps.childNodes].find((n) => n.nodeType === 3 && /[A-Z]{3}\u00a0\d/.test(n.nodeValue)) || caps.firstChild;
+      const m = /([A-Z]{3})[\u00a0 ](\d{1,2})/.exec(node.nodeValue || ""); if (!m) return { text: caps.textContent, found: false };
+      const rg = document.createRange(); rg.setStart(node, m.index); rg.setEnd(node, m.index + m[0].length);
+      const tops = [...rg.getClientRects()].map((x) => Math.round(x.top));
+      return { text: caps.textContent, nbsp: m[0].includes("\u00a0"), lines: new Set(tops).size, capsLines: Math.round(caps.getBoundingClientRect().height / parseFloat(getComputedStyle(caps).lineHeight)) };
+    });
+    check("C1 (XXL): the event's month and day stay together on one line (a no-break space)", !!md && md.nbsp && md.lines === 1, JSON.stringify(md));
+    // Round 3's one line made this Home shorter: at XXL it may still not scroll the date off. Then the Helm stays full
+    // (the spec's rule), and the choices opened under "Change of plan?" give it the room to test compaction.
+    let opened = false;
+    if (rm.scrollable <= rm.dateBottom + 20) {
+      const full = await helm(Math.max(0, rm.scrollable));
+      check("E (XXL): the date still can't leave the screen — the Helm stays full scrolled to the bottom", !full.compact, JSON.stringify({ ...rm, full }));
+      await helm(0); opened = await changeLink(); await sleep(600); rm = await room();
+    }
     if (rm.scrollable > rm.dateBottom + 20) {
       const top0 = await helm(0);
       const down = await helm(Math.ceil(rm.dateBottom + 20));
       const back = await helm(0);
-      check("E (XXL): the Helm full at the top, compact once the greeting and date have scrolled off (no + on Home), full again back at the top", !top0.compact && down.compact && !down.plus && !back.compact, JSON.stringify({ top0, down, back }));
+      check(`E (XXL${opened ? ", Change of plan? open" : ""}): the Helm full at the top, compact once the greeting and date have scrolled off (no + on Home), full again back at the top`, !top0.compact && down.compact && !down.plus && !back.compact, JSON.stringify({ top0, down, back }));
     } else check("E: Home scrolls far enough to test the Helm", false, JSON.stringify({ atDefault, xxl: rm }));
+    if (opened) { await changeLink(); await sleep(300); }
     await p.evaluate(() => localStorage.setItem("op_list_text_size", "1")); await home();
-    // the spec (V2): Home's figure is exactly the List's line on the All pill, "~" included
+    // the figures live on the List: its budget line keeps its amount (All pill)
     await p.evaluate(() => { location.hash = "#/shop"; }); await sleep(2500);
     await p.evaluate(() => document.querySelector('.op-list-filter button[data-filter="all"]')?.click()); await sleep(800);
-    const listAmt = await p.evaluate(() => (document.querySelector(".budget-line .bl-left b, .budget-line .bl-total")?.textContent || document.querySelector(".budget-line")?.textContent || "").replace(/\s+/g, " ").trim());
-    await p.evaluate(() => { location.hash = "#/home"; }); await sleep(2500);
-    const homeAmt = await p.evaluate(() => document.querySelector(".home.calm .calm-budget b")?.textContent.trim() || "");
-    check("both: Home's amount is the List's (All pill), \"~\" included", !!homeAmt && homeAmt.startsWith("~$") && listAmt.includes(homeAmt), JSON.stringify({ homeAmt, listAmt }));
+    const listAmt = await p.evaluate(() => (document.querySelector(".budget-line")?.textContent || "").replace(/\s+/g, " ").trim());
+    check("both: the List keeps its figures — its budget line shows \"~$… of $150\"", /~\$[\d.]+ of \$150/.test(listAmt), listAmt);
     await home();
-    await shotBoth("calm-event-meal-budget");
+    await shotBoth("calm-all-in-budget");
+
+    // ── slightly over: goal $42, the list ~$45 (over by under 10 %) ──
+    await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 42 });
+    await home();
+    r = await read();
+    check(`slightly over (A): "${allN} things to get, slightly over budget." — no figure, no over colour`, sec(r, "Shopping list")?.title === `${allN} things to get, slightly over budget.` && !r.dollar && !r.tone, JSON.stringify({ list: sec(r, "Shopping list"), dollar: r.dollar, tone: r.tone }));
+    await shotBoth("calm-slightly-over");
+    await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 150 });
+    await home();
 
     // ── pill: the List's event pill, then Home — the numbers don't change ──
     const before = JSON.stringify(sec(await read(), "Shopping list"));
@@ -287,7 +315,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     const pressed = await p.evaluate(() => document.querySelector('.op-list-filter button[data-filter="event"]')?.getAttribute("aria-pressed"));
     await p.evaluate(() => { location.hash = "#/home"; }); await sleep(2500);
     const after = JSON.stringify(sec(await read(), "Shopping list"));
-    check("pill: the event's pill picked on the List, then Home — Home's headline and numbers don't change", picked && pressed === "true" && before === after, JSON.stringify({ picked, pressed, before, after }));
+    check("pill: the event's pill picked on the List, then Home — Home's line doesn't change", picked && pressed === "true" && before === after, JSON.stringify({ picked, pressed, before, after }));
     await p.evaluate(() => { location.hash = "#/shop"; }); await sleep(1500);
     await p.evaluate(() => document.querySelector('.op-list-filter button[data-filter="all"]')?.click()); await sleep(800);
     await home();
@@ -336,7 +364,13 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 25 });
     await home();
     r = await read();
-    check("over: \"~$… of $25\" and \"$… over\"", /of \$25/.test(r.budget) && /over/.test(r.budget), r.budget);
+    check(`over (A): goal $25 — "${allN} things to get, over budget.", no figure, no over colour`, sec(r, "Shopping list")?.title === `${allN} things to get, over budget.` && !r.dollar && !r.tone, JSON.stringify({ list: sec(r, "Shopping list"), dollar: r.dollar, tone: r.tone }));
+    await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 150 });
+    await rest("PATCH", `list_items?household_id=eq.${HH}&catalog_item_id=eq.${cids.Butter}`, { price_per_unit: null });
+    await home();
+    r = await read();
+    check(`a goal, one item unpriced, not over (A): "${allN} things to get." — no budget words`, sec(r, "Shopping list")?.title === `${allN} things to get.`, JSON.stringify(sec(r, "Shopping list")));
+    await rest("PATCH", `list_items?household_id=eq.${HH}&catalog_item_id=eq.${cids.Butter}`, { price_per_unit: 6.29 });
 
     // ── meal only: no event, Eating out off the week ──
     await rpc("delete_household", { p_household_id: eventId }); eventId = null;
@@ -345,7 +379,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await home();
     r = await read();
     const L3 = sec(r, "Shopping list");
-    check("meal only (A): \"For Lemon Chicken and the house.\", \"8 things to get\", no Coming up", !sec(r, "Coming up") && L3?.title === "For Lemon Chicken and the house." && L3?.subs[0] === "8 things to get", JSON.stringify(L3));
+    check("meal only (A): \"8 things to get, all in budget.\", no Coming up", !sec(r, "Coming up") && L3?.title === "8 things to get, all in budget." && L3?.subs.length === 0, JSON.stringify(L3));
     await shotBoth("calm-meal-only");
 
     // ── 14 items, no meal or event ──
@@ -354,9 +388,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await home();
     r = await read();
     const L4 = sec(r, "Shopping list");
-    const newest3 = [...extra].reverse().slice(0, 3);
-    const want4 = `${newest3[0]}, ${newest3[1]}, ${newest3[2]} and 11 more.`;
-    check(`14 items (A): "${want4}" (the newest three), "14 things to get"`, L4?.title === want4 && L4?.subs[0] === "14 things to get", JSON.stringify(L4));
+    check("14 items (A): \"14 things to get, all in budget.\"", L4?.title === "14 things to get, all in budget." && L4?.subs.length === 0, JSON.stringify(L4));
     check("14 items: On deck tonight's empty state", /\+ Add a meal/.test(sec(r, "On deck tonight")?.text || ""));
     await shotBoth("calm-14-items");
 
@@ -365,7 +397,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await home();
     r = await read();
     const L5 = sec(r, "Shopping list");
-    check("2 items (A): \"Apples and Carrots.\" (newest first), no count line", L5?.title === "Apples and Carrots." && L5?.subs.length === 0, JSON.stringify(L5));
+    check("2 items (A): \"Apples and carrots, all in budget.\" (newest first, the catalog name lower case), no count line", L5?.title === "Apples and carrots, all in budget." && L5?.subs.length === 0, JSON.stringify(L5));
     const fits = await p.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
     if (fits <= 8) check("E: a Home that doesn't scroll keeps the Helm full", !(await p.evaluate(() => document.querySelector("nav.helm").classList.contains("compact"))), `overflow ${fits} px`);
     else log(`NOTE  2 items: Home still scrolls (${fits} px), so the "doesn't scroll" case isn't reached here`);
