@@ -12695,6 +12695,9 @@ function ProvisionsApp({ scrollRootRef }) {
            split, a hairline, the goal field (48px, #D8BF94 border, #FFFDF9 fill, text 18), Save (48px pill, espresso)
            and Remove goal (a 44px text button). */
         .budget-line.sheet { margin-top: 2px; padding: 4px 0 2px; min-height: 0; }
+        /* The line slides over its brown Hide panel (B10): it carries the page's own cream, so the panel shows only
+           where the line has moved away, never through the figures. */
+        .budget-line:not(.sheet) { background: #FAF4EC; }
         .budget-line.sheet .bl-total { font-size: calc(28px * var(--op-text-scale)); }
         .budget-line.sheet .bl-left, .budget-line.sheet .bl-right { font-size: calc(16px * var(--op-text-scale)); }
         .budget-line.sheet .bl-bar { height: 6px; border-radius: 3px; margin-top: 10px; }
