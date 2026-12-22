@@ -82,6 +82,7 @@ const cents = (n) => Math.round(n * 100);
     await p.evaluate((S) => document.querySelector(S)?.click(), SAVE);
     await waitFor(async () => !(await p.$(SHEET)), 4000);
   };
+  const splashGone = () => waitFor(async () => !(await p.$(".op-splash")), 12000, 200);
   const shop = async () => { await p.goto(`${BASE}?bg=${Date.now()}#/shop`, { waitUntil: "networkidle2" }); return waitFor(line, 8000); };
   const stage = async (tag, typed, want, ofWant, homeWant) => {
     await setGoal(typed);
@@ -137,9 +138,11 @@ const cents = (n) => Math.round(n * 100);
 
     // ── a2: a real tap and a real mouse click on the line open the sheet; with no goal the field takes focus ──
     const closeSheet = async () => { await p.evaluate((S) => { const o = document.querySelector(S)?.closest(".modal-overlay"); if (o) o.click(); }, SHEET); await waitFor(async () => !(await p.$(SHEET)), 4000); };
+    await splashGone();   // a real tap or drag needs the splash off the page (it sits over everything, z-index 999)
+    await p.evaluate(() => { window.__bgEv = []; for (const t of ["touchstart", "touchend", "click"]) document.addEventListener(t, (e) => window.__bgEv.push(`${t}:${e.target.className}`), { capture: true, once: false }); });
     const lb = await (await p.$("button.budget-line")).boundingBox();
     const tt = await lib.touch(p); await tt.start(lb.x + lb.width / 2, lb.y + lb.height / 2); await tt.end();
-    check("a2: a tap (touch) on the line opens the sheet", !!(await waitFor(() => p.$(SHEET), 3000)));
+    check("a2: a tap (touch) on the line opens the sheet", !!(await waitFor(() => p.$(SHEET), 3000)), JSON.stringify({ box: lb, ev: await p.evaluate(() => window.__bgEv) }));
     await closeSheet();
     await p.mouse.click(lb.x + lb.width / 2, lb.y + lb.height / 2);
     check("a2: a mouse click on the line opens the sheet", !!(await waitFor(() => p.$(SHEET), 3000)));
@@ -162,7 +165,7 @@ const cents = (n) => Math.round(n * 100);
       && le.right === "$150.50 goal" && !le.bar, JSON.stringify(le));
 
     // ── g: swipe the line left to hide prices & budget (B10) ──
-    await setPrice(PRICE); await shop();
+    await setPrice(PRICE); await shop(); await splashGone();
     const sheetOpen = async () => !!(await p.$(SHEET));
     const lineBox = async () => { const h = await p.$("button.budget-line"); return h ? h.boundingBox() : null; };
     let bx = await lineBox();
