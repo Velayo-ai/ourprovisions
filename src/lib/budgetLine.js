@@ -100,15 +100,18 @@ export function coverageLine(priced, items) {
 }
 
 // The sheet's "In the cart" / "Still to get" (B6.4): the same format as the line's total, and they sum to it on
-// screen — in whole dollars the cart is rounded and the rest taken from the rounded total.
-export function cartSplit({ total = 0, checked = 0, whole = false } = {}) {
+// screen — in whole dollars the cart is rounded and the rest taken from the rounded total. `left` is how many rows
+// are still to get: when some are left and none of them carries a price (their amount is 0), `still` is null and the
+// sheet says "No prices yet" (Dan's budget walk, 2026-12-21); "0.00" stays for nothing left to get.
+export function cartSplit({ total = 0, checked = 0, whole = false, left = 0 } = {}) {
   const totalC = toCents(total);
   const cartC = Math.min(totalC, Math.max(0, toCents(checked)));
+  const unpriced = (Number(left) || 0) > 0 && totalC - cartC === 0;
   if (whole) {
     const t = Math.round(totalC / 100), c = Math.min(t, Math.round(cartC / 100));
-    return { cart: String(c), still: String(t - c) };
+    return { cart: String(c), still: unpriced ? null : String(t - c) };
   }
-  return { cart: (cartC / 100).toFixed(2), still: ((totalC - cartC) / 100).toFixed(2) };
+  return { cart: (cartC / 100).toFixed(2), still: unpriced ? null : ((totalC - cartC) / 100).toFixed(2) };
 }
 
 // The All done card's money line (B11). null when any row is unpriced, prices are off, or the list is empty.

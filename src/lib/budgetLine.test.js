@@ -155,6 +155,19 @@ describe("the sheet", () => {
       expect(Number(s.cart) + Number(s.still)).toBe(112);
     }
   });
+  // Dan's budget walk (2026-12-21): "Still to get" with items left but none priced said $0.00.
+  test("items left, none priced: still is null (the sheet says No prices yet)", () => {
+    expect(cartSplit({ total: 30.6, checked: 30.6, whole: false, left: 4 })).toEqual({ cart: "30.60", still: null });
+    expect(cartSplit({ total: 112.4, checked: 112.4, whole: true, left: 1 })).toEqual({ cart: "112", still: null });
+  });
+  test("nothing left to get: still stays 0.00 / 0", () => {
+    expect(cartSplit({ total: 30.6, checked: 30.6, whole: false, left: 0 })).toEqual({ cart: "30.60", still: "0.00" });
+    expect(cartSplit({ total: 112.4, checked: 112.4, whole: true, left: 0 })).toEqual({ cart: "112", still: "0" });
+  });
+  test("some of the items left priced: their amount, as before", () => {
+    expect(cartSplit({ total: 34.85, checked: 30.6, whole: false, left: 3 })).toEqual({ cart: "30.60", still: "4.25" });
+    expect(cartSplit({ total: 112.4, checked: 30.6, whole: true, left: 5 })).toEqual({ cart: "31", still: "81" });
+  });
 });
 
 describe("allDoneLine (B11)", () => {

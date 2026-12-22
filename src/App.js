@@ -12706,6 +12706,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .budget-sheet .bs-split { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
         .budget-sheet .bs-split-row { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); color: #6E5A4A; }
         .budget-sheet .bs-split-row b { color: #2C1A0E; font-weight: 700; }
+        .budget-sheet .bs-split-none { color: #6E5A4A; font-weight: 400; }
         .budget-sheet .bs-rule { height: 1px; background: #E8DDCE; margin: 18px 0 16px; }
         .budget-sheet .bs-label { display: block; margin-bottom: 8px; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(14px * var(--op-text-scale)); color: #2C1A0E; }
         .budget-sheet .bs-field { display: flex; align-items: center; height: 48px; box-sizing: border-box; border: 1.5px solid #D8BF94; border-radius: 10px; background: #FFFDF9; padding: 0 12px; }
@@ -15975,11 +15976,14 @@ function ProvisionsApp({ scrollRootRef }) {
             <BudgetLine line={listBudget} size="sheet" idBase="budget-sheet-line" />
             <p className="bs-coverage">{coverageLine(listBudget.priced, listBudget.items)}</p>
             {checkedCost > 0 && (() => {
-              const split = cartSplit({ total: totalCost, checked: checkedCost, whole: listBudget.whole });
+              const split = cartSplit({ total: totalCost, checked: checkedCost, whole: listBudget.whole, left: totalItems - checkedCount });
               return (
                 <div className="bs-split">
                   <div className="bs-split-row"><span>In the cart</span><b>${split.cart}</b></div>
-                  <div className="bs-split-row"><span>Still to get</span><b>${split.still}</b></div>
+                  {/* Items left and none priced: "No prices yet", quiet, not "$0.00" (Dan's budget walk 2026-12-21). */}
+                  <div className="bs-split-row"><span>Still to get</span>{split.still === null
+                    ? <span className="bs-split-none">No prices yet</span>
+                    : <b>${split.still}</b>}</div>
                 </div>
               );
             })()}
