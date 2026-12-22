@@ -10099,6 +10099,15 @@ function ProvisionsApp({ scrollRootRef }) {
     setShowBudgetModal(true);
   };
 
+  // B6: the field takes focus only with no goal set (with one, people open the sheet to look, and the keyboard would
+  // cover the numbers). An effect, not autoFocus: SheetClose focuses itself in its own effect, which runs after the
+  // field's autoFocus and took it (the 12-20 lesson); a parent's effect runs after its children's, so this one wins.
+  useEffect(() => {
+    if (!showBudgetModal || budgetNum !== null) return;
+    const f = document.getElementById("budget-goal-input");
+    if (f) f.focus({ preventScroll: true });
+  }, [showBudgetModal]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const saveBudget = () => {
     const val = parseFloat(budgetInput);
     if (!isNaN(val) && val > 0) {
@@ -15981,7 +15990,7 @@ function ProvisionsApp({ scrollRootRef }) {
               <input
                 id="budget-goal-input" className="modal-input-inner" autoComplete="off"
                 type="text" inputMode="decimal" placeholder="e.g. 150.00"
-                value={budgetInput} autoFocus={budgetNum === null}
+                value={budgetInput}
                 onChange={(e) => setBudgetInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") saveBudget(); if (e.key === "Escape") setShowBudgetModal(false); }}
               />

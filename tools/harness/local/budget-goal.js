@@ -135,6 +135,21 @@ const cents = (n) => Math.round(n * 100);
     await p.evaluate((S) => { const o = document.querySelector(S)?.closest(".modal-overlay"); if (o) o.click(); }, SHEET);
     await waitFor(async () => !(await p.$(SHEET)), 4000);
 
+    // ── a2: a real tap and a real mouse click on the line open the sheet; with no goal the field takes focus ──
+    const closeSheet = async () => { await p.evaluate((S) => { const o = document.querySelector(S)?.closest(".modal-overlay"); if (o) o.click(); }, SHEET); await waitFor(async () => !(await p.$(SHEET)), 4000); };
+    const lb = await (await p.$("button.budget-line")).boundingBox();
+    const tt = await lib.touch(p); await tt.start(lb.x + lb.width / 2, lb.y + lb.height / 2); await tt.end();
+    check("a2: a tap (touch) on the line opens the sheet", !!(await waitFor(() => p.$(SHEET), 3000)));
+    await closeSheet();
+    await p.mouse.click(lb.x + lb.width / 2, lb.y + lb.height / 2);
+    check("a2: a mouse click on the line opens the sheet", !!(await waitFor(() => p.$(SHEET), 3000)));
+    await closeSheet();
+    await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: null });
+    await shop(); await openSheet(); await sleep(300);
+    const nf = await p.evaluate((S) => ({ focused: document.activeElement?.id === "budget-goal-input", remove: !!document.querySelector(`${S} .bs-remove`) }), SHEET);
+    check("a2: with no goal the field takes focus, and there is no Remove goal", nf.focused && !nf.remove, JSON.stringify(nf));
+    await closeSheet();
+
     // ── b, c, d: the goal as it reads ──
     await stage("b", "0.86", 0.86, "of $0.86", "$0.86");
     await stage("c", "150", 150, "of $150", "of $150");
