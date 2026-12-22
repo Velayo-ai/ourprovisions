@@ -1508,6 +1508,14 @@
         "lines": "handleSwipeRemove|SwipeToRemove|swipeRemove|removeListRows|undoListRemoval|undo_list_removal|removeConfirm|op_list_removals|sendQueuedRemovals|persistRemoveQueue|sendRemoval"
       },
       {
+        "why": "SwipeToRemove's gesture inside the component: a sideways drag is not a tap (swiped, swallowClick) and the panel's colour (SPEC_budget_line B10, 2026-12-21, prompt e22ce5d; rows and the budget line share it)",
+        "walks": [
+          "swipe-undo",
+          "budget-goal"
+        ],
+        "lines": "swiped\\b|swiped\\.current|swallowClick|panelColor|isHoriz\\.current"
+      },
+      {
         "why": "feeder / picker / item search",
         "walks": "@FEEDER",
         "lines": "[Pp]icker|ItemSearch|item-picker|item-search|pick-row|pick-name|pick-hit|[Ff]eeder|\\brail\\b|rail-|lib-g|lib-r|lib-sheet|lib-show|lib-clear|searchResults|hiddenMatch|addSearchedItem|catalogMap|unhideItem|hideItem"
