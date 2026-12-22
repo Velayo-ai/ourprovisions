@@ -40,105 +40,61 @@ export function allViewFigures({ homeRows = [], eventRows = [], hostedIds = [], 
   };
 }
 
-// THE LIST'S HEADLINE (SPEC_home_calm Amendment 1 A, amending C6.2; prompt 08f41ad): a sentence a person would say
-// about what the shop is for. Open items in the All view, a shared item counted once (as allViewFigures). First match:
-//   1–3 open             name them: "Just milk." · "Milk and eggs." · "Milk, eggs and bread." (newest added first)
-//   4+, some for a hosted event or a planned meal   what it's for: "For {event}, {meal} and the house."
-//   4+, none of those    "Milk, eggs, bread and 14 more."
-// Sources, in order: hosted live events with open items (soonest first), planned uncooked meals with open items (board
-// order), then "the house". An item serving two sources counts for the first. At most two names, then the house:
-//   1 event + 2+ meals "For Christmas Eve, 3 meals and the house."   no event: 2 meals named, 3+ "For 3 meals and the house."
-//   2+ events          "For Christmas Eve, 1 more event and the house." (the meals fold into the house)
-// A source with nothing open is left out (the house too). Names keep their casing as typed; the sentence's first
-// letter is capitalised; an event's trailing year is dropped here only ("Christmas Eve 2026" → "Christmas Eve").
-//   homeRows    { id, catalogItemId, name, quantity, addedAt }   (addedAt: the newest add, ISO; may be null)
-//   eventRows   { id, householdId, catalogItemId, name, quantity, status }
-//   events      the hosted live events: { id, name, startsOn }
-//   meals       the board's planned, uncooked meals in board order: { id, name } (no held nights)
-//   provenance  catalogItemId → [{ mealId }]   (the home list's meal links)
-//   checkedHome { list_item id → true }
-// → the sentence, or null when nothing is open. Pure; it never says anything the rows don't.
-export function calmListHeadline({ homeRows = [], eventRows = [], events = [], meals = [], provenance = {}, checkedHome = {} } = {}) {
-  const evOrder = [...(events || [])].sort((a, b) => String(a.startsOn || "9999").localeCompare(String(b.startsOn || "9999")));
-  const evById = new Map(evOrder.map((e, i) => [e.id, { ...e, rank: i }]));
-  const mealRank = new Map((meals || []).map((m, i) => [m.id, i]));
+// THE LIST'S LINE (SPEC_home_calm Amendment 2 A, prompt ad59504; replaces Amendment 1 A and, for Home, SPEC_budget_line
+// B8). Dan: Home speaks about money in words; the figures live on the List. One sentence; first match wins:
+//   prices & budget off, or no goal                       "17 things to get."
+//   more than 10 % over the goal                         "17 things to get, over budget."
+//   over by up to and including 10 %                     "17 things to get, slightly over budget."
+//   every item priced, total at or under the goal        "17 things to get, all in budget."
+//   anything else (some items unpriced, not over)        "17 things to get."
+// The count is what's still to get (open); the budget words judge the whole list (cost / priced / items: the All-view
+// figures, as the List's line). 1 to 3 open: the names in place of the count, the same endings ("Apples and carrots, all
+// in budget."). Never a dollar figure. Pure.
+//   open        open items (allViewFigures().open);   names  the open items' names, newest first (calmOpenNames)
+//   cost, priced, items   the whole list (allViewFigures().cost / .priced / .total);   goal  budget_goal or null
+//   showPrices  this device's Show prices & budget
+export function calmListLine({ open = 0, names = [], cost = 0, priced = 0, items = 0, goal = null, showPrices = false } = {}) {
+  if (!(open > 0)) return null;
+  const head = open <= 3 && names.length === open ? listJoin(names) : `${open} thing${open === 1 ? "" : "s"} to get`;
+  const g = Number(goal);
+  let ending = "";
+  if (showPrices && goal != null && g > 0) {
+    const totalC = Math.round((Number(cost) || 0) * 100), goalC = Math.round(g * 100);
+    if (totalC * 10 > goalC * 11) ending = ", over budget";                 // more than 10 % over
+    else if (totalC > goalC) ending = ", slightly over budget";             // over, up to and including 10 %
+    else if (items > 0 && priced >= items) ending = ", all in budget";       // every item priced, at or under
+  }
+  return sentence(`${head}${ending}.`);
+}
+// The open items' names for the 1-to-3 line, newest added first (a home row's newest add; an event's rows carry none and
+// follow), a shared item once (as allViewFigures). A catalog item's name goes lower case after the sentence's first word;
+// an item someone typed keeps its casing (isTyped(name) → true for a household's own item).
+export function calmOpenNames({ homeRows = [], eventRows = [], hostedIds = [], checkedHome = {}, isTyped = () => false } = {}) {
+  const hosted = new Set(hostedIds);
   const home = (homeRows || []).filter((r) => (r.quantity || 0) > 0)
-    .map((r) => ({ list: "home", id: r.id, catalogItemId: r.catalogItemId, name: r.name, qty: r.quantity, addedAt: r.addedAt || null, done: !!checkedHome[r.id], ev: null }));
-  const evs = evById.size ? (eventRows || []).filter((r) => (r.quantity || 0) > 0 && evById.has(r.householdId))
-    .map((r) => ({ list: r.householdId, id: r.id, catalogItemId: r.catalogItemId, name: r.name, qty: r.quantity, addedAt: null, done: r.status === "bought", ev: r.householdId })) : [];
+    .map((r) => ({ list: "home", id: r.id, catalogItemId: r.catalogItemId, name: r.name, addedAt: r.addedAt || null, done: !!checkedHome[r.id], ev: false }));
+  const evs = hosted.size ? (eventRows || []).filter((r) => (r.quantity || 0) > 0 && hosted.has(r.householdId))
+    .map((r) => ({ list: r.householdId, id: r.id, catalogItemId: r.catalogItemId, name: r.name, addedAt: null, done: r.status === "bought", ev: true })) : [];
   const all = [...home, ...evs];
   const byId = new Map(all.map((r) => [r.id, r]));
   const groups = evs.length ? mergeGroups(all).filter((g) => g.parts.length >= 2) : [];
   const inGroup = new Set(groups.flatMap((g) => g.parts.map((p) => p.id)));
   const units = [
-    ...all.filter((r) => !inGroup.has(r.id)).map((r) => ({ parts: [r], done: r.done })),
-    ...groups.map((g) => {
-      const parts = g.parts.map((p) => byId.get(p.id)).filter(Boolean);
-      return { parts, done: mergedChecked(parts, (id) => byId.get(id)?.done) };
-    }),
-  ].filter((u) => u.parts.length && !u.done);
-  if (!units.length) return null;
-  // Each open unit's one source: the soonest event among its parts, else its first planned meal (board order), else the house.
-  units.forEach((u) => {
-    const evRanks = u.parts.filter((p) => p.ev).map((p) => evById.get(p.ev).rank);
-    const mRanks = u.parts.filter((p) => !p.ev)
-      .flatMap((p) => (provenance?.[p.catalogItemId] || []).map((pr) => mealRank.get(pr.mealId)))
-      .filter((r) => r !== undefined);
-    u.source = evRanks.length ? { kind: "event", rank: Math.min(...evRanks) }
-      : mRanks.length ? { kind: "meal", rank: Math.min(...mRanks) } : { kind: "house" };
-    const own = u.parts.find((p) => !p.ev);
-    u.name = (own || u.parts[0]).name || "";
-    u.addedAt = own ? own.addedAt : null;
-  });
-  // Newest added first; a row with no added time (an event's) after those with one, in the list's own order.
+    ...all.filter((r) => !inGroup.has(r.id)).map((r) => [r]),
+    ...groups.map((g) => g.parts.map((p) => byId.get(p.id)).filter(Boolean)),
+  ].filter((parts) => parts.length && !mergedChecked(parts, (id) => byId.get(id)?.done))
+    .map((parts) => { const own = parts.find((p) => !p.ev) || parts[0]; return { name: own.name || "", addedAt: own.ev ? null : own.addedAt }; });
   const at = (u) => (u.addedAt ? Date.parse(u.addedAt) || 0 : 0);
-  const newest = [...units].sort((a, b) => at(b) - at(a));
-  const names = newest.map((u) => u.name);
-  const n = units.length;
-  if (n === 1) return sentence(`Just ${names[0]}.`);
-  if (n <= 3) return sentence(`${listJoin(names)}.`);
-  const evHit = [...new Set(units.filter((u) => u.source.kind === "event").map((u) => u.source.rank))].sort((a, b) => a - b).map((r) => evOrder[r]);
-  const mealHit = [...new Set(units.filter((u) => u.source.kind === "meal").map((u) => u.source.rank))].sort((a, b) => a - b).map((r) => meals[r]);
-  const houseN = units.filter((u) => u.source.kind === "house").length;
-  if (!evHit.length && !mealHit.length) return sentence(`${names.slice(0, 3).join(", ")} and ${n - 3} more.`);
-  let named;
-  let house = houseN > 0;
-  if (evHit.length >= 2) {
-    named = [eventName(evHit[0].name), `${evHit.length - 1} more event${evHit.length - 1 === 1 ? "" : "s"}`];
-    if (mealHit.length) house = true;   // the meals fold into the house
-  } else if (evHit.length === 1) {
-    named = [eventName(evHit[0].name), ...(mealHit.length >= 2 ? [`${mealHit.length} meals`] : mealHit.map((m) => m.name))];
-  } else {
-    named = mealHit.length >= 3 ? [`${mealHit.length} meals`] : mealHit.map((m) => m.name);
-  }
-  return sentence(`For ${listJoin(house ? [...named, "the house"] : named)}.`);
+  return [...units].sort((a, b) => at(b) - at(a))
+    .map((u, i) => (isTyped(u.name) ? u.name : i === 0 ? u.name : u.name.toLowerCase()));
 }
-// "A", "A and B", "A, B and C" (no Oxford comma, as the spec's examples).
+// "A", "A and B", "A, B and C" (no Oxford comma).
 function listJoin(xs) {
   if (xs.length <= 1) return xs[0] || "";
   return `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 }
-function sentence(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
-// In this line only: "Christmas Eve 2026" → "Christmas Eve" (a trailing four-digit year, never the whole name).
-export function eventName(name) {
-  const s = String(name || "").trim();
-  const cut = s.replace(/\s+(19|20)\d{2}$/, "").trim();
-  return cut || s;
-}
-
-// Calm Home's budget line (SPEC_budget_line B8, amending SPEC_home_calm C7): one Lato line, from lib/budgetLine's
-// answer, a status (no arrow, not tappable).
-//   established  "~$112 of $150 · $38 to spare"  (the right part turquoise)
-//   over         "~$163 of $150 · $13 over"      (the right part #A3452C)
-//   learning     "~$86 so far"
-//   starting, no goal, no items: nothing (null).
-// → { amount, after, right: { text, tone } | null } or null.
-export function calmBudgetLine(line) {
-  if (!line || !line.left || !line.left.amount) return null;
-  if (line.state === "established" || line.state === "over") return { amount: line.left.amount, after: line.left.after, right: line.right };
-  if (line.state === "learning") return { amount: line.left.amount, after: "so far", right: null };
-  return null;
-}
+// The sentence's first letter capitalised — unless it starts with an item someone typed ("iPhone cable"), kept as typed.
+function sentence(s) { return s && /^[a-z]/.test(s) && !/^[a-z]+[A-Z]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 
 // "IN 5 DAYS · THURSDAY, DEC 24" (C6.3): the countdown and the event's first day, in Lato caps. The countdown is
 // lib/events eventCountdown's ("In 5 days", "Tomorrow", "Today", "Day 2 of 3"); the date its start, weekday spelled
@@ -148,7 +104,8 @@ export function calmEventDateLine(countdown, startsOn) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startsOn || "");
   if (!m || /^Day /.test(countdown || "")) return head;
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  const when = d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }).toUpperCase();
+  // Amendment 2 C1: "DEC 27" never breaks across lines (a no-break space), at any text size.
+  const when = d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }).toUpperCase().replace(/([A-Z]{3}) (\d{1,2})$/, "$1\u00a0$2");
   return head ? `${head} · ${when}` : when;
 }
 

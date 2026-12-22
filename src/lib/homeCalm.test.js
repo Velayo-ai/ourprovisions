@@ -1,6 +1,5 @@
 // Calm Home's figures (SPEC_home_calm, prompt cd20625).
-import { allViewFigures, calmBudgetLine, calmEventDateLine, calmListHeadline, eventName } from "./homeCalm";
-import { budgetLine } from "./budgetLine";
+import { allViewFigures, calmEventDateLine, calmListLine, calmOpenNames } from "./homeCalm";
 
 const HOME = [
   { id: "h1", catalogItemId: "c-milk", name: "Milk", quantity: 1, price: 4 },
@@ -40,134 +39,105 @@ describe("allViewFigures — the List's All view, whichever pill is picked", () 
   });
 });
 
-describe("calmBudgetLine (SPEC_budget_line B8)", () => {
-  const at = (total, priced, items, goal) => calmBudgetLine(budgetLine({ total, priced, items, goal }));
-  test("established: the amount, of the goal, to spare", () => {
-    expect(at(112, 13, 13, 150)).toEqual({ amount: "~$112", after: "of $150", right: { text: "$38 to spare", tone: "spare" } });
-  });
-  test("over: the amount, of the goal, over", () => {
-    expect(at(163, 13, 13, 150)).toEqual({ amount: "~$163", after: "of $150", right: { text: "$13 over", tone: "over" } });
-  });
-  test("learning: the amount so far, nothing after", () => {
-    expect(at(86, 9, 13, 150)).toEqual({ amount: "~$86", after: "so far", right: null });
-  });
-  test("starting, no goal, or no items: nothing", () => {
-    expect(at(20, 2, 13, 150)).toBeNull();
-    expect(at(112, 13, 13, null)).toBeNull();
-    expect(at(0, 0, 0, 150)).toBeNull();
-    expect(calmBudgetLine(null)).toBeNull();
-  });
-});
-
 describe("calmEventDateLine (C6.3)", () => {
   test("countdown and the first day, in caps", () => {
-    expect(calmEventDateLine("In 5 days", "2026-12-24")).toBe("IN 5 DAYS · THURSDAY, DEC 24");
-    expect(calmEventDateLine("Tomorrow", "2026-12-24")).toBe("TOMORROW · THURSDAY, DEC 24");
+    expect(calmEventDateLine("In 5 days", "2026-12-24")).toBe("IN 5 DAYS · THURSDAY, DEC\u00a024");
+    expect(calmEventDateLine("Tomorrow", "2026-12-24")).toBe("TOMORROW · THURSDAY, DEC\u00a024");
   });
   test("under way: the countdown alone", () => {
     expect(calmEventDateLine("Day 2 of 3", "2026-12-24")).toBe("DAY 2 OF 3");
   });
+  test("Amendment 2 C1: the month and day never part (a no-break space)", () => {
+    expect(calmEventDateLine("In 5 days", "2026-12-27")).toMatch(/DEC\u00a027$/);
+    expect(calmEventDateLine("In 5 days", "2026-12-27")).not.toMatch(/DEC 27/);
+  });
   test("no countdown: the date alone; no date: the countdown alone", () => {
-    expect(calmEventDateLine(null, "2026-12-24")).toBe("THURSDAY, DEC 24");
+    expect(calmEventDateLine(null, "2026-12-24")).toBe("THURSDAY, DEC\u00a024");
     expect(calmEventDateLine("Today", null)).toBe("TODAY");
   });
 });
 
-// Amendment 1 A (prompt 08f41ad): the list's headline, every row and every rule.
-describe("calmListHeadline — what the shop is for", () => {
+// Amendment 2 A (prompt ad59504): the list says one thing — the count (or 1 to 3 names) and the budget in words.
+describe("calmListLine — money in words, every row", () => {
+  // 17 open, a $100 goal; the whole list is 20 items (3 in the cart), all priced unless said.
+  const L = (over = {}) => calmListLine({ open: 17, names: [], cost: 80, priced: 20, items: 20, goal: 100, showPrices: true, ...over });
+  test("prices & budget off: no budget words, even while over", () => {
+    expect(L({ showPrices: false })).toBe("17 things to get.");
+    expect(L({ showPrices: false, cost: 500 })).toBe("17 things to get.");
+  });
+  test("no goal (null, 0, empty): no budget words", () => {
+    expect(L({ goal: null })).toBe("17 things to get.");
+    expect(L({ goal: 0 })).toBe("17 things to get.");
+    expect(L({ goal: "" })).toBe("17 things to get.");
+  });
+  test("more than 10 % over: over budget", () => {
+    expect(L({ cost: 110.01 })).toBe("17 things to get, over budget.");
+    expect(L({ cost: 250 })).toBe("17 things to get, over budget.");
+  });
+  test("exactly 10 % over, and anything over up to it: slightly over budget", () => {
+    expect(L({ cost: 110 })).toBe("17 things to get, slightly over budget.");
+    expect(L({ cost: 100.01 })).toBe("17 things to get, slightly over budget.");
+    expect(L({ cost: 0.1 + 0.2 + 109.7 })).toBe("17 things to get, slightly over budget.");   // float noise doesn't tip it
+  });
+  test("over is judged on the known prices, however many are priced", () => {
+    expect(L({ cost: 113, priced: 5 })).toBe("17 things to get, over budget.");
+    expect(L({ cost: 104, priced: 5 })).toBe("17 things to get, slightly over budget.");
+  });
+  test("every item priced, at or under the goal: all in budget", () => {
+    expect(L()).toBe("17 things to get, all in budget.");
+    expect(L({ cost: 100 })).toBe("17 things to get, all in budget.");
+  });
+  test("a goal with some items unpriced, not over: no budget words", () => {
+    expect(L({ priced: 19 })).toBe("17 things to get.");
+    expect(L({ priced: 0, cost: 0 })).toBe("17 things to get.");
+  });
+  test("the count is what's still to get; the words judge the whole list", () => {
+    expect(L({ open: 1, names: [] })).toBe("1 thing to get, all in budget.");
+    expect(L({ open: 4, names: [] })).toBe("4 things to get, all in budget.");
+  });
+  test("1, 2 and 3 items: the names in place of the count, the same endings", () => {
+    expect(L({ open: 1, names: ["Apples"] })).toBe("Apples, all in budget.");
+    expect(L({ open: 2, names: ["Apples", "carrots"] })).toBe("Apples and carrots, all in budget.");
+    expect(L({ open: 3, names: ["Apples", "carrots", "milk"], cost: 105 })).toBe("Apples, carrots and milk, slightly over budget.");
+    expect(L({ open: 2, names: ["Apples", "carrots"], showPrices: false })).toBe("Apples and carrots.");
+    expect(L({ open: 2, names: ["Apples", "carrots"], priced: 19 })).toBe("Apples and carrots.");
+  });
+  test("an item someone typed keeps its casing, first word included", () => {
+    expect(L({ open: 2, names: ["iPhone cable", "milk"] })).toBe("iPhone cable and milk, all in budget.");
+  });
+  test("never a dollar figure", () => {
+    for (const cost of [0, 50, 100, 104, 110, 111, 999]) for (const priced of [0, 10, 20])
+      expect(L({ cost, priced })).not.toMatch(/\$|\d+\.\d|%/);
+  });
+  test("nothing open: null (\"All 17 in the cart\" keeps its words)", () => {
+    expect(calmListLine({ open: 0 })).toBeNull();
+    expect(calmListLine()).toBeNull();
+  });
+});
+
+describe("calmOpenNames — 1 to 3 names, newest first", () => {
   let t = 0;
   const at = () => new Date(Date.UTC(2026, 11, 22, 8, 0, t++)).toISOString();   // each call newer than the last
   const row = (name, over = {}) => ({ id: `h-${name}`, catalogItemId: `c-${name}`, name, quantity: 1, addedAt: at(), ...over });
   const evRow = (ev, name, over = {}) => ({ id: `e-${ev}-${name}`, householdId: ev, catalogItemId: `c-${name}`, name, quantity: 1, status: "active", ...over });
-  const house = (names) => names.map((n) => row(n));
-  const XMAS = { id: "ev1", name: "Christmas Eve 2026", startsOn: "2026-12-24" };
-  const NYE = { id: "ev2", name: "New Year's Eve", startsOn: "2026-12-31" };
-  const BDAY = { id: "ev3", name: "Ana's birthday", startsOn: "2027-01-09" };
-  const M1 = { id: "m1", name: "Lemon chicken" }, M2 = { id: "m2", name: "tacos" }, M3 = { id: "m3", name: "Dal" };
-  const fromMeal = (rows, mealId) => Object.fromEntries(rows.map((r) => [r.catalogItemId, [{ mealId }]]));
-
-  test("nothing open: null (the card's own words take over)", () => {
-    expect(calmListHeadline({})).toBeNull();
-    const r = house(["Milk"]);
-    expect(calmListHeadline({ homeRows: r, checkedHome: { [r[0].id]: true } })).toBeNull();
+  test("newest first; catalog names lower case after the first word", () => {
+    expect(calmOpenNames({ homeRows: [row("Carrots"), row("Apples")] })).toEqual(["Apples", "carrots"]);
+    expect(calmOpenNames({ homeRows: [row("Milk"), row("Carrots"), row("Apples")] })).toEqual(["Apples", "carrots", "milk"]);
   });
-  test("1 to 3: name them, newest added first, the sentence's first letter capitalised, casing as typed", () => {
-    expect(calmListHeadline({ homeRows: [row("milk")] })).toBe("Just milk.");
-    expect(calmListHeadline({ homeRows: [row("eggs"), row("milk")] })).toBe("Milk and eggs.");
-    expect(calmListHeadline({ homeRows: [row("bread"), row("eggs"), row("Milk")] })).toBe("Milk, eggs and bread.");
-    expect(calmListHeadline({ homeRows: [row("iPhone cable")] })).toBe("Just iPhone cable.");
-    expect(calmListHeadline({ homeRows: [row("iPhone cable"), row("Milk")] })).toBe("Milk and iPhone cable.");
+  test("an item someone typed keeps its casing wherever it falls", () => {
+    const typed = new Set(["iPhone cable", "Grandma's Jam"]);
+    const isTyped = (n) => typed.has(n);
+    expect(calmOpenNames({ homeRows: [row("Grandma's Jam"), row("Apples")], isTyped })).toEqual(["Apples", "Grandma's Jam"]);
+    expect(calmOpenNames({ homeRows: [row("Apples"), row("iPhone cable")], isTyped })).toEqual(["iPhone cable", "apples"]);
   });
-  test("1 to 3 wins over the sources: an item for an event is still named", () => {
-    expect(calmListHeadline({ homeRows: [], eventRows: [evRow("ev1", "Ham")], events: [XMAS] })).toBe("Just Ham.");
+  test("checked and zero rows are left out", () => {
+    const r = [row("Milk"), row("Eggs"), row("Salt", { quantity: 0 })];
+    expect(calmOpenNames({ homeRows: r, checkedHome: { "h-Milk": true } })).toEqual(["Eggs"]);
   });
-  test("checked items and zero rows don't count", () => {
-    const r = house(["Milk", "Eggs", "Bread"]);
-    expect(calmListHeadline({ homeRows: [...r, row("Salt", { quantity: 0 })], checkedHome: { [r[2].id]: true } })).toBe("Eggs and Milk.");
-  });
-  test("4+, none for an event or a meal: the newest three and the rest counted", () => {
-    const names = ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11", "a12", "a13", "a14", "bread", "eggs", "milk"];
-    expect(calmListHeadline({ homeRows: house(names) })).toBe("Milk, eggs, bread and 14 more.");
-    expect(calmListHeadline({ homeRows: house(["d", "c", "b", "a"]) })).toBe("A, b, c and 1 more.");
-  });
-  test("4+, an event and a meal and the house", () => {
-    const meal = house(["Chicken breast", "Lemons"]);
-    const homeRows = [...house(["Milk", "Eggs"]), ...meal];
-    const eventRows = [evRow("ev1", "Ham"), evRow("ev1", "Rolls")];
-    expect(calmListHeadline({ homeRows, eventRows, events: [XMAS], meals: [M1], provenance: fromMeal(meal, "m1") }))
-      .toBe("For Christmas Eve, Lemon chicken and the house.");
-  });
-  test("a source with nothing open is left out — the house too", () => {
-    const meal = house(["Chicken breast", "Lemons"]);
-    expect(calmListHeadline({ homeRows: meal, eventRows: [evRow("ev1", "Ham"), evRow("ev1", "Rolls")], events: [XMAS], meals: [M1], provenance: fromMeal(meal, "m1") }))
-      .toBe("For Christmas Eve and Lemon chicken.");
-    // the event's items all bought: the event drops out
-    const homeRows = [...house(["Milk", "Eggs", "Bread"]), ...meal];
-    expect(calmListHeadline({ homeRows, eventRows: [evRow("ev1", "Ham", { status: "bought" })], events: [XMAS], meals: [M1], provenance: fromMeal(meal, "m1") }))
-      .toBe("For Lemon chicken and the house.");
-  });
-  test("an item for two sources counts for the first: a shared home + event item is the event's, a meal item on an event too", () => {
-    const meal = [row("Lemons")];
-    const homeRows = [...meal, ...house(["Milk", "Eggs", "Bread"])];
-    // Lemons is on the home list for the meal AND on the event: one item, the event's — the meal has nothing else open
-    const eventRows = [evRow("ev1", "Lemons")];
-    expect(calmListHeadline({ homeRows, eventRows, events: [XMAS], meals: [M1], provenance: fromMeal(meal, "m1") }))
-      .toBe("For Christmas Eve and the house.");
-    // an item linked to two meals counts for the first in board order
-    const both = [row("Garlic")];
-    expect(calmListHeadline({ homeRows: [...both, ...house(["Milk", "Eggs", "Bread"])], meals: [M2, M1],
-      provenance: { "c-Garlic": [{ mealId: "m1" }, { mealId: "m2" }] } })).toBe("For tacos and the house.".replace(/^f/, "F"));
-  });
-  test("meals with no event: one or two named (board order), three or more counted", () => {
-    const a = [row("x1")], b = [row("x2")], c = [row("x3")];
-    const homeRows = [...a, ...b, ...c, ...house(["Milk"])];
-    const prov = { ...fromMeal(a, "m1"), ...fromMeal(b, "m2"), ...fromMeal(c, "m3") };
-    expect(calmListHeadline({ homeRows, meals: [M2, M1], provenance: { ...fromMeal(a, "m1"), ...fromMeal(b, "m2") } })).toBe("For tacos, Lemon chicken and the house.");
-    expect(calmListHeadline({ homeRows, meals: [M1, M2, M3], provenance: prov })).toBe("For 3 meals and the house.");
-    expect(calmListHeadline({ homeRows: [...a, ...b, ...c, row("x4")], meals: [M1, M2, M3], provenance: { ...prov, ...fromMeal([{ catalogItemId: "c-x4" }], "m1") } }))
-      .toBe("For 3 meals.");
-  });
-  test("one event beside two or more meals: the meals counted", () => {
-    const a = [row("x1")], b = [row("x2")];
-    const homeRows = [...a, ...b, row("Milk")];
-    expect(calmListHeadline({ homeRows, eventRows: [evRow("ev1", "Ham")], events: [XMAS], meals: [M1, M2], provenance: { ...fromMeal(a, "m1"), ...fromMeal(b, "m2") } }))
-      .toBe("For Christmas Eve, 2 meals and the house.");
-  });
-  test("two or more events: the soonest named, the rest counted, the meals fold into the house", () => {
-    const a = [row("x1")];
-    const eventRows = [evRow("ev2", "Champagne"), evRow("ev1", "Ham"), evRow("ev3", "Cake")];
-    expect(calmListHeadline({ homeRows: [...a], eventRows, events: [BDAY, NYE, XMAS], meals: [M1], provenance: fromMeal(a, "m1") }))
-      .toBe("For Christmas Eve, 2 more events and the house.");
-    expect(calmListHeadline({ homeRows: [], eventRows: [...eventRows.slice(0, 2), evRow("ev1", "Rolls"), evRow("ev2", "Ice")], events: [NYE, XMAS] }))
-      .toBe("For Christmas Eve and 1 more event.");
-  });
-  test("an event not hosted here is not counted", () => {
-    expect(calmListHeadline({ homeRows: house(["a", "b", "c"]), eventRows: [evRow("other", "Jam")], events: [XMAS] })).toBe("C, b and a.");
-  });
-  test("eventName drops a trailing year only", () => {
-    expect(eventName("Christmas Eve 2026")).toBe("Christmas Eve");
-    expect(eventName("Christmas Eve")).toBe("Christmas Eve");
-    expect(eventName("2026")).toBe("2026");
-    expect(eventName("Class of 2026 reunion")).toBe("Class of 2026 reunion");
+  test("a hosted event's rows count, a shared item once; other households' don't", () => {
+    const home = [row("Milk")];
+    const ev = [evRow("ev1", "Milk"), evRow("ev1", "Ham"), evRow("other", "Jam")];
+    expect(calmOpenNames({ homeRows: home, eventRows: ev, hostedIds: ["ev1"] })).toEqual(["Milk", "ham"]);
+    expect(calmOpenNames({ homeRows: home, eventRows: ev.map((r) => (r.name === "Ham" ? { ...r, status: "bought" } : r)), hostedIds: ["ev1"] })).toEqual(["Milk"]);
   });
 });

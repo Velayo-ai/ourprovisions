@@ -53,7 +53,7 @@ describe("flag off: today's Home, unchanged", () => {
 describe("calm Home (C6)", () => {
   const calmHome = (over = {}) => render(<Home firstName="Test" ready deck={DECK} list={{}} listCard={LIST}
     eventCard={over.event === false ? null : { ev: EV, countdown: "In 5 days", count: 9, shoppedAt: null, onOpen: noop, onAdd: noop, onMore: noop }}
-    calm={{ list: { ...LIST, budget: { amount: "~$112", after: "of $150", right: { text: "$38 to spare", tone: "spare" } }, ...(over.list || {}) } }} />);
+    calm={{ list: { ...LIST, line: "17 things to get, all in budget.", ...(over.list || {}) } }} />);
 
   test("Shopping list, Coming up, On deck tonight, in that order; no cards, no eyebrows", () => {
     const { container: c } = calmHome();
@@ -61,14 +61,18 @@ describe("calm Home (C6)", () => {
     expect([...c.querySelectorAll(".calm-label")].map(text)).toEqual(["Shopping list", "Coming up", "On deck tonight"]);
     expect(c.querySelectorAll(".deck-eyebrow, .home-list-card, .deck-primary.hl-add")).toHaveLength(0);
   });
-  test("the list: the headline, the quiet count, the budget line as a status, Open list as the one action (Amendment 1 A)", () => {
-    const { container: c } = calmHome({ list: { headline: "For Christmas Eve, Lemon chicken and the house." } });
+  test("the list says one thing (Amendment 2 A): the line, no count line, no budget line, no figure; Open list", () => {
+    const { container: c } = calmHome();
     const s = c.querySelector(".calm-list");
-    expect(text(s.querySelector(".calm-title"))).toBe("For Christmas Eve, Lemon chicken and the house.");
-    expect(text(s.querySelector(".calm-sub"))).toBe("17 things to get");
-    expect(text(s.querySelector(".calm-budget"))).toBe("~$112 of $150 · $38 to spare");
-    expect(s.querySelector(".calm-budget button, .calm-budget a")).toBeNull();
+    expect(text(s.querySelector(".calm-title"))).toBe("17 things to get, all in budget.");
+    expect(s.querySelectorAll(".calm-sub, .calm-budget, .calm-count-line, .op-budget, .budget-line")).toHaveLength(0);
+    expect(s.textContent).not.toMatch(/\$/);
+    expect(s.querySelector(".over, .spare")).toBeNull();
     expect([...s.querySelectorAll("button")].map(text)).toEqual(["Open list"]);
+  });
+  test("no line handed in: the count alone", () => {
+    const { container: c } = calmHome({ list: { line: null } });
+    expect(text(c.querySelector(".calm-list .calm-title"))).toBe("17 things to get.");
   });
   test("Coming up: the name, the caps date line, the count, Open event list", () => {
     const { container: c } = calmHome();
@@ -84,7 +88,7 @@ describe("calm Home (C6)", () => {
     expect([...c.querySelectorAll(".calm-label")].map(text)).toEqual(["Shopping list", "On deck tonight"]);
   });
   test("the new household: one filled button (+ Add items), the invite beside it, + Add a meal as an outline", () => {
-    const { container: c } = calmHome({ event: false, list: { total: 0, open: 0, checked: 0, budget: null, onInvite: noop } });
+    const { container: c } = calmHome({ event: false, list: { total: 0, open: 0, checked: 0, line: null, onInvite: noop } });
     const s = c.querySelector(".calm-list");
     expect(text(s.querySelector(".calm-title"))).toBe("Let's build our list.");
     expect(text(s.querySelector(".calm-sub"))).toBe("Everyone in the house can add to it.");
@@ -97,7 +101,7 @@ describe("calm Home (C6)", () => {
     expect([...c.querySelectorAll(".plan-noshop")].map(text)).toEqual(["Leftovers", "Eating out", "Something else"]);
   });
   test("no invite offered (a shared place): no invite link", () => {
-    const { container: c } = calmHome({ event: false, list: { total: 0, open: 0, checked: 0, budget: null, onInvite: null } });
+    const { container: c } = calmHome({ event: false, list: { total: 0, open: 0, checked: 0, line: null, onInvite: null } });
     expect(c.querySelectorAll(".calm-list .calm-link")).toHaveLength(0);
   });
   // Amendment 1 C (settles Q3): one "Change of plan? →" in place of the swap and "Eating out instead?".
@@ -168,11 +172,11 @@ describe("calm Home, Amendment 1 D and the Helm", () => {
     expect(APP).toMatch(/<p className="calm-sub">\{isEvent \? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB\}<\/p>/);
     expect(APP).toContain('{tip && <p className="home-list-tip calm-tip" role="note"><RotatePhoneIcon /><span>{LANDSCAPE_TIP_HOME}</span></p>}');
   });
-  test("1 to 3 items: the headline names them and the count is left out; All in the cart keeps its words", () => {
-    const { container: c } = render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, total: 2, open: 2, headline: "Milk and Eggs." } }} />);
-    expect(text(c.querySelector(".calm-list .calm-title"))).toBe("Milk and Eggs.");
+  test("1 to 3 items: the line names them, no count line; All in the cart keeps its words", () => {
+    const { container: c } = render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, total: 2, open: 2, line: "Apples and carrots, all in budget." } }} />);
+    expect(text(c.querySelector(".calm-list .calm-title"))).toBe("Apples and carrots, all in budget.");
     expect(c.querySelector(".calm-list .calm-sub")).toBeNull();
-    const { container: d } = render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, total: 17, open: 0, checked: 17, headline: null } }} />);
+    const { container: d } = render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, total: 17, open: 0, checked: 17, line: null } }} />);
     expect(text(d.querySelector(".calm-list .calm-title"))).toBe("All 17 in the cart");
   });
   test("the Helm compacts on calm Home only: a marker under the date, the doors' hook; flag off Home passes none", () => {

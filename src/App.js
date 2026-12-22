@@ -94,7 +94,7 @@ import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
-import { allViewFigures, calmBudgetLine, calmEventDateLine, calmListHeadline, CALM_PLAN_SUB } from './lib/homeCalm';
+import { allViewFigures, calmEventDateLine, calmListLine, calmOpenNames, CALM_PLAN_SUB } from './lib/homeCalm';
 import { LETTERINGS, readLettering, writeLettering, applyLettering, loadLetteringPreview } from './lib/lettering';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
@@ -1850,12 +1850,12 @@ export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, 
 // list." with the one filled button on Home, "+ Add items", and beside it "Invite your household →" (Q5: the place's
 // invite share opens straight from here) while the place has one member. Text actions are leaf buttons with fixed copy;
 // the arrow is CSS (.calm-link::after), so the RUM unmask rule still sees one element.
-export function CalmListSection({ total, open, checked, budget = null, headline = null, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
+export function CalmListSection({ total, open, checked, line = null, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
   const empty = !total;
   const tip = useLandscapeTip(empty && tipEligible);
-  // Amendment 1 A: the headline says what the shop is for (lib/homeCalm calmListHeadline; household text, masked in
-  // replay like the rest); the count goes quiet beneath it, left out for 1 to 3 items (the headline names them).
-  const count = `${open} thing${open === 1 ? "" : "s"} to get`;
+  // Amendment 2 A: the list says one thing (lib/homeCalm calmListLine): "17 things to get, all in budget." — the
+  // count, or 1 to 3 names, and the budget in words; no figure, no over colour. Household text, masked in replay.
+  const fallback = `${open} thing${open === 1 ? "" : "s"} to get.`;
   return (
     <section className="calm-sec calm-list" aria-label="Our list">
       <h2 className="calm-label">Shopping list</h2>
@@ -1872,14 +1872,7 @@ export function CalmListSection({ total, open, checked, budget = null, headline 
         </>
       ) : (
         <>
-          <h3 className="calm-title calm-headline">{open > 0 ? (headline || count) : `All ${checked} in the cart`}</h3>
-          {open > 3 && <p className="calm-sub calm-count-line">{count}</p>}
-          {budget && (
-            <p className={`calm-budget ${budget.right ? budget.right.tone : ""}`}>
-              <b>{budget.amount}</b> {budget.after}
-              {budget.right && <> · <span className={`calm-budget-right ${budget.right.tone}`}>{budget.right.text}</span></>}
-            </p>
-          )}
+          <h3 className="calm-title calm-headline">{open > 0 ? (line || fallback) : `All ${checked} in the cart`}</h3>
           <div className="calm-actions"><button type="button" className="calm-link" onClick={onOpen}>Open list</button></div>
         </>
       )}
@@ -11665,20 +11658,20 @@ function ProvisionsApp({ scrollRootRef }) {
       checkedHome,
     });
   }, [listRows, eventRows, hostedEvents, checkedHome, prices, supabasePrices, localPrices]);
-  // Its headline (Amendment 1 A): what the shop is for, from the same All-view rows, the board's planned meals (no held
-  // nights; cooked ones have left the board) and the home list's meal links.
-  const calmHeadline = useMemo(() => {
-    if (!CALM_HOME_ENABLED) return null;
-    return calmListHeadline({
-      homeRows: listRows || [], eventRows: eventRows || [], events: hostedEvents,
-      meals: (boardMeals || []).filter((m) => !isNoShop(m)), provenance: mealProvenance, checkedHome,
+  // Its one line (SPEC_home_calm Amendment 2 A, prompt ad59504): what's left to get, and the budget in words — never a
+  // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first; a catalog name goes lower case
+  // after the first word, an item someone typed (a household's own catalog row) keeps its casing.
+  const calmLine = useMemo(() => {
+    if (!calmFigures) return null;
+    const names = calmFigures.open > 0 && calmFigures.open <= 3 ? calmOpenNames({
+      homeRows: listRows || [], eventRows: eventRows || [], hostedIds: hostedEvents.map((e) => e.id), checkedHome,
+      isTyped: (name) => catalogMap?.[name]?.is_global === false,
+    }) : [];
+    return calmListLine({
+      open: calmFigures.open, names, cost: calmFigures.cost, priced: calmFigures.priced, items: calmFigures.total,
+      goal: budgetNum, showPrices,
     });
-  }, [listRows, eventRows, hostedEvents, boardMeals, mealProvenance, checkedHome]);
-  // C7 as amended by SPEC_budget_line B8: the gate (prices on, a goal set, a non-empty list), then lib/budgetLine's
-  // state as one line; nothing while starting or with no goal.
-  const calmBudget = calmFigures && showPrices && budgetNum !== null && calmFigures.total > 0
-    ? calmBudgetLine(budgetLine({ total: calmFigures.cost, priced: calmFigures.priced, items: calmFigures.total, goal: budgetNum }))
-    : null;
+  }, [calmFigures, listRows, eventRows, hostedEvents, checkedHome, catalogMap, budgetNum, showPrices]);
 
   // ── OurBanner header state (migration 024) ──
   // Photo-gated by construction: no photoUrl → today's espresso header and no
@@ -12844,17 +12837,13 @@ function ProvisionsApp({ scrollRootRef }) {
                                  font-size: calc(var(--op-household-size, 23px) * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.05; color: #4A3A2F; }
         .home.calm .calm-title, .home.calm .deck-title { margin: 4px 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.2; color: #2B211B; overflow-wrap: anywhere; }
         .home.calm .calm-title.big, .home.calm .deck-title { font-size: calc(26px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.15; }
-        /* The list's headline (Amendment 1 A): 22 px on the same curve; two lines, then an ellipsis. */
-        .home.calm .calm-list .calm-title { font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.25;
+        /* The list's one line (Amendment 2 A): 22 px on the same curve, 6 px under the label; two lines, then an ellipsis. */
+        .home.calm .calm-list .calm-title { margin-top: 6px; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.25;
                                             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
         .home.calm .deck-body { margin: 0; padding: 0; }
         .home.calm .calm-sub, .home.calm .deck-status { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.35; color: #5E5046; }
         .home.calm .calm-caps { margin: 6px 0 0; line-height: 1.2; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(12px * var(--op-text-scale)); letter-spacing: 0.14em; color: #5E5046; }
         .home.calm .calm-count { margin: 12px 0 0; font-family: 'Newsreader', Georgia, serif; font-size: calc(19px * (1 + (var(--op-text-scale) - 1) * 0.5)); color: #2B211B; }
-        .home.calm .calm-budget { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.35; color: #5E5046; overflow-wrap: anywhere; }
-        .home.calm .calm-budget b { color: #2B211B; font-weight: 700; }
-        .home.calm .calm-budget-right.spare { color: #0E7470; }
-        .home.calm .calm-budget-right.over { color: #A3452C; font-weight: 700; }
         .home.calm .calm-actions, .home.calm .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 26px 20px; margin-top: 12px; }
         /* Text actions: Lato bold turquoise, ≥ 44 px tall, the arrow from CSS so the button stays a leaf with fixed copy. */
         .home.calm .calm-link, .home.calm .deck-primary, .home.calm .deck-switch, .home.calm .onhand-review, .home.calm .op-event-more {
@@ -14955,7 +14944,7 @@ function ProvisionsApp({ scrollRootRef }) {
             rowRef={CALM_HOME_ENABLED ? controlRowRef : null}
             calm={calmFigures ? {
               list: {
-                total: calmFigures.total, open: calmFigures.open, checked: calmFigures.checked, budget: calmBudget, headline: calmHeadline,
+                total: calmFigures.total, open: calmFigures.open, checked: calmFigures.checked, line: calmLine,
                 tipEligible, isEvent: !!openEvent,
                 onAdd: () => { goToDoor("list"); openPicker("home"); },
                 onOpen: () => goToDoor("list"),
