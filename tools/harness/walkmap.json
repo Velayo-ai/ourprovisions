@@ -843,7 +843,13 @@
     }
   ],
   "quarantine-about": "SPEC_fast_dev_push: a walk that fails for machine reasons (network, TLS, timing, setup) twice in 7 days is listed here {walk, since, reason}. It is left out of the smoke set, the closest walks and every pass / fail verdict (the pre-push verdict, the nightly's GATE-ELIGIBLE), still runs in post-push and the nightly, and is reported '(quarantined)'. tier.js adds a walk itself (out/tier/machine-fails.json, the runs on this machine; --record-machine-fail <walk> --reason … for a machine miss it can't see, e.g. a timing one); release by hand after the walk or the harness is fixed and 3 clean nightlies (tier.js prints RELEASE CANDIDATE). A walk catching a real bug is never quarantined.",
-  "quarantine": [],
+  "quarantine": [
+    {
+      "walk": "household-events-walk",
+      "since": "2026-12-22",
+      "reason": "machine: 2026-12-22 (no RESULT line); 2026-12-22 rerun 2054d16 desktop: 112/112 app checks PASS; the last page.goto hit net::ERR_SSL_PROTOCOL_ERROR (TLS drop on the test machine)"
+    }
+  ],
   "full": {
     "one-add": [
       "rail-desktop",
