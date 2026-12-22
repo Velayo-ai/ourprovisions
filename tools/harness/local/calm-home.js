@@ -1,20 +1,31 @@
-// calm-home.js — CALM HOME (SPEC_home_calm, prompt cd20625, 2026-12-22): a calm-on build only (REACT_APP_FEATURE_CALM_HOME=on,
-// with Events and one add, as the exp/calm-home preview). Phone view 390×844, signed in as a harness house's user; it
-// checks each state and saves a screenshot of it to out/calm/ (full page, 390 wide):
-//   new       an empty list, nothing planned, no event: "Let's build our list." with the one filled button, "+ Add a meal",
-//             "Invite your household" (solo house); no "Coming up"
-//   prices    prices off (the device default): the count, no budget line; then prices on for the rest
-//   both      six items, all priced, goal $150: "6 things to get", "~$… of $150" / "$… to spare"; a meal on deck tonight,
-//             its ingredients on the list ("Ingredients are on the list"); an event in 5 days with 3 items: "Coming up",
-//             its name, "IN 5 DAYS · <WEEKDAY>, <MON> <D>" in caps; the order Shopping list → Coming up → On deck tonight
-//   Q3        "Eating out instead? →" opens the hold-a-night choices (aria-expanded), and closes them again
-//   pill      the List's event pill picked, then Home: the numbers don't change (Home is the All view, not the pill)
-//   over      goal $25: "~$… of $25" and "$… over"
-//   neither   the event deleted and the meal skipped: no "Coming up"; On deck tonight's empty state
-//   prefs     Profile → "Display": Text size, then Lettering (4 choices, each in its own hand, one on), then "Shopping"
-//             with Show prices; Print chosen changes the label face; Ballpoint put back
-// Tidy: the event deleted, the meal deleted and its placement closed, the list emptied, the goal as found, Lettering as
-// found. Run it after a reset (OP_RESET=… runwalk.sh) or `node local/reset-state.js` with the same env, under the lock.
+// calm-home.js — CALM HOME (SPEC_home_calm; round 1 prompt cd20625, round 2 = Amendment 1, prompt 08f41ad, 2026-12-22): a
+// calm-on build only (REACT_APP_FEATURE_CALM_HOME=on, with Events and one add, as the exp/calm-home preview). Phone view
+// 390×844, signed in as a harness house's user. Each scene is checked, and the ones Dan looks at are saved to out/calm/
+// twice: at default text and at XXL (`-xxl`), full page, 390 wide.
+//   new        an empty list, nothing planned, no event, no photo: "Let's build our list." + "Everyone in the house can add
+//              to it." (D2), the one filled button, "Invite your household"; the staples tip (if shown) under the buttons,
+//              no "·" (D3); no "Coming up"                                                     → calm-new-household
+//   prices     prices off (the device default): the count, no budget line; then prices on for the rest
+//   no photo   six priced items + a meal on deck + an event: the wordmark 30 px, "Provisions" 500, the greeting larger (D1)
+//                                                                                              → calm-no-photo
+//   both       a header photo (uploaded for the walk): the headline "For Holiday dinner, Lemon Chicken and the house." (A),
+//              the quiet "11 things to get", the budget line; "Coming up" with its quiet count; On deck tonight with
+//              "Change of plan?"; the spacing table (B) measured; B's target (the dinner and "Ingredients are on the list"
+//              above the nav); the Helm compacts once the greeting and date are off screen, full again back at the top (E);
+//              Home's amount = the List's (All pill)                                           → calm-event-meal-budget
+//   pill       the List's event pill picked, then Home: the numbers don't change
+//   change     a meal next ("Tacos"): one "Change of plan?", no swap button; its own row "Tacos · Next in your week", the
+//              three buttons, no "Or hold the night"; a second tap closes                       → calm-change-meal-next
+//              Eating out next: shown once, as its button with "Next in your week"; a tap swaps (no second night made)
+//                                                                                              → calm-change-out-next
+//              then Eating out tonight: the link shows, tonight's kind left out, the × stays; the meal row swaps back
+//   over       goal $25: "~$… of $25" and "$… over"
+//   meal only  the event deleted, Eating out skipped: "For Lemon Chicken and the house."     → calm-meal-only
+//   14 items   the meal skipped, 14 home items: "{newest three} and 11 more.", "14 things to get" → calm-14-items
+//   2 items    "{newer} and {older}." and no count line                                       → calm-2-items
+//   prefs      Display (Text size, Lettering: 4 choices in their own hands), Shopping (Show prices); Print applies
+// Tidy: the photo, the event, the meals and their placements, the list, the goal, Lettering / prices / text size as found.
+// Run it after a reset (OP_RESET=… runwalk.sh) or `node local/reset-state.js` with the same env, under the lock.
 //   OP_LOCAL_PORT=3010 OP_HOUSE="Harness B" node local/calm-home.js
 const fs = require("fs");
 const path = require("path");
@@ -31,77 +42,118 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
 const ITEMS = [["Carrots", 2.49], ["Apples", 4.99], ["Bananas", 1.89], ["Eggs", 5.49], ["Bread", 3.99], ["Butter", 6.29]];
 const MEAL_ITEMS = ["Chicken breast", "Lemons"];
 const EVENT_ITEMS = ["Paper towels", "Sparkling water", "Orange juice"];
+const EXTRA = ["Milk", "Rice", "Onions", "Garlic", "Tomatoes", "Cheese", "Potatoes", "Yogurt", "Pasta", "Spinach"];   // the first 6 that exist
 const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
+const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <= tol;
 
 (async () => {
   fs.mkdirSync(SHOTS, { recursive: true });
   const b = await connect(); const p = await firstPage(b);
-  await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const VP = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+  await p.setViewport(VP);
   const home = async () => { await p.goto(`${BASE}?calm=${Date.now()}#/home`, { waitUntil: "networkidle2" }); await sleep(3500); };
+  const mask = () => p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const tag = n.parentElement?.tagName; if (tag === "STYLE" || tag === "SCRIPT") continue; if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(n.nodeValue.trim())) n.nodeValue = "harness user"; } });
   // the whole page in one picture, the nav at its foot where a person sees it: the viewport made as tall as the page
-  const shot = async (name) => {
+  const shot1 = async (name) => {
     await p.evaluate(() => window.scrollTo(0, 0)); await p.evaluate(() => document.fonts.ready); await sleep(300);
     const h = await p.evaluate(() => Math.max(844, document.documentElement.scrollHeight, document.body.scrollHeight));
-    await p.setViewport({ width: 390, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(700);
+    await p.setViewport({ ...VP, height: h }); await sleep(700);
     await p.screenshot({ path: path.join(SHOTS, `${name}.png`) });
-    await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(300);
+    await p.setViewport(VP); await sleep(300);
     log(`SHOT  ${path.join(SHOTS, name + ".png")}`);
   };
-  // Home as a person reads it: the sections in order, each one's label and lines
+  // default text, then XXL (op_list_text_size 4) after a reload; `prep` re-opens what the reload closed
+  const shotBoth = async (name, prep = null) => {
+    await shot1(name);
+    const was = await p.evaluate(() => localStorage.getItem("op_list_text_size"));
+    await p.evaluate(() => localStorage.setItem("op_list_text_size", "4"));
+    await home(); if (prep) await prep();
+    await shot1(`${name}-xxl`);
+    await p.evaluate((v) => { if (v === null) localStorage.removeItem("op_list_text_size"); else localStorage.setItem("op_list_text_size", v); }, was);
+    await home(); if (prep) await prep();
+  };
+  // Home as a person reads it: the sections in order, each one's label, headline, quiet lines and links
   const read = () => p.evaluate(() => {
     const h = document.querySelector(".home.calm");
     if (!h) return null;
-    const t = (e) => (e?.textContent || "").replace(/\s+/g, " ").trim();
+    const t = (e) => { if (!e) return ""; const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), o = []; while (w.nextNode()) o.push(w.currentNode.nodeValue); return o.join(" ").replace(/\s+/g, " ").trim(); };
     const secs = [...h.querySelectorAll(".calm-sec")].map((s) => ({ label: t(s.querySelector(".calm-label")), text: t(s),
+      title: t(s.querySelector(".calm-title, .deck-title")), subs: [...s.querySelectorAll(":scope > .calm-sub")].map(t),
       links: [...s.querySelectorAll(".calm-link")].map(t), fill: [...s.querySelectorAll(".calm-fill")].map(t) }));
-    return { greeting: t(h.querySelector(".home-greeting")), secs,
-      date: t(h.querySelector(".calm-date") || h.querySelector(".home-date")),
+    return { greeting: t(h.querySelector(".home-greeting")), secs, date: t(h.querySelector(".home-date")),
       budget: t(h.querySelector(".calm-budget")), fills: h.querySelectorAll(".calm-fill").length };
   });
   const sec = (r, label) => r && r.secs.find((s) => s.label === label);
-  const { rest, rpc } = restFor(p);
-  let HH, goal0, eventId = null, mealId = null, letter0 = null, prices0 = null;
+  const changeLink = () => p.evaluate(() => { const bt = [...document.querySelectorAll(".home.calm .calm-link")].find((e) => e.textContent.trim() === "Change of plan?"); if (bt) bt.click(); return bt ? true : false; });
+  const choices = () => p.evaluate(() => {
+    const c = document.querySelector(".home.calm .calm-choices");
+    const tx = (e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), o = []; while (w.nextNode()) o.push(w.currentNode.nodeValue); return o.join(" ").replace(/\s+/g, " ").trim(); };
+    const link = [...document.querySelectorAll(".home.calm .calm-link")].find((e) => e.textContent.trim() === "Change of plan?");
+    return { open: !!c, expanded: link ? link.getAttribute("aria-expanded") : null, next: c && c.querySelector(".calm-next") ? tx(c.querySelector(".calm-next")) : null,
+      buttons: c ? [...c.querySelectorAll(".plan-noshop")].map(tx) : [], label: !!(c && c.querySelector(".hold-night-label")),
+      swaps: document.querySelectorAll(".home.calm .deck-switch").length, x: !!document.querySelector(".home.calm .deck-x"),
+      deckTitle: tx(document.querySelector(".home.calm .deck .deck-title") || document.body).slice(0, 60) };
+  });
+  const { rest, rpc, storage } = restFor(p);
+  let HH, goal0, eventId = null, letter0 = null, prices0 = null, size0 = null, photoSet = false;
+  const mealIds = [];
   const cids = {};
+  const addItem = async (n, price) => {
+    await rpc("adjust_list_item_quantity", { p_household_id: HH, p_catalog_item_id: cids[n], p_delta: 1, p_price_per_unit: price });
+    await rest("PATCH", `list_items?household_id=eq.${HH}&catalog_item_id=eq.${cids[n]}`, { price_per_unit: price });   // the List's price (budget-goal's way)
+    await sleep(60);   // a distinct added_at per item (newest added first)
+  };
+  const place = async (mealId, order) => {
+    const now = new Date().toISOString();
+    await rest("POST", "meal_placements?on_conflict=household_id,meal_id", { household_id: HH, meal_id: mealId, sort_order: order, ready_at: null, cooked_at: null, skipped_at: null, planned_at: now, updated_at: now, updated_by: me }, "resolution=merge-duplicates,return=representation");
+  };
+  const skip = (mealId) => rest("PATCH", `meal_placements?household_id=eq.${HH}&meal_id=eq.${mealId}&skipped_at=is.null&cooked_at=is.null`, { skipped_at: new Date().toISOString() });
+  const openPlacements = async () => (await rest("GET", `meal_placements?select=meal_id,sort_order&household_id=eq.${HH}&skipped_at=is.null&cooked_at=is.null&order=sort_order`)) || [];
+  let me = null;
   try {
     await home();
     check("a calm-on build (data-op-calm-home = op-calm-home:on)", await p.evaluate(() => document.querySelector("[data-op-calm-home]")?.getAttribute("data-op-calm-home") === "op-calm-home:on"));
-    const hh = (await rest("GET", `households?select=id,budget_goal&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`))[0];
+    const hh = (await rest("GET", `households?select=id,budget_goal,photo_path&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`))[0];
     if (!hh) throw new Error(`no household "${HOUSE}"`);
+    if (hh.photo_path) throw new Error(`${HOUSE} already has a header photo; the walk adds and removes its own`);
     HH = hh.id; goal0 = hh.budget_goal;
-    letter0 = await p.evaluate(() => localStorage.getItem("op_lettering"));
-    prices0 = await p.evaluate(() => localStorage.getItem("op_showPrices"));
-    const names = [...ITEMS.map((i) => i[0]), ...MEAL_ITEMS, ...EVENT_ITEMS];
+    me = (await rest("GET", `household_members?select=user_id&household_id=eq.${HH}`))[0]?.user_id || null;
+    [letter0, prices0, size0] = await p.evaluate(() => ["op_lettering", "op_showPrices", "op_list_text_size"].map((k) => localStorage.getItem(k)));
+    await p.evaluate(() => localStorage.setItem("op_list_text_size", "1"));
+    const names = [...ITEMS.map((i) => i[0]), ...MEAL_ITEMS, ...EVENT_ITEMS, ...EXTRA];
     const rows = await rest("GET", `catalog_items?select=id,name&is_global=eq.true&deleted_at=is.null&name=in.(${names.map((n) => `"${n}"`).join(",")})`);
     for (const r of rows) cids[r.name] = cids[r.name] || r.id;
-    const missing = names.filter((n) => !cids[n]);
-    if (missing.length) log(`NOTE  no seed item named ${missing.join(", ")} — left out`);
+    const missing = [...ITEMS.map((i) => i[0]), ...MEAL_ITEMS, ...EVENT_ITEMS].filter((n) => !cids[n]);
+    if (missing.length) throw new Error(`no seed item named ${missing.join(", ")}`);
+    const extra = EXTRA.filter((n) => cids[n]).slice(0, 6);
+    if (extra.length < 6) throw new Error(`only ${extra.length} of the extra seed items exist`);
+    await home();
 
-    // ── new: empty list, nothing planned, no event ──
+    // ── new: empty list, nothing planned, no event, no photo ──
     let r = await read();
     const L = sec(r, "Shopping list");
-    check("new: \"Shopping list\" / \"Let's build our list.\" with ONE filled button, \"+ Add items\"", !!L && /Let's build our list\./.test(L.text) && r.fills === 1 && L.fill[0] === "+ Add items", JSON.stringify(L));
+    check("new: \"Let's build our list.\" with ONE filled button, \"+ Add items\"", !!L && L.title === "Let's build our list." && r.fills === 1 && L.fill[0] === "+ Add items", JSON.stringify(L));
+    check("new (D2): \"Everyone in the house can add to it.\" under it", !!L && L.subs.includes("Everyone in the house can add to it."), JSON.stringify(L && L.subs));
     check("new: \"Invite your household\" (a solo house; it opens today's invite share)", !!L && L.links.some((x) => /^Invite your household/.test(x)), JSON.stringify(L && L.links));
+    const tip = await p.evaluate(() => { const t = document.querySelector(".home.calm .calm-tip"); const a = document.querySelector(".home.calm .calm-list .calm-actions");
+      return t ? { text: t.textContent.trim(), gap: Math.round(t.getBoundingClientRect().top - a.getBoundingClientRect().bottom) } : null; });
+    check("new (D3): the staples tip, when it shows, has no leading \"·\" and sits under the buttons with room", !tip || (!/^·/.test(tip.text) && tip.gap >= 12), JSON.stringify(tip || "tip not shown here"));
     check("new: no \"Coming up\" with no event", !sec(r, "Coming up"));
     const D0 = sec(r, "On deck tonight");
-    check("new: \"On deck tonight\" — \"Choose a meal and what it needs goes on the list.\" + \"+ Add a meal\"", !!D0 && /Choose a meal and what it needs goes on the list\./.test(D0.text) && /\+ Add a meal/.test(D0.text), JSON.stringify(D0));
-    await shot("calm-new-household");
+    check("new: On deck tonight — \"Choose a meal and what it needs goes on the list.\" + \"+ Add a meal\"", !!D0 && /Choose a meal and what it needs goes on the list\./.test(D0.text) && /\+ Add a meal/.test(D0.text), JSON.stringify(D0));
+    await shotBoth("calm-new-household");
 
-    // ── both: priced items + goal, a meal on deck (on the list), an event in 5 days ──
-    for (const [n, price] of ITEMS) if (cids[n]) {
-      await rpc("adjust_list_item_quantity", { p_household_id: HH, p_catalog_item_id: cids[n], p_delta: 1, p_price_per_unit: price });
-      await rest("PATCH", `list_items?household_id=eq.${HH}&catalog_item_id=eq.${cids[n]}`, { price_per_unit: price });   // the List's price (budget-goal's way)
-    }
+    // ── set up: six priced items, a goal, Lemon Chicken on deck (its two items on the list), Holiday dinner in 5 days ──
+    for (const [n, price] of ITEMS) await addItem(n, price);
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 150 });
-    const me = (await rest("GET", `household_members?select=user_id&household_id=eq.${HH}`))[0]?.user_id || null;
     const meal = (await rest("POST", "meals", { household_id: HH, name: "Lemon Chicken", base_servings: 1, created_by: me }))[0];
-    mealId = meal.id;
-    for (const n of MEAL_ITEMS) if (cids[n]) await rest("POST", "meal_ingredients", { meal_id: mealId, catalog_item_id: cids[n], quantity_per_serving: 1 });
-    const now = new Date().toISOString();
-    await rest("POST", "meal_placements?on_conflict=household_id,meal_id", { household_id: HH, meal_id: mealId, sort_order: 0, ready_at: null, cooked_at: null, skipped_at: null, planned_at: now, updated_at: now, updated_by: me }, "resolution=merge-duplicates,return=representation");
-    await rpc("add_meal_to_list", { p_meal_id: mealId, p_servings: 1 });
-    for (const [n, price] of [["Chicken breast", 8.99], ["Lemons", 0.79]]) if (cids[n]) await rest("PATCH", `list_items?household_id=eq.${HH}&catalog_item_id=eq.${cids[n]}`, { price_per_unit: price });
+    mealIds.push(meal.id);
+    for (const n of MEAL_ITEMS) await rest("POST", "meal_ingredients", { meal_id: meal.id, catalog_item_id: cids[n], quantity_per_serving: 1 });
+    await place(meal.id, 0);
+    await rpc("add_meal_to_list", { p_meal_id: meal.id, p_servings: 1 });
+    for (const [n, price] of [["Chicken breast", 8.99], ["Lemons", 0.79]]) await rest("PATCH", `list_items?household_id=eq.${HH}&catalog_item_id=eq.${cids[n]}`, { price_per_unit: price });
     eventId = await rpc("create_event", { p_name: "Holiday dinner", p_starts_on: plus(5), p_ends_on: plus(5), p_host_household_id: HH });
-    for (const n of EVENT_ITEMS) if (cids[n]) {
+    for (const n of EVENT_ITEMS) {
       await rpc("adjust_list_item_quantity", { p_household_id: eventId, p_catalog_item_id: cids[n], p_delta: 1, p_price_per_unit: null });
       await rest("PATCH", `list_items?household_id=eq.${eventId}&catalog_item_id=eq.${cids[n]}`, { price_per_unit: 3.49 });
     }
@@ -109,22 +161,105 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
     await p.evaluate(() => localStorage.setItem("op_showPrices", "false"));
     await home(); await sleep(1500);
     r = await read();
-    check("prices off: no budget line, the count still shows", !r.budget && /things? to get/.test(sec(r, "Shopping list")?.text || ""), JSON.stringify({ budget: r.budget, list: sec(r, "Shopping list")?.text }));
+    check("prices off: no budget line, the count still shows", !r.budget && (sec(r, "Shopping list")?.subs || []).some((x) => /things? to get/.test(x)), JSON.stringify({ budget: r.budget, list: sec(r, "Shopping list") }));
     await p.evaluate(() => localStorage.setItem("op_showPrices", "true"));
     await home(); await sleep(1500);
+
+    // ── no photo (D1): the wordmark lighter and smaller, the greeting the largest line ──
+    const wordmark = () => p.evaluate(() => {
+      const h1 = [...document.querySelectorAll("h1")].find((e) => /Provisions/.test(e.textContent));
+      const prov = h1 && [...h1.querySelectorAll("span")].find((s) => s.textContent.trim() === "Provisions");
+      const g = document.querySelector(".home.calm .home-greeting");
+      return { size: h1 ? parseFloat(getComputedStyle(h1).fontSize) : null, weight: prov ? getComputedStyle(prov).fontWeight : null,
+        greeting: g ? parseFloat(getComputedStyle(g).fontSize) : null, photo: !!document.querySelector('[style*="header.jpg"], [style*="household-photos"]') };
+    });
+    let wm = await wordmark();
+    check("no photo (D1): the wordmark 30 px, \"Provisions\" weight 500, the greeting larger", wm.size === 30 && String(wm.weight) === "500" && wm.greeting > wm.size, JSON.stringify(wm));
+    await shotBoth("calm-no-photo");
+
+    // ── both, with a header photo (uploaded for the walk) ──
+    const jpg = await p.evaluate(async () => {
+      const c = document.createElement("canvas"); c.width = 1200; c.height = 600; const x = c.getContext("2d");
+      const g = x.createLinearGradient(0, 0, 1200, 600); g.addColorStop(0, "#6b8f71"); g.addColorStop(0.5, "#c9a66b"); g.addColorStop(1, "#7a4b3a");
+      x.fillStyle = g; x.fillRect(0, 0, 1200, 600);
+      for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(255,255,255,${0.05 + (i % 5) * 0.03})`; x.beginPath(); x.arc((i * 137) % 1200, (i * 89) % 600, 30 + (i % 7) * 12, 0, 7); x.fill(); }
+      return c.toDataURL("image/jpeg", 0.85).split(",")[1];
+    });
+    await storage("POST", `household-photos/${HH}/header.jpg`, Buffer.from(jpg, "base64"), "image/jpeg");
+    await rest("PATCH", `households?id=eq.${HH}`, { photo_path: `${HH}/header.jpg` }); photoSet = true;
+    await home(); await sleep(2000);
+    wm = await wordmark();
+    check("photo: the wordmark 30 px, \"Provisions\" 500, over a photo", wm.size === 30 && String(wm.weight) === "500" && wm.greeting > wm.size, JSON.stringify(wm));
     r = await read();
     const order = r ? r.secs.map((s) => s.label) : [];
     check("both: the order Shopping list → Coming up → On deck tonight", JSON.stringify(order) === JSON.stringify(["Shopping list", "Coming up", "On deck tonight"]), JSON.stringify(order));
-    const homeN = ITEMS.filter(([n]) => cids[n]).length + MEAL_ITEMS.filter((n) => cids[n]).length;
     const L2 = sec(r, "Shopping list");
-    const nShown = L2 && Number((L2.text.match(/(\d+) things? to get/) || [])[1]);
-    check(`both: the list's count is the All view (home ${homeN} + the hosted event's ${EVENT_ITEMS.filter((n) => cids[n]).length})`, nShown === homeN + EVENT_ITEMS.filter((n) => cids[n]).length, L2 && L2.text);
+    check("both (A): the headline \"For Holiday dinner, Lemon Chicken and the house.\"", L2 && L2.title === "For Holiday dinner, Lemon Chicken and the house.", L2 && L2.title);
+    const allN = ITEMS.length + MEAL_ITEMS.length + EVENT_ITEMS.length;
+    check(`both (A): the count goes quiet beneath it — "${allN} things to get" (the All view: home ${ITEMS.length + MEAL_ITEMS.length} + the event's ${EVENT_ITEMS.length})`, L2 && L2.subs[0] === `${allN} things to get`, JSON.stringify(L2 && L2.subs));
+    const styles = await p.evaluate(() => {
+      const cs = (sel) => { const e = document.querySelector(sel); if (!e) return null; const s = getComputedStyle(e); return { f: s.fontFamily.split(",")[0].replace(/["']/g, ""), px: parseFloat(s.fontSize), w: s.fontWeight }; };
+      return { headline: cs(".home.calm .calm-list .calm-title"), count: cs(".home.calm .calm-list .calm-count-line"), event: cs(".home.calm .calm-event .op-event-status") };
+    });
+    check("both (A): the headline Newsreader 22 px; the counts (list and event) quiet Lato 15", styles.headline?.f === "Newsreader" && styles.headline?.px === 22 && styles.count?.f === "Lato" && styles.count?.px === 15 && styles.event?.f === "Lato" && styles.event?.px === 15, JSON.stringify(styles));
     check("both: every item priced — \"~$… of $150 · $… to spare\"", /^~\$[\d.]+ of \$150 · \$[\d.]+ to spare$/.test(r.budget), r.budget);
     const E = sec(r, "Coming up");
-    check("both: \"Coming up\" — the event's name and \"IN 5 DAYS · <WEEKDAY>, <MON> <D>\" in caps", !!E && /Holiday dinner/.test(E.text) && /IN 5 DAYS · [A-Z]+DAY, [A-Z]{3} \d{1,2}/.test(E.text), E && E.text);
+    check("both: Coming up — the event's name as its headline, \"IN 5 DAYS · <WEEKDAY>, <MON> <D>\", \"3 things to get\"", !!E && E.title === "Holiday dinner" && /IN 5 DAYS · [A-Z]+DAY, [A-Z]{3} \d{1,2}/.test(E.text) && E.subs.includes("3 things to get"), E && E.text);
     const D1 = sec(r, "On deck tonight");
-    check("both: \"On deck tonight\" — Lemon Chicken, \"Ingredients are on the list\", \"Eating out instead?\"", !!D1 && /Lemon Chicken/.test(D1.text) && /Ingredients are on the list/.test(D1.text) && D1.links.some((x) => /^Eating out instead\?/.test(x)), D1 && D1.text);
+    check("both: On deck tonight — Lemon Chicken, \"Ingredients are on the list\", one \"Change of plan?\" (C)", !!D1 && D1.title === "Lemon Chicken" && /Ingredients are on the list/.test(D1.text) && JSON.stringify(D1.links) === JSON.stringify(["Change of plan?"]), D1 && JSON.stringify({ t: D1.text, l: D1.links }));
     check("both: no \"{member}'s pick\" line (the data holds no picker, Q2)", !/'s pick/.test(r.secs.map((s) => s.text).join(" ")));
+    // B — the spacing, between line boxes (a text block's box; a text action's text, its tap padding left out)
+    const gaps = await p.evaluate(() => {
+      const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+        return { top: r.top + parseFloat(s.paddingTop), bottom: r.bottom - parseFloat(s.paddingBottom) }; };
+      const g = (a, b2) => (a && b2 ? Math.round((b2.top - a.bottom) * 10) / 10 : null);
+      const h = document.querySelector(".home.calm"); const secs = [...h.querySelectorAll(".calm-sec")];
+      const [ls, es, ds] = secs; const q = (s, sel) => box(s && s.querySelector(sel));
+      const rule = (s) => (s ? { top: s.getBoundingClientRect().top, bottom: s.getBoundingClientRect().top } : null);
+      return {
+        "date → first label (28)": g(box(h.querySelector(".home-date")), q(ls, ".calm-label")),
+        "label → headline (4)": g(q(ls, ".calm-label"), q(ls, ".calm-title")),
+        "headline → count (6)": g(q(ls, ".calm-title"), q(ls, ".calm-count-line")),
+        "count → budget (6)": g(q(ls, ".calm-count-line"), q(ls, ".calm-budget")),
+        "budget → Open list (12)": g(q(ls, ".calm-budget"), q(ls, ".calm-link")),
+        "Open list → rule (20)": g(q(ls, ".calm-link"), rule(es)),
+        "rule → Coming up (20)": g(rule(es), q(es, ".calm-label")),
+        "event name → date (6)": g(q(es, ".calm-title"), q(es, ".calm-caps")),
+        "event action → rule (20)": g(q(es, ".calm-link"), rule(ds)),
+        "rule → On deck (20)": g(rule(ds), q(ds, ".calm-label")),
+        "On deck label → meal (4)": g(q(ds, ".calm-label"), q(ds, ".deck-title")),
+        "meal → its status (6)": g(q(ds, ".deck-title"), q(ds, ".deck-mark")),
+        "status → Change of plan (12)": g(q(ds, ".deck-mark"), q(ds, ".calm-change")),
+      };
+    });
+    const want = { "date → first label (28)": 28, "label → headline (4)": 4, "headline → count (6)": 6, "count → budget (6)": 6, "budget → Open list (12)": 12, "Open list → rule (20)": 20, "rule → Coming up (20)": 20, "event name → date (6)": 6, "event action → rule (20)": 20, "rule → On deck (20)": 20, "On deck label → meal (4)": 4, "meal → its status (6)": 6, "status → Change of plan (12)": 12 };
+    const off = Object.entries(want).filter(([k, v]) => !near(gaps[k], v));
+    check("both (B): the spacing table, each gap within 3 px (line boxes)", off.length === 0, JSON.stringify(gaps));
+    const taps = await p.evaluate(() => { const ls = [...document.querySelectorAll(".home.calm .calm-link, .home.calm .deck-primary:not(.add), .home.calm .onhand-review")].map((e) => e.getBoundingClientRect());
+      let overlap = 0; for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) { const a = ls[i], c = ls[j]; if (a.left < c.right && c.left < a.right && a.top < c.bottom && c.top < a.bottom) overlap++; }
+      return { n: ls.length, minH: Math.min(...ls.map((x) => Math.round(x.height))), overlap }; });
+    check("both (B): every text action keeps a 44 px tap height, no two tap areas overlap", taps.minH >= 44 && taps.overlap === 0, JSON.stringify(taps));
+    const target = await p.evaluate(() => {
+      const nav = document.querySelector("nav.helm").getBoundingClientRect().top;
+      const t = document.querySelector(".home.calm .deck .deck-title").getBoundingClientRect().bottom;
+      const m = document.querySelector(".home.calm .deck .deck-mark")?.getBoundingClientRect().bottom ?? null;
+      return { navTop: Math.round(nav), dinnerBottom: Math.round(t), markBottom: m === null ? null : Math.round(m), clear: m === null ? null : Math.round(nav - m) };
+    });
+    check(`both (B target): at 390×844 with the photo, the dinner and "Ingredients are on the list" above the nav${target.clear !== null ? ` (${target.clear >= 0 ? `${target.clear} px clear` : `${-target.clear} px short`})` : ""}`, target.clear !== null && target.clear >= 0 && target.dinnerBottom <= target.navTop, JSON.stringify(target));
+    // E — the Helm compacts once the greeting and date are off screen, full again when they're back
+    const helm = async (y) => p.evaluate(async (y2) => {
+      const se = document.scrollingElement; se.scrollTop = y2; window.dispatchEvent(new Event("scroll")); document.dispatchEvent(new Event("scroll"));
+      await new Promise((res) => setTimeout(res, 500));
+      return { y: Math.round(se.scrollTop), dateBottom: Math.round(document.querySelector(".home.calm .home-date").getBoundingClientRect().bottom), compact: document.querySelector("nav.helm").classList.contains("compact"), plus: !!document.querySelector("nav.helm .helm-plus, nav.helm .helm-divider") };
+    }, y);
+    const scrollable = await p.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
+    const dateBottom0 = await p.evaluate(() => document.querySelector(".home.calm .home-date").getBoundingClientRect().bottom);
+    if (scrollable > dateBottom0 + 20) {
+      const top0 = await helm(0);
+      const down = await helm(Math.ceil(dateBottom0 + 20));
+      const back = await helm(0);
+      check("E: the Helm full at the top, compact once the greeting and date have scrolled off (no + on Home), full again back at the top", !top0.compact && down.compact && !down.plus && !back.compact, JSON.stringify({ top0, down, back }));
+    } else check("E: Home scrolls far enough to test the Helm", false, `scrollable ${scrollable} px, date bottom ${Math.round(dateBottom0)}`);
     // the spec (V2): Home's figure is exactly the List's line on the All pill, "~" included
     await p.evaluate(() => { location.hash = "#/shop"; }); await sleep(2500);
     await p.evaluate(() => document.querySelector('.op-list-filter button[data-filter="all"]')?.click()); await sleep(800);
@@ -132,45 +267,100 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
     await p.evaluate(() => { location.hash = "#/home"; }); await sleep(2500);
     const homeAmt = await p.evaluate(() => document.querySelector(".home.calm .calm-budget b")?.textContent.trim() || "");
     check("both: Home's amount is the List's (All pill), \"~\" included", !!homeAmt && homeAmt.startsWith("~$") && listAmt.includes(homeAmt), JSON.stringify({ homeAmt, listAmt }));
-    await shot("calm-meal-and-event");
-
-    // ── Q3: Eating out instead? → the hold-a-night choices ──
-    const toggle = () => p.evaluate(() => { const bt = [...document.querySelectorAll(".home.calm .calm-link")].find((e) => /^Eating out instead\?/.test(e.textContent.trim())); bt?.click(); return bt ? bt.getAttribute("aria-expanded") : null; });
-    await toggle(); await sleep(600);
-    const open = await p.evaluate(() => { const bt = [...document.querySelectorAll(".home.calm .calm-link")].find((e) => /^Eating out instead\?/.test(e.textContent.trim())); const hn = document.querySelector(".home.calm .hold-night"); return { expanded: bt?.getAttribute("aria-expanded"), choices: hn ? [...hn.querySelectorAll("button")].map((x) => x.textContent.replace(/\s+/g, " ").trim()) : [] }; });
-    check("Q3: \"Eating out instead?\" opens today's hold-a-night choices (aria-expanded true)", open.expanded === "true" && open.choices.length >= 2, JSON.stringify(open));
-    await shot("calm-eating-out-open");
-    await toggle(); await sleep(500);
-    check("Q3: … and closes them again", await p.evaluate(() => !document.querySelector(".home.calm .hold-night")));
+    await home();
+    await shotBoth("calm-event-meal-budget");
 
     // ── pill: the List's event pill, then Home — the numbers don't change ──
-    const before = (await read()).secs.find((s) => s.label === "Shopping list")?.text;
+    const before = JSON.stringify(sec(await read(), "Shopping list"));
     await p.evaluate(() => { location.hash = "#/shop"; }); await sleep(2500);
     const picked = await p.evaluate(() => { const bt = document.querySelector('.op-list-filter button[data-filter="event"]'); bt?.click(); return !!bt; });
     await sleep(1500);
     const pressed = await p.evaluate(() => document.querySelector('.op-list-filter button[data-filter="event"]')?.getAttribute("aria-pressed"));
     await p.evaluate(() => { location.hash = "#/home"; }); await sleep(2500);
-    const after = (await read())?.secs.find((s) => s.label === "Shopping list")?.text;
-    check("pill: the event's pill picked on the List, then Home — Home's numbers don't change", picked && pressed === "true" && !!before && before === after, JSON.stringify({ picked, pressed, before, after }));
+    const after = JSON.stringify(sec(await read(), "Shopping list"));
+    check("pill: the event's pill picked on the List, then Home — Home's headline and numbers don't change", picked && pressed === "true" && before === after, JSON.stringify({ picked, pressed, before, after }));
     await p.evaluate(() => { location.hash = "#/shop"; }); await sleep(1500);
     await p.evaluate(() => document.querySelector('.op-list-filter button[data-filter="all"]')?.click()); await sleep(800);
+    await home();
+
+    // ── C: Change of plan? with a meal next ──
+    const tacos = (await rest("POST", "meals", { household_id: HH, name: "Tacos", base_servings: 1, created_by: me }))[0];
+    mealIds.push(tacos.id); await place(tacos.id, 1);
+    await home();
+    let c0 = await choices();
+    check("C, a meal next: one \"Change of plan?\" and no swap button", c0.swaps === 0 && !c0.open && (await p.evaluate(() => [...document.querySelectorAll(".home.calm .deck .calm-link")].map((e) => e.textContent.trim()).join("|"))) === "Change of plan?", JSON.stringify(c0));
+    await changeLink(); await sleep(500);
+    let c1 = await choices();
+    check("C, a meal next: opens in place — \"Tacos · Next in your week\", then Leftovers · Eating out · Something else, no \"Or hold the night\"",
+      c1.open && c1.expanded === "true" && c1.next === "Tacos Next in your week" && JSON.stringify(c1.buttons) === JSON.stringify(["Leftovers", "Eating out", "Something else"]) && !c1.label, JSON.stringify(c1));
+    await shotBoth("calm-change-meal-next", async () => { await changeLink(); await sleep(500); });
+    await changeLink(); await sleep(400);
+    check("C: a second tap closes them", !(await choices()).open);
+
+    // ── C: Eating out next ──
+    await skip(tacos.id);
+    const outNight = (await rest("POST", "meals", { household_id: HH, name: "Eating out", kind: "out", base_servings: 1, created_by: me }))[0];
+    mealIds.push(outNight.id); await place(outNight.id, 1);
+    await home();
+    await changeLink(); await sleep(500);
+    c1 = await choices();
+    check("C, Eating out next: shown once, as its button with \"Next in your week\"; no meal row",
+      c1.open && c1.next === null && JSON.stringify(c1.buttons) === JSON.stringify(["Leftovers", "Eating out Next in your week", "Something else"]), JSON.stringify(c1));
+    await shotBoth("calm-change-out-next", async () => { await changeLink(); await sleep(500); });
+    const before2 = await openPlacements();
+    await p.evaluate(() => document.querySelector(".home.calm .calm-choices .plan-noshop.next")?.click()); await sleep(2500);
+    const after2 = await openPlacements();
+    const outs = await rest("GET", `meals?select=id&household_id=eq.${HH}&kind=eq.out&deleted_at=is.null`);
+    c1 = await choices();
+    check("C: tapping it swaps Eating out forward — tonight is Eating out, no second night made",
+      /Eating out/i.test(c1.deckTitle) && after2.length === before2.length && after2[0]?.meal_id === outNight.id && outs.length === 1, JSON.stringify({ deck: c1.deckTitle, before2, after2, outs: outs.length }));
+    // ── C: a no-shop night tonight, a meal next ──
+    await changeLink(); await sleep(500);
+    c1 = await choices();
+    check("C, Eating out tonight: the link shows, tonight's kind left out, the × stays — Lemon Chicken · Next in your week, Leftovers, Something else",
+      c1.open && c1.x && c1.next === "Lemon Chicken Next in your week" && JSON.stringify(c1.buttons) === JSON.stringify(["Leftovers", "Something else"]), JSON.stringify(c1));
+    await p.evaluate(() => document.querySelector(".home.calm .calm-choices .calm-next")?.click()); await sleep(2500);
+    c1 = await choices();
+    check("C: the meal row swaps it back — Lemon Chicken tonight", /Lemon Chicken/.test(c1.deckTitle), JSON.stringify(c1));
 
     // ── over budget ──
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 25 });
     await home();
     r = await read();
     check("over: \"~$… of $25\" and \"$… over\"", /of \$25/.test(r.budget) && /over/.test(r.budget), r.budget);
-    await shot("calm-over-budget");
 
-    // ── neither: no event, nothing on deck ──
+    // ── meal only: no event, Eating out off the week ──
     await rpc("delete_household", { p_household_id: eventId }); eventId = null;
-    await rest("PATCH", `meal_placements?household_id=eq.${HH}&meal_id=eq.${mealId}`, { skipped_at: new Date().toISOString() });
+    await skip(outNight.id);
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 150 });
     await home();
     r = await read();
-    const D2 = sec(r, "On deck tonight");
-    check("neither: no \"Coming up\"; On deck tonight's empty state; the list keeps its count and budget", !sec(r, "Coming up") && !!D2 && /\+ Add a meal/.test(D2.text) && /things? to get/.test(sec(r, "Shopping list")?.text || "") && /of \$150/.test(r.budget), JSON.stringify(r.secs.map((s) => s.text)));
-    await shot("calm-neither");
+    const L3 = sec(r, "Shopping list");
+    check("meal only (A): \"For Lemon Chicken and the house.\", \"8 things to get\", no Coming up", !sec(r, "Coming up") && L3?.title === "For Lemon Chicken and the house." && L3?.subs[0] === "8 things to get", JSON.stringify(L3));
+    await shotBoth("calm-meal-only");
+
+    // ── 14 items, no meal or event ──
+    await skip(meal.id);
+    for (const n of extra) await addItem(n, 1.99);
+    await home();
+    r = await read();
+    const L4 = sec(r, "Shopping list");
+    const newest3 = [...extra].reverse().slice(0, 3);
+    const want4 = `${newest3[0]}, ${newest3[1]}, ${newest3[2]} and 11 more.`;
+    check(`14 items (A): "${want4}" (the newest three), "14 things to get"`, L4?.title === want4 && L4?.subs[0] === "14 things to get", JSON.stringify(L4));
+    check("14 items: On deck tonight's empty state", /\+ Add a meal/.test(sec(r, "On deck tonight")?.text || ""));
+    await shotBoth("calm-14-items");
+
+    // ── 2 items ──
+    for (const n of [...ITEMS.slice(2).map((i) => i[0]), ...MEAL_ITEMS, ...extra]) await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: cids[n] });
+    await home();
+    r = await read();
+    const L5 = sec(r, "Shopping list");
+    check("2 items (A): \"Apples and Carrots.\" (newest first), no count line", L5?.title === "Apples and Carrots." && L5?.subs.length === 0, JSON.stringify(L5));
+    const fits = await p.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
+    if (fits <= 8) check("E: a Home that doesn't scroll keeps the Helm full", !(await p.evaluate(() => document.querySelector("nav.helm").classList.contains("compact"))), `overflow ${fits} px`);
+    else log(`NOTE  2 items: Home still scrolls (${fits} px), so the "doesn't scroll" case isn't reached here`);
+    await shotBoth("calm-2-items");
 
     // ── prefs: Profile → Display (Text size, Lettering), Shopping (Show prices) ──
     await p.evaluate(() => document.querySelector('button[aria-label="Open profile"]')?.click()); await sleep(1500);
@@ -179,37 +369,35 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
       const g = document.querySelector(".op-lettering");
       const sheet = g?.closest('[role="dialog"]') || document.body;
       const txt = t(sheet);
-      const choices = g ? [...g.querySelectorAll(".op-lettering-choice")].map((c) => ({ label: t(c), family: getComputedStyle(c).fontFamily.split(",")[0], on: c.classList.contains("on") })) : [];
-      return { display: txt.indexOf("Display"), text: txt.indexOf("Text size"), lettering: txt.indexOf("Lettering"), shopping: txt.indexOf("Shopping"), prices: txt.search(/Show prices/i), choices };
+      const choices2 = g ? [...g.querySelectorAll(".op-lettering-choice")].map((c) => ({ label: t(c), family: getComputedStyle(c).fontFamily.split(",")[0], on: c.classList.contains("on") })) : [];
+      return { display: txt.indexOf("Display"), text: txt.indexOf("Text size"), lettering: txt.indexOf("Lettering"), shopping: txt.indexOf("Shopping"), prices: txt.search(/Show prices/i), choices: choices2 };
     });
     check("prefs: Display → Text size → Lettering, then Shopping → Show prices", pr.display >= 0 && pr.display < pr.text && pr.text < pr.lettering && pr.lettering < pr.shopping && pr.shopping < pr.prices, JSON.stringify(pr));
     check("prefs: four Lettering choices, each in its own hand, one on", pr.choices.length === 4 && new Set(pr.choices.map((c) => c.family)).size === 4 && pr.choices.filter((c) => c.on).length === 1, JSON.stringify(pr.choices));
-    await p.evaluate(() => document.querySelector(".op-lettering")?.scrollIntoView({ block: "center" })); await sleep(1500);
-    // the account's address stays out of the picture (it goes on the relay): masked on screen, never in the log
-    await p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const tag = n.parentElement?.tagName; if (tag === "STYLE" || tag === "SCRIPT") continue; if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(n.nodeValue.trim())) n.nodeValue = "harness user"; } });   // visible text only: the app's CSS lives in a <style> (its @media / @font-face)
-    const faces = await p.evaluate(() => Promise.all(["Kalam", "Patrick Hand", "Dancing Script"].map((f) => document.fonts.load(`24px "${f}"`, "BallpointPrintJournal").then((r) => `${f}: ${r.length ? "loaded" : "missing"}`))));
-    check("prefs: each choice in its own hand — the three hand faces loaded for the labels", faces.every((x) => /loaded/.test(x)), JSON.stringify(faces));
-    await p.evaluate(() => document.fonts.ready); await sleep(1000);
-    await p.screenshot({ path: path.join(SHOTS, "prefs-lettering.png"), fullPage: false }); log(`SHOT  ${path.join(SHOTS, "prefs-lettering.png")}`);
     const fam = () => p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--op-font-household").trim());
     const f0 = await fam();
     await p.evaluate(() => [...document.querySelectorAll(".op-lettering-choice")].find((c) => c.textContent.trim() === "Print")?.click()); await sleep(800);
     const f1 = await fam();
     check("prefs: Print chosen — the label face changes and is kept (op_lettering = print)", f0 !== f1 && /Patrick Hand/.test(f1) && (await p.evaluate(() => localStorage.getItem("op_lettering"))) === "print", JSON.stringify({ f0, f1 }));
     await p.evaluate(() => [...document.querySelectorAll(".op-lettering-choice")].find((c) => c.textContent.trim() === "Ballpoint")?.click()); await sleep(500);
+    await mask();
   } catch (e) {
     check("the walk ran to its end", false, e.message);
   } finally {
     if (eventId) await rpc("delete_household", { p_household_id: eventId }).catch((e) => log(`NOTE  event delete: ${e.message}`));
-    if (mealId) {
-      await rest("PATCH", `meal_placements?household_id=eq.${HH}&meal_id=eq.${mealId}&skipped_at=is.null&cooked_at=is.null`, { skipped_at: new Date().toISOString() }).catch(() => {});
-      await rest("PATCH", `meals?id=eq.${mealId}`, { deleted_at: new Date().toISOString() }).catch((e) => log(`NOTE  meal delete: ${e.message}`));
+    for (const id of mealIds) {
+      await rest("PATCH", `meal_placements?household_id=eq.${HH}&meal_id=eq.${id}&skipped_at=is.null&cooked_at=is.null`, { skipped_at: new Date().toISOString() }).catch(() => {});
+      await rest("PATCH", `meals?id=eq.${id}`, { deleted_at: new Date().toISOString() }).catch((e) => log(`NOTE  meal delete: ${e.message}`));
     }
     if (HH) {
       for (const id of Object.values(cids)) await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: id }).catch(() => {});
       await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: goal0 }).catch(() => {});
+      if (photoSet) {
+        await rest("PATCH", `households?id=eq.${HH}`, { photo_path: null }).catch((e) => log(`NOTE  photo_path: ${e.message}`));
+        await storage("DELETE", `household-photos/${HH}/header.jpg`).catch((e) => log(`NOTE  photo delete: ${e.message}`));
+      }
     }
-    await p.evaluate((v, w) => { if (v === null) localStorage.removeItem("op_lettering"); else localStorage.setItem("op_lettering", v); if (w === null) localStorage.removeItem("op_showPrices"); else localStorage.setItem("op_showPrices", w); }, letter0, prices0).catch(() => {});
+    await p.evaluate((vals) => { ["op_lettering", "op_showPrices", "op_list_text_size"].forEach((k, i) => { if (vals[i] === null) localStorage.removeItem(k); else localStorage.setItem(k, vals[i]); }); }, [letter0, prices0, size0]).catch(() => {});
   }
   log(`${checks - fails}/${checks} ${fails ? "FAIL" : "ALL PASS"}`);
   b.disconnect();
