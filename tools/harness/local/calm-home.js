@@ -8,7 +8,7 @@
 //              to it." (D2), the one filled button, "Invite your household"; the staples tip (if shown) under the buttons,
 //              no "·" (D3); no "Coming up"                                                     → calm-new-household
 //   prices off the device default, eleven items all priced, a $150 goal: "11 things to get." (no words) → calm-prices-off
-//   no photo   prices on: the wordmark 30 px, "Provisions" 500, the greeting larger (D1)         → calm-no-photo
+//   no photo   prices on: the wordmark 26 px, "Provisions" 500, the greeting larger (D1)         → calm-no-photo
 //   both       a header photo (uploaded for the walk): "11 things to get, all in budget." (A), Newsreader 22, the text
 //              colour; "Coming up" with its quiet count and "DEC 27" kept together at XXL (C1); On deck tonight with
 //              "Change of plan?"; the spacing table (B, A's 6 px) measured; the dinner's clearance above the nav (C2); the
@@ -26,6 +26,11 @@
 //   14 items   the meal skipped, 14 home items: "14 things to get, all in budget."               → calm-14-items
 //   2 items    "Apples and carrots, all in budget." (newest first, a catalog name lower case)  → calm-2-items
 //   prefs      Display (Text size, Lettering: 4 choices in their own hands), Shopping (Show prices); Print applies
+// Round 3 addition, type sizes (Dan 2026-12-22): headings start smaller and grow less, small text keeps its full growth.
+// In `new` and `both`, at Default, XL and XXL: the greeting 30 px k .2, every headline 22 px k .35, the Ballpoint label
+// 20 px k .35, the wordmark 26 px; the greeting the largest line; each headline larger than every Lato line and action
+// under it (font size; the cap heights are logged beside it, NOTE only). Shots at all three: calm-new-household(-xl|-xxl),
+// calm-all-in-budget(-xl|-xxl).
 // Tidy: the photo, the event, the meals and their placements, the list, the goal, Lettering / prices / text size as found.
 // Run it after a reset (OP_RESET=… runwalk.sh) or `node local/reset-state.js` with the same env, under the lock.
 //   OP_LOCAL_PORT=3010 OP_HOUSE="Harness B" node local/calm-home.js
@@ -75,6 +80,46 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await home(); if (prep) await prep();
   };
   // Home as a person reads it: the sections in order, each one's label, headline, quiet lines and links
+  // Round 3 type sizes: every line's computed size, and its cap height drawn in its own face (canvas "H")
+  const STEPS = [0.9, 1.0, 1.2, 1.45, 1.75];
+  const sizes = () => p.evaluate(() => {
+    const cv = document.createElement("canvas").getContext("2d");
+    const m = (e) => { if (!e || !e.getClientRects().length) return null; const st = getComputedStyle(e); const px = parseFloat(st.fontSize);
+      cv.font = `${st.fontStyle} ${st.fontWeight} 1000px ${st.fontFamily}`;   // drawn large, scaled down: the canvas rounds small sizes
+      return { px: Math.round(px * 100) / 100, cap: Math.round(cv.measureText("H").actualBoundingBoxAscent * px / 100) / 10, f: st.fontFamily.split(",")[0].replace(/["']/g, ""), t: e.textContent.trim().slice(0, 40) }; };
+    const h1 = [...document.querySelectorAll("h1")].find((e) => /Provisions/.test(e.textContent));
+    const SMALL = ".calm-sub, .calm-caps, .deck-status, .op-event-status, .board-mark, .onhand-note, .calm-link, .deck-primary, .calm-fill, .hold-night-label";
+    const secs = [...document.querySelectorAll(".home.calm .calm-sec")].map((s) => ({ label: m(s.querySelector(".calm-label")), head: m(s.querySelector(".calm-title, .deck-title")),
+      small: [...s.querySelectorAll(SMALL)].map(m).filter(Boolean) }));
+    const all = [...document.querySelectorAll(".home.calm *")].filter((e) => e.children.length === 0 && e.textContent.trim()).map(m).filter(Boolean);
+    return { greeting: m(document.querySelector(".home.calm .home-greeting")), wordmark: h1 ? parseFloat(getComputedStyle(h1).fontSize) : null, secs,
+      largestOther: Math.max(...all.filter((x) => x.t !== document.querySelector(".home.calm .home-greeting").textContent.trim().slice(0, 40)).map((x) => x.px)) };
+  });
+  const typeAt = async (scene, idx) => {
+    const k = STEPS[idx], tag = ["Compact", "Default", "Large", "XL", "XXL"][idx];
+    const want = (px, f) => Math.round(px * (1 + (k - 1) * f) * 100) / 100;
+    const z = await sizes();
+    const heads = z.secs.filter((x) => x.head), labels = z.secs.filter((x) => x.label);
+    check(`type ${scene} at ${tag}: greeting ${want(30, 0.2)} px (30 k .2), the largest line on Home (wordmark ${z.wordmark})`,
+      near(z.greeting?.px, want(30, 0.2), 0.2) && z.greeting.px > z.wordmark && z.greeting.px > z.largestOther && z.wordmark === 26, JSON.stringify({ g: z.greeting, wm: z.wordmark, next: z.largestOther }));
+    check(`type ${scene} at ${tag}: every headline ${want(22, 0.35)} px (22 k .35) — ${heads.map((x) => `"${x.head.t}"`).join(", ")}`,
+      heads.length >= 2 && heads.every((x) => near(x.head.px, want(22, 0.35), 0.2)), JSON.stringify(heads.map((x) => x.head)));
+    check(`type ${scene} at ${tag}: every hand label ${want(20, 0.35)} px (Ballpoint 20 k .35)`, labels.length >= 2 && labels.every((x) => near(x.label.px, want(20, 0.35), 0.2)), JSON.stringify(labels.map((x) => x.label.px)));
+    const under = heads.map((x) => { const big = x.small.reduce((a, b) => (b.px > (a ? a.px : 0) ? b : a), null); return { head: x.head.t, px: x.head.px, cap: x.head.cap, small: big && big.t, spx: big && big.px, scap: big && big.cap }; });
+    check(`type ${scene} at ${tag}: each headline larger than the small text under it`, under.every((u) => u.spx === null || u.px > u.spx), JSON.stringify(under.map((u) => `${u.head} ${u.px} > ${u.small} ${u.spx}`)));
+    log(`NOTE  type ${scene} at ${tag}, cap heights (ink of "H"): ${under.map((u) => `"${u.head}" ${u.cap} vs "${u.small}" ${u.scap}`).join(" · ")}`);
+  };
+  // Default, XL, XXL: measure, then the shot (390 wide); back to the size found
+  const shotThree = async (name) => {
+    const was = await p.evaluate(() => localStorage.getItem("op_list_text_size"));
+    for (const [idx, sfx] of [[1, ""], [3, "-xl"], [4, "-xxl"]]) {
+      await p.evaluate((v) => localStorage.setItem("op_list_text_size", v), String(idx)); await home();
+      await typeAt(name.replace(/^calm-/, ""), idx);
+      await shot1(`${name}${sfx}`);
+    }
+    await p.evaluate((v) => { if (v === null) localStorage.removeItem("op_list_text_size"); else localStorage.setItem("op_list_text_size", v); }, was);
+    await home();
+  };
   const read = () => p.evaluate(() => {
     const h = document.querySelector(".home.calm");
     if (!h) return null;
@@ -143,7 +188,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     check("new: no \"Coming up\" with no event", !sec(r, "Coming up"));
     const D0 = sec(r, "On deck tonight");
     check("new: On deck tonight — \"Choose a meal and what it needs goes on the list.\" + \"+ Add a meal\"", !!D0 && /Choose a meal and what it needs goes on the list\./.test(D0.text) && /\+ Add a meal/.test(D0.text), JSON.stringify(D0));
-    await shotBoth("calm-new-household");
+    await shotThree("calm-new-household");
 
     // ── set up: six priced items, a goal, Lemon Chicken on deck (its two items on the list), Holiday dinner in 5 days ──
     for (const [n, price] of ITEMS) await addItem(n, price);
@@ -178,7 +223,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
         greeting: g ? parseFloat(getComputedStyle(g).fontSize) : null, photo: !!document.querySelector('[style*="header.jpg"], [style*="household-photos"]') };
     });
     let wm = await wordmark();
-    check("no photo (D1): the wordmark 30 px, \"Provisions\" weight 500, the greeting larger", wm.size === 30 && String(wm.weight) === "500" && wm.greeting > wm.size, JSON.stringify(wm));
+    check("no photo (D1): the wordmark 26 px, \"Provisions\" weight 500, the greeting larger", wm.size === 26 && String(wm.weight) === "500" && wm.greeting > wm.size, JSON.stringify(wm));
     await shotBoth("calm-no-photo");
 
     // ── both, with a header photo (uploaded for the walk) ──
@@ -193,7 +238,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await rest("PATCH", `households?id=eq.${HH}`, { photo_path: `${HH}/header.jpg` }); photoSet = true;
     await home(); await sleep(2000);
     wm = await wordmark();
-    check("photo: the wordmark 30 px, \"Provisions\" 500, over a photo", wm.size === 30 && String(wm.weight) === "500" && wm.greeting > wm.size, JSON.stringify(wm));
+    check("photo: the wordmark 26 px, \"Provisions\" 500, over a photo", wm.size === 26 && String(wm.weight) === "500" && wm.greeting > wm.size, JSON.stringify(wm));
     r = await read();
     const order = r ? r.secs.map((s) => s.label) : [];
     check("both: the order Shopping list → Coming up → On deck tonight", JSON.stringify(order) === JSON.stringify(["Shopping list", "Coming up", "On deck tonight"]), JSON.stringify(order));
@@ -282,12 +327,16 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
       check("E (XXL): the date still can't leave the screen — the Helm stays full scrolled to the bottom", !full.compact, JSON.stringify({ ...rm, full }));
       await helm(0); opened = await changeLink(); await sleep(600); rm = await room();
     }
+    // The round 3 type sizes made it shorter again: then a smaller phone (390 × 667, an iPhone SE's height) gives the room.
+    let short = false;
+    if (rm.scrollable <= rm.dateBottom + 20) { await p.setViewport({ ...VP, height: 667 }); short = true; await sleep(500); rm = await room(); }
     if (rm.scrollable > rm.dateBottom + 20) {
       const top0 = await helm(0);
       const down = await helm(Math.ceil(rm.dateBottom + 20));
       const back = await helm(0);
-      check(`E (XXL${opened ? ", Change of plan? open" : ""}): the Helm full at the top, compact once the greeting and date have scrolled off (no + on Home), full again back at the top`, !top0.compact && down.compact && !down.plus && !back.compact, JSON.stringify({ top0, down, back }));
+      check(`E (XXL${opened ? ", Change of plan? open" : ""}${short ? ", 390 × 667" : ""}): the Helm full at the top, compact once the greeting and date have scrolled off (no + on Home), full again back at the top`, !top0.compact && down.compact && !down.plus && !back.compact, JSON.stringify({ top0, down, back }));
     } else check("E: Home scrolls far enough to test the Helm", false, JSON.stringify({ atDefault, xxl: rm }));
+    if (short) { await p.setViewport(VP); await sleep(300); }
     if (opened) { await changeLink(); await sleep(300); }
     await p.evaluate(() => localStorage.setItem("op_list_text_size", "1")); await home();
     // the figures live on the List: its budget line keeps its amount (All pill)
@@ -296,7 +345,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     const listAmt = await p.evaluate(() => (document.querySelector(".budget-line")?.textContent || "").replace(/\s+/g, " ").trim());
     check("both: the List keeps its figures — its budget line shows \"~$… of $150\"", /~\$[\d.]+ of \$150/.test(listAmt), listAmt);
     await home();
-    await shotBoth("calm-all-in-budget");
+    await shotThree("calm-all-in-budget");
 
     // ── slightly over: goal $42, the list ~$45 (over by under 10 %) ──
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 42 });
