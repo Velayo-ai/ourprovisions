@@ -177,6 +177,10 @@ paths that must never break in the smoke set, look and feel on my phone, data in
   then release it after 3 clean nightlies. A walk that catches a real bug is never quarantined.
 - **Reruns:** at most one labelled rerun. If it smells like the test machine (network stalls, TLS drops), note it
   in the report, record it (`tier.js --record-machine-fail <walk> --reason …`) and move on.
+- **Dev never waits for the nightly.** A PUSH verdict goes to dev when it's ready, day or night. The 02:30 full run
+  is the catch-all for whatever is on dev by then; it's never a reason to hold a push, a walk or a new build. Only a
+  promotion to prod waits for it (GATE-ELIGIBLE). What asks me first is unchanged: migrations, write RPCs, anything
+  bound for main or prod. (Prompt cd20625, 2026-12-21.)
 - **Feature switches:** only for genuinely risky changes, not by default.
 - Docs-, tests- or harness-only changes: Jest only. Keep `walkmap.json` current: a new walk or a new file area is
   mapped in the same round (an unmapped file runs the smoke set, and tier.js says to map it).
