@@ -252,14 +252,23 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
       await new Promise((res) => setTimeout(res, 500));
       return { y: Math.round(se.scrollTop), dateBottom: Math.round(document.querySelector(".home.calm .home-date").getBoundingClientRect().bottom), compact: document.querySelector("nav.helm").classList.contains("compact"), plus: !!document.querySelector("nav.helm .helm-plus, nav.helm .helm-divider") };
     }, y);
-    const scrollable = await p.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
-    const dateBottom0 = await p.evaluate(() => document.querySelector(".home.calm .home-date").getBoundingClientRect().bottom);
-    if (scrollable > dateBottom0 + 20) {
+    // At default text this Home overflows by less than the greeting and date are tall (they can't leave the screen, so the
+    // Helm rightly stays full); at XXL it scrolls far enough.
+    const room = () => p.evaluate(() => ({ scrollable: document.scrollingElement.scrollHeight - innerHeight, dateBottom: document.querySelector(".home.calm .home-date").getBoundingClientRect().bottom }));
+    let rm = await room();
+    const atDefault = rm;
+    if (rm.scrollable <= rm.dateBottom + 20) {
+      const top0 = await helm(Math.max(0, rm.scrollable));
+      check("E: at default text the greeting and date never leave the screen — the Helm stays full scrolled to the bottom", !top0.compact, JSON.stringify({ ...rm, top0 }));
+      await p.evaluate(() => localStorage.setItem("op_list_text_size", "4")); await home(); rm = await room();
+    }
+    if (rm.scrollable > rm.dateBottom + 20) {
       const top0 = await helm(0);
-      const down = await helm(Math.ceil(dateBottom0 + 20));
+      const down = await helm(Math.ceil(rm.dateBottom + 20));
       const back = await helm(0);
-      check("E: the Helm full at the top, compact once the greeting and date have scrolled off (no + on Home), full again back at the top", !top0.compact && down.compact && !down.plus && !back.compact, JSON.stringify({ top0, down, back }));
-    } else check("E: Home scrolls far enough to test the Helm", false, `scrollable ${scrollable} px, date bottom ${Math.round(dateBottom0)}`);
+      check("E (XXL): the Helm full at the top, compact once the greeting and date have scrolled off (no + on Home), full again back at the top", !top0.compact && down.compact && !down.plus && !back.compact, JSON.stringify({ top0, down, back }));
+    } else check("E: Home scrolls far enough to test the Helm", false, JSON.stringify({ atDefault, xxl: rm }));
+    await p.evaluate(() => localStorage.setItem("op_list_text_size", "1")); await home();
     // the spec (V2): Home's figure is exactly the List's line on the All pill, "~" included
     await p.evaluate(() => { location.hash = "#/shop"; }); await sleep(2500);
     await p.evaluate(() => document.querySelector('.op-list-filter button[data-filter="all"]')?.click()); await sleep(800);
