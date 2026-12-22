@@ -139,3 +139,63 @@ Step 0 (read before building): Home's render in `App.js` (the `.deck-*`, `.home-
    - "1 you already have · Review →" opens the same review as today; × dismisses as today.
    - Wordmark: solo household reads "Provisions", shared reads "OurProvisions"; photo and no-photo headers both legible.
 3. Tests: Lettering storage default/round-trip; flag marker test like `oneAdd.test.js`; Home render with flag off is unchanged (snapshot of today's structure).
+
+---
+
+## Amendment 1 — Round 2, from Dan's first walk (2026-12-22; prompt `08f41ad`)
+
+Dan likes the direction; this is refinement. Built on `exp/calm-home` only: no migration, no RPC, nothing on dev or main.
+
+**A. The shopping list says what the shop is for (amends C6.2).** "17 things to get" was loud and not human. The headline becomes a sentence a person would say; the count goes quiet beneath it.
+- **Headline:** Newsreader, 22 px on the same text-size curve (was 28). It counts open items in the All view, a shared item counted once. First match wins:
+
+  | Open items | Headline |
+  |---|---|
+  | 1 to 3 | Name them: "Just milk." · "Milk and eggs." · "Milk, eggs and bread." |
+  | 4+, some for a hosted event or a planned meal | What it's for: "For {event}, {meal} and the house." |
+  | 4+, none of those | "Milk, eggs, bread and 14 more." |
+
+- **Sources, in this order:** hosted live events with open items (soonest first), then planned, uncooked meals with open items (board order), then "the house" for the rest. A source with nothing open is left out, the house included. An item that serves two sources counts for the first. A meal's items are the home list's meal links (`list_item_meals`, the provenance the List already reads).
+- **At most two names, then "the house".** Two or more meals beside an event: "For Christmas Eve, 3 meals and the house." Two meals and no event: both named. Three or more and no event: "For 3 meals and the house." Two or more events: the soonest named, then "{n} more events" ("1 more event"), then the house; the meals fold into the house.
+- **Names:** newest added first; casing as typed; the sentence's first letter capitalised. In this line only, a trailing year is dropped from an event's name ("Christmas Eve 2026" → "Christmas Eve"). Two lines, then an ellipsis.
+  - *As built:* "newest added" is each home row's newest `list_item_contributors.added_at`, from the read the list poll already makes (no new query). An event's rows carry no added time, so they follow the home rows. Seed items are stored capitalised ("Milk"), so "casing as typed" reads "Milk and Eggs." where the examples above show lower case: Dan to judge on the phone.
+- **The sentence never says anything the data doesn't:** a pure helper, `lib/homeCalm` `calmListHeadline`, with Jest for every row and rule.
+- **Privacy:** it holds item, meal and event names. It is masked in replay like other household text; nothing is added to `CHROME_ALLOW_LIST`.
+- **Under it:** "{n} things to get" in the quiet `calm-sub` style (Lato 15), left out for 1 to 3 items; then the budget line, unchanged. "All 17 in the cart" and "Let's build our list." keep their words, at 22 px.
+- **Coming up:** the event's "9 things to get" takes the same quiet Lato style; the event's name is that section's headline.
+
+**B. Spacing (amends C3).** The gaps inside a section were nearly as big as those between sections, and tonight's dinner was hidden behind the nav. Rule: things that belong together sit close; the space goes between sections. Measured as seen, between line boxes:
+
+| Between | About |
+|---|---|
+| Date → first label | 28 px |
+| Label → headline | 4 px |
+| Headline → the lines under it, and between those lines | 6 px |
+| Last line → its action | 12 px |
+| Action → rule, and rule → next label | 20 px each |
+
+- Links keep a 44 px tap height. The extra height comes out of the visual gap (padding cancelled by a negative margin). A text action's tap area reaches 6 px above its text and the rest below; "Review →", which sits over the actions row, reaches up instead, so no two tap areas overlap. Links that wrap onto a second row are 26 px apart for the same reason.
+- **Target:** at 390×844 with the header photo, default text size, and a list with a budget, an event and a planned meal, the dinner's name and "Ingredients are on the list" show above the nav. If they don't fit, the report says how far off; the text is not shrunk.
+
+**C. One link when plans change (settles Q3).** With a next night planned, two links showed: the swap ("Eating out instead →") and "Eating out instead? →". Dan approved one link in place of both: **"Change of plan? →"**. It sits beside the night's own action ("Cooked it →", or the ×). It opens the choices in place and closes them on a second tap:
+1. **The next night,** when it is a meal: its own row, "{next night}" over "Next in your week". It runs today's swap (`onSwitch`) and names what it brings in (DECISIONS 2026-12-14).
+2. **Leftovers · Eating out · Something else,** today's three buttons.
+- If the next night is itself one of those three, it shows once, as its button, with "Next in your week" under the label. A tap swaps that night forward; it never adds a second one.
+- On a no-shop night (e.g. Eating out tonight), the link shows only when there is a next night, and tonight's own kind is left out. The × stays.
+- No "Or hold the night" label here; it stays in the empty state.
+
+**D. Three small ones.**
+1. **Wordmark, photo or not:** 30 px, and "Provisions" in italic 500 (was 700), so the greeting is the largest line. The household's wordmark setting (small, hidden) still wins. (C5 was unclear here.)
+2. **New household:** "Everyone in the house can add to it." stays under "Let's build our list.", with or without the landscape tip.
+3. **The staples hint** ("turn your phone sideways"): no leading "·"; it sits on its own line under the buttons, 16 px below them.
+
+**E. The helm (amends `SPEC_nav_helm` D12; Dan 2026-12-22).** On calm Home the helm compacts like the other doors: once the greeting and date have scrolled out of view, and full again when they're back. It uses the same hook (`useScrollCompact`) and the same 8 px band, with a marker under the date as Home's control row. There is no + on Home yet. If calm Home doesn't scroll, the helm stays full. Flag off, Home is unchanged.
+
+**F. Verification (round 2).** Flag off, Home is today's: the round-1 proof again. `tools/harness/local/calm-home.js` is extended for A, B's target, C (including a next night of Eating out) and E. Screenshots at 390, and at 390 with the largest text size:
+- event + meal + budget;
+- meal only;
+- 2 items;
+- 14 items with no meal or event;
+- "Change of plan?" open, once with a meal next and once with Eating out next;
+- new household;
+- no photo.
