@@ -40,7 +40,7 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
   const home = async () => { await p.goto(`${BASE}?calm=${Date.now()}#/home`, { waitUntil: "networkidle2" }); await sleep(3500); };
   // the whole page in one picture, the nav at its foot where a person sees it: the viewport made as tall as the page
   const shot = async (name) => {
-    await p.evaluate(() => window.scrollTo(0, 0)); await sleep(300);
+    await p.evaluate(() => window.scrollTo(0, 0)); await p.evaluate(() => document.fonts.ready); await sleep(300);
     const h = await p.evaluate(() => Math.max(844, document.documentElement.scrollHeight, document.body.scrollHeight));
     await p.setViewport({ width: 390, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(700);
     await p.screenshot({ path: path.join(SHOTS, `${name}.png`) });
@@ -186,9 +186,10 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
     check("prefs: four Lettering choices, each in its own hand, one on", pr.choices.length === 4 && new Set(pr.choices.map((c) => c.family)).size === 4 && pr.choices.filter((c) => c.on).length === 1, JSON.stringify(pr.choices));
     await p.evaluate(() => document.querySelector(".op-lettering")?.scrollIntoView({ block: "center" })); await sleep(1500);
     // the account's address stays out of the picture (it goes on the relay): masked on screen, never in the log
-    await p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (/@/.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(/[^\s@]+@[^\s@]+/g, "harness user"); });
+    await p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const tag = n.parentElement?.tagName; if (tag === "STYLE" || tag === "SCRIPT") continue; if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(n.nodeValue.trim())) n.nodeValue = "harness user"; } });   // visible text only: the app's CSS lives in a <style> (its @media / @font-face)
     const faces = await p.evaluate(() => Promise.all(["Kalam", "Patrick Hand", "Dancing Script"].map((f) => document.fonts.load(`24px "${f}"`, "BallpointPrintJournal").then((r) => `${f}: ${r.length ? "loaded" : "missing"}`))));
     check("prefs: each choice in its own hand — the three hand faces loaded for the labels", faces.every((x) => /loaded/.test(x)), JSON.stringify(faces));
+    await p.evaluate(() => document.fonts.ready); await sleep(1000);
     await p.screenshot({ path: path.join(SHOTS, "prefs-lettering.png"), fullPage: false }); log(`SHOT  ${path.join(SHOTS, "prefs-lettering.png")}`);
     const fam = () => p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--op-font-household").trim());
     const f0 = await fam();
