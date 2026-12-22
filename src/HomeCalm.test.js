@@ -48,6 +48,20 @@ describe("flag off: today's Home, unchanged", () => {
     expect(APP).toContain("{CALM_HOME_ENABLED && (\n                <div className=\"op-lettering\"".replace(/\n/g, APP.includes("\r\n") ? "\r\n" : "\n"));
     expect(INDEX).toContain("if (CALM_HOME_ENABLED) { loadContentFont(); applyLettering(readLettering()); }");
   });
+  // Round 3 type sizes (Dan 2026-12-22): headings start smaller and grow less; small text keeps its full growth.
+  test("type sizes: greeting 30 k .2, every headline 22 k .35, labels 20 k .35, wordmark 26; XXL headline > small text", () => {
+    expect(APP).toContain(".home.calm .home-greeting { font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(30px * (1 + (var(--op-text-scale) - 1) * 0.2));");
+    expect(APP).toContain(".home.calm .calm-title, .home.calm .deck-title { margin: 4px 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.35));");
+    expect(APP).toContain("font-size: calc(var(--op-household-size, 20px) * (1 + (var(--op-text-scale) - 1) * 0.35));");
+    expect(APP).toContain('fontSize: CALM_HOME_ENABLED && bannerWordmark === "large" ? "26px"');
+    // No other calm headline rule sets its own size.
+    expect(APP).not.toMatch(/\.home\.calm \.(calm-title|deck-title|calm-list \.calm-title)[^{]*\{[^}]*font-size: calc\((24|26)px/);
+    const at = (px, k, s) => px * (1 + (s - 1) * k);
+    for (const s of [0.9, 1, 1.2, 1.45, 1.75]) {
+      expect(at(22, 0.35, s)).toBeGreaterThan(15 * s);   // headline over the Lato status / sub line
+      expect(at(30, 0.2, s)).toBeGreaterThan(26);         // the greeting stays the largest line, over the wordmark
+    }
+  });
 });
 
 describe("calm Home (C6)", () => {

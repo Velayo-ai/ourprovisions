@@ -252,3 +252,19 @@ Checked in this order; the first match wins. The figures are the All view's (`li
 - It also checks that no "$" or over colour appears on Home, that the List keeps its figure, C1 at XXL, and the round 2 spacing with A's 6 px.
 - Screenshots at 390 and at XXL: all in budget, slightly over, prices off, 2 items, and the rest of round 2's set.
 - The two-person walk and the news-line screenshots wait for B.
+
+**E. Round 3 addition — type sizes (Dan 2026-12-22).** Headings start smaller and grow less with Text size; small text keeps its full growth.
+
+| Line | Was | Now |
+|---|---|---|
+| Greeting | 34 px, growth 0.4 | 30 px, growth 0.2 |
+| Every section headline: the list line, the event's name, the dinner's name, "What sounds good?", "Let's build our list." | 22 to 26 px, growth 0.5 | 22 px, growth 0.35 |
+| Hand labels | Ballpoint 23 · Print 26 · Journal 27 · Plain 22, growth 0.5 | Ballpoint 20 · Print 22.6 · Journal 23.5 · Plain 19.1 (the same 23 : 26 : 27 : 22 proportion), growth 0.35 |
+| Wordmark on calm Home ("large") | 30 px | 26 px, so the greeting stays the largest line |
+
+- Lato text and the news line don't change.
+- **The rule:** at the largest setting, each headline is still bigger than the small text under it. At XXL (1.75) a headline is 22 × 1.2625 = 27.8 px; under it, Lato body is 15 × 1.75 = 26.25 px and an action is 16 × 1.6 = 25.6 px. The greeting is 30 × 1.15 = 34.5 px.
+- **Measured** (calm-home walk, 390 wide): cap height of "H" at XXL, headline 20.0 px against Lato 18.9 px; at Default 15.8 against 11.8.
+- The Preferences Lettering chooser draws each choice at 92 % of its label size, so it shrinks with the labels (Ballpoint 21 → 18 px).
+- The household's "small" wordmark (28 px) is unchanged, so on calm Home it is now larger than "large" (26 px). The greeting still out-sizes both.
+- **Verification:** Jest pins the four rules and the XXL arithmetic at every step. The walk measures `new` and `both` at Default, XL and XXL: every headline and label at its size, the greeting the largest line on Home, each headline over the largest Lato line or action under it. Screenshots at all three sizes: calm-new-household(-xl|-xxl) and calm-all-in-budget(-xl|-xxl).

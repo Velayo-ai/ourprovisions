@@ -12821,9 +12821,13 @@ function ProvisionsApp({ scrollRootRef }) {
            (the date, actions, status, the budget line), the Lettering face (--op-font-household, lib/lettering) for section
            labels only — never a number or a date. C2: turquoise #0E7470 for actions and good status; every text action ends
            in →, no status does. C3: no containers, a 1 px #E3D9CC rule between sections, nothing added above the nav.
-           Sizes follow the Text size knob (ts roles: page title k .4, card titles k .5, buttons k .8, body k 1). */
+           Sizes follow the Text size knob. TYPE SIZES (round 3 addition, Dan 2026-12-22): headings start smaller and grow
+           less, small text keeps its full growth — greeting 30 px k .2; every section headline (the list line, the event,
+           the dinner, "What sounds good?", "Let's build our list.") 22 px k .35; the hand labels Ballpoint 20 px (the other
+           faces in proportion, lib/lettering) k .35; buttons k .8, Lato body k 1. At XXL each headline still out-sizes the
+           small text under it (22 × 1.2625 = 27.8 px against 15 × 1.75 = 26.25). */
         .home.calm { padding: 18px 6px 8px; color: #2B211B; }
-        .home.calm .home-greeting { font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(34px * (1 + (var(--op-text-scale) - 1) * 0.4)); line-height: 1.1; letter-spacing: -0.01em; color: #2B211B; }
+        .home.calm .home-greeting { font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(30px * (1 + (var(--op-text-scale) - 1) * 0.2)); line-height: 1.1; letter-spacing: -0.01em; color: #2B211B; }
         .home.calm .home-date { margin-top: 8px; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(12px * var(--op-text-scale)); line-height: 1.2; letter-spacing: 0.14em; text-transform: uppercase; color: #5E5046; }
         /* SPACING (Amendment 1 B, Dan 2026-12-22): what belongs together sits close; the space goes between sections. Seen
            between line boxes: date → first label 28 · label → headline 4 · headline → each line under it 6 · last line →
@@ -12834,11 +12838,11 @@ function ProvisionsApp({ scrollRootRef }) {
         .home.calm .calm-sec:first-of-type { margin-top: 28px; }
         .home.calm .calm-sec + .calm-sec { border-top: 1px solid #E3D9CC; padding-top: 20px; }
         .home.calm .calm-label { margin: 0; font-family: var(--op-font-household, 'Kalam', cursive); font-style: var(--op-household-style, normal); font-weight: var(--op-household-weight, 400);
-                                 font-size: calc(var(--op-household-size, 23px) * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.05; color: #4A3A2F; }
-        .home.calm .calm-title, .home.calm .deck-title { margin: 4px 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.2; color: #2B211B; overflow-wrap: anywhere; }
-        .home.calm .calm-title.big, .home.calm .deck-title { font-size: calc(26px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.15; }
-        /* The list's one line (Amendment 2 A): 22 px on the same curve, 6 px under the label; two lines, then an ellipsis. */
-        .home.calm .calm-list .calm-title { margin-top: 6px; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.25;
+                                 font-size: calc(var(--op-household-size, 20px) * (1 + (var(--op-text-scale) - 1) * 0.35)); line-height: 1.05; color: #4A3A2F; }
+        .home.calm .calm-title, .home.calm .deck-title { margin: 4px 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.35)); line-height: 1.2; color: #2B211B; overflow-wrap: anywhere; }
+        .home.calm .deck-title { line-height: 1.15; }
+        /* The list's one line (Amendment 2 A): the headline size, 6 px under the label; two lines, then an ellipsis. */
+        .home.calm .calm-list .calm-title { margin-top: 6px; line-height: 1.25;
                                             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
         .home.calm .deck-body { margin: 0; padding: 0; }
         .home.calm .calm-sub, .home.calm .deck-status { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.35; color: #5E5046; }
@@ -13890,9 +13894,9 @@ function ProvisionsApp({ scrollRootRef }) {
           {bannerWordmark === "hidden" ? null : (
             <h1 style={{
               fontFamily: "'Playfair Display', serif",
-              // Calm Home (C5; Amendment 1 D1, photo or not): the wordmark is lighter and smaller (30 px, "Provisions"
+              // Calm Home (C5; Amendment 1 D1, photo or not; 26 px since the round 3 type sizes): the wordmark is lighter and smaller (26 px, "Provisions"
               // italic 500) so the greeting stays the largest line. The household's small / hidden setting still wins.
-              fontSize: CALM_HOME_ENABLED && bannerWordmark === "large" ? "30px" : bannerWordmark === "small" ? "28px" : "42px",
+              fontSize: CALM_HOME_ENABLED && bannerWordmark === "large" ? "26px" : bannerWordmark === "small" ? "28px" : "42px",
               letterSpacing: "0.02em", color: "#FAF4EC", fontWeight: 400, margin: 0,
               // No longer gated on showSplash. The splash used to hide this element
               // and land a travelling clone on it (§6b); that machinery is deleted,

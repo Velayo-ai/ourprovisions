@@ -28,7 +28,7 @@ describe("Lettering storage", () => {
     expect(writeLettering("print", bad)).toBe("print");
   });
   test("four choices, in the canvas's order and sizes", () => {
-    expect(LETTERINGS.map((l) => [l.label, l.px])).toEqual([["Ballpoint", 23], ["Print", 26], ["Journal", 27], ["Plain", 22]]);
+    expect(LETTERINGS.map((l) => [l.label, l.px])).toEqual([["Ballpoint", 20], ["Print", 22.6], ["Journal", 23.5], ["Plain", 19.1]]);
   });
 });
 
@@ -44,7 +44,7 @@ describe("Lettering fonts: only the chosen face", () => {
     applyLettering("journal");
     const root = document.documentElement.style;
     expect(root.getPropertyValue("--op-font-household")).toBe("'Dancing Script', cursive");
-    expect(root.getPropertyValue("--op-household-size")).toBe("27px");
+    expect(root.getPropertyValue("--op-household-size")).toBe("23.5px");
     expect(root.getPropertyValue("--op-household-weight")).toBe("600");
     expect(document.querySelectorAll("#op-lettering-font")).toHaveLength(1);
     expect(document.getElementById("op-lettering-font").getAttribute("href")).toContain("Dancing+Script");

@@ -3,7 +3,8 @@
 // else) = ballpoint. Applied as CSS variables on documentElement before the first paint (src/index.js), so a label
 // never flashes in the wrong hand:
 //   --op-font-household   the face ("Kalam", cursive …)
-//   --op-household-size   the label size in px at Default text size (tuned per face so they look the same size, C4)
+//   --op-household-size   the label size in px at Default text size (tuned per face so they look the same size, C4;
+//                         round 3 type sizes, 2026-12-22: Ballpoint 20, the others kept in their 23 : 26 : 27 : 22 proportion)
 //   --op-household-style  normal | italic        --op-household-weight  400 | 600
 // Only the chosen face is requested from Google Fonts (one <link id="op-lettering-font">); Plain is Newsreader italic,
 // which calm Home loads anyway. Shipped with the calm Home flag: off, nothing here runs.
@@ -15,10 +16,10 @@ export const LETTERING_DEFAULT = "ballpoint";
 
 // [id, label on the button (written in its own hand), CSS family, label px, style, weight, Google Fonts family param]
 export const LETTERINGS = [
-  { id: "ballpoint", label: "Ballpoint", family: "'Kalam', cursive", px: 23, style: "normal", weight: 400, gf: "Kalam:wght@400" },
-  { id: "print", label: "Print", family: "'Patrick Hand', cursive", px: 26, style: "normal", weight: 400, gf: "Patrick+Hand" },
-  { id: "journal", label: "Journal", family: "'Dancing Script', cursive", px: 27, style: "normal", weight: 600, gf: "Dancing+Script:wght@600" },
-  { id: "plain", label: "Plain", family: "'Newsreader', Georgia, serif", px: 22, style: "italic", weight: 400, gf: null },
+  { id: "ballpoint", label: "Ballpoint", family: "'Kalam', cursive", px: 20, style: "normal", weight: 400, gf: "Kalam:wght@400" },
+  { id: "print", label: "Print", family: "'Patrick Hand', cursive", px: 22.6, style: "normal", weight: 400, gf: "Patrick+Hand" },
+  { id: "journal", label: "Journal", family: "'Dancing Script', cursive", px: 23.5, style: "normal", weight: 600, gf: "Dancing+Script:wght@600" },
+  { id: "plain", label: "Plain", family: "'Newsreader', Georgia, serif", px: 19.1, style: "italic", weight: 400, gf: null },
 ];
 
 const byId = (id) => LETTERINGS.find((l) => l.id === id) || null;
