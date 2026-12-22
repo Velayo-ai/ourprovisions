@@ -69,6 +69,18 @@ export function applyLettering(value, doc = typeof document !== "undefined" ? do
   return l.id;
 }
 
+// The chooser's own preview (Preferences): each choice's label in its own hand, before it is chosen. One small
+// stylesheet with the three hand faces cut to the labels' letters (Google Fonts' text=), so choosing still loads
+// one face's full file and nothing else does (V2).
+export function letteringPreviewUrl() {
+  const fams = LETTERINGS.filter((l) => l.gf).map((l) => `family=${l.gf}`).join("&");
+  const letters = [...new Set(LETTERINGS.map((l) => l.label).join(""))].sort().join("");
+  return `https://fonts.googleapis.com/css2?${fams}&text=${encodeURIComponent(letters)}&display=swap`;
+}
+export function loadLetteringPreview(doc = typeof document !== "undefined" ? document : null) {
+  if (doc) setLink(doc, "op-lettering-preview", letteringPreviewUrl());
+}
+
 // Calm Home's content font, once.
 export function loadContentFont(doc = typeof document !== "undefined" ? document : null) {
   if (doc) setLink(doc, "op-content-font", CONTENT_FONT_URL);

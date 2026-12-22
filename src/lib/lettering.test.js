@@ -1,5 +1,5 @@
 // Lettering (SPEC_home_calm C4): device-local, default Ballpoint, only the chosen face loads.
-import { LETTERINGS, LETTERING_KEY, LETTERING_DEFAULT, letteringOf, readLettering, writeLettering, letteringFontUrl, applyLettering, loadContentFont } from "./lettering";
+import { LETTERINGS, LETTERING_KEY, LETTERING_DEFAULT, letteringOf, readLettering, writeLettering, letteringFontUrl, letteringPreviewUrl, loadLetteringPreview, applyLettering, loadContentFont } from "./lettering";
 
 const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
 
@@ -54,6 +54,15 @@ describe("Lettering fonts: only the chosen face", () => {
     applyLettering("plain");
     expect(document.getElementById("op-lettering-font")).toBeNull();
     expect(root.getPropertyValue("--op-household-style")).toBe("italic");
+  });
+  test("the chooser's preview: the three hand faces cut to the labels' letters, once", () => {
+    const u = letteringPreviewUrl();
+    expect(u.match(/family=/g)).toHaveLength(3);
+    expect(u).toContain("family=Kalam"); expect(u).toContain("family=Patrick+Hand"); expect(u).toContain("family=Dancing+Script");
+    const text = decodeURIComponent(u.match(/text=([^&]+)/)[1]);
+    for (const l of LETTERINGS) for (const ch of l.label) expect(text).toContain(ch);
+    loadLetteringPreview(); loadLetteringPreview();
+    expect(document.querySelectorAll("#op-lettering-preview")).toHaveLength(1);
   });
   test("the content font loads once", () => {
     loadContentFont(); loadContentFont();

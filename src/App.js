@@ -95,7 +95,7 @@ import { assertNotTruncated } from './lib/readCap';
 import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
 import { allViewFigures, calmBudgetLine, calmEventDateLine, CALM_PLAN_SUB } from './lib/homeCalm';
-import { LETTERINGS, readLettering, writeLettering, applyLettering } from './lib/lettering';
+import { LETTERINGS, readLettering, writeLettering, applyLettering, loadLetteringPreview } from './lib/lettering';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
 // LAND AT THE TOP on resume (2026-12-08, prompt 6c07180): away this long counts as opening the app (the header shows
@@ -9170,6 +9170,8 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const { signOut } = useClerk();
   const [showProfileSheet, setShowProfileSheet] = useState(false);
+  // calm Home: the Lettering chooser shows each choice in its own hand (a labels-only cut of the three faces)
+  useEffect(() => { if (CALM_HOME_ENABLED && showProfileSheet) loadLetteringPreview(); }, [showProfileSheet]);
   const [editingName, setEditingName] = useState(false);
   const [profileName, setProfileName] = useState(() => user?.fullName || "");
   // Lettering (SPEC_home_calm C4): device-local, like Text size. Read and first applied in src/index.js before the first
