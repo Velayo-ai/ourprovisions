@@ -69,3 +69,34 @@ Waits with no baseline for remote events (not judged for speed; `--baseline`): t
 - w2 · 05:11:28 reset: PASS  Harness B c5efe7a7… at dev.ourprovisions.velayo.ai — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38
 - w3 · 05:11:37 reset: PASS  Harness C 8a80f811… at dev.ourprovisions.velayo.ai — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38
 - w4 · 05:11:47 reset: PASS  Harness D 83258dab… at dev.ourprovisions.velayo.ai — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38
+
+## Post-push walks — dev 2054d16 · 2026-12-22 00:28 ET · 1 PASS, 1 FAIL
+
+**Tier: FAST-DEV POST-PUSH — the rest of the mapped walks (11), against dev, both views** · build events · target remote · 0515d21..2054d16 · 4 workers
+Why: after the push: fixed forward on dev, never blocking
+Simulated keyboard (not evidence for look and feel — Dan's phone): toast-place, sheet-frame:phone, sheet-frame:desktop, sheet-keyboard, list-scroll:phone
+Mapped on other builds (the nightly covers them): --build one-add: home-card
+Covers 3 commits (0515d21..2054d16): 2054d16, 95cb54b, dfe5276
+Changed files (7): src/App.js, src/EventCountdownCard.test.js, src/lib/budgetGoal.test.js, src/lib/budgetLine.js, src/lib/budgetLine.test.js, tools/harness/local/budget-goal.js, tools/harness/walkmap.json
+Notes: src/App.js:89 imports only; src/App.js: 12 hunk(s) by line rules; src/EventCountdownCard.test.js: tests (Jest); src/lib/budgetGoal.test.js: tests (Jest); src/lib/budgetLine.test.js: tests (Jest); tools/harness/local/budget-goal.js: harness (Jest); tools/harness/walkmap.json: harness (Jest)
+
+| # | walk | view | Chrome | why chosen |
+|---|---|---|---|---|
+| 1 | household-events-walk | desktop | desktop | src/App.js:1441 → E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14) |
+| 2 | checkoff-jump | desktop | desktop | src/App.js:10097 → sheets / modals / the desktop frame (by its context)<br>src/App.js:12675 → sheets / modals / the desktop frame |
+
+- dev serves 2054d16 (static/js/main.87ca2987.js)
+
+**Ran 2 walks in 10.2 min on 4 workers (their summed walk time 10.2 min) — 1 PASS, 1 FAIL.**
+
+| walk | worker · house | Chrome | result | summary | retry | speed | time |
+|---|---|---|---|---|---|---|---|
+| household-events-walk · desktop | w1 · Harness A | desktop | FAIL | 112/113 FAIL |  |  | 6.2 min |
+| checkoff-jump · desktop | w2 · Harness B | desktop | PASS | 15/15 ALL PASS |  |  | 4 min |
+
+**Final read-back (a reset per house):**
+
+- w1 · 05:25:00 reset: FAIL  net::ERR_SSL_PROTOCOL_ERROR at https://dev.ourprovisions.velayo.ai/?rs=1797917099461#/home
+- w2 · 05:27:56 reset: PASS  Harness B c5efe7a7… at dev.ourprovisions.velayo.ai — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38
+- w3 · 05:28:07 reset: PASS  Harness C 8a80f811… at dev.ourprovisions.velayo.ai — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38
+- w4 · 05:28:18 reset: PASS  Harness D 83258dab… at dev.ourprovisions.velayo.ai — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · asks ["Five","Kid","Test","Wagon"] · staples 38
