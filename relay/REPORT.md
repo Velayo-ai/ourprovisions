@@ -1,110 +1,45 @@
-Reported: 2026-12-21 17:39 ET · dev b7ed4a3 · main 0597c8a · re: PUBLISH SPEC_velayo_web_privacy_support — LIVE on velayo.ai · prompt 2563f47
+Reported: 2026-12-21 19:35 ET · dev 8ee7e85 · main 0597c8a · re: PROMPT — Build the budget line (SPEC_budget_line) · prompt e22ce5d
 
-Pushed to dev without asking: b7ed4a3 (docs only: the spec → built/). tier.js --pre-push verdict PUSH: Jest ×4, 1903/1903 each. Nothing for --post-push to run.
+**SPEC_budget_line built on `feat/budget-line` (pushed; head 54c8633). Not on dev, as the prompt asked. No branch preview: the walk waits for dev.**
 
-# LIVE: velayo.ai/privacy + /support (2026-12-21)
+## Shas (origin/dev..feat/budget-line, oldest first)
+- c5431af: docs. SPEC_budget_line filed at docs/specs/active/; SPEC_home_calm C7 gets a pointer to B8.
+- 262883e: **1.** lib/budgetLine.js + its Jest table (B2, B3, and allDoneLine for B11). 47 tests: every B2 row, the whole Verify table, "the figures add up" sweeps.
+- eda71f8: **2.** The line on the List (components/BudgetLine); the banner, the empty strip and the Trip Total go with their CSS (B1, B4, B5). The budget-goal walk is rewritten against the line, and walkmap is updated, in the same commit. The line is already hidden while All done shows here (B1).
+- 4dde139: **3.** The sheet (B6).
+- c42e3d1: **4.** Row prices and money colour (B7).
+- e1a1bbd: **5.** Swipe left to hide, the Undo toast, the sheet's "Hide prices & budget" (B10).
+- 5e9aa65: **6.** The All done line (B11).
+- 651c23f: fix to 3. The empty-goal field never actually took focus: SheetClose focuses itself in its own effect, after autoFocus (the 12-20 steal; the old modal had it too). Now App focuses the field in its own effect.
+- 3fdb040: walk only. Real taps wait for the splash. The splash's .op-ground (z-index 999) covers the page for a few seconds after a load, so a CDP tap there hit the splash. Not an app bug.
+- 54c8633: fix to 5. The line is opaque cream. It was see-through, so a half swipe turned the whole block brown, with "$114 to spare" printed over "HIDE".
 
-- **Shipped on Dan's "ship it"** after his iPhone walk of round 2.
-  - velayo-web `main` fast-forwarded 7f8d127 → **8bfb33c**: the 5 walked commits plus the README publish note.
-  - Production build **d81166c8** succeeded. PR #1 untouched.
-- **Verification on https://velayo.ai: all PASS.**
-  - /privacy/ and /support/ 200 (the bare paths 307 to the slash form); home, /terms/, /blog/ 200.
-  - Every served page is identical to `main`.
-  - 375 and 1280 px: no sideways scroll on home, /privacy, /support, /terms.
-  - Nav: Story · Apps · Journal · Join, 14 px on phones, 6.23:1. Footer: Privacy Policy · Terms of Service · Support, 6.07–6.23:1. Date line 6.23:1. Placeholders 5.8:1.
-  - Mailtos: privacy@ (7) and support@ (4) only. Provider table names all eight. Policy dated December 21, 2026; nothing says "we don't collect precise location".
-  - **/.git/HEAD, /.git/config, /.git/index, /wrangler.jsonc, /.assetsignore, /.gitignore, /README.md: 404** on velayo.ai and www.velayo.ai, five passes each. One early /.git/config 200 was the old deployment still answering while the new one spread; it was 404 seconds later and has stayed 404.
-  - Live has no X-Robots-Tag (indexable), as intended.
-- **README publish note** in velayo-web: branch → workers.dev preview → checks → Dan's phone walk → main → re-check live.
-  - It also says why `"previews": {}` must stay in wrangler.jsonc, and that .assetsignore decides what's public.
-- **OurProvisions dev:** SPEC_velayo_web_privacy_support moved to docs/specs/built/ with a Shipped line (live URLs, the date, main 8bfb33c). The payload HTML stays on origin/handoff for the design chat to drop.
+## Preview URL: none
+`feat/budget-line` built nothing on Vercel. Both pushes show CANCELED about 2 s into the build, with Vercel's "ignored build step" link. `handoff` pushes cancel the same way, so the project's Ignored Build Step (a dashboard setting, not in the repo) builds only dev and main. I also pushed the same commit as `exp/budget-line`. Vercel made no deployment for it (most likely because it had already seen that commit), so I deleted that ref; nothing was lost. Per the prompt: **Dan's walk waits for dev**, after the GATE-ELIGIBLE promotion, by the normal pre-push route. To get a preview anyway, the Ignored Build Step would need to allow `feat/*`. That's Dan's call; I didn't change the setting.
 
-## Next velayo.ai round (Dan, queued, not started)
-Journal pages (/blog/ index + every post):
-- the shared nav (they have none on phones);
-- the shared footer;
-- the same contrast and letter-spacing fixes for "From the Harbour", "All posts", and the date and tag labels.
+## Screenshots
+https://claude.ai/artifact/24WStwx1VAeYS3Urg1Fdv6 (private to Dan; it can't go on the relay, which carries only REPORT.md). Taken on a local events build of 54c8633 against dev, in Harness A, from a reset. Four items (Apples ×3 $4.50, Bananas $3.25, Carrots $12.00, Eggs $6.75):
+- Five states at 390 Default and at 320 XXL. starting "Getting to know your prices · $150 goal"; learning "~$29 so far · 3 of 4 priced"; established "~$36 of $150 · $114 to spare"; over "~$36 of $20 · $16 over"; no goal "~$36 for 4 items · Set a goal →". All ten: no sideways scroll, no clipped figure. At XXL the right side drops to its own line.
+- Sheet with a goal (no keyboard), with no goal (field focused), with one item in the cart: In the cart $14 + Still to get $22 = ~$36.
+- Half swipe (45px touch): the brown panel shows only in the gap; it springs back and opens no sheet. A 30–40px mouse drag doesn't open it either.
+- Hidden: line and row prices gone, op_showPrices false, the toast "Prices & budget hidden. Turn them back on in Preferences." with Undo. Undo brings them back.
+- All done under the goal: "About $36 · $114 under our goal", with the top line gone. Over the goal: "About $36". With one unpriced item: no money line.
+33/33 checks on that run.
 
-Same flow: branch → preview → Dan's walk → main.
+## Tests and walks
+- Jest: 1950/1950 in all four modes on 54c8633 (was 1903; +47 budgetLine). budgetGoal.test: the two chip strings go, Home's two stay. aisleIcons.test: aria-label "Shopping budget". MoneyKeypad / deleteCategory / householdCategories unchanged (saveBudget's first line and openBudgetModal are kept).
+- `tier.js --pre-push` on 54c8633: **14/14 PASS, verdict PUSH** (not pushed to dev; that's the prompt's hold). Smoke 11/11 (budget-goal 35/35, others 20/20). Closest: sheet-keyboard 89/89, checkoff-jump phone + desktop 15/15.
+- budget-goal (smoke) now checks: the line shows, with no banner, strip or Trip Total; it's a button named by aria-labelledby with no "$" in any attribute; the row shows one figure, $4.50, with no "@", in #6E5A4A Lato. The sheet: its title, top line, coverage, no Cancel, Remove goal, no focus while a goal is set, the field as type text + inputMode decimal. A real touch tap and a mouse click both open it; with no goal the field is focused. Goals 0.86 / 150 / 150.50 are saved through the sheet and read back on the server; over / to spare match the difference exactly; Home ends "$0.86" / "of $150" / "of $150.50". Unpriced reads "Getting to know your prices · $150.50 goal". Swipes: half by touch and by mouse, full, Undo, the sheet's Hide. All done under and over the goal. Plan shows no line.
+- Reds along the way, all cleared. eda71f8: others and sheet-frame:phone failed in their reset at the same second ("Waiting failed: 30000ms") before either walk began (a setup miss); both passed on later heads. 5e9aa65: sheet-keyboard 88/89 on Harness D ("New item: the category grid shows the walk's 5 own aisles — 0/5"), an area this change doesn't touch. The one labelled rerun gave 89/89 on Harness A, and it was 89/89 on D at 54c8633. Not recorded as a machine fail: it failed a real check, not its setup.
+- Contrast on #FAF4EC: #2C1A0E 15.2, #6E5A4A 6.0, #0A776D 4.96, #A3452C 5.6; white on the #6F5A45 panel 6.5; the old gold #c8973a measured 2.4.
 
-Also still open from earlier rounds:
-- /terms keeps its March 23, 2026 date, and still names Stripe and hello@ (the Terms refresh, a spec follow-up);
-- home's hero line "Technology in service of a beautiful life" is faint and widely tracked on phones.
+## Check and report: Home's total and the event pill
+**Confirmed by reading the code (not walked).** Home's budget prop is `{ totalCost, budgetNum, budgetPct, … }`, gated on `totalItems > 0`. Both totalCost and totalItems come from `shoppingList`, which follows `listFilter`. The pill choice (`combinedPick`) holds while the person stays, tab switches included. So on a host that has live events, picking an event's pill on the List and then opening Home shows that event's total against the home's goal. Home's list card counts (`total` / `open`) follow the pill the same way. The List itself handles this (B5: on an event's own pill the line drops the goal). Home doesn't. Not fixed, per the prompt; it belongs with calm Home's B8 line.
 
----
-Earlier in this prompt:
-
-# velayo.ai /privacy + /support: on a preview, not yet live
-
-**Preview:** https://privacy-support-2026-12-sparkling-morning-e71c.daniel-l-holmes.workers.dev (served with `X-Robots-Tag: noindex`; not linked from the live site).
-**Branch:** velayo-web `privacy-support-2026-12`, 3 commits on `main` 7f8d127, pushed on Dan's yes. `main` and velayo.ai are untouched (live /privacy still reads March 23, 2026; /support still 404).
-
-## Before touching anything
-Live home, /privacy and /terms were byte-identical to velayo-web `main` (CRLF aside), so the branch builds on what velayo.ai serves.
-
-## The diff
-- **3c85484** privacy/index.html rewritten, support/index.html new, home footer gains "· Support".
-  - Shell-preserving: the site's own head, nav, footer and CSS kept; the payload's hero + sections mapped onto the shell's classes (`.page-header`, `.section`, `.section-number`); rules added only for what the shell lacked (provider table, FAQ toggles, contact cards).
-  - Text and links are the payload's exactly (machine-compared). Dated **December 21, 2026**.
-- **a0eb0d3** `.assetsignore`: the Worker serves the repo root, so velayo.ai/.git/HEAD, /.git/config, /.git/index and /wrangler.jsonc answer **200 on live today** (no token in the config; repo history may be downloadable). The file keeps .git, wrangler.jsonc, README.md and friends out of the upload. Live is fixed when this merges.
-- **ac06d08** `wrangler.jsonc` in the repo: name sparkling-morning-e71c, assets ".", compatibility_date 2026-06-04, nodejs_compat, observability on (as production generates today), plus `"previews": {}`.
-  - Why: the first branch build (32b060ec) failed. The token worked (Dan read the log); `wrangler preview` needs a config in the repo with a previews block, where `deploy` generates one. With the file, build 3a7e69f3 passed.
-  - PR #1 (the bot's wrangler.jsonc, open since March) left alone, per Dan; it becomes redundant after the merge.
-
-## Hosting finding (for the factory diagram)
-- velayo.ai = Cloudflare Worker `sparkling-morning-e71c` (static assets), Workers Builds from velayo-web: `main` → `npx wrangler deploy`, other branches → `npx wrangler preview` (Wrangler 4.176.2, unpinned; no package.json in the repo).
-- Preview URLs: `<branch>-sparkling-morning-e71c.daniel-l-holmes.workers.dev`, noindex by Cloudflare.
-- The policy's Cloudflare row stays "Hosting for velayo.ai". No other host row.
-- Mail: velayo.ai MX and SPF are Google Workspace.
-
-## Verification on the preview: all PASS
-- /privacy/ and /support/ 200 (/privacy and /support 307 to the slash form, as /privacy does live today); /terms/ 200.
-- 375 px and 1280 px: no sideways scroll on home, /privacy, /support (headless Chrome).
-- Every mailto is privacy@ (7) or support@ (4). privacy ↔ support cross-links present; home, privacy and support footers show Support.
-- Provider table names Clerk, Supabase, Anthropic, Splunk, Vercel, Cloudflare, Mailchimp, Apple. Nothing says "we don't collect precise location".
-- Served pages identical to the branch files.
-- **/.git/HEAD, /.git/config, /.git/index, /wrangler.jsonc, /.assetsignore, /.gitignore, /README.md: 404.**
-
-## Dan's checks
-- **D4 done:** outside test mail to support@ and privacy@ both arrived.
-- **D7 done:** not enrolled in the Development Partner Program; Console screenshot kept.
-
-## Still to do
-1. Dan's phone walk of the preview (card below). The merge to `main` waits only on this.
-2. On his yes: merge to `main`, confirm the production deploy builds, re-run Verification on https://velayo.ai (plus /.git/HEAD → 404 live).
-3. velayo-web README: "how we publish" (branch → preview → Dan's walk → main).
-4. OurProvisions dev: spec → docs/specs/built/ with the live URLs and the date. Payload HTML stays on handoff.
-
-## Phone card (iPhone, the preview URL above)
-1. Open /privacy: reads cleanly at phone width, no sideways drag; the provider table fits.
-2. Open /support: tap a question, it opens; the two email cards read whole.
-3. Tap privacy@ and support@: Mail opens addressed correctly.
-4. Home page: scroll to the footer, tap Support → the support page.
-
-## Update: nav, footer and legibility (Dan's two fixes), commit 19bf402
-- **Same nav on every page** (home, /privacy, /support, /terms): Story · Apps · Journal · Join. The legal pages gained Journal and now show the nav on phones, as home does (they hid it at ≤640 px).
-- **Same footer links everywhere:** Privacy Policy · Terms of Service · Support. Journal left home's footer; Terms gained Support. The footer layouts themselves still differ (home: wordmark and © left, serif tagline; legal pages: stacked, small-caps tagline).
-- **Contrast** (measured in Chrome from computed colour × opacity on #020f1a; before → after):
-  - footer links 3.02 → **6.23:1**; date line on /privacy and /terms 3.02 → **6.23:1**
-  - © 2026: 1.61 (home) / 1.87 (legal) → **6.23:1**
-  - tagline: 2.56 (home, seafoam) → **6.07:1**; 1.87 (legal) → **6.23:1**
-  - Colours: the site's text colour (rgba 200,221,232) or seafoam at 65%; separators at 40%.
-- **Size on phones (≤640 px):** footer links, ©, legal tagline and date line 14 px, letter-spacing 0.3–1 px (was 10–12 px at 1–2 px); home's serif tagline 17 px. Desktop sizes unchanged.
-- **Not changed, flagged to Dan:**
-  - top-nav links 4.11:1, 8 px on phones on every page (home's existing mobile style);
-  - footer VELAYO wordmark 3.53:1 (a logotype, exempt from AA);
-  - the wordmark crowds STORY in the phone nav;
-  - /terms keeps its March 23 date, and blog pages keep their own nav/footer.
-- **Preview re-verified** (identical to branch): 375 and 1280 px all PASS, no sideways scroll; /.git/HEAD, /wrangler.jsonc 404; noindex.
-
-## Update: phone nav and form placeholders (round 2), commit 7505820
-- **Nav links, every page:** the text colour at 65% at all widths, 4.11 → **6.23:1** on #020f1a (5.77:1 against the lighter #0c1f30, worst case behind home's transparent nav).
-  - Small screens: 14 px, letter-spacing 0.5 px (was 8 px at 2 px).
-  - Phones (≤640 px): the VELAYO wordmark hides and the V mark stays. The four links fit on one row at 375 px: 69–75 px from the V to STORY, 18 px between links, 24 px margin on the right. No second row was needed; no hamburger.
-- **Home waitlist placeholders** (First name, Last name, Your email address): 30% → 65% of the text colour, **5.8:1** against the field (worst case, over the waitlist glow); letter-spacing 2 → 0.5 px. Size still 11 px.
-- **Desktop:** unchanged except the nav and placeholder contrast.
-- **Preview re-verified** (identical to branch):
-  - 375 and 1280 px all PASS, no sideways scroll;
-  - footer and date-line ratios unchanged (6.07–6.23:1);
-  - /.git/HEAD, /.git/config, /wrangler.jsonc 404; noindex.
-- **Seen, not changed:** home's hero line "Technology in service of a beautiful life" is faint and widely tracked on phones.
+## Notes
+- Home is untouched: HomeBudgetLine and its feed are unchanged. Nothing built for receipts (B9).
+- No amount in any attribute: the line, its bar (aria-hidden) and the sheet. CHROME_ALLOW_LIST held no budget selectors, so nothing was added or removed.
+- SwipeToRemove gained two props, both off by default: `panelColor` (rows keep #8A7968) and the opt-in `swallowClick`. Rows are unchanged.
+- I didn't edit docs/ARCHITECTURE.md (the "Budget banner render rule" note the spec supersedes): BUILD leaves it to SESSION END, so it's for the next handoff merge.
+- The spec is filed on feat/budget-line only. It reaches dev with the branch, or at SESSION END.
+- Dead CSS left as it was: `.li-subtotal.done` (no element uses it).
