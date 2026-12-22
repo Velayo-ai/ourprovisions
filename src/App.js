@@ -94,7 +94,7 @@ import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
-import { allViewFigures, calmBudgetLine, calmEventDateLine, CALM_PLAN_SUB } from './lib/homeCalm';
+import { allViewFigures, calmBudgetLine, calmEventDateLine, calmListHeadline, CALM_PLAN_SUB } from './lib/homeCalm';
 import { LETTERINGS, readLettering, writeLettering, applyLettering, loadLetteringPreview } from './lib/lettering';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
@@ -1446,7 +1446,7 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 // whether it was ever shopped) the event card waits (an appearing card is not a reorder), at most HOME_ORDER_WAIT_MS,
 // then it is placed as if started.
 const HOME_ORDER_WAIT_MS = 4000;
-export function Home({ firstName, ready, deck, list, listCard = null, eventCard = null, calm = null }) {
+export function Home({ firstName, ready, deck, list, listCard = null, eventCard = null, calm = null, rowRef = null }) {
   const evId = eventCard?.ev?.id || null;
   const evState = eventCard ? eventCardState(eventCard.count, eventCard.shoppedAt) : null;
   const decidable = !!(ready && evId && (evState !== null || homeEventCardFirst(eventCard.ev, null)));
@@ -1472,6 +1472,10 @@ export function Home({ firstName, ready, deck, list, listCard = null, eventCard 
       <div className="home calm">
         <div className="home-greeting">Good {part}{firstName ? `, ${firstName}` : ""}</div>
         <div className="home-date">{dateLine}</div>
+        {/* Amendment to SPEC_nav_helm D12 (Dan 2026-12-22, calm Home only): the Helm compacts once the greeting and date
+            have scrolled out of view, full again when they're back — the doors' hook (useScrollCompact, its 8 px band),
+            with this marker as Home's control row. No + on Home (doorAdd has none). A Home that doesn't scroll stays full. */}
+        {rowRef && <div ref={rowRef} className="control-row-end" aria-hidden="true" />}
         {ready && (
           <>
             <CalmListSection {...calm.list} />
@@ -1655,8 +1659,8 @@ export function OnDeckCard({
   onAdd, onView, onLockIn, onCooked, onSkip, onSwitch, onLeftovers, onOut, onOther, afterglow, onEdit = null, onHand = null,
   calm = false,
 }) {
-  // Calm Home (SPEC_home_calm C6.4 / C6a): the same rows, labelled "On deck tonight", no card. With a meal planned, Q3's
-  // single "Eating out instead? →" opens today's hold-a-night choices under it.
+  // Calm Home (SPEC_home_calm C6.4 / C6a): the same rows, labelled "On deck tonight", no card. With a night on deck,
+  // Amendment 1 C's one "Change of plan? →" (in place of the swap and Q3's "Eating out instead?") opens CalmPlanChoices.
   const [holdOpen, setHoldOpen] = useState(false);
   const eyebrow = calm ? <h2 className="calm-label">On deck tonight</h2> : <div className="deck-eyebrow">On deck</div>;
   const holdLabel = calm ? "Or hold the night" : "OR HOLD A NIGHT";
@@ -1749,25 +1753,33 @@ export function OnDeckCard({
           {skipped > 0 && <OnHandNote count={skipped} onReview={() => onHand.onReview(m.id)} onDismiss={() => onHand.onDismiss(m.id)} />}
         </div>
       )}
-      {(primary || st.noShop || canSwitch) && (
-        <div className="deck-actions">
-          {primary}
-          {st.noShop && (
-            <button type="button" className="deck-x" aria-label="Remove this night" disabled={busy} onClick={() => { if (!busy) onSkip(m.id, false); }}>×</button>
-          )}
-          {canSwitch && (
-            <DeckSwitch first={deckTitle(st)} second={deckTitle(boardCardState(boardMeals[1], { placements, rows, mealById, cookedIds }))}
-              busy={busy} onSwitch={onSwitch} />
-          )}
-        </div>
-      )}
-      {calm && holdNight && !st.noShop && (
-        <>
-          <div className="calm-actions">
-            <button type="button" className="calm-link" aria-expanded={holdOpen} onClick={() => setHoldOpen((o) => !o)}>Eating out instead?</button>
+      {/* Amendment 1 C (calm): one "Change of plan? →", beside the night's own action, in place of the swap — shown with a
+          next night, or (a meal tonight) when a night can be held; on a no-shop night only with a next night. */}
+      {(() => {
+        const change = calm && (canSwitch || (holdNight && !st.noShop));
+        if (!(primary || st.noShop || (canSwitch && !calm) || change)) return null;
+        return (
+          <div className="deck-actions">
+            {primary}
+            {st.noShop && (
+              <button type="button" className="deck-x" aria-label="Remove this night" disabled={busy} onClick={() => { if (!busy) onSkip(m.id, false); }}>×</button>
+            )}
+            {canSwitch && !calm && (
+              <DeckSwitch first={deckTitle(st)} second={deckTitle(boardCardState(boardMeals[1], { placements, rows, mealById, cookedIds }))}
+                busy={busy} onSwitch={onSwitch} />
+            )}
+            {change && <button type="button" className="calm-link calm-change" aria-expanded={holdOpen} onClick={() => setHoldOpen((o) => !o)}>Change of plan?</button>}
           </div>
-          {holdOpen && <HoldANightButtons label={holdLabel} onLeftovers={onLeftovers} onOut={onOut} onOther={onOther} />}
-        </>
+        );
+      })()}
+      {calm && holdOpen && (
+        <CalmPlanChoices tonight={m} next={canSwitch ? boardMeals[1] : null}
+          nextTitle={canSwitch ? deckTitle(boardCardState(boardMeals[1], { placements, rows, mealById, cookedIds })) : ""}
+          holdNight={holdNight} busy={busy}
+          onSwitch={() => { setHoldOpen(false); onSwitch(); }}
+          onLeftovers={() => { setHoldOpen(false); onLeftovers(); }}
+          onOut={() => { setHoldOpen(false); onOut(); }}
+          onOther={() => { setHoldOpen(false); onOther(); }} />
       )}
     </section>
   );
@@ -1838,25 +1850,30 @@ export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, 
 // list." with the one filled button on Home, "+ Add items", and beside it "Invite your household →" (Q5: the place's
 // invite share opens straight from here) while the place has one member. Text actions are leaf buttons with fixed copy;
 // the arrow is CSS (.calm-link::after), so the RUM unmask rule still sees one element.
-export function CalmListSection({ total, open, checked, budget = null, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
+export function CalmListSection({ total, open, checked, budget = null, headline = null, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
   const empty = !total;
   const tip = useLandscapeTip(empty && tipEligible);
+  // Amendment 1 A: the headline says what the shop is for (lib/homeCalm calmListHeadline; household text, masked in
+  // replay like the rest); the count goes quiet beneath it, left out for 1 to 3 items (the headline names them).
+  const count = `${open} thing${open === 1 ? "" : "s"} to get`;
   return (
     <section className="calm-sec calm-list" aria-label="Our list">
       <h2 className="calm-label">Shopping list</h2>
       {empty ? (
         <>
-          <h3 className="calm-title big">Let's build our list.</h3>
-          {!tip && <p className="calm-sub">{isEvent ? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB}</p>}
+          <h3 className="calm-title">Let's build our list.</h3>
+          {/* Amendment 1 D2: the line stays when the landscape tip shows; D3: the tip sits under the buttons, no "·". */}
+          <p className="calm-sub">{isEvent ? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB}</p>
           <div className="calm-actions">
             <button type="button" className="calm-fill" onClick={onAdd}>+ Add items</button>
             {onInvite && <button type="button" className="calm-link" onClick={onInvite}>Invite your household</button>}
-            {tip && <span className="home-list-tip" role="note"><RotatePhoneIcon /><span>· {LANDSCAPE_TIP_HOME}</span></span>}
           </div>
+          {tip && <p className="home-list-tip calm-tip" role="note"><RotatePhoneIcon /><span>{LANDSCAPE_TIP_HOME}</span></p>}
         </>
       ) : (
         <>
-          <h3 className="calm-title">{open > 0 ? `${open} thing${open === 1 ? "" : "s"} to get` : `All ${checked} in the cart`}</h3>
+          <h3 className="calm-title calm-headline">{open > 0 ? (headline || count) : `All ${checked} in the cart`}</h3>
+          {open > 3 && <p className="calm-sub calm-count-line">{count}</p>}
           {budget && (
             <p className={`calm-budget ${budget.right ? budget.right.tone : ""}`}>
               <b>{budget.amount}</b> {budget.after}
@@ -1880,7 +1897,7 @@ export function CalmEventSection({ ev, countdown, count, shoppedAt, more = 0, on
       <h2 className="calm-label">Coming up</h2>
       <h3 className="calm-title op-name">{ev.name}</h3>
       <p className="calm-caps op-event-date">{calmEventDateLine(countdown, ev.startsOn)}</p>
-      {status && <p className="calm-count op-event-status">{status}</p>}
+      {status && <p className="calm-sub op-event-status">{status}</p>}
       <div className="calm-actions">
         <button type="button" className="calm-link" onClick={() => { if (action === "add" && onAdd) onAdd(); else onOpen(); }}>{button === "Open list" ? "Open event list" : button}</button>
         {more > 0 && <button type="button" className="calm-link op-event-more" onClick={onMore}>{more} more event{more === 1 ? "" : "s"}</button>}
@@ -2228,6 +2245,51 @@ function railWord(i, n) {
 // the empty-week welcome ("OR HOLD A NIGHT"). Icon + label, solid sand border,
 // 64px tall; dashed borders stay on the no-shop CARDS themselves. .plan-noshop
 // is the RUM selector for these three — keep the class.
+// CALM HOME's "Change of plan?" choices (SPEC_home_calm Amendment 1 C, settling Q3; Dan 2026-12-22). In place, under
+// the link; a second tap on the link closes them.
+//   1. The next night, when it is a meal: its own row, "{next night}" over "Next in your week" — today's swap (onSwitch),
+//      named for what it brings in (DECISIONS 2026-12-14).
+//   2. Leftovers · Eating out · Something else, today's three hold-a-night buttons (no "Or hold the night" label here).
+//      When the next night is itself one of those three, it shows once, as its button, with "Next in your week" under the
+//      label: a tap swaps it forward (onSwitch) and never adds a second one. Tonight's own kind (a no-shop night) is left out.
+// The meal row's title is household text (masked; .calm-next is not on CHROME_ALLOW_LIST); .plan-noshop carries fixed copy only.
+const CALM_HOLD_KINDS = [
+  { kind: "leftovers", label: "Leftovers", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="9" width="16" height="11" rx="2" /><path d="M3 9h18l-1.5-4h-15z" /><line x1="10" y1="13" x2="14" y2="13" /></svg> },
+  { kind: "out", label: "Eating out", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10" /><path d="M17 21V3c-2 1-3 4-3 7h3" /></svg> },
+  { kind: "other", label: "Something else", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2" /><line x1="4" y1="10" x2="20" y2="10" /><line x1="9" y1="3" x2="9" y2="7" /><line x1="15" y1="3" x2="15" y2="7" /></svg> },
+];
+export function CalmPlanChoices({ tonight, next = null, nextTitle = "", holdNight = true, busy = false, onSwitch, onLeftovers, onOut, onOther }) {
+  const tonightKind = tonight && isNoShop(tonight) ? tonight.kind : null;
+  const nextKind = next && isNoShop(next) ? next.kind : null;
+  const handler = { leftovers: onLeftovers, out: onOut, other: onOther };
+  const kinds = CALM_HOLD_KINDS.filter((k) => k.kind !== tonightKind && (holdNight || k.kind === nextKind));
+  return (
+    <div className="calm-choices" role="group" aria-label="Change of plan">
+      {next && !nextKind && (
+        <button type="button" className="calm-next" disabled={busy} onClick={() => { if (!busy) onSwitch(); }}>
+          <span className="calm-next-title">{nextTitle}</span>
+          <span className="calm-next-sub">Next in your week</span>
+        </button>
+      )}
+      {kinds.length > 0 && (
+        <div className="hold-night-btns">
+          {kinds.map((k) => {
+            const isNext = k.kind === nextKind;
+            return (
+              <button key={k.kind} type="button" className={`plan-noshop${isNext ? " next" : ""}`} disabled={busy}
+                onClick={() => { if (busy) return; if (isNext) onSwitch(); else handler[k.kind](); }}>
+                {k.icon}
+                {k.label}
+                {isNext && <span className="plan-noshop-next">Next in your week</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function HoldANightButtons({ label, onLeftovers, onOut, onOther }) {
   return (
     <div className="hold-night" role="group" aria-label={label}>
@@ -11603,6 +11665,15 @@ function ProvisionsApp({ scrollRootRef }) {
       checkedHome,
     });
   }, [listRows, eventRows, hostedEvents, checkedHome, prices, supabasePrices, localPrices]);
+  // Its headline (Amendment 1 A): what the shop is for, from the same All-view rows, the board's planned meals (no held
+  // nights; cooked ones have left the board) and the home list's meal links.
+  const calmHeadline = useMemo(() => {
+    if (!CALM_HOME_ENABLED) return null;
+    return calmListHeadline({
+      homeRows: listRows || [], eventRows: eventRows || [], events: hostedEvents,
+      meals: (boardMeals || []).filter((m) => !isNoShop(m)), provenance: mealProvenance, checkedHome,
+    });
+  }, [listRows, eventRows, hostedEvents, boardMeals, mealProvenance, checkedHome]);
   // C7 as amended by SPEC_budget_line B8: the gate (prices on, a goal set, a non-empty list), then lib/budgetLine's
   // state as one line; nothing while starting or with no goal.
   const calmBudget = calmFigures && showPrices && budgetNum !== null && calmFigures.total > 0
@@ -11846,7 +11917,7 @@ function ProvisionsApp({ scrollRootRef }) {
         view={signedOutWelcome ? "home" : view}
         onChange={goToDoor}
         badgeCount={totalItems - checkedCount}
-        compact={scrollCompact && view !== "home"}
+        compact={scrollCompact && (view !== "home" || CALM_HOME_ENABLED)}
         onPlus={doorAdd[view] || null}
       />}
 
@@ -12760,27 +12831,35 @@ function ProvisionsApp({ scrollRootRef }) {
            Sizes follow the Text size knob (ts roles: page title k .4, card titles k .5, buttons k .8, body k 1). */
         .home.calm { padding: 18px 6px 8px; color: #2B211B; }
         .home.calm .home-greeting { font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(34px * (1 + (var(--op-text-scale) - 1) * 0.4)); line-height: 1.1; letter-spacing: -0.01em; color: #2B211B; }
-        .home.calm .home-date { margin-top: 8px; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(12px * var(--op-text-scale)); letter-spacing: 0.14em; text-transform: uppercase; color: #5E5046; }
-        .home.calm .calm-sec, .home.calm .deck.calm-sec { margin: 0; padding: 22px 0 10px; background: none; border: none; border-radius: 0; outline: none; }
-        .home.calm .calm-sec:first-of-type { margin-top: 8px; }
-        .home.calm .calm-sec + .calm-sec { border-top: 1px solid #E3D9CC; margin-top: 12px; }
+        .home.calm .home-date { margin-top: 8px; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(12px * var(--op-text-scale)); line-height: 1.2; letter-spacing: 0.14em; text-transform: uppercase; color: #5E5046; }
+        /* SPACING (Amendment 1 B, Dan 2026-12-22): what belongs together sits close; the space goes between sections. Seen
+           between line boxes: date → first label 28 · label → headline 4 · headline → each line under it 6 · last line →
+           its action 12 · action → rule 20 · rule → next label 20. A text action keeps a 44 px tap height that reaches
+           6 px above its text and the rest below (padding, cancelled by a negative margin), so the space it takes is its
+           text's; a link stacked under another link (Review → over the actions) reaches up instead — no tap area overlaps. */
+        .home.calm .calm-sec, .home.calm .deck.calm-sec { margin: 0; padding: 0 0 20px; background: none; border: none; border-radius: 0; outline: none; }
+        .home.calm .calm-sec:first-of-type { margin-top: 28px; }
+        .home.calm .calm-sec + .calm-sec { border-top: 1px solid #E3D9CC; padding-top: 20px; }
         .home.calm .calm-label { margin: 0; font-family: var(--op-font-household, 'Kalam', cursive); font-style: var(--op-household-style, normal); font-weight: var(--op-household-weight, 400);
                                  font-size: calc(var(--op-household-size, 23px) * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.05; color: #4A3A2F; }
-        .home.calm .calm-title, .home.calm .deck-title { margin: 10px 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.2; color: #2B211B; overflow-wrap: anywhere; }
+        .home.calm .calm-title, .home.calm .deck-title { margin: 4px 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.2; color: #2B211B; overflow-wrap: anywhere; }
         .home.calm .calm-title.big, .home.calm .deck-title { font-size: calc(26px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.15; }
-        .home.calm .calm-list .calm-title.big { font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.5)); }
+        /* The list's headline (Amendment 1 A): 22 px on the same curve; two lines, then an ellipsis. */
+        .home.calm .calm-list .calm-title { font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.25;
+                                            display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
         .home.calm .deck-body { margin: 0; padding: 0; }
-        .home.calm .calm-sub, .home.calm .deck-status { margin: 8px 0 0; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.45; color: #5E5046; }
-        .home.calm .calm-caps { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(12px * var(--op-text-scale)); letter-spacing: 0.14em; color: #5E5046; }
+        .home.calm .calm-sub, .home.calm .deck-status { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.35; color: #5E5046; }
+        .home.calm .calm-caps { margin: 6px 0 0; line-height: 1.2; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(12px * var(--op-text-scale)); letter-spacing: 0.14em; color: #5E5046; }
         .home.calm .calm-count { margin: 12px 0 0; font-family: 'Newsreader', Georgia, serif; font-size: calc(19px * (1 + (var(--op-text-scale) - 1) * 0.5)); color: #2B211B; }
-        .home.calm .calm-budget { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); color: #5E5046; overflow-wrap: anywhere; }
+        .home.calm .calm-budget { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.35; color: #5E5046; overflow-wrap: anywhere; }
         .home.calm .calm-budget b { color: #2B211B; font-weight: 700; }
         .home.calm .calm-budget-right.spare { color: #0E7470; }
         .home.calm .calm-budget-right.over { color: #A3452C; font-weight: 700; }
-        .home.calm .calm-actions, .home.calm .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin-top: 8px; }
+        .home.calm .calm-actions, .home.calm .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 26px 20px; margin-top: 12px; }
         /* Text actions: Lato bold turquoise, ≥ 44 px tall, the arrow from CSS so the button stays a leaf with fixed copy. */
         .home.calm .calm-link, .home.calm .deck-primary, .home.calm .deck-switch, .home.calm .onhand-review, .home.calm .op-event-more {
-          display: inline-flex; align-items: center; min-height: 44px; padding: 0; margin: 0; border: none; border-radius: 0; background: none; cursor: pointer;
+          display: inline-flex; align-items: center; min-height: 0; padding: 6px 0 max(0px, calc(44px - 1.2em - 6px)); margin: -6px 0 min(0px, calc(1.2em + 6px - 44px));
+          border: none; border-radius: 0; background: none; cursor: pointer; line-height: 1.2;
           font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(16px * (1 + (var(--op-text-scale) - 1) * 0.8)); letter-spacing: 0; color: #0E7470; text-decoration: none; text-align: left; }
         .home.calm .deck-primary::before { display: none; }
         .home.calm .calm-link::after, .home.calm .deck-primary::after, .home.calm .onhand-review::after { content: " →"; }
@@ -12790,17 +12869,17 @@ function ProvisionsApp({ scrollRootRef }) {
         /* The one filled button on Home (C2): "+ Add items" on the empty list. "+ Add a meal" is the turquoise outline. */
         .home.calm .calm-fill { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px; border: none; border-radius: 24px; background: #0E7470; color: #fff; cursor: pointer;
                                 font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(16px * (1 + (var(--op-text-scale) - 1) * 0.8)); }
-        .home.calm .calm-list .calm-actions { margin-top: 14px; }
-        .home.calm .deck-primary.add { min-height: 46px; padding: 0 22px; margin-top: 10px; border: 1.5px solid #0E7470; border-radius: 23px; background: transparent; color: #0E7470; justify-content: center; }
+        .home.calm .deck-primary.add { min-height: 46px; padding: 0 22px; margin: 0; border: 1.5px solid #0E7470; border-radius: 23px; background: transparent; color: #0E7470; justify-content: center; }
         .home.calm .deck-primary.add::after { content: none; }
         .home.calm .deck-primary.done, .home.calm .deck-primary.done:disabled { color: #0E7470; cursor: default; }
         .home.calm .deck-primary.done::after { content: none; }
         /* Status, not action: the tick and "Ingredients are on the list" in turquoise, Lato regular, no arrow. */
         .home.calm .board-mark { font-weight: 400; color: #0E7470; font-size: calc(14px * var(--op-text-scale)); }
         .home.calm .board-mark-tick { background: #0E7470; }
-        .home.calm .deck-mark { margin-top: 10px; }
-        .home.calm .onhand-note { margin-top: 6px; color: #5E5046; font-size: calc(14px * var(--op-text-scale)); }
-        .home.calm .onhand-review { min-height: 36px; font-size: calc(14px * var(--op-text-scale)); }
+        .home.calm .deck-mark { margin-top: 6px; }
+        .home.calm .onhand-note { margin-top: 6px; color: #5E5046; font-size: calc(14px * var(--op-text-scale)); line-height: 1.2; }
+        .home.calm .onhand-review { font-size: calc(14px * var(--op-text-scale));
+                                    padding: max(0px, calc(44px - 1.2em - 6px)) 0 6px; margin: min(0px, calc(1.2em + 6px - 44px)) 0 -6px; }
         .home.calm .deck.noshop .deck-title { font-style: italic; }
         /* Hold the night (C6a): "Or hold the night" in Lato, three equal outline buttons, the icon turquoise, the label dark. */
         .home.calm .hold-night { margin-top: 22px; }
@@ -12809,6 +12888,17 @@ function ProvisionsApp({ scrollRootRef }) {
         .home.calm .hold-night-btns { margin-top: 10px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
         .home.calm .plan-noshop { min-height: 66px; border: 1px solid #DCCFBF; border-radius: 14px; color: #3B2E25; font-family: 'Lato', sans-serif; font-weight: 700; }
         .home.calm .plan-noshop svg { color: #0E7470; }
+        /* "Change of plan?" (Amendment 1 C): the next meal as its own row, then the three buttons; a held next night is
+           its button with "Next in your week" under the label. */
+        .home.calm .calm-choices { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+        .home.calm .calm-choices .hold-night-btns { margin-top: 0; }
+        .home.calm .calm-next { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 56px; padding: 8px 14px; border: 1.5px solid #0E7470; border-radius: 14px;
+                                background: transparent; cursor: pointer; text-align: left; }
+        .home.calm .calm-next-title { font-family: 'Newsreader', Georgia, serif; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.2; color: #2B211B; overflow-wrap: anywhere; }
+        .home.calm .calm-next-sub, .home.calm .plan-noshop-next { font-family: 'Lato', sans-serif; font-weight: 400; font-size: calc(12px * var(--op-text-scale)); line-height: 1.2; color: #0E7470; }
+        .home.calm .plan-noshop.next { border: 1.5px solid #0E7470; }
+        .home.calm .plan-noshop-next { display: block; margin-top: 2px; }
+        .home.calm .calm-tip { display: flex; align-items: center; gap: 8px; margin: 16px 0 0; }
         /* Lettering choices (Preferences, calm Home only): each written in its own hand. */
         .op-lettering-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
         .op-lettering-choice { min-height: 52px; border-radius: 12px; border: 1px solid #DCCFBF; background: #fff; color: #3B2E25; cursor: pointer; line-height: 1.1; }
@@ -13811,9 +13901,9 @@ function ProvisionsApp({ scrollRootRef }) {
           {bannerWordmark === "hidden" ? null : (
             <h1 style={{
               fontFamily: "'Playfair Display', serif",
-              // Calm Home (C5): over a photo the wordmark is lighter and smaller (~30 px) so the greeting stays the
-              // largest line; with no photo, today's.
-              fontSize: CALM_HOME_ENABLED && bannerHasPhoto && bannerWordmark === "large" ? "30px" : bannerWordmark === "small" ? "28px" : "42px",
+              // Calm Home (C5; Amendment 1 D1, photo or not): the wordmark is lighter and smaller (30 px, "Provisions"
+              // italic 500) so the greeting stays the largest line. The household's small / hidden setting still wins.
+              fontSize: CALM_HOME_ENABLED && bannerWordmark === "large" ? "30px" : bannerWordmark === "small" ? "28px" : "42px",
               letterSpacing: "0.02em", color: "#FAF4EC", fontWeight: 400, margin: 0,
               // No longer gated on showSplash. The splash used to hide this element
               // and land a travelling clone on it (§6b); that machinery is deleted,
@@ -13853,7 +13943,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     maxWidth: hasEarnedOur ? "3em" : "0em",
                     transition: "opacity 600ms ease, max-width 600ms ease",
                   }}
-                >Our</span><span style={{ fontWeight: 700, fontStyle: "italic" }}>Provisions</span>
+                >Our</span><span style={{ fontWeight: CALM_HOME_ENABLED && bannerWordmark === "large" ? 500 : 700, fontStyle: "italic" }}>Provisions</span>
               </button>
             </h1>
           )}
@@ -14862,9 +14952,10 @@ function ProvisionsApp({ scrollRootRef }) {
               onStartList: () => goToDoor("list"),   // SPEC_one_list R11: List (the guide, Slice 3), not Browse
               onShop: () => goToDoor("list"),
             }}
+            rowRef={CALM_HOME_ENABLED ? controlRowRef : null}
             calm={calmFigures ? {
               list: {
-                total: calmFigures.total, open: calmFigures.open, checked: calmFigures.checked, budget: calmBudget,
+                total: calmFigures.total, open: calmFigures.open, checked: calmFigures.checked, budget: calmBudget, headline: calmHeadline,
                 tipEligible, isEvent: !!openEvent,
                 onAdd: () => { goToDoor("list"); openPicker("home"); },
                 onOpen: () => goToDoor("list"),

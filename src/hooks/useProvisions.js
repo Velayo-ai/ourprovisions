@@ -762,6 +762,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         // Whoever added it NOW: the newest contribution, not added_by (frozen at the row's first creation — a revived
         // row still named its first adder; lib/othersChanges currentAdder).
         addedBy: currentAdder(contributorRows.filter((c) => c.list_item_id === item.id), item.added_by),
+        // When it was last added (the newest contribution's added_at, from the read above; no new query): calm Home's
+        // list headline names items newest first (SPEC_home_calm Amendment 1 A). Null when no contribution is read.
+        addedAt: contributorRows.reduce((t, c) => (c.list_item_id === item.id && c.added_at && (!t || c.added_at > t) ? c.added_at : t), null),
         // 077: who picked this need through an Ask (free text, never a user). Null before 077
         // is applied — the RPC simply doesn't return the field.
         pickedByLabels: Array.isArray(item.picked_by_labels) ? item.picked_by_labels : null,

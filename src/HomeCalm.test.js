@@ -21,7 +21,13 @@ const EV = { id: "e1", kind: "event", hostHouseholdId: "h1", name: "Christmas Ev
 const DECK = { boardMeals: [], boardCards: [], placements: {}, rows: {}, mealById: {}, cookedIds: new Set(), busyMealId: null, switching: false,
   holdNight: true, onAdd: noop, onView: noop, onLockIn: noop, onCooked: noop, onSkip: noop, onSwitch: noop, onLeftovers: noop, onOut: jest.fn(), onOther: noop };
 const LIST = { total: 17, open: 17, checked: 0, onAdd: noop, onOpen: noop };
-const text = (el) => (el ? el.textContent.replace(/\s+/g, " ").trim() : null);
+// Text nodes in document order, joined by a space (a title and its "Next in your week" are two spans).
+const text = (el) => {
+  if (!el) return null;
+  const w = el.ownerDocument.createTreeWalker(el, 4), out = [];
+  while (w.nextNode()) out.push(w.currentNode.nodeValue);
+  return out.join(" ").replace(/\s+/g, " ").trim();
+};
 
 describe("flag off: today's Home, unchanged", () => {
   test("no calm prop → today's structure: cards, eyebrows, no labels, no rules", () => {
@@ -55,10 +61,11 @@ describe("calm Home (C6)", () => {
     expect([...c.querySelectorAll(".calm-label")].map(text)).toEqual(["Shopping list", "Coming up", "On deck tonight"]);
     expect(c.querySelectorAll(".deck-eyebrow, .home-list-card, .deck-primary.hl-add")).toHaveLength(0);
   });
-  test("the list: the count, the budget line as a status, Open list as the one action", () => {
-    const { container: c } = calmHome();
+  test("the list: the headline, the quiet count, the budget line as a status, Open list as the one action (Amendment 1 A)", () => {
+    const { container: c } = calmHome({ list: { headline: "For Christmas Eve, Lemon chicken and the house." } });
     const s = c.querySelector(".calm-list");
-    expect(text(s.querySelector(".calm-title"))).toBe("17 things to get");
+    expect(text(s.querySelector(".calm-title"))).toBe("For Christmas Eve, Lemon chicken and the house.");
+    expect(text(s.querySelector(".calm-sub"))).toBe("17 things to get");
     expect(text(s.querySelector(".calm-budget"))).toBe("~$112 of $150 · $38 to spare");
     expect(s.querySelector(".calm-budget button, .calm-budget a")).toBeNull();
     expect([...s.querySelectorAll("button")].map(text)).toEqual(["Open list"]);
@@ -68,7 +75,8 @@ describe("calm Home (C6)", () => {
     const s = c.querySelector(".calm-event");
     expect(text(s.querySelector(".calm-title"))).toBe("Christmas Eve");
     expect(text(s.querySelector(".calm-caps"))).toMatch(/^IN 5 DAYS · [A-Z]+DAY, [A-Z]{3} \d{1,2}$/);
-    expect(text(s.querySelector(".calm-count"))).toBe("9 things to get");
+    expect(text(s.querySelector(".calm-sub.op-event-status"))).toBe("9 things to get");   // Amendment 1 A: the quiet Lato line
+    expect(s.querySelector(".calm-count")).toBeNull();
     expect([...s.querySelectorAll("button")].map(text)).toEqual(["Open event list"]);
   });
   test("no upcoming event: no Coming up, no empty heading", () => {
@@ -80,6 +88,7 @@ describe("calm Home (C6)", () => {
     const s = c.querySelector(".calm-list");
     expect(text(s.querySelector(".calm-title"))).toBe("Let's build our list.");
     expect(text(s.querySelector(".calm-sub"))).toBe("Everyone in the house can add to it.");
+    expect(s.querySelector(".calm-title.big")).toBeNull();   // 22 px like the headline (Amendment 1 A)
     expect([...c.querySelectorAll(".calm-fill")].map(text)).toEqual(["+ Add items"]);
     expect(text(s.querySelector(".calm-link"))).toBe("Invite your household");
     expect(text(c.querySelector(".deck-primary.add"))).toBe("+ Add a meal");
@@ -91,16 +100,90 @@ describe("calm Home (C6)", () => {
     const { container: c } = calmHome({ event: false, list: { total: 0, open: 0, checked: 0, budget: null, onInvite: null } });
     expect(c.querySelectorAll(".calm-list .calm-link")).toHaveLength(0);
   });
-  test("a meal on deck: Eating out instead? opens today's hold-a-night choices (Q3)", () => {
-    const meal = { id: "m1", name: "creamy dill pickle pasta" };
-    const deck = { ...DECK, boardMeals: [meal], boardCards: [meal], mealById: { m1: meal }, placements: { m1: { sortOrder: 0 } } };
+  // Amendment 1 C (settles Q3): one "Change of plan? →" in place of the swap and "Eating out instead?".
+  const meal = { id: "m1", name: "creamy dill pickle pasta", kind: "meal" };
+  const pasta2 = { id: "m2", name: "Lemon chicken", kind: "meal" };
+  const out = { id: "n1", name: "", kind: "out" };
+  const deckOf = (meals, over = {}) => ({ ...DECK, onOut: jest.fn(), onSwitch: jest.fn(), onLeftovers: jest.fn(), ...over, boardMeals: meals, boardCards: meals,
+    mealById: Object.fromEntries(meals.map((m) => [m.id, m])), placements: Object.fromEntries(meals.map((m, i) => [m.id, { sortOrder: i }])) });
+  const change = (c) => [...c.querySelectorAll(".calm-link")].find((b) => text(b) === "Change of plan?");
+  test("a meal, no next night: Change of plan? opens the three choices in place; a second tap closes them", () => {
+    const deck = deckOf([meal]);
     const { container: c } = render(<Home firstName="Test" ready deck={deck} list={{}} calm={{ list: LIST }} />);
-    const link = [...c.querySelectorAll(".calm-link")].find((b) => text(b) === "Eating out instead?");
+    expect([...c.querySelectorAll("button")].map(text)).not.toContain("Eating out instead?");
+    const link = change(c);
     expect(link).toBeTruthy();
-    expect(c.querySelector(".hold-night")).toBeNull();
+    expect(c.querySelector(".calm-choices")).toBeNull();
     fireEvent.click(link);
     expect(link.getAttribute("aria-expanded")).toBe("true");
+    expect(c.querySelector(".calm-next")).toBeNull();
+    expect(c.querySelector(".calm-choices .hold-night-label")).toBeNull();   // no "Or hold the night" here
+    expect([...c.querySelectorAll(".plan-noshop")].map(text)).toEqual(["Leftovers", "Eating out", "Something else"]);
+    fireEvent.click(link);
+    expect(c.querySelector(".calm-choices")).toBeNull();
+    fireEvent.click(link);
     fireEvent.click([...c.querySelectorAll(".plan-noshop")].find((b) => text(b) === "Eating out"));
-    expect(DECK.onOut).toHaveBeenCalledTimes(1);
+    expect(deck.onOut).toHaveBeenCalledTimes(1);
+    expect(deck.onSwitch).not.toHaveBeenCalled();
+  });
+  test("a meal with a meal next: one link (no swap button); the next night is its own row and swaps", () => {
+    const deck = deckOf([meal, pasta2]);
+    const { container: c } = render(<Home firstName="Test" ready deck={deck} list={{}} calm={{ list: LIST }} />);
+    expect(c.querySelectorAll(".deck-switch")).toHaveLength(0);
+    expect([...c.querySelectorAll(".deck .calm-link")].map(text)).toEqual(["Change of plan?"]);
+    fireEvent.click(change(c));
+    expect(text(c.querySelector(".calm-next"))).toBe("Lemon chicken Next in your week");
+    expect([...c.querySelectorAll(".plan-noshop")].map(text)).toEqual(["Leftovers", "Eating out", "Something else"]);
+    fireEvent.click(c.querySelector(".calm-next"));
+    expect(deck.onSwitch).toHaveBeenCalledTimes(1);
+    expect(c.querySelector(".calm-choices")).toBeNull();
+  });
+  test("a meal with Eating out next: shown once, as its button with Next in your week; a tap swaps, never adds", () => {
+    const deck = deckOf([meal, out]);
+    const { container: c } = render(<Home firstName="Test" ready deck={deck} list={{}} calm={{ list: LIST }} />);
+    fireEvent.click(change(c));
+    expect(c.querySelector(".calm-next")).toBeNull();
+    expect([...c.querySelectorAll(".plan-noshop")].map(text)).toEqual(["Leftovers", "Eating out Next in your week", "Something else"]);
+    fireEvent.click(c.querySelector(".plan-noshop.next"));
+    expect(deck.onSwitch).toHaveBeenCalledTimes(1);
+    expect(deck.onOut).not.toHaveBeenCalled();
+  });
+  test("Eating out tonight with a meal next: the link shows, tonight's kind is left out, the × stays", () => {
+    const deck = deckOf([out, pasta2]);
+    const { container: c } = render(<Home firstName="Test" ready deck={deck} list={{}} calm={{ list: LIST }} />);
+    expect(c.querySelector(".deck-x")).not.toBeNull();
+    fireEvent.click(change(c));
+    expect(text(c.querySelector(".calm-next"))).toBe("Lemon chicken Next in your week");
+    expect([...c.querySelectorAll(".plan-noshop")].map(text)).toEqual(["Leftovers", "Something else"]);
+  });
+  test("Eating out tonight, nothing next: no link (the × stays)", () => {
+    const { container: c } = render(<Home firstName="Test" ready deck={deckOf([out])} list={{}} calm={{ list: LIST }} />);
+    expect(change(c)).toBeUndefined();
+    expect(c.querySelector(".deck-x")).not.toBeNull();
+  });
+});
+
+describe("calm Home, Amendment 1 D and the Helm", () => {
+  test("D2/D3: the new household keeps its line with the landscape tip; the tip sits under the buttons, no stray ·", () => {
+    expect(APP).toMatch(/<p className="calm-sub">\{isEvent \? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB\}<\/p>/);
+    expect(APP).toContain('{tip && <p className="home-list-tip calm-tip" role="note"><RotatePhoneIcon /><span>{LANDSCAPE_TIP_HOME}</span></p>}');
+  });
+  test("1 to 3 items: the headline names them and the count is left out; All in the cart keeps its words", () => {
+    const { container: c } = render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, total: 2, open: 2, headline: "Milk and Eggs." } }} />);
+    expect(text(c.querySelector(".calm-list .calm-title"))).toBe("Milk and Eggs.");
+    expect(c.querySelector(".calm-list .calm-sub")).toBeNull();
+    const { container: d } = render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, total: 17, open: 0, checked: 17, headline: null } }} />);
+    expect(text(d.querySelector(".calm-list .calm-title"))).toBe("All 17 in the cart");
+  });
+  test("the Helm compacts on calm Home only: a marker under the date, the doors' hook; flag off Home passes none", () => {
+    const ref = jest.fn();
+    const { container: c } = render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: LIST }} rowRef={ref} />);
+    const marker = c.querySelector(".home-date + .control-row-end");
+    expect(marker).not.toBeNull();
+    expect(ref).toHaveBeenCalledWith(marker);
+    const { container: d } = render(<Home firstName="T" ready deck={DECK} list={{}} listCard={LIST} rowRef={ref} />);
+    expect(d.querySelector(".control-row-end")).toBeNull();   // today's Home never renders it
+    expect(APP).toContain("compact={scrollCompact && (view !== \"home\" || CALM_HOME_ENABLED)}");
+    expect(APP).toContain("rowRef={CALM_HOME_ENABLED ? controlRowRef : null}");
   });
 });
