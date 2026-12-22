@@ -92,7 +92,6 @@ import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMat
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
-import { goalAmount } from './lib/budgetGoal';
 import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
@@ -1426,7 +1425,8 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 
 // HOME v1 ESSENTIALS (SPEC_home_v1_essentials.md; supersedes the Tonight card
 // + list card of 5a7a255). Four things, top to bottom, nothing else (D1):
-// greeting + date, the ON-DECK card, the LIST LINE, the BUDGET LINE. "On deck"
+// greeting + date, the ON-DECK card, the LIST LINE (the BUDGET LINE left Home 2026-12-21 from Dan's budget walk; it
+// returns with calm Home, SPEC_budget_line B8). "On deck"
 // is the board's first open card (boardMeals[0]): Plan stores no planned_for
 // date until Days v2, so position decides, never time of day (D2). `ready` is
 // homeReady — this household's board, list AND provenance have loaded (D10) —
@@ -1444,7 +1444,7 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 // whether it was ever shopped) the event card waits (an appearing card is not a reorder), at most HOME_ORDER_WAIT_MS,
 // then it is placed as if started.
 const HOME_ORDER_WAIT_MS = 4000;
-export function Home({ firstName, ready, deck, list, budget, listCard = null, eventCard = null }) {
+export function Home({ firstName, ready, deck, list, listCard = null, eventCard = null }) {
   const evId = eventCard?.ev?.id || null;
   const evState = eventCard ? eventCardState(eventCard.count, eventCard.shoppedAt) : null;
   const decidable = !!(ready && evId && (evState !== null || homeEventCardFirst(eventCard.ev, null)));
@@ -1473,7 +1473,6 @@ export function Home({ firstName, ready, deck, list, budget, listCard = null, ev
           {eventBelow && <EventCountdownCard {...eventCard} />}
           <OnDeckCard {...deck} />
           {!listCard && <HomeListLine {...list} />}
-          {budget && <HomeBudgetLine {...budget} />}
         </>
       )}
     </div>
@@ -1837,24 +1836,6 @@ function HomeListLine({ openCount, checkedCount, firstItem, shopping, onStartLis
     <div className="home-line">
       <span className="home-line-text">{text}</span>
       <span className="home-line-tail">· <button type="button" className="home-line-link" onClick={onShop}>Let's shop →</button></span>
-    </div>
-  );
-}
-
-// THE BUDGET LINE (D7) — measures exactly what Shop's Trip Total measures, and
-// renders only when Shop would show it (the caller gates on showPrices,
-// budget_goal set, list non-empty). No new arithmetic: totalCost, budgetNum,
-// budgetPct, overBudget, budgetRemaining and hasEstimatedPrices are the budget
-// banner's own values; the bar colours are its thresholds. Not tappable in v1.
-function HomeBudgetLine({ totalCost, budgetNum, budgetPct, overBudget, budgetRemaining, hasEstimatedPrices }) {
-  const fill = overBudget ? "#e05c5c" : budgetPct > 85 ? "#C9A97A" : "#A0724A";
-  const label = overBudget
-    ? `$${Math.abs(budgetRemaining).toFixed(2)} over $${goalAmount(budgetNum)}`
-    : `${hasEstimatedPrices ? "~" : ""}$${totalCost.toFixed(2)} of $${goalAmount(budgetNum)}`;
-  return (
-    <div className="home-budget" role="status" aria-label="Budget">
-      <div className="home-budget-bar" aria-hidden="true"><div className="home-budget-fill" style={{ width: `${budgetPct}%`, background: fill }} /></div>
-      <div className={`home-budget-label${overBudget ? " over" : ""}`}>{label}</div>
     </div>
   );
 }
@@ -11372,7 +11353,6 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const totalItems = shoppingList.reduce((acc, c) => acc + c.items.length, 0);
   const totalCost = shoppingList.reduce((acc, c) => acc + c.items.reduce((a, i) => a + i.subtotal, 0), 0);
-  const hasEstimatedPrices = shoppingList.some(c => c.items.some(i => !prices[i.name]));
   // Counted from the SAME set as totalItems, never from the raw `checked` map.
   // `checked` is keyed by list_item.id for every row the server returned,
   // including rows shoppingList drops (quantity <= 0). Counting the map could
@@ -11483,9 +11463,6 @@ function ProvisionsApp({ scrollRootRef }) {
     total: totalCost, priced: countPriced(shoppingList.flatMap((c) => c.items)), items: totalItems,
     goal: budgetNum, offerGoal: !onEventPill,
   });
-  const budgetRemaining = budgetNum !== null ? budgetNum - totalCost : null;
-  const budgetPct = budgetNum !== null ? Math.min((totalCost / budgetNum) * 100, 100) : null;
-  const overBudget = budgetNum !== null && totalCost > budgetNum;
 
   // ── OurBanner header state (migration 024) ──
   // Photo-gated by construction: no photoUrl → today's espresso header and no
@@ -12630,19 +12607,14 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck-x:hover { color: #6f5a45; }
         .deck-x:disabled { cursor: default; opacity: 0.5; }
         .deck .hold-night { margin-top: 18px; }
-        /* THE LIST LINE and THE BUDGET LINE — one ruled block under the card. The line reads as one sentence; only the link is a tap
-           target (a leaf button with fixed copy — RUM). The budget bar is the budget banner's bar at 6px, on the page. */
+        /* THE LIST LINE — a ruled block under the card. The line reads as one sentence; only the link is a tap target (a leaf
+           button with fixed copy — RUM). Home's budget strip left 2026-12-21 (Dan's budget walk; back with calm Home, B8). */
         .home-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; margin-top: 16px; padding: 8px 0 4px; border-top: 1px solid #EADCC6;
                      font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.45; }
         .home-line-text { color: #2C1A0E; overflow-wrap: anywhere; }
         .home-line-tail { white-space: nowrap; color: #2C1A0E; }
         .home-line-link { padding: 10px 0; margin: -10px 0; border: none; background: none; cursor: pointer; white-space: nowrap;
                           font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); font-weight: 700; color: #6f5a45; text-decoration: underline; text-underline-offset: 3px; }
-        .home-budget { margin-top: 10px; padding-top: 14px; border-top: 1px solid #EADCC6; }
-        .home-budget-bar { height: 6px; background: #F1E6D6; border-radius: 3px; overflow: hidden; }
-        .home-budget-fill { height: 100%; border-radius: 3px; transition: width 0.4s ease, background 0.3s; }
-        .home-budget-label { margin-top: 8px; font-family: 'Lato', sans-serif; font-size: calc(14.4px * var(--op-text-scale)); color: #6E5A4A; }
-        .home-budget-label.over { color: #e05c5c; }
         /* §6 — every scrolling root clears the pill. The pill is present at EVERY width (rail retired 2026-09-20);
            on phones the document is the scroll root, on desktop the phone column's inner scroller is. */
         .app-root { min-height: 100vh; padding-bottom: calc(96px + var(--op-inset-bottom)); }
@@ -14680,10 +14652,6 @@ function ProvisionsApp({ scrollRootRef }) {
               onStartList: () => goToDoor("list"),   // SPEC_one_list R11: List (the guide, Slice 3), not Browse
               onShop: () => goToDoor("list"),
             }}
-            // D7: only when Shop would show it — prices on, a budget set, a non-empty list.
-            budget={showPrices && budgetNum !== null && totalItems > 0
-              ? { totalCost, budgetNum, budgetPct, overBudget, budgetRemaining, hasEstimatedPrices }
-              : null}
           />
         )}
 

@@ -1,7 +1,8 @@
 // budget-goal.js — THE BUDGET LINE AND ITS GOAL (SPEC_budget_line, prompt e22ce5d, 2026-12-21; was the banner's goal chip,
 // prompt c75e58a). The List's one budget surface is the line under its header (components/BudgetLine); the dark
 // ESTIMATED TOTAL banner, the empty list's "Set Budget" strip and the Trip Total box are gone. The goal still reads
-// whole when it is a whole dollar ($150) and with cents otherwise ($0.86, $150.50) — on the line and on Home's line.
+// whole when it is a whole dollar ($150) and with cents otherwise ($0.86, $150.50). Home has no budget strip (it left
+// 2026-12-21 from Dan's budget walk; it returns with calm Home, B8).
 // Phone view 390×844, signed in, prices shown, ONE item on the List (the reset empties it) priced at $4.50, so the
 // line's state is known at every step; local or `remote`.
 //   set-up  the line shows; the banner, the strip and the Trip Total don't; the row's one price ($4.50, no "@", B7); the line is a <button> named by
@@ -9,9 +10,9 @@
 //   a       the sheet opens from the line: "Shopping budget", the line's state larger, coverage, no Cancel, Remove goal, the
 //           field not focused while a goal is set; the field is the pad with a "." (type text, inputMode decimal)
 //   b       goal 0.86 typed and saved in the sheet: the server holds 0.86; the line is OVER, "of $0.86", and the over
-//           figure is exactly total − goal; Home's line ends "$0.86"
-//   c       goal 150: "of $150" (no cents) and "to spare" = goal − total exactly; Home "of $150"
-//   d       goal 150.50: "of $150.50"; Home "of $150.50"
+//           figure is exactly total − goal; Home shows no budget strip (no bar, no text, no divider for it)
+//   c       goal 150: "of $150" (no cents) and "to spare" = goal − total exactly; Home still none
+//   d       goal 150.50: "of $150.50"; Home still none
 //   e       the item unpriced: "Getting to know your prices · $150.50 goal" — never "to spare"
 //   g       a half swipe (touch, and a mouse drag) springs back and opens nothing; a full swipe hides the line and the row
 //           prices, the setting off, the toast with Undo, the goal still saved; Undo brings it back; the sheet's "Hide
@@ -62,7 +63,13 @@ const cents = (n) => Math.round(n * 100);
     return { tag: el.tagName, left: t(".bl-left"), right: t(".bl-right"), total: t(".bl-total"), bar: !!el.querySelector(".bl-bar"),
       labelledby: el.getAttribute("aria-labelledby"), dollarAttrs: attrs.filter((a) => a.includes("$")) };
   });
-  const homeLine = () => p.evaluate(() => (document.querySelector(".home-budget-label")?.textContent || "").replace(/\s+/g, " ").trim());
+  // Home, once its content is in (the date plus at least one card or line): any budget strip left on it, and its text
+  const homeBudget = () => p.evaluate(() => {
+    const h = document.querySelector(".home");
+    if (!h || h.children.length < 3) return null;
+    return { strip: [".home-budget", ".home-budget-bar", ".home-budget-label", '[aria-label="Budget"]'].filter((q) => h.querySelector(q)),
+      text: h.textContent.replace(/\s+/g, " ").trim() };
+  });
   const tidy = async () => {
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: GOAL0 }).catch(() => {});
     if (cid && PRICE0 !== undefined) await setPrice(PRICE0).catch(() => {});
@@ -84,7 +91,7 @@ const cents = (n) => Math.round(n * 100);
   };
   const splashGone = () => waitFor(async () => !(await p.$(".op-splash")), 12000, 200);
   const shop = async () => { await p.goto(`${BASE}?bg=${Date.now()}#/shop`, { waitUntil: "networkidle2" }); return waitFor(line, 8000); };
-  const stage = async (tag, typed, want, ofWant, homeWant) => {
+  const stage = async (tag, typed, want, ofWant) => {
     await setGoal(typed);
     const srv = await waitFor(async () => { const g = await goalNow(); return Number(g) === want ? g : null; }, 6000, 300);
     check(`${tag}: "${typed}" saved — the server holds ${want}`, srv !== null && Number(srv) === want, String(await goalNow()));
@@ -97,8 +104,9 @@ const cents = (n) => Math.round(n * 100);
         Number.isFinite(total) && (over || spare) && over === diff < 0 && Math.abs(diff) === cents(shown) && ln.bar, JSON.stringify(ln));
     }
     await p.goto(`${BASE}?bg=${Date.now()}#/home`, { waitUntil: "networkidle2" });
-    const hl = await waitFor(async () => { const t = await homeLine(); return t && t.endsWith(homeWant) ? t : null; }, 8000) || await homeLine();
-    check(`${tag}: Home's budget line ends "${homeWant}"`, !!hl && hl.endsWith(homeWant), hl);
+    const hb = await waitFor(homeBudget, 8000);
+    check(`${tag}: Home shows no budget strip (no bar, no "${ofWant}", no divider for it)`, !!hb && hb.strip.length === 0
+      && !hb.text.includes(ofWant), JSON.stringify(hb));
     await shop();
   };
   try {
@@ -154,9 +162,9 @@ const cents = (n) => Math.round(n * 100);
     await closeSheet();
 
     // ── b, c, d: the goal as it reads ──
-    await stage("b", "0.86", 0.86, "of $0.86", "$0.86");
-    await stage("c", "150", 150, "of $150", "of $150");
-    await stage("d", "150.50", 150.5, "of $150.50", "of $150.50");
+    await stage("b", "0.86", 0.86, "of $0.86");
+    await stage("c", "150", 150, "of $150");
+    await stage("d", "150.50", 150.5, "of $150.50");
 
     // ── e: unpriced, the line says so and never "to spare" ──
     await setPrice(null);

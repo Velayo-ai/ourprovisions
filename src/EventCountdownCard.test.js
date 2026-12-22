@@ -107,7 +107,7 @@ const DECK = { boardMeals: [], boardCards: [], placements: {}, rows: {}, mealByI
   holdNight: false, onAdd: noop, onView: noop, onLockIn: noop, onCooked: noop, onSkip: noop, onSwitch: noop, onLeftovers: noop, onOut: noop, onOther: noop };
 const LIST = { total: 4, open: 4, checked: 0, onAdd: noop, onOpen: noop };
 const evIn = (n, id = "e1") => ({ ...EV, id, startsOn: iso(n), endsOn: iso(n) });
-const home = (ev, count, ...trip) => <Home firstName="Dan" ready deck={DECK} list={{}} budget={null} listCard={LIST}
+const home = (ev, count, ...trip) => <Home firstName="Dan" ready deck={DECK} list={{}} listCard={LIST}
   eventCard={ev ? { ev, countdown: "In N days", count, shoppedAt: trip.length ? trip[0] : null, onOpen: noop, onMore: noop } : null} />;
 const YESTERDAY = (() => { const t = new Date(); t.setDate(t.getDate() - 1); return t.toISOString(); })();
 const order = (c) => [...c.querySelectorAll(".home .deck")].map((d) => (d.classList.contains("op-event-card") ? "event"

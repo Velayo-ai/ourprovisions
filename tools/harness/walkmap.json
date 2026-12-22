@@ -1682,11 +1682,11 @@
         "lines": "Create new place|NEW_PLACE_CARD|FieldCard|setCreating|createHousehold|op-place"
       },
       {
-        "why": "the List's budget line, the Budget sheet, row prices, Hide prices & budget, All done's money line and Home's budget line (SPEC_budget_line, 2026-12-21, prompt e22ce5d; the goal with its cents, prompt c75e58a)",
+        "why": "the List's budget line, the Budget sheet, row prices, Hide prices & budget, All done's money line and Home without a budget strip (SPEC_budget_line, 2026-12-21, prompt e22ce5d; the goal with its cents, prompt c75e58a; Home's strip removed from Dan's budget walk, back with calm Home B8)",
         "walks": [
           "budget-goal"
         ],
-        "lines": "goalAmount|budgetNum|budgetRemaining|set-budget-btn|home-budget|budget-banner|budget-goal|openBudgetModal|budgetInput|saveBudget|budgetLine|BudgetLine|listBudget|budget-line|bl-(row|left|right|total|bar|fill)|countPriced|onEventPill|list-total|li-subtotal|item-subtotal|showBudgetModal|clearBudget|budget-sheet|bs-|allDoneLine|all-done-money|hidePrices|setShowPrices"
+        "lines": "goalAmount|budgetNum|budgetRemaining|HomeBudgetLine|budgetPct|overBudget|hasEstimatedPrices|BUDGET LINE|budget=\\{|\\{budget &&|list, budget, listCard|set-budget-btn|home-budget|budget-banner|budget-goal|openBudgetModal|budgetInput|saveBudget|budgetLine|BudgetLine|listBudget|budget-line|bl-(row|left|right|total|bar|fill)|countPriced|onEventPill|list-total|li-subtotal|item-subtotal|showBudgetModal|clearBudget|budget-sheet|bs-|allDoneLine|all-done-money|hidePrices|setShowPrices"
       }
     ]
   }
