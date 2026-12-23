@@ -382,6 +382,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // sessionStartingRef — in-flight startSession promise, so two quick taps on
   //   the first check of a trip cannot open two sessions during the GPS wait.
   const [partnerSession, setPartnerSession] = useState(null);
+  // sessionsReadFor — the household whose open-session read has ANSWERED (ok or not), so calm Home's landing
+  //   (SPEC_home_calm Amendment 3 A rule 2) can tell "no trip of mine" from "not read yet".
+  const [sessionsReadFor, setSessionsReadFor] = useState(null);
   const [storeSuggestions, setStoreSuggestions] = useState([]);
   const [checkedByMap, setCheckedByMap] = useState({});
   // Plan board placements (047, amended by 050 — SPEC_meal_planning_v1_board_queue.md):
@@ -2756,7 +2759,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       .eq("household_id", householdId)
       .is("ended_at", null)
       .order("started_at", { ascending: false });
-    if (openErr) { console.warn("loadSessions:", openErr.message); return; }
+    if (openErr) { console.warn("loadSessions:", openErr.message); setSessionsReadFor(householdId); return; }
     let mine = null;
     let partner = null;
     for (const s of open || []) {
@@ -2770,6 +2773,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     setActiveSession(mine);
     activeSessionRef.current = mine;
     setPartnerSession(partner);
+    setSessionsReadFor(householdId);
     if (!withStores) return;
 
     const { data: named, error: namedErr } = await db
@@ -6152,7 +6156,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     uploadHouseholdPhoto, updateHouseholdBanner, removeHouseholdPhoto,
     addMealPhoto, uploadMealPhoto, saveMealPhoto, setPhotoKind, removeMealPhoto, fetchMealPhotos, rateCook, fetchCookRatings,
     giveMeal, copyGiftPhoto, revokeMealGifts, fetchMealGifts, previewMealGift, recordMealGiftReceipt, acceptGiftPhoto,
-    activeCycle, activeSession, openCycle, startSession, wrapUpTrip,
+    activeCycle, activeSession, openCycle, startSession, wrapUpTrip, sessionsReadFor,
     partnerSession, storeSuggestions, checkedByMap, refreshSessions, ensureSession, setSessionStore, recordListEvent,
     eventRows, eventRowsReadFor, toggleEventChecked, wrapUpEvents, adjustEventQty, removeListRows, undoListRemoval,
     fetchTripReality, answerTripReality,

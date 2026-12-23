@@ -49,11 +49,11 @@ describe("flag off: today's Home, unchanged", () => {
     expect(INDEX).toContain("if (CALM_HOME_ENABLED) { loadContentFont(); applyLettering(readLettering()); }");
   });
   // Round 3 type sizes (Dan 2026-12-22): headings start smaller and grow less; small text keeps its full growth.
-  test("type sizes: greeting 30 k .2, every headline 22 k .45, labels 20 k .35, wordmark 26; XXL headline > small text", () => {
+  test("type sizes: greeting 30 k .2, every headline 22 k .45, labels 20 k .35, wordmark by wordmarkLook; XXL headline > small text", () => {
     expect(APP).toContain(".home.calm .home-greeting { font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(30px * (1 + (var(--op-text-scale) - 1) * 0.2));");
     expect(APP).toContain(".home.calm .calm-title, .home.calm .deck-title { margin: 4px 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.45));");
     expect(APP).toContain("font-size: calc(var(--op-household-size, 20px) * (1 + (var(--op-text-scale) - 1) * 0.35));");
-    expect(APP).toContain('fontSize: CALM_HOME_ENABLED && bannerWordmark === "large" ? "26px"');
+    expect(APP).toContain("fontSize: bannerLook.fontSize,");   // Amendment 3 C replaces Amendment 2 E's 26 px
     // No other calm headline rule sets its own size.
     expect(APP).not.toMatch(/\.home\.calm \.(calm-title|deck-title|calm-list \.calm-title)[^{]*\{[^}]*font-size: calc\((24|26)px/);
     const at = (px, k, s) => px * (1 + (s - 1) * k);
@@ -102,7 +102,7 @@ describe("calm Home (C6)", () => {
     expect([...c.querySelectorAll(".calm-label")].map(text)).toEqual(["Shopping list", "On deck tonight"]);
   });
   test("the new household: one filled button (+ Add items), the invite beside it, + Add a meal as an outline", () => {
-    const { container: c } = calmHome({ event: false, list: { total: 0, open: 0, checked: 0, line: null, onInvite: noop } });
+    const { container: c } = calmHome({ event: false, list: { total: 0, open: 0, checked: 0, line: null, shoppedAt: null, onInvite: noop } });
     const s = c.querySelector(".calm-list");
     expect(text(s.querySelector(".calm-title"))).toBe("Let's build our list.");
     expect(text(s.querySelector(".calm-sub"))).toBe("Everyone in the house can add to it.");
@@ -115,7 +115,7 @@ describe("calm Home (C6)", () => {
     expect([...c.querySelectorAll(".plan-noshop")].map(text)).toEqual(["Leftovers", "Eating out", "Something else"]);
   });
   test("no invite offered (a shared place): no invite link", () => {
-    const { container: c } = calmHome({ event: false, list: { total: 0, open: 0, checked: 0, line: null, onInvite: null } });
+    const { container: c } = calmHome({ event: false, list: { total: 0, open: 0, checked: 0, line: null, shoppedAt: null, onInvite: null } });
     expect(c.querySelectorAll(".calm-list .calm-link")).toHaveLength(0);
   });
   // Amendment 1 C (settles Q3): one "Change of plan? →" in place of the swap and "Eating out instead?".
@@ -203,5 +203,99 @@ describe("calm Home, Amendment 1 D and the Helm", () => {
     expect(d.querySelector(".control-row-end")).toBeNull();   // today's Home never renders it
     expect(APP).toContain("compact={scrollCompact && (view !== \"home\" || CALM_HOME_ENABLED)}");
     expect(APP).toContain("rowRef={CALM_HOME_ENABLED ? controlRowRef : null}");
+  });
+});
+
+// SPEC_home_calm Amendment 3 (Dan 2026-12-23): Home is the front door.
+describe("calm Home, Amendment 3", () => {
+  const { act } = require("@testing-library/react");
+  const at = (daysAgo) => new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
+  const homeWith = (list) => render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, line: null, ...list } }} />);
+  test("B: the list line opens the List; Open list stays the one control (the line is no button, no role)", () => {
+    const onOpen = jest.fn();
+    const { container: c } = homeWith({ total: 17, open: 17, line: "17 things to get, all in budget.", onOpen });
+    const tap = c.querySelector(".calm-list .calm-line-tap");
+    expect(tap).not.toBeNull();
+    expect(tap.getAttribute("role")).toBeNull();
+    expect(tap.querySelector("button, [role], [tabindex]")).toBeNull();
+    expect([...c.querySelectorAll(".calm-list button")].map(text)).toEqual(["Open list"]);
+    fireEvent.click(tap.querySelector(".calm-title"));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(APP).toContain(".home.calm .calm-line-tap { padding: 9px 0 6px; margin: -9px 0 -6px;");
+  });
+  test("B: In the cart taps too; the empty states have no tap line", () => {
+    expect(homeWith({ total: 4, open: 0, checked: 4 }).container.querySelector(".calm-line-tap")).not.toBeNull();
+    expect(homeWith({ total: 0, open: 0, checked: 0, shoppedAt: null }).container.querySelector(".calm-line-tap")).toBeNull();
+    expect(homeWith({ total: 0, open: 0, checked: 0, shoppedAt: at(1) }).container.querySelector(".calm-line-tap")).toBeNull();
+  });
+  test("D: shopped in the last 7 days → All set. · Shopped {when}. · + Add items as the outline; no fill, invite or tip", () => {
+    const onAdd = jest.fn();
+    const { container: c } = homeWith({ total: 0, open: 0, checked: 0, shoppedAt: at(0), onAdd, onInvite: noop, tipEligible: true });
+    const s = c.querySelector(".calm-list");
+    expect(s.getAttribute("data-state")).toBe("shopped");
+    expect(text(s.querySelector(".calm-title"))).toBe("All set.");
+    expect(text(s.querySelector(".calm-sub.calm-shopped"))).toBe("Shopped today.");
+    expect([...s.querySelectorAll("button")].map((b) => [b.className, text(b)])).toEqual([["calm-outline", "+ Add items"]]);
+    expect(s.querySelectorAll(".calm-fill, .calm-link, .calm-tip")).toHaveLength(0);
+    fireEvent.click(s.querySelector(".calm-outline"));
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(text(homeWith({ total: 0, open: 0, checked: 0, shoppedAt: at(1) }).container.querySelector(".calm-shopped"))).toBe("Shopped yesterday.");
+  });
+  test("D: never shopped, or more than 7 days ago → Let's build our list. with the filled button", () => {
+    for (const shoppedAt of [null, at(8)]) {
+      const { container: c } = homeWith({ total: 0, open: 0, checked: 0, shoppedAt });
+      expect(c.querySelector(".calm-list").getAttribute("data-state")).toBe("build");
+      expect(text(c.querySelector(".calm-list .calm-title"))).toBe("Let's build our list.");
+      expect([...c.querySelectorAll(".calm-list .calm-fill")].map(text)).toEqual(["+ Add items"]);
+    }
+  });
+  test("D: not known yet → the section holds its text (no Let's build flash), up to 4 s, then Build with the outline", () => {
+    jest.useFakeTimers();
+    try {
+      const { container: c } = homeWith({ total: 0, open: 0, checked: 0, shoppedAt: undefined });
+      const s = c.querySelector(".calm-list");
+      expect(s.getAttribute("data-state")).toBe("unknown");
+      expect(text(s.querySelector(".calm-label"))).toBe("Shopping list");
+      expect(s.querySelectorAll(".calm-title, button")).toHaveLength(0);
+      act(() => { jest.advanceTimersByTime(3999); });
+      expect(c.querySelector(".calm-list .calm-title")).toBeNull();
+      act(() => { jest.advanceTimersByTime(1); });
+      expect(text(c.querySelector(".calm-list .calm-title"))).toBe("Let's build our list.");
+      expect([...c.querySelectorAll(".calm-list button")].map((b) => b.className)).toEqual(["calm-outline"]);
+    } finally { jest.useRealTimers(); }
+  });
+  test("D: the trip read arriving turns the hold into All set. with no Build in between", () => {
+    const { container: c, rerender } = homeWith({ total: 0, open: 0, checked: 0, shoppedAt: undefined });
+    expect(c.querySelector(".calm-list .calm-title")).toBeNull();
+    rerender(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, line: null, total: 0, open: 0, checked: 0, shoppedAt: at(0) } }} />);
+    expect(text(c.querySelector(".calm-list .calm-title"))).toBe("All set.");
+    // and the first add turns it back to the line
+    rerender(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, line: "Milk, all in budget.", total: 1, open: 1, checked: 0, shoppedAt: at(0) } }} />);
+    expect(text(c.querySelector(".calm-list .calm-title"))).toBe("Milk, all in budget.");
+  });
+  test("A: the landing is calm-only — flag off keeps D4a exactly; the hash marks are calm-only", () => {
+    expect(APP).toContain("if (!CALM_HOME_ENABLED || landingDecided || authPhase !== \"ready\") return;");
+    expect(APP).toContain("if (CALM_HOME_ENABLED || landingDecided || authPhase !== \"ready\") return;");
+    expect(APP).toMatch(/if \(householdReady\) \{\n\s+setLandingDecided\(true\);\n\s+if \(totalItems - checkedCount > 0\) setView\("list"\);\n\s+return;\n\s+\}\n\s+if \(!showSplash && !loading\) setLandingDecided\(true\);/);
+    expect(APP).toContain('const ownHashState = () => (CALM_HOME_ENABLED ? OWN_HASH_STATE : null);');
+    expect(APP).toContain("if (!CALM_HOME_ENABLED) return v;");
+    // every hash the app writes carries the mark (flag off: null, as before)
+    expect(APP).not.toMatch(/replaceState\(null, "", (h|WRAP_UP_HASH|hashForView\("list"\))\)/);
+  });
+  test("A: the 60-minute return is calm-only and sits before the 5-minute rule", () => {
+    const i = APP.indexOf("if (CALM_HOME_ENABLED && calmReturnsHome({"), j = APP.indexOf("if (away >= RESUME_TOP_AFTER_MS && scrollLockCount() === 0) landTop();");
+    expect(i).toBeGreaterThan(0);
+    expect(j).toBeGreaterThan(i);
+    expect(APP).toContain("calmAwayRef.current = { ownTrip: !!activeSession, editingRecipe: !!mealSheet };");
+  });
+  test("A: the session read answering is its own signal (useProvisions sessionsReadFor), read before the list", () => {
+    const HOOK = fs.readFileSync(path.join(__dirname, "hooks", "useProvisions.js"), "utf8");
+    expect(HOOK).toContain('if (openErr) { console.warn("loadSessions:", openErr.message); setSessionsReadFor(householdId); return; }');
+    expect(HOOK.indexOf("await loadSessions(db, hh.id);")).toBeLessThan(HOOK.indexOf("await loadListItems(db, hh.id);"));
+  });
+  test("C: the banner and the settings preview take their sizes from wordmarkLook", () => {
+    expect(APP).toContain("const bannerLook = wordmarkLook(bannerWordmark, { calm: CALM_HOME_ENABLED });");
+    expect(APP).toContain("const look = wordmarkLook(pw, { calm: CALM_HOME_ENABLED, preview: true });");
+    expect(APP).not.toMatch(/bannerWordmark === "(large|small)"/);
   });
 });

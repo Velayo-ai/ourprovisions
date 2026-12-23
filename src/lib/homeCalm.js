@@ -111,3 +111,53 @@ export function calmEventDateLine(countdown, startsOn) {
 
 // Calm Home's empty On deck line (C6a, literal).
 export const CALM_PLAN_SUB = "Choose a meal and what it needs goes on the list.";
+
+// ── Amendment 3 A: Home is the front door (Dan 2026-12-23; calm Home only) ──
+// The app's own hash carries this mark in history.state (App.js writes it with every hash it sets). A link, a bookmark
+// or a typed address arrives with no state; a reload or a restored tab keeps the mark. So a hash at load is a link only
+// when it is not the app's own — or when the load is a manual reload, which may stay where it was.
+export const OWN_HASH_STATE = Object.freeze({ opOwnHash: 1 });
+export function isOwnHashState(state) { return !!(state && typeof state === "object" && state.opOwnHash === 1); }
+// Rule 1: does the address at load name a door? hashView: the door the hash names (nav viewForHash), or null.
+// navType: the load's PerformanceNavigationTiming type ("navigate", "reload", "back_forward", "prerender").
+export function addressNamesDoor({ hashView, ownHash = false, navType = "navigate" } = {}) {
+  if (!hashView) return false;
+  if (ownHash && navType !== "reload") return false;   // a leftover hash isn't a link
+  return true;
+}
+// Rules 2 and 3, once per load, when the address named no door. → "list" | "home" | null (not decided yet: wait).
+//   link        this load came through an invite, referral or shared recipe link (lib/preRum entryWasLink): as today,
+//               SPEC_auth_state_ui_gating D4a — the List when anything is left to buy
+//   listReady   the place's list has arrived (householdReady); sessionKnown: the session read has answered
+//   ownTrip     THIS person's own open, unexpired session (another member's trip doesn't count)
+//   splashGone  the splash and the loading overlay are gone: whatever isn't known by then lands on Home and stays
+export function calmLanding({ link = false, listReady = false, sessionKnown = false, ownTrip = false, unbought = 0, splashGone = false } = {}) {
+  if (link) {
+    if (listReady) return unbought > 0 ? "list" : "home";
+    return splashGone ? "home" : null;
+  }
+  if (listReady && sessionKnown) return ownTrip ? "list" : "home";
+  return splashGone ? "home" : null;
+}
+// Coming back after a while: hidden 60 minutes or more, then shown → Home, at the top. Not while a trip is under way,
+// a sheet, modal or the picker is open, a recipe is being edited, or a field holds unsaved text: then nothing moves.
+// Under 60 minutes the 5-minute rule (App.js RESUME_TOP_AFTER_MS) stands as it was.
+export const CALM_RETURN_HOME_MS = 60 * 60 * 1000;
+export function calmReturnsHome({ away = 0, ownTrip = false, overlayOpen = false, editingRecipe = false, unsavedText = false } = {}) {
+  return away >= CALM_RETURN_HOME_MS && !ownTrip && !overlayOpen && !editingRecipe && !unsavedText;
+}
+
+// ── Amendment 3 C: the wordmark setting on calm Home ──
+// Flag off, as today: Large 42 px, Small 28 px at 0.8 with the tighter band, Hidden none. Calm Home: Large looks
+// exactly as Small does today (28 px, 0.8, the 16 px band), Small 20 px in the same look, Hidden none — so Small is
+// always the smaller one. The settings sheet's preview keeps the same order (preview: true).
+export function wordmarkLook(setting, { calm = false, preview = false } = {}) {
+  if (setting === "hidden") return null;
+  const small = setting === "small";
+  if (preview) {
+    if (calm) return { fontSize: small ? "13px" : "18px", opacity: 0.8 };
+    return { fontSize: small ? "18px" : "26px", opacity: small ? 0.8 : 1 };
+  }
+  if (calm) return { fontSize: small ? "20px" : "28px", opacity: 0.8, padding: "16px 16px", weight: 700 };
+  return small ? { fontSize: "28px", opacity: 0.8, padding: "16px 16px", weight: 700 } : { fontSize: "42px", opacity: 1, padding: "20px 16px", weight: 700 };
+}

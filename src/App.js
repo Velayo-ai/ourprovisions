@@ -35,7 +35,7 @@ import { ShelfPhotoStrip } from './components/ShelfPhotoStrip';
 import { manageRow, shelfNote, saveOutcome } from './lib/askManage';
 import { askBlocks, categoryPartShown, browseFilterCount as countBrowseFilters, browseFilterDescriptor as describeBrowseFilters } from './lib/askBrowse';
 import { GiftCard } from './components/GiftCard';
-import { GIFT_KEY, GIFT_MAX_AGE_MS, readHeld, clearHeld, heldStore, takeInviteHeld, heldInviteIsEvent } from './lib/preRum';
+import { GIFT_KEY, GIFT_MAX_AGE_MS, readHeld, clearHeld, heldStore, takeInviteHeld, heldInviteIsEvent, entryWasLink } from './lib/preRum';
 import { inviteCodeFromInput, inviteShareText } from './lib/inviteLink';
 import { useConnectivity } from './contexts/ConnectivityContext';
 import { useAuthHealth, useSessionLive, resetAuthHealth, markDeliberateSignOut, consumeDeliberateSignOut, isPollingOpen, REJECTED_HOLD_MS } from './lib/authHealth';
@@ -83,7 +83,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER, CALM_HOME_ENABLED, CALM_HOME_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst, creatorLine } from './lib/events';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst, creatorLine, listCardState, shoppedWhen } from './lib/events';
 import { editTargetLost, editTargetIsOpen, lossNotice } from './lib/placeLoss';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
@@ -94,13 +94,40 @@ import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
-import { allViewFigures, calmEventDateLine, calmListLine, calmOpenNames, CALM_PLAN_SUB } from './lib/homeCalm';
+import { allViewFigures, calmEventDateLine, calmListLine, calmOpenNames, CALM_PLAN_SUB, OWN_HASH_STATE, isOwnHashState, addressNamesDoor, calmLanding, calmReturnsHome, wordmarkLook } from './lib/homeCalm';
 import { LETTERINGS, readLettering, writeLettering, applyLettering, loadLetteringPreview } from './lib/lettering';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
 // LAND AT THE TOP on resume (2026-12-08, prompt 6c07180): away this long counts as opening the app (the header shows
 // again); a shorter trip away — the phone locked between aisles — leaves the List where it was.
 const RESUME_TOP_AFTER_MS = 5 * 60 * 1000;
+// CALM HOME, Amendment 3 A (Dan 2026-12-23, "every new open of the app should land here"): the door the address names
+// at load. Flag off, any door hash (as today). Calm Home: not the app's own leftover hash (history.state carries
+// OWN_HASH_STATE on every hash the app writes) unless the load is a manual reload, which may stay where it was.
+const ENTRY_NAV_TYPE = (() => {
+  try { return (window.performance?.getEntriesByType?.("navigation") || [])[0]?.type || "navigate"; } catch (e) { return "navigate"; }
+})();
+function entryDoorView() {
+  const v = viewForHash(window.location.hash);
+  if (!CALM_HOME_ENABLED) return v;
+  let state = null;
+  try { state = window.history.state; } catch (e) { /* no history: no mark */ }
+  return addressNamesDoor({ hashView: v, ownHash: isOwnHashState(state), navType: ENTRY_NAV_TYPE }) ? v : null;
+}
+// The hash the app writes, with its mark on calm Home (flag off: null state, as today).
+const ownHashState = () => (CALM_HOME_ENABLED ? OWN_HASH_STATE : null);
+// A field holding text the user typed and hasn't saved: any visible text-like field with a value. (Amendment 3 A: the
+// 60-minute return to Home never moves someone mid-sentence.)
+function fieldsHoldText() {
+  try {
+    return [...document.querySelectorAll("input, textarea")].some((el) => {
+      if (el.tagName === "INPUT" && !/^(text|search|email|tel|url|number|)$/i.test(el.getAttribute("type") || "")) return false;
+      if (el.readOnly || el.disabled || !el.value) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+  } catch (e) { return false; }
+}
 
 // Same proxy pattern as ActiveHouseholdContext: binds to the provider rum.js
 // registers; a no-op provider stands in with no RUM token.
@@ -1850,29 +1877,53 @@ export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, 
 // list." with the one filled button on Home, "+ Add items", and beside it "Invite your household →" (Q5: the place's
 // invite share opens straight from here) while the place has one member. Text actions are leaf buttons with fixed copy;
 // the arrow is CSS (.calm-link::after), so the RUM unmask rule still sees one element.
-export function CalmListSection({ total, open, checked, line = null, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
-  const empty = !total;
-  const tip = useLandscapeTip(empty && tipEligible);
+export const CALM_LIST_HOLD_MS = 4000;
+export function CalmListSection({ total, open, checked, line = null, shoppedAt, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
+  // Amendment 3 D (gratitude Part A, calm Home only): lib/events listCardState — live, in the cart, shopped ("All set."),
+  // build. An empty list whose last trip isn't read yet is not known: its text waits up to CALM_LIST_HOLD_MS (never
+  // "Let's build our list." flashed and taken back), then shows Build with the outline button. The splash doesn't wait.
+  const known = listCardState(total, open, shoppedAt);
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (known !== null) { setHeld(false); return undefined; }
+    const t = setTimeout(() => setHeld(true), CALM_LIST_HOLD_MS);
+    return () => clearTimeout(t);
+  }, [known]);
+  const state = known || (held ? "build" : null);
+  const empty = state === "build" || state === "shopped" || state === null;
+  const tip = useLandscapeTip(state === "build" && known === "build" && tipEligible);
   // Amendment 2 A: the list says one thing (lib/homeCalm calmListLine): "17 things to get, all in budget." — the
   // count, or 1 to 3 names, and the budget in words; no figure, no over colour. Household text, masked in replay.
   const fallback = `${open} thing${open === 1 ? "" : "s"} to get.`;
   return (
-    <section className="calm-sec calm-list" aria-label="Our list">
+    <section className="calm-sec calm-list" aria-label="Our list" data-state={state || "unknown"}>
       <h2 className="calm-label">Shopping list</h2>
-      {empty ? (
+      {state === null ? null : state === "shopped" ? (
+        <>
+          {/* "All set." — permission to be done: no filled button, no invite, no tip. */}
+          <h3 className="calm-title calm-done">All set.</h3>
+          <p className="calm-sub calm-shopped">{`Shopped ${shoppedWhen(shoppedAt)}.`}</p>
+          <div className="calm-actions"><button type="button" className="calm-outline" onClick={onAdd}>+ Add items</button></div>
+        </>
+      ) : empty ? (
         <>
           <h3 className="calm-title">Let's build our list.</h3>
           {/* Amendment 1 D2: the line stays when the landscape tip shows; D3: the tip sits under the buttons, no "·". */}
           <p className="calm-sub">{isEvent ? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB}</p>
           <div className="calm-actions">
-            <button type="button" className="calm-fill" onClick={onAdd}>+ Add items</button>
-            {onInvite && <button type="button" className="calm-link" onClick={onInvite}>Invite your household</button>}
+            {/* Not known after the hold: Build, with the outline button (Amendment 3 D). */}
+            <button type="button" className={known === "build" ? "calm-fill" : "calm-outline"} onClick={onAdd}>+ Add items</button>
+            {known === "build" && onInvite && <button type="button" className="calm-link" onClick={onInvite}>Invite your household</button>}
           </div>
           {tip && <p className="home-list-tip calm-tip" role="note"><RotatePhoneIcon /><span>{LANDSCAPE_TIP_HOME}</span></p>}
         </>
       ) : (
         <>
-          <h3 className="calm-title calm-headline">{open > 0 ? (line || fallback) : `All ${checked} in the cart`}</h3>
+          {/* Amendment 3 B: the line opens the List, as "Open list →" does. A pointer target only (44 px, the padding
+              cancelled by a negative margin so nothing moves): "Open list" stays the one control screen readers meet. */}
+          <div className="calm-line-tap" onClick={onOpen}>
+            <h3 className="calm-title calm-headline">{open > 0 ? (line || fallback) : `All ${checked} in the cart`}</h3>
+          </div>
           <div className="calm-actions"><button type="button" className="calm-link" onClick={onOpen}>Open list</button></div>
         </>
       )}
@@ -6819,6 +6870,7 @@ function ProvisionsApp({ scrollRootRef }) {
     _listRows,
     updateFullName,
     activeSession,
+    sessionsReadFor,
     partnerSession,
     storeSuggestions,
     checkedByMap,
@@ -7237,7 +7289,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // and Back land on the right door. No hash → Home until the landing rule has
   // spoken (SPEC_auth_state_ui_gating D4/D4a, §Landing — the effect sits below
   // the list counts it reads).
-  const [view, setView] = useState(() => routeView(viewForHash(window.location.hash)) || "home");
+  const [view, setView] = useState(() => routeView(entryDoorView()) || "home");
   // E26 (prompt 81d72ec): the countdown card on a place's Home — the events this place hosts, from 14 days out until
   // they end (lib/events countdownEvents; any "Show on <host>'s list" setting). "<n> on its list": an event the poll
   // already reads (its combined window) counts from eventRows; one it doesn't ("Never") gets one plural read
@@ -7294,7 +7346,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // signing in lands there). Otherwise true once the rule below has run, or the
   // moment the user taps a door / uses Back. Until then no hash is written, so a
   // reload of an undecided load is still an undecided load, not a bookmark of Home.
-  const [landingDecided, setLandingDecided] = useState(() => !!viewForHash(window.location.hash));
+  const [landingDecided, setLandingDecided] = useState(() => !!entryDoorView());
   // D9′ (amended 2026-09-12): compact exactly when the current door's control
   // row is off-screen. Each door hands its row (or a sentinel at the block's
   // bottom) to `controlRowRef`; only the active door renders one, so at most one
@@ -8909,12 +8961,27 @@ function ProvisionsApp({ scrollRootRef }) {
   // Resume from the background: after RESUME_TOP_AFTER_MS away it lands at the top, like an app open. A shorter trip
   // away (a phone locked between aisles, a glance at a message) keeps the List where it was, and nothing resets
   // under an open sheet or the picker (a lock is held).
+  // CALM HOME (Amendment 3 A): hidden 60 minutes or more, then shown → Home, at the top (the phone kept the app in memory,
+  // so the next morning is not a new load). Not while this person's trip is under way, a sheet / modal / the picker is
+  // open, a recipe is being edited, or a field holds text: then nothing moves, and the 5-minute rule stands as it was.
+  const calmAwayRef = useRef({ ownTrip: false, editingRecipe: false });
+  calmAwayRef.current = { ownTrip: !!activeSession, editingRecipe: !!mealSheet };
   useEffect(() => {
     let hiddenAt = null;
     const onVisibility = () => {
       if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
       const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
       hiddenAt = null;
+      if (CALM_HOME_ENABLED && calmReturnsHome({
+        away, ownTrip: calmAwayRef.current.ownTrip, editingRecipe: calmAwayRef.current.editingRecipe,
+        overlayOpen: scrollLockCount() > 0 || !!document.querySelector('[role="dialog"], [aria-modal="true"]'),
+        unsavedText: fieldsHoldText(),
+      })) {
+        setLandingDecided(true);
+        setView("home");
+        landTop();
+        return;
+      }
       if (away >= RESUME_TOP_AFTER_MS && scrollLockCount() === 0) landTop();
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -8970,7 +9037,10 @@ function ProvisionsApp({ scrollRootRef }) {
     if (v === "plan" && view === "plan") { setPlanScreen("board"); scrollToTop(); }
     setView(v);
     const h = hashForView(v);
-    if (h && window.location.hash !== h) window.location.hash = h;
+    if (h && window.location.hash !== h) {
+      window.location.hash = h;
+      if (CALM_HOME_ENABLED) { try { window.history.replaceState(ownHashState(), "", h); } catch (e) { /* the mark is best effort */ } }
+    }
   }, [isLoaded, sessionLive, openSignIn, view]);
   // Not live — signed_out, session_lost, AND booting (Clerk still loading) —
   // every door shows the Home welcome variant, never the signed-in shell
@@ -8993,15 +9063,19 @@ function ProvisionsApp({ scrollRootRef }) {
   useEffect(() => {
     if (!landingDecided) return;   // §Landing: hold — no hash until this load has decided
     const h = hashForView(view);
-    if (!h || viewForHash(window.location.hash) === view) return;
-    window.history.replaceState(null, "", h);
+    if (!h || viewForHash(window.location.hash) === view) {
+      // Calm Home: a door hash this load kept (a link, a reload) becomes the app's own once the load has decided.
+      if (h && CALM_HOME_ENABLED && !isOwnHashState(window.history.state)) { try { window.history.replaceState(ownHashState(), "", window.location.hash); } catch (e) { /* best effort */ } }
+      return;
+    }
+    window.history.replaceState(ownHashState(), "", h);
   }, [view, landingDecided]);
   // Wrap up is the one modal with a hash (D3, decided 2026-09-16): the funnel's
   // last step is a page view. replaceState both ways — no extra history entry,
   // and Back from the open modal leaves Shop, which closes it (hashchange above).
   const closeWrapUp = useCallback(() => {
     setShowWrapUpModal(false);
-    if (window.location.hash === WRAP_UP_HASH) window.history.replaceState(null, "", hashForView("list"));
+    if (window.location.hash === WRAP_UP_HASH) window.history.replaceState(ownHashState(), "", hashForView("list"));
   }, []);
   const [wrappingUp, setWrappingUp] = useState(false);
   // Shop lens (SPEC_shop_lens_instore_capture.md): "aisles" (grouped) or "az"
@@ -10570,7 +10644,7 @@ function ProvisionsApp({ scrollRootRef }) {
     }
     setWrapUpRollItems(pending);
     setShowWrapUpModal(true);
-    window.history.replaceState(null, "", WRAP_UP_HASH);
+    window.history.replaceState(ownHashState(), "", WRAP_UP_HASH);
   };
 
   // THE QUICK PICKER's openers (SPEC_one_list R7). Each runs inside its tap: picker.show() is the same-tap
@@ -11552,8 +11626,22 @@ function ProvisionsApp({ scrollRootRef }) {
   // signed_out / bootstrapping → hold (Home welcome or the splash covers it), so
   // signing in from the welcome runs this same rule once. "Unbought" is the Shop
   // badge's own count. After the decision the user's taps own the route.
+  // CALM HOME (Amendment 3 A, flag on): Home is the front door. No door in the address → the List only while THIS person
+  // has a trip under way (their own open, unexpired session); any other new open → Home, whatever is on the list. A load
+  // that came through an invite or a shared recipe link lands as today (D4a). Decided once; if the session read hasn't
+  // answered by the time the splash is gone, Home, and stay (lib/homeCalm calmLanding).
   useEffect(() => {
-    if (landingDecided || authPhase !== "ready") return;
+    if (!CALM_HOME_ENABLED || landingDecided || authPhase !== "ready") return;
+    const to = calmLanding({
+      link: entryWasLink(), listReady: householdReady, sessionKnown: !!household?.id && sessionsReadFor === household.id,
+      ownTrip: !!activeSession, unbought: totalItems - checkedCount, splashGone: !showSplash && !loading,
+    });
+    if (to === null) return;
+    setLandingDecided(true);
+    if (to === "list") setView("list");
+  }, [landingDecided, authPhase, householdReady, household?.id, sessionsReadFor, activeSession, showSplash, loading, totalItems, checkedCount]);
+  useEffect(() => {
+    if (CALM_HOME_ENABLED || landingDecided || authPhase !== "ready") return;
     if (householdReady) {
       setLandingDecided(true);
       if (totalItems - checkedCount > 0) setView("list");
@@ -11653,11 +11741,15 @@ function ProvisionsApp({ scrollRootRef }) {
     const homePrice = (name) => (prices[name] && supabasePrices[name] ? prices[name] : (localPrices[name] || 0));
     return allViewFigures({
       homeRows: (listRows || []).map((r) => ({ ...r, price: homePrice(r.name) })),
-      eventRows: (eventRows || []).map((r) => ({ ...r, price: r.pricePerUnit != null ? r.pricePerUnit : (localPrices[r.name] || 0) })),
+      // One item, one price (SPEC_trip_records Step 0): an event row with no price of its own takes the catalog's hint.
+      eventRows: (eventRows || []).map((r) => {
+        const hint = catalogMap?.[r.name]?.price_hint;
+        return { ...r, price: r.pricePerUnit != null ? r.pricePerUnit : (hint != null ? parseFloat(hint) : (localPrices[r.name] || 0)) };
+      }),
       hostedIds: hostedEvents.map((e) => e.id),
       checkedHome,
     });
-  }, [listRows, eventRows, hostedEvents, checkedHome, prices, supabasePrices, localPrices]);
+  }, [listRows, eventRows, hostedEvents, checkedHome, prices, supabasePrices, localPrices, catalogMap]);
   // Its one line (SPEC_home_calm Amendment 2 A, prompt ad59504): what's left to get, and the budget in words — never a
   // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first; a catalog name goes lower case
   // after the first word, an item someone typed (a household's own catalog row) keeps its casing.
@@ -11672,6 +11764,28 @@ function ProvisionsApp({ scrollRootRef }) {
       goal: budgetNum, showPrices,
     });
   }, [calmFigures, listRows, eventRows, hostedEvents, checkedHome, catalogMap, budgetNum, showPrices]);
+
+  // Amendment 3 D: this place's latest closed trip (provision_cycles.closed_at), for calm Home's "All set.". Read while
+  // Home shows an empty list — so again when the list empties under it (a Wrap up on another phone, via the 2 s poll) —
+  // and once more 2.5 s later, in case the poll saw the rows archived before the trip closed. undefined until read
+  // (the section holds its text), null never shopped. An event opened as its own place reads its own trips.
+  const [homeShopped, setHomeShopped] = useState({ id: null, at: undefined });
+  const homeShoppedKey = CALM_HOME_ENABLED && view === "home" && calmFigures && calmFigures.total === 0 && household?.id ? household.id : "";
+  useEffect(() => {
+    if (!homeShoppedKey || !supabase) return undefined;
+    let live = true;
+    const read = () => supabase.from("provision_cycles").select("closed_at").eq("household_id", homeShoppedKey)
+      .not("closed_at", "is", null).is("deleted_at", null).order("closed_at", { ascending: false }).limit(1)
+      .then(({ data, error: tripErr }) => {
+        if (!live || tripErr || !Array.isArray(data)) return;
+        const at = data[0]?.closed_at || null;
+        setHomeShopped((prev) => (prev.id === homeShoppedKey && prev.at === at ? prev : { id: homeShoppedKey, at }));
+      });
+    read();
+    const again = setTimeout(read, 2500);
+    return () => { live = false; clearTimeout(again); };
+  }, [homeShoppedKey, supabase]);
+  const homeShoppedAt = homeShopped.id && homeShopped.id === household?.id ? homeShopped.at : undefined;
 
   // ── OurBanner header state (migration 024) ──
   // Photo-gated by construction: no photoUrl → today's espresso header and no
@@ -11725,6 +11839,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // Dormancy (spec): wordmark choice persists even with no photo, but only takes
   // effect when a photo exists; with no photo the wordmark always renders large.
   const bannerWordmark = bannerHasPhoto ? (household?.banner_wordmark || "large") : "large";
+  const bannerLook = wordmarkLook(bannerWordmark, { calm: CALM_HOME_ENABLED });   // null: hidden
   const bannerX = household?.photo_position_x ?? 50;
   const bannerY = household?.photo_position_y ?? 50;
   const bannerZoom = household?.photo_zoom ?? 100;
@@ -12844,6 +12959,14 @@ function ProvisionsApp({ scrollRootRef }) {
         /* The list's one line (Amendment 2 A): the headline size, 6 px under the label; two lines, then an ellipsis. */
         .home.calm .calm-list .calm-title { margin-top: 6px; line-height: 1.25;
                                             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+        /* Amendment 3 B: the list line opens the List. Its tap area reaches 9 px above the text box and 6 px below it
+           (≥ 44 px at every size), cancelled by negative margins so nothing moves, and stops where "Open list →"'s begins. */
+        .home.calm .calm-line-tap { padding: 9px 0 6px; margin: -9px 0 -6px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        /* Amendment 3 D: "All set." then "Shopped {when}." in Lato, the normal text colour; "+ Add items" the outline. */
+        .home.calm .calm-sub.calm-shopped { color: #2B211B; }
+        .home.calm .calm-outline { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border: 1.5px solid #0E7470; border-radius: 23px;
+                                   background: transparent; color: #0E7470; cursor: pointer; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(16px * (1 + (var(--op-text-scale) - 1) * 0.8)); }
+        .home.calm .calm-outline:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         .home.calm .deck-body { margin: 0; padding: 0; }
         .home.calm .calm-sub, .home.calm .deck-status { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.35; color: #5E5046; }
         .home.calm .calm-caps { margin: 6px 0 0; line-height: 1.2; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(12px * var(--op-text-scale)); letter-spacing: 0.14em; color: #5E5046; }
@@ -13885,7 +14008,7 @@ function ProvisionsApp({ scrollRootRef }) {
         {bannerOnHome && sessionLive && (
         <div style={{
           position: "relative", zIndex: 1,
-          padding: bannerWordmark === "small" ? "16px 16px" : "20px 16px",
+          padding: bannerLook ? bannerLook.padding : "20px 16px",
           textAlign: "center",
           background: bannerHasPhoto ? "transparent" : "#2C1A0E",
           minHeight: bannerHasPhoto ? "64px" : undefined,
@@ -13896,12 +14019,14 @@ function ProvisionsApp({ scrollRootRef }) {
               fontFamily: "'Playfair Display', serif",
               // Calm Home (C5; Amendment 1 D1, photo or not; 26 px since the round 3 type sizes): the wordmark is lighter and smaller (26 px, "Provisions"
               // italic 500) so the greeting stays the largest line. The household's small / hidden setting still wins.
-              fontSize: CALM_HOME_ENABLED && bannerWordmark === "large" ? "26px" : bannerWordmark === "small" ? "28px" : "42px",
+              // Amendment 3 C (Dan 2026-12-23): calm Large = today's Small (28 px, 0.8, the 16 px band), calm Small 20 px;
+              // flag off 42 / 28 as before (lib/homeCalm wordmarkLook).
+              fontSize: bannerLook.fontSize,
               letterSpacing: "0.02em", color: "#FAF4EC", fontWeight: 400, margin: 0,
               // No longer gated on showSplash. The splash used to hide this element
               // and land a travelling clone on it (§6b); that machinery is deleted,
               // so the header simply renders on its own terms.
-              opacity: bannerWordmark === "small" ? 0.8 : 1,
+              opacity: bannerLook.opacity,
               textShadow: WORDMARK_SHADOW,
               transform: bannerHasPhoto ? "translateY(-5%)" : "none",
             }}>
@@ -13936,7 +14061,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     maxWidth: hasEarnedOur ? "3em" : "0em",
                     transition: "opacity 600ms ease, max-width 600ms ease",
                   }}
-                >Our</span><span style={{ fontWeight: CALM_HOME_ENABLED && bannerWordmark === "large" ? 500 : 700, fontStyle: "italic" }}>Provisions</span>
+                >Our</span><span style={{ fontWeight: bannerLook.weight, fontStyle: "italic" }}>Provisions</span>
               </button>
             </h1>
           )}
@@ -14652,14 +14777,15 @@ function ProvisionsApp({ scrollRootRef }) {
                     the draft banner_wordmark. */}
                 {(() => {
                   const pw = edHasPhoto ? edWordmark : "large";
-                  if (pw === "hidden") return null;
+                  const look = wordmarkLook(pw, { calm: CALM_HOME_ENABLED, preview: true });   // Small always the smaller
+                  if (!look) return null;
                   return (
                     <div style={{
                       position: "relative",
                       fontFamily: "'Playfair Display', serif", fontStyle: "italic", fontWeight: 700,
                       color: "#FAF4EC",
-                      fontSize: pw === "small" ? "18px" : "26px",
-                      opacity: pw === "small" ? 0.8 : 1,
+                      fontSize: look.fontSize,
+                      opacity: look.opacity,
                       textShadow: edHasPhoto ? "0 2px 14px rgba(0,0,0,0.85), 0 1px 3px rgba(0,0,0,0.7)" : "none",
                       transform: edHasPhoto ? "translateY(-5%)" : "none",
                       pointerEvents: "none",
@@ -14949,7 +15075,7 @@ function ProvisionsApp({ scrollRootRef }) {
             calm={calmFigures ? {
               list: {
                 total: calmFigures.total, open: calmFigures.open, checked: calmFigures.checked, line: calmLine,
-                tipEligible, isEvent: !!openEvent,
+                shoppedAt: homeShoppedAt, tipEligible, isEvent: !!openEvent,
                 onAdd: () => { goToDoor("list"); openPicker("home"); },
                 onOpen: () => goToDoor("list"),
                 // Q5: today's invite share opens straight from Home; offered while the place has one member.

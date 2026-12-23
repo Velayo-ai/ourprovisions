@@ -268,3 +268,75 @@ Checked in this order; the first match wins. The figures are the All view's (`li
 - The Preferences Lettering chooser draws each choice at 92 % of its label size, so it shrinks with the labels (Ballpoint 21 → 18 px).
 - The household's "small" wordmark (28 px) is unchanged, so on calm Home it is now larger than "large" (26 px). The greeting still out-sizes both.
 - **Verification:** Jest pins the four rules and the XXL arithmetic at every step. The walk measures `new` and `both` at Default, XL and XXL: every headline and label at its size, the greeting the largest line on Home, each headline over the largest Lato line or action under it. Screenshots at all three sizes: calm-new-household(-xl|-xxl) and calm-all-in-budget(-xl|-xxl).
+
+---
+
+## Amendment 3: Home is the front door (2026-12-23)
+
+*Design chat, Dan 2026-12-23. Status: approved. Append to `docs/specs/active/SPEC_home_calm.md`. All of it is behind `REACT_APP_FEATURE_CALM_HOME`; with the flag off, nothing changes.*
+
+### A. Where the app opens
+
+**Why:** Dan: "every new open of the app should land here." Today's rule (`SPEC_auth_state_ui_gating` D4a) opens the List when anything is left to buy, because the old Home didn't say so. Calm Home's main line does.
+
+First match wins:
+
+| # | When | Lands on |
+|---|---|---|
+| 1 | The address names a door or a link (invite, shared recipe, a hash) | that door, as today |
+| 2 | **This person** has a trip under way (their own open, unexpired session) | List |
+| 3 | Any other new open | **Home**, whatever is on the list |
+
+- Decided once per load, as today. If the session read hasn't answered by the time the splash is ready, land on Home and stay. Never move someone after a screen has shown.
+- Another member's trip doesn't count, and neither do items they checked off.
+- **A leftover hash isn't a link.** The app writes its own hash as you move around, so a reopened tab could come back to `#/list`. Step 0: report which cases bring a stale hash back (iPhone Home Screen app, Safari tab restored, manual reload). A manual reload may stay where it was; a new open must reach Home.
+
+**Coming back after a while.** Phones keep the app in memory, so the next morning isn't a new load.
+- Hidden for **60 minutes or more**, then shown: go to Home, at the top.
+- **Not** when: a trip is under way, a sheet, modal or the picker is open, a recipe is being edited, or any field holds unsaved text. Then nothing moves.
+- Under 60 minutes: as today, including the 5-minute rule that returns to the top.
+
+### B. The list line is tappable
+
+The line under "Shopping list" ("17 things to get, all in budget.") opens the List, the same as "Open list →", which stays. No change in how it looks, and no arrow. 44 px tap area. One control for screen readers, not two that say the same thing. In the empty state nothing changes.
+
+### C. Settled
+
+- **The lines between sections stay** (Dan: "subtle and provide a break from the text").
+- **The shopping list comes first.** Nothing pushes it down the page or speaks louder than it. The one-line family news may sit above it; if that ever gets in the way, the news moves.
+- **Home doesn't get longer.** Anything new replaces something or goes away by itself.
+- **The wordmark setting works on calm Home** (Dan's bug, 2026-12-23: Large and Small looked swapped). When calm made Large 26 px, Small kept today's 28 px. On calm Home: **Large looks exactly as Small does on the preview today (28 px, its opacity and band padding; Dan likes that size), Small 20 px, Hidden stays hidden.** This replaces the 26 px of Amendment 2 E. The greeting (30 px) is still the largest line. The preview inside the settings sheet must show the same order: Small visibly smaller than Large. With the flag off, 42 / 28 / hidden, unchanged.
+
+### D. Being done: "All set."
+
+**Principle (Dan, 2026-12-23): give people permission to be done.** Empty space on Home is part of the experience; don't fill it.
+
+**Why:** after the last item is wrapped up, Home says "Let's build our list." over the only filled button on the page. The family just finished, and Home hands them more work. `SPEC_gratitude_moments` Part A already settled the answer; it was never built. This builds Part A, on calm Home only. Part B (the moments) stays out.
+
+`listCardState(total, open, shoppedAt, now)`, pure, beside `eventCardState`:
+
+| State | When | Reads |
+|---|---|---|
+| Live | open > 0 | as now |
+| In the cart | total > 0, open = 0 | as now |
+| **Shopped** | total = 0 and this place's latest closed cycle is 7 days old or less | **"All set."** (the headline size) then **"Shopped {when}."** (Lato, normal text colour), then **"+ Add items"** as the turquoise *outline* button |
+| Build | total = 0, never shopped or more than 7 days ago | "Let's build our list.", as now |
+
+- `{when}` comes from `shoppedWhen` in lib/events.
+- Shopped shows no filled button, no invite link and no landscape tip.
+- **Not known yet:** never flash "Let's build our list." and take it back. Hold the section's text up to 4 s, then show Build with the outline button. The splash may cover it, but doesn't wait for it.
+- It follows the 2 s poll: a wrap-up on another phone turns this one to "All set." without a reload, and the first add turns it back to "1 thing to get" or its name.
+- An event opened as its own place works the same way.
+
+### Verify
+
+- Jest, `listCardState`: all four states, the 7-day edge, not known yet. Walk with two people: A wraps up everything, both see "All set."; B adds one item, both leave it. A new household still sees "Let's build our list."
+
+- Jest: every row of the table; another member's trip; the session read arriving late; 59 and 61 minutes; each "not when" case; flag off keeps D4a exactly.
+- Jest and the calm-home walk: Small is smaller than Large, Hidden shows none, on a place with a photo; flag off keeps 42 / 28.
+- Walk: new open with items left → Home; the same during a trip → List; an invite link and a shared recipe link still land right; the list line opens the List.
+- Dan's phone: close the app and reopen it; start a trip, close it and reopen it; leave it overnight.
+
+### Before calm Home reaches dev
+
+Make the home-card, week-card, landscape-tip and budget-goal walks work with calm on and off; add the calm build to tier.js; map calm-home.js, homeCalm.js and lettering.js in walkmap.json.

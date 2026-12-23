@@ -141,3 +141,103 @@ describe("calmOpenNames — 1 to 3 names, newest first", () => {
     expect(calmOpenNames({ homeRows: home, eventRows: ev.map((r) => (r.name === "Ham" ? { ...r, status: "bought" } : r)), hostedIds: ["ev1"] })).toEqual(["Milk"]);
   });
 });
+
+// SPEC_home_calm Amendment 3 (Dan 2026-12-23): Home is the front door.
+describe("Amendment 3 A — where the app opens", () => {
+  const { addressNamesDoor, calmLanding, calmReturnsHome, isOwnHashState, OWN_HASH_STATE, CALM_RETURN_HOME_MS } = require("./homeCalm");
+  test("rule 1: a link, bookmark or typed hash names its door; the app's own leftover hash doesn't, but a manual reload may stay", () => {
+    expect(addressNamesDoor({ hashView: "plan", ownHash: false, navType: "navigate" })).toBe(true);    // a link / bookmark
+    expect(addressNamesDoor({ hashView: "list", ownHash: true, navType: "navigate" })).toBe(false);    // reopened tab
+    expect(addressNamesDoor({ hashView: "list", ownHash: true, navType: "back_forward" })).toBe(false); // restored tab
+    expect(addressNamesDoor({ hashView: "list", ownHash: true, navType: "reload" })).toBe(true);       // manual reload
+    expect(addressNamesDoor({ hashView: null, ownHash: false })).toBe(false);
+    expect(isOwnHashState(OWN_HASH_STATE)).toBe(true);
+    expect(isOwnHashState(null)).toBe(false);
+    expect(isOwnHashState({ other: 1 })).toBe(false);
+  });
+  const base = { link: false, listReady: true, sessionKnown: true, ownTrip: false, unbought: 17, splashGone: false };
+  test("rule 2: this person's trip under way → List", () => {
+    expect(calmLanding({ ...base, ownTrip: true })).toBe("list");
+  });
+  test("rule 3: any other new open → Home, whatever is on the list", () => {
+    expect(calmLanding(base)).toBe("home");
+    expect(calmLanding({ ...base, unbought: 0 })).toBe("home");
+  });
+  test("another member's trip, or items they checked, don't count (ownTrip is this person's own session only)", () => {
+    expect(calmLanding({ ...base, ownTrip: false, unbought: 3 })).toBe("home");
+  });
+  test("the session read arriving late: wait while the splash is up; once it's gone, Home and stay", () => {
+    expect(calmLanding({ ...base, sessionKnown: false })).toBeNull();
+    expect(calmLanding({ ...base, sessionKnown: false, splashGone: true })).toBe("home");
+    expect(calmLanding({ ...base, listReady: false, sessionKnown: false })).toBeNull();
+    expect(calmLanding({ ...base, listReady: false, sessionKnown: false, splashGone: true })).toBe("home");
+  });
+  test("an invite or shared recipe link lands as today (D4a)", () => {
+    expect(calmLanding({ ...base, link: true, unbought: 2 })).toBe("list");
+    expect(calmLanding({ ...base, link: true, unbought: 0 })).toBe("home");
+    expect(calmLanding({ ...base, link: true, listReady: false })).toBeNull();
+    expect(calmLanding({ ...base, link: true, listReady: false, splashGone: true })).toBe("home");
+  });
+  const MIN = 60 * 1000;
+  test("coming back: 59 minutes stays, 60 and 61 go Home", () => {
+    expect(CALM_RETURN_HOME_MS).toBe(60 * MIN);
+    expect(calmReturnsHome({ away: 59 * MIN })).toBe(false);
+    expect(calmReturnsHome({ away: 60 * MIN })).toBe(true);
+    expect(calmReturnsHome({ away: 61 * MIN })).toBe(true);
+  });
+  test("coming back: nothing moves during a trip, under a sheet / modal / picker, in a recipe edit, or with typed text", () => {
+    const away = 61 * MIN;
+    expect(calmReturnsHome({ away, ownTrip: true })).toBe(false);
+    expect(calmReturnsHome({ away, overlayOpen: true })).toBe(false);
+    expect(calmReturnsHome({ away, editingRecipe: true })).toBe(false);
+    expect(calmReturnsHome({ away, unsavedText: true })).toBe(false);
+  });
+});
+
+describe("Amendment 3 C — the wordmark setting on calm Home", () => {
+  const { wordmarkLook } = require("./homeCalm");
+  const px = (l) => parseFloat(l.fontSize);
+  test("calm: Large is today's Small (28 px, 0.8, the 16 px band); Small 20 px; Hidden none", () => {
+    expect(wordmarkLook("large", { calm: true })).toEqual(wordmarkLook("small", { calm: false }));
+    expect(wordmarkLook("small", { calm: true })).toEqual({ fontSize: "20px", opacity: 0.8, padding: "16px 16px", weight: 700 });
+    expect(wordmarkLook("hidden", { calm: true })).toBeNull();
+    expect(px(wordmarkLook("small", { calm: true }))).toBeLessThan(px(wordmarkLook("large", { calm: true })));
+    expect(px(wordmarkLook("large", { calm: true }))).toBeLessThan(30);   // the greeting stays the largest line
+  });
+  test("flag off: 42 / 28 / hidden, unchanged", () => {
+    expect(wordmarkLook("large")).toEqual({ fontSize: "42px", opacity: 1, padding: "20px 16px", weight: 700 });
+    expect(wordmarkLook("small")).toEqual({ fontSize: "28px", opacity: 0.8, padding: "16px 16px", weight: 700 });
+    expect(wordmarkLook("hidden")).toBeNull();
+  });
+  test("the settings preview keeps the order: Small visibly smaller than Large, both ways", () => {
+    for (const calm of [true, false]) {
+      expect(px(wordmarkLook("small", { calm, preview: true }))).toBeLessThan(px(wordmarkLook("large", { calm, preview: true })));
+      expect(wordmarkLook("hidden", { calm, preview: true })).toBeNull();
+    }
+    expect(wordmarkLook("large", { preview: true })).toEqual({ fontSize: "26px", opacity: 1 });
+    expect(wordmarkLook("small", { preview: true })).toEqual({ fontSize: "18px", opacity: 0.8 });
+  });
+});
+
+describe("Amendment 3 D — listCardState", () => {
+  const { listCardState, SHOPPED_WINDOW_DAYS } = require("./events");
+  const now = new Date("2026-12-23T12:00:00");
+  const ago = (ms) => new Date(now.getTime() - ms).toISOString();
+  const DAY = 24 * 60 * 60 * 1000;
+  test("the four states", () => {
+    expect(listCardState(17, 5, undefined, now)).toBe("live");
+    expect(listCardState(4, 0, undefined, now)).toBe("cart");
+    expect(listCardState(0, 0, ago(DAY), now)).toBe("shopped");
+    expect(listCardState(0, 0, null, now)).toBe("build");
+    expect(listCardState(0, 0, ago(9 * DAY), now)).toBe("build");
+  });
+  test("the 7-day edge: exactly 7 days is shopped, a minute more is build", () => {
+    expect(SHOPPED_WINDOW_DAYS).toBe(7);
+    expect(listCardState(0, 0, ago(7 * DAY), now)).toBe("shopped");
+    expect(listCardState(0, 0, ago(7 * DAY + 60 * 1000), now)).toBe("build");
+  });
+  test("not known yet: no count, or an empty list whose trip read hasn't landed", () => {
+    expect(listCardState(undefined, 0, null, now)).toBeNull();
+    expect(listCardState(0, 0, undefined, now)).toBeNull();
+  });
+});
