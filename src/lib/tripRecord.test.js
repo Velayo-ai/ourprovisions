@@ -12,7 +12,7 @@ const body = (decl) => {
   const i = HOOK.indexOf(decl);
   if (i < 0) throw new Error(`not found: ${decl}`);
   const rest = HOOK.slice(i + decl.length);
-  const end = rest.search(/\n  (?:const|async function|function) [A-Za-z]/);
+  const end = rest.search(/\n {2}(?:const|async function|function) [A-Za-z]/);
   return decl + (end < 0 ? rest : rest.slice(0, end));
 };
 const before = (src, a, b) => { const i = src.indexOf(a), j = src.indexOf(b); return i >= 0 && j >= 0 && i < j; };
