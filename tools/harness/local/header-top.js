@@ -13,8 +13,9 @@
 //     after Places opened and closed, and after a short trip to the background (a visibilitychange 10 s away);
 //   - resume after a long time away (5 min, simulated by Date.now) lands at the top;
 //   - the "where am I" bar (data-op-where-bar on): absent at the top; scrolled down it shows with the header's name
-//     ("· at <host>" on a household event), no shadow, 32 px, inside the column on desktop; a tap brings the header
-//     back and the bar goes. Toggle off: the bar never shows.
+//     ("· at <host>" on a household event), no shadow, 32 px, inside the column on desktop; an anchor on each side, the
+//     name centred between them, and a long name cut short with both anchors kept (Dan 2026-12-23); a tap brings the
+//     header back and the bar goes. Toggle off: the bar never shows.
 // Writes (the walk house, normal app use): ~30 items on its list (the reset clears them), one check-off, and on an
 // events build one household event "Header walk" (deleted at the end). A local build (node -r ./local/use-local.js …)
 // or the dev URL with `remote`.
@@ -135,7 +136,19 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     const x = document.querySelector(".op-where-bar"); if (!x) return null;
     const r = x.getBoundingClientRect(); const root = document.querySelector(".phone-scroll"); const rr = root ? root.getBoundingClientRect() : null;
     return { name: x.getAttribute("data-name"), text: x.innerText.replace(/\s+/g, " ").trim(), h: Math.round(r.height), top: Math.round(r.top), left: Math.round(r.left), right: Math.round(r.right),
-      colL: rr ? Math.round(rr.left) : 0, colR: rr ? Math.round(rr.right) : window.innerWidth, shadow: getComputedStyle(x).boxShadow };
+      colL: rr ? Math.round(rr.left) : 0, colR: rr ? Math.round(rr.right) : window.innerWidth, shadow: getComputedStyle(x).boxShadow,
+      // the anchors (Dan 2026-12-23: one on each side, as the header): both inside the bar, one each side of the name and
+      // its "· at <host>", the right one mirrored; the name + host centred between them; cut = the name ends in "…"
+      ...(() => {
+        const el = [...x.querySelectorAll(".op-where-anchor")], a = el.map((e) => e.getBoundingClientRect());
+        const n = x.querySelector(".op-where-name"), hs = x.querySelector(".op-where-host"), nr = n.getBoundingClientRect(), hr = hs ? hs.getBoundingClientRect() : nr;
+        const tf = el.map((e) => getComputedStyle(e).transform), mid = (nr.left + hr.right) / 2;
+        return { anchors: a.length, anchorsInside: a.length > 0 && a.every((q) => q.width > 0 && q.left >= r.left - 0.5 && q.right <= r.right + 0.5),
+          sides: a.length === 2 && a[0].right <= nr.left + 0.5 && a[1].left >= hr.right - 0.5,
+          mirrored: tf.length === 2 && tf[0] === "none" && /^matrix\(-1/.test(tf[1]),
+          offCentre: Math.round(Math.abs(mid - (a.length === 2 ? (a[0].left + a[1].right) / 2 : (r.left + r.right) / 2)) * 10) / 10,
+          barOffCentre: Math.round(Math.abs(mid - (r.left + r.right) / 2) * 10) / 10, cut: n.scrollWidth > n.clientWidth + 1 };
+      })() };
   });
   let eventId = null;
   try {
@@ -195,6 +208,16 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
       const fit = !!bb && bb.h >= 32 && bb.h <= 34 + (DESK ? 0 : 60) && bb.shadow === "none" && bb.left >= bb.colL - 1 && bb.right <= bb.colR + 1;
       check(`${label}: scrolled down, the bar shows the place${expectHost ? ` and "at ${expectHost}"` : ""}, 32 px, no shadow, inside the ${DESK ? "column" : "screen"}`, nameOk && fit, `${JSON.stringify(bb)} · header "${hn}"`);
       if (!bb) return;
+      check(`${label}: an anchor on each side of the name, the right one mirrored, both inside the bar, the name centred between them (Dan 2026-12-23)`,
+        bb.anchors === 2 && bb.anchorsInside && bb.sides && bb.mirrored && bb.offCentre <= 1 && bb.barOffCentre <= 1 && !bb.cut, JSON.stringify(bb));
+      // a long name (put in the page for this check, then put back): the name ends in "…", both anchors (and the host) stay
+      const longName = await p.evaluate(() => { const n = document.querySelector(".op-where-bar .op-where-name"); const was = n.textContent; n.textContent = "The Extremely Long Holiday Gathering At The Lake House Up North"; return was; });
+      await sleep(150);
+      const lb = await bar();
+      await p.evaluate((was) => { const n = document.querySelector(".op-where-bar .op-where-name"); if (n) n.textContent = was; }, longName);
+      check(`${label}: a long name is cut short ("…") and both anchors${expectHost ? ` and "at ${expectHost}"` : ""} stay, inside the bar, still centred`,
+        !!lb && lb.cut && lb.anchors === 2 && lb.anchorsInside && lb.sides && lb.offCentre <= 1 && lb.left >= lb.colL - 1 && lb.right <= lb.colR + 1
+        && (!expectHost || lc(lb.text).includes(lc(`at ${expectHost}`))), JSON.stringify(lb));
       await p.evaluate(() => document.querySelector(".op-where-bar")?.click()); await sleep(1400);
       const w = await where();
       check(`${label}: a tap on the bar brings the header back, the bar goes`, inView(w) && !(await bar()), fmt(w));

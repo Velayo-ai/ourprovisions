@@ -319,6 +319,18 @@ const coarsePointer = () => { try { return !!window.matchMedia && window.matchMe
 // panelColor: the swipe-to-remove panel behind the row (default the rows' #8A7968; the budget line's is brown #6F5A45,
 // SPEC_budget_line B10 — nothing is lost). swallowClick: a released swipe, finished or not, never reaches the child as a
 // click (the budget line is a button: a mouse drag ends in a click on it). Keyboard clicks (detail 0) always pass.
+// The "where am I" bar's anchor (the header's, at the bar's 0.6); the right-hand one mirrored, as the header's.
+function WhereAnchor({ mirror = false }) {
+  return (
+    <svg className="op-where-anchor" width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true"
+      style={{ flexShrink: 0, opacity: 0.6, transform: mirror ? "scaleX(-1)" : undefined }}>
+      <circle cx="12" cy="5" r="2.4" stroke="#C9A97A" strokeWidth="1.6"/>
+      <path d="M12 7.4V21" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
+      <path d="M6 11h12" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
+      <path d="M3 13c0 5 4 7 9 7s9-2 9-7" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
+    </svg>
+  );
+}
 function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", panelColor = "#8A7968", swallowClick = false, style: outerStyle, children }) {
   // Reveal width scales with the number of actions the caller actually wired,
   // at a constant 80px per action. Counting HANDLERS (not rendered buttons) is
@@ -13971,14 +13983,12 @@ function ProvisionsApp({ scrollRootRef }) {
       {whereBarShown && (
         <button type="button" ref={whereBarRef} className="op-where-bar" data-name={household.name} onClick={whereBarToTop}
           aria-label={`${household.name}${headerHostName ? ` at ${headerHostName}` : ""} — back to the top`}>
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0, opacity: 0.6 }}>
-            <circle cx="12" cy="5" r="2.4" stroke="#C9A97A" strokeWidth="1.6"/>
-            <path d="M12 7.4V21" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
-            <path d="M6 11h12" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
-            <path d="M3 13c0 5 4 7 9 7s9-2 9-7" stroke="#C9A97A" strokeWidth="1.6" strokeLinecap="round"/>
-          </svg>
+          {/* An anchor on each side, as the full header (Dan 2026-12-23), the second mirrored: the name sits centred
+              between them. Only the name shrinks: a long one ends in "…" and both anchors (and "· at <host>") stay. */}
+          <WhereAnchor />
           <span className="op-where-name">{household.name}</span>
           {headerHostName ? <span className="op-where-host">· at {headerHostName}</span> : null}
+          <WhereAnchor mirror />
         </button>
       )}
       {/* 8px of page cream above the header in the installed app, upright (--op-header-gap; 0 elsewhere). */}
