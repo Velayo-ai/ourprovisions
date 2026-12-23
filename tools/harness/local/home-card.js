@@ -59,7 +59,7 @@ async function calmWalk(p, home) {
     if (!s) return null;
     const t = (e) => (e ? e.textContent.replace(/\s+/g, " ").trim() : null);
     return { first: h.querySelector(".calm-sec") === s, state: s.getAttribute("data-state"), label: t(s.querySelector(".calm-label")), title: t(s.querySelector(".calm-title")),
-      subs: [...s.querySelectorAll(":scope > .calm-sub")].map(t), fill: [...s.querySelectorAll(".calm-fill")].map(t), outline: [...s.querySelectorAll(".calm-outline")].map(t),
+      subs: [...s.querySelectorAll(":scope > .calm-sub")].map(t), fill: [...s.querySelectorAll(".calm-fill")].map(t), outline: [...s.querySelectorAll(".calm-outline")].map(t), links: [...s.querySelectorAll(".calm-link")].map(t),
       links: [...s.querySelectorAll(".calm-link")].map(t), fills: h.querySelectorAll(".calm-fill").length, cards: h.querySelectorAll(".home-list-card, .deck-eyebrow").length };
   });
   const largest = () => p.evaluate(() => {
@@ -85,7 +85,7 @@ async function calmWalk(p, home) {
     await nav.closeFeeder(p);
     check("calm: … and Done lands on Our list", await p.evaluate(() => !!document.querySelector(".list-header .list-title") && /shop/.test(location.hash)));
   } else if (c && c.state === "shopped") {
-    check("calm, empty after a recent trip (Amendment 3 D): \"All set.\", + Add items as the outline, no filled button", c.title === "All set." && c.fills === 0 && c.outline[0] === "+ Add items", JSON.stringify(c));
+    check("calm, empty after a recent trip (Amendment 3 D + 4): \"All set.\", then \"Add items →\" as a text action (no outline), no filled button", c.title === "All set." && c.fills === 0 && c.outline.length === 0 && JSON.stringify(c.links) === JSON.stringify(["Add items"]), JSON.stringify(c));
   } else log(`SKIP  calm: the empty state — the list is not empty here (${c && c.title})`);
   const added = await nav.feederAdd(p, BASE, 2);
   await home();
