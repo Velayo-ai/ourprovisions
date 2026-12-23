@@ -23,3 +23,27 @@ Reported: 2026-12-23 12:25 ET · dev 71f24d0 · main e5a98c8 · re: Dan's two ca
   for a counted event; where the home's line shows a number they'll now read "n of those N". I'll make the walk
   calm-aware if it goes red (it's quarantined, so it blocks nothing).
 - Spec: SPEC_home_calm Amendment 5 (replaces Amendment 4 item 2's fade over a photo).
+
+## Post-push walks — dev 71f24d0 · 2026-12-23 12:32 ET · 1 PASS, 0 FAIL
+
+**Tier: FAST-DEV POST-PUSH — the rest of the mapped walks (1), against dev, one view (phone)** · build events · target remote · f49e3df..71f24d0 · 1 worker
+Why: after the push: fixed forward on dev, never blocking
+Quarantined (walkmap quarantine): household-events-walk:phone (post-push, still runs)
+Mapped on other builds (the nightly covers them): --build calm: calm-home, calm-front-door · --build one-add: home-card
+Covers 1 commit (f49e3df..71f24d0): 71f24d0
+Changed files (6): docs/specs/active/SPEC_home_calm.md, src/App.js, src/HomeCalm.test.js, src/lib/homeCalm.js, src/lib/homeCalm.test.js, tools/harness/local/calm-home.js
+Notes: docs/specs/active/SPEC_home_calm.md: docs (Jest); src/App.js:91 imports only; src/App.js: 7 hunk(s) by line rules; src/HomeCalm.test.js: tests (Jest); src/lib/homeCalm.test.js: tests (Jest); tools/harness/local/calm-home.js: harness (Jest)
+
+| # | walk | view | Chrome | why chosen |
+|---|---|---|---|---|
+| 1 | household-events-walk | phone | usual | src/App.js:1516 → E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14)<br>src/App.js:1946 → E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14) |
+
+- dev serves 71f24d0 (static/js/main.2d1dacb9.js)
+
+**Ran 1 walks in 7.3 min on 1 worker — 1 PASS, 0 FAIL.** The whole run: 8.1 min (Jest first).
+
+| walk | worker · house | Chrome | result | summary | retry | speed | time |
+|---|---|---|---|---|---|---|---|
+| household-events-walk · phone | w1 · Harness A | usual | PASS (quarantined) | 119/119 PASS |  |  | 7.2 min |
+
+In quarantine (walkmap.json): household-events-walk since 2026-12-22
