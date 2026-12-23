@@ -806,7 +806,8 @@
       "timeout": 900,
       "tee": true,
       "mins": 6,
-      "note": "2026-12-23 (SPEC_home_calm rounds 1–3 + Amendment 3 C; exp/calm-home): calm Home on a calm build, Harness B, phone 390×844: the sections, the one line, money in words, the spacing table, type sizes at Default / XL / XXL, the wordmark setting (no photo 28; photo Large 28, Small 20, Hidden none), Lettering; shots to out/calm/"
+      "note": "2026-12-23 (SPEC_home_calm rounds 1–3 + Amendment 3 C; exp/calm-home): calm Home on a calm build, Harness B, phone 390×844: the sections, the one line, money in words, the spacing table, type sizes at Default / XL / XXL, the wordmark setting (no photo 28; photo Large 28, Small 20, Hidden none), Lettering; shots to out/calm/",
+      "solo": true
     },
     "calm-front-door": {
       "cmd": "local/calm-front-door.js",
