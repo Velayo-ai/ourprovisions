@@ -23,6 +23,8 @@
 --   5  Switch on: the header photo of a place that carries on goes when they uploaded it (storage owner_id, read
 --      before D5): its path joins the objects to remove and the place's photo columns reset.
 --   6  A crew they leave with no live member goes (households.crew_id cleared, its member rows, the crew).
+--   +  account_deletion_dry_run(clerk_id), service_role: the plan as counts, nothing written (the Edge Function's dry
+--      run reads it; no other service-role path reads a plan without starting the deletion).
 --
 -- WHAT THIS ADDS
 --   · public.account_deletions (A8): one row per deletion, written only by the functions below. No client grants, RLS
@@ -353,6 +355,34 @@ begin
     left join public.users u on u.id = p.new_owner;
   -- the switch (A7) shows only when something carries on
   return jsonb_build_object('places', v_places, 'content_switch', v_keep);
+end;
+$function$;
+
+-- ── 8b. the Edge Function's dry run (prompt 76dedf5): what a deletion would do, counts only, nothing written ───────
+create or replace function public.account_deletion_dry_run(p_clerk_id text)
+ returns jsonb
+ language plpgsql
+ stable
+ security definer
+ set search_path to ''
+as $function$
+declare
+  v_uid uuid;
+begin
+  select u.id into v_uid from public.users u
+   where u.clerk_id = p_clerk_id and p_clerk_id not like 'deleted:%' and u.deleted_at is null;
+  if v_uid is null then
+    raise exception 'no such account' using errcode = 'P0002';
+  end if;
+  return (select jsonb_build_object(
+            'places', count(*),
+            'hand_over', count(*) filter (where p.outcome in ('hand_over', 'detach_hand_over')),
+            'leave', count(*) filter (where p.outcome = 'leave'),
+            'creator_moves', count(*) filter (where p.outcome = 'creator_moves'),
+            'purge', count(*) filter (where p.outcome = 'purge'),
+            'content_switch', coalesce(bool_or(p.outcome <> 'purge'), false),
+            'already_deleting', exists (select 1 from public.account_deletions d where d.user_id = v_uid))
+            from public.account_deletion_plan(v_uid) p);
 end;
 $function$;
 
@@ -847,6 +877,7 @@ revoke all on function public.account_deletion_state(uuid)                      
 revoke all on function public.transfer_household_owner(uuid, uuid)              from public, anon, authenticated, service_role;
 revoke all on function public.account_deletion_preview()                        from public, anon, authenticated, service_role;
 revoke all on function public.delete_account_begin(text, boolean, uuid[])       from public, anon, authenticated, service_role;
+revoke all on function public.account_deletion_dry_run(text)                    from public, anon, authenticated, service_role;
 revoke all on function public.account_deletion_settle(uuid)                     from public, anon, authenticated, service_role;
 revoke all on function public.account_deletion_stick(uuid, uuid, text)          from public, anon, authenticated, service_role;
 revoke all on function public.purge_household(uuid, uuid)                       from public, anon, authenticated, service_role;
@@ -856,6 +887,7 @@ grant execute on function public.transfer_household_owner(uuid, uuid)           
 grant execute on function public.account_deletion_preview()                     to authenticated;
 grant execute on function public.delete_account_begin(text, boolean, uuid[])    to service_role;
 grant execute on function public.purge_household(uuid, uuid)                    to service_role;
+grant execute on function public.account_deletion_dry_run(text)                 to service_role;
 grant execute on function public.account_deletion_mark(uuid, text)              to service_role;
 grant execute on function public.account_deletions_due()                        to service_role;
 
@@ -874,7 +906,7 @@ with f as (
      and p.proname in ('users_refuse_deleted_clerk', 'account_deletion_successor', 'account_deletion_plan',
                        'household_set_owner', 'account_deletion_state', 'transfer_household_owner',
                        'account_deletion_preview', 'delete_account_begin', 'purge_household', 'account_deletion_mark',
-                       'account_deletions_due', 'account_deletion_settle', 'account_deletion_stick')
+                       'account_deletions_due', 'account_deletion_settle', 'account_deletion_stick', 'account_deletion_dry_run')
 )
 select
   (select system_identifier from pg_control_system())::text as which_db,

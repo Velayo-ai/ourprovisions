@@ -30,6 +30,7 @@ drop function if exists public.purge_household(uuid, uuid);
 drop function if exists public.delete_account_begin(text, boolean, uuid[]);
 drop function if exists public.account_deletion_stick(uuid, uuid, text);
 drop function if exists public.account_deletion_settle(uuid);
+drop function if exists public.account_deletion_dry_run(text);
 drop function if exists public.account_deletion_state(uuid);
 drop function if exists public.account_deletion_preview();
 drop function if exists public.transfer_household_owner(uuid, uuid);

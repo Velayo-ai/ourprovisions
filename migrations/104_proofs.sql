@@ -201,14 +201,14 @@ insert into r(label, ok, detail) select 'account_deletions: no grant to PUBLIC /
 insert into r(label, ok, detail) select 'every FK to users / households is on the A5 / A6 list (a new one fails here)',
   x = '', x from (select coalesce(string_agg(col, ', '), '') x from fk where col not in (select col from known_fk)) q;
 insert into r(label, ok, detail) select 'function ACLs exactly as granted', x =
-  'account_deletion_mark=service_role=EXECUTE;account_deletion_plan=;account_deletion_preview=authenticated=EXECUTE;account_deletion_settle=;account_deletion_state=;account_deletion_stick=;account_deletion_successor=;account_deletions_due=service_role=EXECUTE;delete_account_begin=service_role=EXECUTE;household_set_owner=;purge_household=service_role=EXECUTE;transfer_household_owner=authenticated=EXECUTE;users_refuse_deleted_clerk=',
+  'account_deletion_dry_run=service_role=EXECUTE;account_deletion_mark=service_role=EXECUTE;account_deletion_plan=;account_deletion_preview=authenticated=EXECUTE;account_deletion_settle=;account_deletion_state=;account_deletion_stick=;account_deletion_successor=;account_deletions_due=service_role=EXECUTE;delete_account_begin=service_role=EXECUTE;household_set_owner=;purge_household=service_role=EXECUTE;transfer_household_owner=authenticated=EXECUTE;users_refuse_deleted_clerk=',
   x from (select string_agg(p.proname || '=' || coalesce((select string_agg(case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end || '=' || a.privilege_type, ',')
                  from aclexplode(p.proacl) a where a.grantee <> p.proowner), ''), ';' order by p.proname) x
             from pg_proc p where p.pronamespace = 'public'::regnamespace
              and p.proname in ('users_refuse_deleted_clerk', 'account_deletion_successor', 'account_deletion_plan', 'household_set_owner',
                                'account_deletion_state', 'transfer_household_owner', 'account_deletion_preview', 'delete_account_begin',
                                'purge_household', 'account_deletion_mark', 'account_deletions_due', 'account_deletion_settle',
-                               'account_deletion_stick')) q;
+                               'account_deletion_stick', 'account_deletion_dry_run')) q;
 select pg_temp.as_('Y'); set local role authenticated;
 insert into r(label, ok, detail) select 'C3: a member can''t PATCH created_by any more', x = '42501', x from (
   select pg_temp.try(format('update public.households set created_by = %L where id = %L', pg_temp.id('Y'), pg_temp.id('H1'))) x) q;
@@ -232,14 +232,24 @@ insert into r(label, ok, detail) select 'preview as X: 10 places, the switch sho
   select pg_temp.val($q$ select jsonb_array_length(j -> 'places') || ' ' || (j ->> 'content_switch') || ' ' ||
          (select e ->> 'new_owner_first_name' from jsonb_array_elements(j -> 'places') e where e ->> 'name' = 'FX103 H1')
          from (select public.account_deletion_preview() j) z $q$) x) q;
-insert into r(label, ok, detail) select 'X can''t start a deletion or purge (service role only)', x = '42501 42501', x from (
+insert into r(label, ok, detail) select 'X can''t start a deletion, purge or read the dry run (service role only)', x = '42501 42501 42501', x from (
+  select pg_temp.try($q$ select public.account_deletion_dry_run('fx103_clerk_x') $q$) || ' ' || q0.x x from (
   select pg_temp.try($q$ select public.delete_account_begin('fx103_clerk_x', false, null) $q$) || ' ' ||
-         pg_temp.try(format('select public.purge_household(%L, %L)', gen_random_uuid(), pg_temp.id('H2'))) x) q;
+         pg_temp.try(format('select public.purge_household(%L, %L)', gen_random_uuid(), pg_temp.id('H2'))) x) q0) q;
 reset role; set local role anon;
 insert into r(label, ok, detail) select 'anon: no preview, no deletion', x = '42501 42501', x from (
   select pg_temp.try('select public.account_deletion_preview()') || ' ' ||
          pg_temp.try($q$ select public.delete_account_begin('fx103_clerk_x', false, null) $q$) x) q;
 reset role;
+
+set local role service_role;
+insert into r(label, ok, detail) select 'dry run for X (service role): counts by outcome, the switch, not deleting yet', x = '10 3 2 1 4 true false', x from (
+  select pg_temp.val($q$ select concat_ws(' ', j ->> 'places', j ->> 'hand_over', j ->> 'leave', j ->> 'creator_moves', j ->> 'purge', j ->> 'content_switch', j ->> 'already_deleting')
+                       from (select public.account_deletion_dry_run('fx103_clerk_x') j) z $q$) x) q;
+reset role;
+insert into r(label, ok, detail) select 'dry run wrote nothing; an unknown or closed account is P0002', x = '0 P0002', x from (
+  select (select count(*) from account_deletions where user_id = pg_temp.id('X')) || ' ' ||
+         pg_temp.try($q$ select public.account_deletion_dry_run('fx103_clerk_nobody') $q$) x) q;
 
 -- ── 5. hand over (A13) ──
 select pg_temp.as_('Y'); set local role authenticated;
