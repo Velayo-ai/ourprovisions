@@ -225,7 +225,10 @@ async function openPair() {
     const pn = await waitFor(async () => { const x = await news(pair.q); return x && rec && x.id === rec.id ? x : null; }, 26000) || await news(pair.q);
     check(`news: the pair's Home (no reload) says "${want}" between the date and Shopping list, Newsreader 18`, !!rec && rec.wrapped_by === me && !!pn && pn.text === want && pn.id === rec.id && pn.between && pn.font === "Newsreader" && pn.px === 18, JSON.stringify({ rec, pn, want }));
     await open();
-    check("news: my own Home shows none (my own trip)", !(await news(p)));
+    // (this user may see the pair's own trip from earlier today: that's news for them; never this trip of theirs)
+    const myNews = await news(p);
+    const mineBy = myNews ? (((await rest("GET", `trip_records?select=wrapped_by&id=eq.${myNews.id}`).catch(() => [])) || [])[0] || {}).wrapped_by : null;
+    check("news: my own Home never shows my own trip", !!rec && (!myNews || (myNews.id !== rec.id && mineBy !== me)), JSON.stringify({ myNews, mineBy }));
     const bx = await pair.q.evaluate(() => { const r = document.querySelector(".home.calm .calm-news")?.getBoundingClientRect(); return r ? { x: r.left + r.width * 0.8, y: r.top + r.height / 2 } : null; });
     if (bx) { await pair.q.mouse.move(bx.x, bx.y); await pair.q.mouse.down(); for (let i = 1; i <= 12; i++) { await pair.q.mouse.move(bx.x - i * 18, bx.y); await sleep(16); } await pair.q.mouse.up(); await sleep(1000); }
     const goneNow = !(await news(pair.q));

@@ -43,7 +43,8 @@ export function familyNewsLine(first, store) {
   return store ? `${first} went shopping at ${store}.` : `${first} went shopping.`;
 }
 
-// The one line to show, or null.
+// The one line to show, or null. It is the NEWEST trip that passes the skips: once this phone has cleared it, nothing
+// shows until a newer trip arrives (an older one of today never comes back in its place).
 //   rows     newsRowFromRead rows;  me  this person's users.id;  firstOf(userId) → first name or ""
 //   cleared  Set of record ids this phone has cleared;  places  the household ids this Home reads (rows of others drop)
 // → { id, ids, text } — ids: every record of that trip (one session), cleared together.
@@ -55,7 +56,7 @@ export function pickFamilyNews({ rows = [], me = null, firstOf = () => "", clear
   const sorted = [...ok].sort((a, b) => (Date.parse(b.wrappedAt) || 0) - (Date.parse(a.wrappedAt) || 0));
   for (const r of sorted) {
     const trip = tripOf(r);
-    if (trip.some((x) => cleared.has(x.id))) continue;
+    if (trip.some((x) => cleared.has(x.id))) return null;
     const text = familyNewsLine(firstOf(r.wrappedBy), r.store || trip.map((x) => x.store).find(Boolean) || null);
     if (!text) continue;
     return { id: r.id, ids: trip.map((x) => x.id), text };

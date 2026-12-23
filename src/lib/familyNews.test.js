@@ -55,8 +55,9 @@ describe("family news — which trip", () => {
     expect(pick([home, ev])).toEqual({ id: "t1", ids: ["t1", "t2"], text: "Dan went shopping at Costco." });
     expect(pick([home, ev], { cleared: new Set(["t2"]) })).toBeNull();
   });
-  test("cleared on this phone stays gone; a newer trip replaces it", () => {
+  test("cleared on this phone stays gone, an older trip of today doesn't take its place; a newer trip replaces it", () => {
     expect(pick([row()], { cleared: new Set(["t1"]) })).toBeNull();
+    expect(pick([row({ wrappedAt: at(9) }), row({ id: "t2", sessionId: "s2", wrappedBy: "amy", wrappedAt: at(12) })], { cleared: new Set(["t2"]) })).toBeNull();
     expect(pick([row(), row({ id: "t3", sessionId: "s3", wrappedBy: "amy", wrappedAt: at(17) })], { cleared: new Set(["t1"]) }).text).toBe("Amy went shopping at Market Basket.");
   });
   test("an event's Home reads only that event's rows", () => {
