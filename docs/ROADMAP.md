@@ -20,6 +20,7 @@
 > - **Account deletion:** 104 applied on dev from `acctdel/104-draft` `0140fd3` (not merged into dev); `delete-account` v3 on dev with `CLERK_ISSUER` set; `CLERK_SECRET_KEY` not set (Dan sets it).
 > - **Gate:** the last GATE-ELIGIBLE is `bab382d` (12-23 02:30 ET); dev's head is past it.
 > - **Leave prod alone on Dec 24 and 25:** the family is shopping with it.
+> - **Dev Clerk: password at sign-up is off since 2026-12-23** (`SPEC_welcome_and_sign_in` section 10; prod after 12-25). The harness signs in by password (`signin.js`): **if the nightly or any walk fails at sign-in, look there first.**
 >
 > **NOW 0:**
 > 1. **Promote trip records with calm Home off, after Christmas:** 102 on prod first (read back), then the client from a GATE-ELIGIBLE sha with no calm Home in the bundle, with the privacy line on prices, goals and what a trip came to published with it or before.
@@ -1177,6 +1178,8 @@ Closes the loop. Turns data into action.
 
 | Date | Decision |
 |---|---|
+| 2026-12-23 | **The app icon is never a picture on a screen** (Dan; `SPEC_welcome_and_sign_in` W11). It belongs on the home screen and the browser tab. Inside a page, a card or an email, use the wordmark. |
+| 2026-12-23 | **Home shows "Invite your household →" only after one finished shopping trip** (Dan, from his own dev sign-up; `SPEC_welcome_and_sign_in` section 5). While the invite clip or its card is on Home the link stays off; inviting is never blocked (the household name opens it from day one). Someone alone reads "Let's build your list." Changes the new-household screen in `SPEC_home_calm`. |
 | 2026-12-23 | **Four Edge Function fixes before any real account deletion** (Dan, design review of 104 + `delete-account`): the body limit 16 KB → 1 MB (Harness A's 664 place ids would 413); list a storage prefix only when it is exactly a place or gift id plus "/"; `CLERK_ISSUER` required with no default, so prod can't trust the dev sign-in; once the Clerk account is gone, answer 202 and finish the clean-up in the background. Built (`0140fd3`, `delete-account` v3 on dev). **Don't start the screens yet.** |
 | 2026-12-23 | **104's six design-review fixes** (prompt `76dedf5c`): lock every place before planning; nobody left without an owner (open invites to purged places close; a late member gets the place); never delete a place the screen didn't show (`p_purge_shown`, OPD01); a stuck place is recorded, not raised (`places_stuck`); the switch-on header photo goes; an empty crew goes. Plus `account_deletion_dry_run`. |
 | 2026-12-23 | **The created_by lock ships alone as 103; account deletion becomes 104** (Dan). 103 on prod first, with Dan at the terminal. |

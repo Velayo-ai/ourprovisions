@@ -22,7 +22,7 @@ What the code and the live settings show:
 
 | # | Decision |
 |---|---|
-| W1 | **It's a Velayo account, introduced through the app they came for.** The app leads. One quiet line under the buttons: "This creates your Velayo account. It works across all our apps." OurPoker shares this login, which replaces the June 2026 "likely standalone" note. |
+| W1 | **It's a Velayo account, introduced through the app they came for.** The app leads. One quiet line under the buttons: "This creates your Velayo account. It works across all our apps." **The Velayo mark sits beside that line, at the bottom; the OurProvisions wordmark is at the top** (Dan, 2026-12-23). Velayo leads only when someone who already has an account opens a second app. OurPoker shares this login, which replaces the June 2026 "likely standalone" note. |
 | W2 | **The first screen says who sent you and what for.** Different top, same bottom (section 3). |
 | W3 | **One way in.** Continue with Google · Text me a code · "Use email instead". No separate Sign In and Sign Up, and no password. The same buttons serve new and returning people. |
 | W4 | **His phone does the typing.** The number and code boxes are marked so the phone can offer both (section 4). |
@@ -32,6 +32,7 @@ What the code and the live settings show:
 | W8 | **Email comes later, as a backup way in.** Asked after the second finished trip, so it never lands beside the invite, and always available in the profile sheet. The app works fully without one. |
 | W9 | **Accounts are never merged on a guess.** Not on a name, not on a shared email. Only when the person proves both are theirs and asks. |
 | W10 | **The preview card matches the app:** espresso and cream, "One grocery list for everyone at home." |
+| W11 | **The app icon is never a picture on a screen** (Dan, 2026-12-23). It belongs on the home screen and the browser tab. Inside a page, a card or an email, use the wordmark. |
 
 ## 3. The welcome screen
 
@@ -111,6 +112,15 @@ At the bottom: "Already use OurProvisions? **Sign in the way you did before**".
 - **The empty list, for a new solo person:** "What do you need?", the add box, and three quick taps: Milk, Eggs, Coffee. A place with two or more people keeps today's "What do we need?".
 - **"Plan a meal" leaves the empty-list guide until the household has finished one trip.** Add items and Browse stay. (Changes `SPEC_one_list` R10.) Plan stays in the menu for anyone who looks.
 - **The place is still called "My Household" underneath.** The first tap on Invite aboard asks "What should we call your place?" before the link is made, so no invite ever says "join My Household". Skipping it is not offered there.
+
+### Home for someone on their own (Dan, 2026-12-23, from his own dev sign-up)
+
+Seen on dev `3b3771d`: a brand-new person alone in their place read "Let's build our list." and "Everyone in the house can add to it.", with "Invite your household →" beside Add items.
+
+- **Wording when the place has one member:** "Let's build your list." with "Add what you need, then check it off in the store." With two or more members, today's words stay.
+- **"Invite your household →" is off Home until the household has finished one shopping trip.** After that it shows as today. While the invite clip or its small card is on Home, the link stays off, because the card has the same button. Once the card is gone and they're still alone, the link shows.
+- Inviting is never blocked: the household name at the top opens it from day one.
+- This changes the new-household screen in `SPEC_home_calm`.
 
 ## 6. The path after that
 
@@ -200,13 +210,14 @@ One step at a time, each earned by the one before.
 
 | Setting | Now | Becomes | When |
 |---|---|---|---|
-| Application name | Velayo | **OurProvisions by Velayo** | Now |
-| Logo | none | The app icon | Now |
-| Password | Required | Off. Clerk says this affects new users only; existing passwords keep working | Now, dev first |
+| Application name | Velayo | **OurProvisions by Velayo** | Done 2026-12-23, dev and prod (one setting) |
+| Logo | none | The one-line wordmark, "OurProvisions by VELAYO", not the app icon (W11) | Done 2026-12-23 |
+| Favicon, support email | none | The app icon; support@velayo.ai | Done 2026-12-23 |
+| Password at sign-up | Required | Off. "Add password to account" stays on. Clerk says this affects new users only; existing passwords keep working | **Dev: done 2026-12-23.** Sign-up walked by Dan; the code email came to his inbox within about a minute, from "OurProvisions by Velayo". Signing back in by code: **passed on dev** (Dan, 2026-12-23). **Prod: after 2026-12-25** |
 | First name | Optional | Required | With Slice 1 |
 | Phone | Off | On, code only; US and Canada | Slice 2 |
 | Email | Required | Optional, as long as one way in exists | Slice 2 |
-| Plan | Check | **Pro**: production texting needs it ($25 a month, about 1 cent a text in the US and Canada, read 2026-12-22) | Slice 2 |
+| Plan | Hobby (seen 2026-12-23) | **Pro**: production texting needs it ($25 a month, about 1 cent a text in the US and Canada, read 2026-12-22) | Slice 2 |
 | Session length | Check | As long as Clerk sensibly allows. Clerk's pricing page says the free plan fixes it at 7 days, which would mean signing in every week | Slice 2 |
 
 Dan makes these changes in the dashboard. Claude Code never holds a Clerk secret key.
@@ -258,7 +269,7 @@ Each stands alone. All behind `REACT_APP_FEATURE_WELCOME`; with it off, today's 
 
 ## 16. Verify
 
-**Jest:** each row of the tables in sections 3 and 5; the fallbacks; number formatting and pasting; each error; the empty-account test; what Home offers (0 to 5 trips; each skip rule; two members; swiped, replaced and done; same visit as the wrap-up, 59 and 61 minutes later; opened by a link; a clip taken out of the list); flag off changes nothing.
+**Jest:** each row of the tables in sections 3 and 5; the fallbacks; number formatting and pasting; each error; the empty-account test; what Home offers (0 to 5 trips; each skip rule; two members; swiped, replaced and done; same visit as the wrap-up, 59 and 61 minutes later; opened by a link; a clip taken out of the list); Home's wording and invite link (one member and two; 0 and 1 trips; clip showing and gone); flag off changes nothing.
 
 **Migration proofs:** the preview returns only its listed fields; unknown, used, expired and short codes all look the same; two users with no email; sign-in with no email keeps a saved one; an email conflict still signs in; 094's event and invite behaviour is unchanged.
 
@@ -282,6 +293,7 @@ Trying the app before signing up · introducing meal planning · self-serve merg
 - One spot on Home, one thing at a time: invite, then email, then Staples, then Ask. Each stays as a small card until it's swiped away or a new one replaces it.
 - The invite clip has an Invite aboard button.
 - We can drop any clip we don't need.
+- Home says "your list" to someone on their own, and offers the invite link only after one finished shopping trip.
 - Short codes for the app, long codes to get into a place.
 - The Terms and Privacy line.
 - The order: Slice 0 settings now, Slice 1 after account deletion, then Slice 2, then Slice 3 with native.
