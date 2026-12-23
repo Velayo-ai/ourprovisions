@@ -1,61 +1,66 @@
-Reported: 2026-12-23 08:48 ET · dev f50643a · main e5a98c8 · re: Dan: ship the created_by lock alone as 103 (dev, then prepare prod and stop); account deletion becomes 104, D1–D7 yes, proofs on dev, don't apply
+Reported: 2026-12-23 09:21 ET · dev 9a26986 · main e5a98c8 · re: Dan: calm Home passed his walk; three changes on exp/calm-home, then merge to dev (flag on for dev, off for production), only if green
 
-## 103: the created_by lock, applied on dev and ready for prod
+Pushed to dev without asking (verdict PUSH). Calm Home is on dev; Production is unchanged.
 
-**What it does.** Before 103, any member could PATCH `households.created_by` to themselves. created_by is what Delete and the owner-only checks read. On today's body, proof 2 showed a member making themselves owner of a home.
-- 103 adds `created_by` to `households_lock_event_columns`, so a client role gets 42501.
-- Nothing else changes: no table, grant or data.
-- Definer functions and service_role keep their path.
-- The client never writes created_by. It only sends name, budget_goal and the banner columns.
+## The three changes: exp/calm-home 48f2bc2, then a8f025b (walk fix)
 
-**Dev:**
-- The parse check passed.
-- Proofs: 18/18 with the body spliced in (rolled back), then 18/18 again after the apply.
-  - Members and the owner are refused on a home, a standalone event and a hosted event.
-  - The app's three PATCHes still work.
-  - The older locks still hold.
-  - A non-member reaches no row.
-  - service_role and postgres can still move it.
-- Applied at 13:38 UTC through the CLI with LF line endings.
-- Read back: database 7642734024280108049; body 8b8f9467b4a0a55ebf13cad0480aa486; acl {postgres=X/postgres}; invoker; search_path=""; trigger unchanged.
-- Ledger row: 20261223133843 103_created_by_lock.
-- The pre-push on f50643a was green:
-  - Jest: 1969 in each of 4 modes.
-  - Walks: 11/11 (budget-goal 35/35 and others 20/20, against dev with the lock on).
-  - The verdict was ASK (migration files only), covered by Dan's go. Pushed 3b73f95..f50643a; the post-push had nothing left to run.
+1. **"All set." ends in a text action.** "+ Add items" (the outline) is now "Add items →", in the `calm-link` style that "Open list →" uses.
+   - On deck tonight is untouched.
+   - A new household keeps its filled "+ Add items".
+   - The list that isn't known yet after its 4 s hold keeps the outline.
+2. **The wordmark with no header photo is at full opacity.**
+   - `wordmarkLook(…, { photo })`: on calm, no photo gives 1 and a photo gives 0.8.
+   - The banner and the settings preview both follow it.
+   - With the flag off, nothing changes.
+3. **Every label → headline gap is now Shopping list's,** measured to where the headline's text starts: 6 px + 0.125 em.
+   - Each headline adds its half-leading difference to its margin: calm-title 6 px + 0.025 em, deck-title 6 px + 0.05 em.
+   - So the gap holds at every text size.
 
-**Prod: prepared, NOT applied. Waiting for Dan's go.**
-- Read-only check today (`migrations/103_prodcheck.sql`): prod 7606130613603586966 has 096's body (8ab09ffa…), the same trigger, acl postgres only, and 38 live places.
-- The preflight refuses any body except 096's, so 103 applies to prod exactly as on dev.
-- The apply: `npx -y supabase@3.6.0 db query --remote=parpauldmbetptkmdwbd --yes -f migrations/103_created_by_lock.sql`.
-- Then run 103_prodcheck again. Expect body 8b8f9467… and the same owner counts.
-- No client deploy goes with it.
-- Rollback if needed: `103_rollback.sql` restores 096's body (md5 checked identical).
+**Spec:** SPEC_home_calm gains Amendment 4 and its Verify section. Table D and the spacing row are updated in place.
 
-**Found in real data (read-only, no names).** One home on dev and one on prod predate owner rows: the creator is a live 'member' with no owner row (made 2026-06-28 and 2026-07-13). The app shows nobody there as owner, so nobody sees Delete. This is not the hole being used. I haven't changed it: backfilling the creator to owner would change what that family sees, so it's Dan's call.
+**Walks updated:**
+- calm-front-door: All set → "Add items →", reading the `::after` text.
+- calm-home: the no-photo wordmark at opacity 1, an ink-gap check at Default, XL and XXL (each within 0.5 px of Shopping list's), and the spacing table at 6 / 6.6 / 7.1.
+- home-card: All set expects the text action.
 
-## 104: account deletion, proofs on dev, NOT applied
+## Green before the merge
 
-- It's on local branch `acctdel/104-draft`, commit 07f180f. Not pushed.
-- **Changes from the 103 draft:**
-  - The lock section is removed, since 103 owns it.
-  - The preflight requires 103's body.
-  - The rollback leaves the lock in place.
-  - D1–D7 are marked as ruled ("yes, as recommended").
-- **Proofs on dev** (body spliced in, rolled back; invented people only):
-  - The first full run gave 45/46.
-  - **Found:** proof 18 assumed a fixed purge order. The order is: hosted events first, then the rest in uuid order (random).
-  - **Fixed:**
-    - The proof now checks the set {E2, E5, H2, H4} and that E5 comes before H2.
-    - `account_deletion_state` now keeps the purge order explicitly (with ordinality), not by accident.
-    - Two helper bugs in the proofs file itself were fixed first (`= any ((select array_agg…))`).
-  - **Then 46/46, twice.** Afterwards: 0 fixture users, no account_deletions table, no 104 functions on dev.
-- **D7 on real data:** the proof now allows the old-shape homes above and fails on any other owner mismatch. It passed.
+**The calm set on the merged head cf09beb** (local calm build main.a31372b9.js, which has `op-calm-home:on`):
+- Jest: 2048 with calm off and 2048 with calm on.
+- Walks:
 
-**My mistake:** a failed house-lock acquire didn't stop my command chain, so the two 46/46 proof runs went without the lock, during the pre-push walks (13:44–13:45). Every walk passed, and nothing was left behind. I've noted the fix: gate the whole block on the acquire.
+| walk | result |
+|---|---|
+| calm-home | 76/76 |
+| budget-goal | 38/38 |
+| meal-auto-add | 33/33 |
+| landscape-tip | 12/12 |
+| week-card | 6/6 |
+| calm-front-door | 20/21 at first; after the walk fix, 21/21 |
+| home-card | 5/6 at first; after the walk fix, 9/9 |
 
-**Still open:**
-- Dan's go for 103 on prod.
-- When to apply 104 on dev.
-- `fva` in the Clerk "supabase" JWT template.
-- CLERK_SECRET_KEY, which Dan sets himself as an Edge Function secret per project.
+- **The two reds were the walks, not the app.** home-card still expected the outline. calm-front-door expected `" →"`, but the CSS has a no-break space before the arrow. The app gave exactly the new design both times. Both walks were fixed and rerun on the same build.
+
+**Dev pre-push on 9a26986** (local events build, calm off):
+- Jest: 2048 in each of 4 modes.
+- Walks: 14/14 (smoke + closest). VERDICT: PUSH.
+
+## The flag
+
+- **New Vercel entry:** REACT_APP_FEATURE_CALM_HOME=on, Preview, git branch `dev` (id 5423qe3H1kJg7CIG).
+- **Existing entries:** the exp/calm-home entry (BQEAmHyJ…) stays. There is no Production entry.
+- **Dev deployment** dpl_FAatwsnmkFn6eLkkFTDmcWqfHnqB: the bundle main.a8203b6f.js has `op-calm-home:on` and 9a26986's sha.
+
+## Production has no calm Home
+
+- **Live prod** (main e5a98c8, main.4118c012.js): 0 `op-calm-home`, 0 `calm-label`. Calm code isn't on main at all.
+- **A local build of 9a26986 with Production's flags** (Ask, One add, Events and Where bar on; calm unset), main.9692b11a.js: 0 `op-calm-home:on`. As a control, `op-ask:on`, `op-one-add:on` and `op-events:on` each appear once.
+- **When calm reaches main:** it stays off until a Production entry exists. That's Dan's go.
+
+## Other notes
+
+- **Merge conflict:** only walkmap.json. full.events keeps trip-records, and full.calm is added.
+- **featureFlags.js:** the comment now says on for dev, and a prod bundle must not carry the marker.
+- **Post-push:** 16 mapped walks against dev, with calm on there; they append below.
+
+**Owed:** Dan's phone look at calm Home on dev.
