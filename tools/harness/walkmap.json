@@ -965,7 +965,8 @@
       "swipe-undo",
       "categories-persist",
       "toast-place",
-      "budget-goal"
+      "budget-goal",
+      "trip-records"
     ]
   },
   "groups": {

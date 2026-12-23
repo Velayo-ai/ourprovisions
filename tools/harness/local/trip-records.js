@@ -3,7 +3,7 @@
 // compared with the List's own figure just before the Wrap up (All done's "About $…", the checked rows' subtotals).
 // Phone view 390×844, signed in, prices shown; an Events build (the dev preview's flags); local or `remote`.
 //   online   three home items (Carrots ×1 @ 2.49, Apples ×2 @ 4.99, Bananas unpriced), all checked, the store named on the
-//            session: one record — 3 in the cart, 2 priced, the total = All done's figure (12.47), the goal = the
+//            session: one record — 3 in the cart, 2 priced, the total 12.47 (All done shows no money line: B11 needs every item priced), the goal = the
 //            house's own (120.50), by me, my session, the store's name; the cycle closed
 //   offline  two items checked online, then offline: Wrap up queued (the trip leaves the screen); 15 s later the
 //            signal comes back: one record whose wrapped_at is the TAP (within 3 s), not the reconnect
@@ -65,7 +65,13 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
     }
     return waitFor(() => p.$(".all-done"), 15000);
   };
-  const allDoneFigure = async () => money(await p.evaluate(() => document.querySelector(".all-done-money")?.textContent || ""));
+  // All done's money line can land a beat after the card (the 12-23 dev run read it at once on the first trip: NaN);
+  // wait for a figure, up to 5 s, and return NaN only if none ever shows.
+  const allDoneFigure = async () => {
+    const read = async () => money(await p.evaluate(() => document.querySelector(".all-done-money")?.textContent || ""));
+    const got = await waitFor(async () => { const v = await read(); return Number.isFinite(v) ? { v } : null; }, 5000);
+    return got ? got.v : NaN;
+  };
   const tapWrap = async () => { const t = Date.now(); await p.evaluate(() => document.querySelector(".all-done-btn")?.click()); return t; };
   const settle = async () => { await sleep(2500); for (let i = 0; i < 3; i++) { await lib.clickText(p, /^(Skip|Not now|Done|Close)\b/).catch(() => null); await sleep(900); } };
 
@@ -83,12 +89,14 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
     if (s1) await rest("PATCH", `shopping_sessions?id=eq.${s1.id}`, { store_name_raw: "Walk Market" });
     const cyc1 = await openCycle(HH);
     const done1 = await checkAll();
-    const fig1 = await allDoneFigure();
-    check("online: All done shows, its figure 12.47 (2.49 + 2 × 4.99; Bananas unpriced)", !!done1 && cents(fig1) === 1247, String(fig1));
+    // B11: All done's money line shows only when EVERY item is priced; Bananas is unpriced, so none shows here and
+    // the record's total is the priced rows' sum (2.49 + 2 × 4.99 = 12.47). (The first dev run, 12-23, expected a figure.)
+    const moneyLine1 = await p.evaluate(() => !!document.querySelector(".all-done-money"));
+    check("online: All done shows, no money line (B11: Bananas unpriced)", !!done1 && !moneyLine1, JSON.stringify({ done: !!done1, moneyLine: moneyLine1 }));
     const tap1 = await tapWrap(); await settle();
     const r1 = await waitFor(async () => { const r = await records(HH); return r.length > before ? r : null; }, 10000);
     const rec1 = r1 && r1[0];
-    check("online: one record, 3 in the cart, 2 priced, the total = the List's figure", !!rec1 && r1.length === before + 1 && rec1.cart_items === 3 && rec1.priced_items === 2 && cents(rec1.cart_total) === cents(fig1), JSON.stringify(rec1));
+    check("online: one record, 3 in the cart, 2 priced, the total 12.47 (the priced rows)", !!rec1 && r1.length === before + 1 && rec1.cart_items === 3 && rec1.priced_items === 2 && cents(rec1.cart_total) === 1247, JSON.stringify(rec1));
     check("online: the goal is the house's own (120.50), by me, my session, the store's name", !!rec1 && cents(rec1.goal) === 12050 && rec1.wrapped_by === me && !!s1 && rec1.session_id === s1.id && rec1.store_name === "Walk Market", JSON.stringify({ goal: rec1?.goal, by: rec1?.wrapped_by === me, sess: rec1?.session_id === s1?.id, store: rec1?.store_name }));
     const c1 = cyc1 && (await rest("GET", `provision_cycles?select=closed_at&id=eq.${cyc1.id}`))[0];
     check("online: the record's cycle is the one the Wrap up closed, at the tap (±3 s)", !!rec1 && !!cyc1 && rec1.cycle_id === cyc1.id && !!c1?.closed_at && Math.abs(Date.parse(rec1.wrapped_at) - tap1) < 3000, JSON.stringify({ cycle: rec1?.cycle_id === cyc1?.id, closed: c1?.closed_at, dt: rec1 && Date.parse(rec1.wrapped_at) - tap1 }));
