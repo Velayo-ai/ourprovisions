@@ -528,7 +528,10 @@ function waitForDev(sha) {
   return `dev was NOT on ${short} after ${mins} min: walked what it serves`;
 }
 // pre-push: build the head for this build and serve it (out/prepush/, reused per sha); stopped at exit
-const BUILD_FLAGS = { events: { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on" }, "one-add": { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }, "flag-off": { REACT_APP_FEATURE_ASK: "on" } };
+// calm (SPEC_home_calm, "Before calm Home reaches dev"): the events build with calm Home on — the exp/calm-home preview's flags.
+const BUILD_FLAGS = { events: { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on" }, "one-add": { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }, "flag-off": { REACT_APP_FEATURE_ASK: "on" },
+  calm: { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on", REACT_APP_FEATURE_CALM_HOME: "on" } };
+const FLAG_VARS = ["REACT_APP_FEATURE_ASK", "REACT_APP_FEATURE_ONE_ADD", "REACT_APP_FEATURE_EVENTS", "REACT_APP_FEATURE_CALM_HOME"];
 function startLocalBuild() {
   const want = git("rev-parse", head), at = git("rev-parse", "HEAD");
   if (want !== at) { console.error(`--pre-push builds the checked-out tree: check out ${sh(want)} (HEAD is ${sh(at)})`); process.exit(2); }
@@ -538,7 +541,7 @@ function startLocalBuild() {
   if (fs.existsSync(path.join(dir, "index.html")) && !dirty) return { dir, done: Promise.resolve({ ok: true, secs: 0, cached: true }) };
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(path.dirname(dir), { recursive: true });
   const env = { ...process.env, CI: "true", ...BUILD_FLAGS[build], REACT_APP_GIT_SHA: want, REACT_APP_DEPLOY_ENV: "harness-local", REACT_APP_RUM_TOKEN: "harness-local-not-a-token", BUILD_PATH: dir };
-  for (const k of ["REACT_APP_FEATURE_ASK", "REACT_APP_FEATURE_ONE_ADD", "REACT_APP_FEATURE_EVENTS"]) if (!BUILD_FLAGS[build][k]) delete env[k];
+  for (const k of FLAG_VARS) if (!BUILD_FLAGS[build][k]) delete env[k];
   const t = Date.now(), logf = `${dir}.log`;
   const fd = fs.openSync(logf, "w");
   const child = spawn(process.execPath, [path.join(ROOT, "node_modules", "react-scripts", "bin", "react-scripts.js"), "build"], { cwd: ROOT, env, stdio: ["ignore", fd, fd], windowsHide: true });
@@ -563,9 +566,12 @@ function jest() {
   const at = git("rev-parse", "HEAD");
   const want = head ? git("rev-parse", head) : at;
   // events (2026-12-06): Preview's flags (Ask + one add) with Events off | on
+  const calmOn = ["calm on", BUILD_FLAGS.calm];
   const modes = FASTDEV
-    // fast-dev (SPEC_fast_dev_push): all four modes, whatever the build
-    ? [["Ask off", {}], ["Ask on", { REACT_APP_FEATURE_ASK: "on" }], ["one add on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }], ["events on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on" }]]
+    // fast-dev (SPEC_fast_dev_push): all four modes, whatever the build (and calm on for the calm build)
+    ? [["Ask off", {}], ["Ask on", { REACT_APP_FEATURE_ASK: "on" }], ["one add on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }], ["events on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on" }], ...(build === "calm" ? [calmOn] : [])]
+    : build === "calm"
+    ? [["calm off", BUILD_FLAGS.events], calmOn]
     : build === "one-add"
     ? [["one add off", { REACT_APP_FEATURE_ASK: "on" }], ["one add on", { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }]]
     : build === "events"
@@ -574,9 +580,7 @@ function jest() {
   const res = [];
   for (const [name, flags] of modes) {
     const env = { ...process.env, CI: "true", ...flags };
-    if (!flags.REACT_APP_FEATURE_ASK) delete env.REACT_APP_FEATURE_ASK;
-    if (!flags.REACT_APP_FEATURE_ONE_ADD) delete env.REACT_APP_FEATURE_ONE_ADD;
-    if (!flags.REACT_APP_FEATURE_EVENTS) delete env.REACT_APP_FEATURE_EVENTS;
+    for (const k of FLAG_VARS) if (!flags[k]) delete env[k];
     const t = Date.now();
     // node + react-scripts' own bin, no shell: `npx … shell: true` starts cmd.exe on Windows, and Norton's command-line
     // heuristic blocks cmd.exe launched from the nightly's scheduled task (2026-12-02).

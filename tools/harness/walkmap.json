@@ -281,14 +281,16 @@
     "home-card": {
       "cmd": "local/home-card.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "calm"
       ],
       "mins": 0.5
     },
     "landscape-tip": {
       "cmd": "local/landscape-tip.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "calm"
       ],
       "note": "two views: the phone steps in the usual Chrome; the desktop step in the desktop Chrome, media checked first (fails outright in a Chrome that cannot be a desktop)",
       "mins": 0.9,
@@ -327,7 +329,8 @@
     "week-card": {
       "cmd": "local/week-card.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "calm"
       ],
       "mins": 0.7
     },
@@ -774,7 +777,8 @@
       "cmd": "local/budget-goal.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 300,
       "tee": true,
@@ -792,6 +796,27 @@
       "mins": 1.5,
       "note": "2026-12-19 (prompt 105e71c): one toast placement. A toast with Undo is in the one host (a <body> child), wholly on screen and what a finger at the Undo hits, the Undo tapped for real: (a) nothing open, the List swipe-remove, 92 px over the bottom; (c) View & filter open, Category deleted, the same place; (b) the keyboard up (stand-in visualViewport, 380 px) over that sheet, 12 px above the keyboard",
       "simulated": "keyboard"
+    },
+    "calm-home": {
+      "cmd": "local/calm-home.js",
+      "builds": [
+        "calm"
+      ],
+      "timeout": 900,
+      "tee": true,
+      "mins": 6,
+      "note": "2026-12-23 (SPEC_home_calm rounds 1–3 + Amendment 3 C; exp/calm-home): calm Home on a calm build, Harness B, phone 390×844: the sections, the one line, money in words, the spacing table, type sizes at Default / XL / XXL, the wordmark setting (no photo 28; photo Large 28, Small 20, Hidden none), Lettering; shots to out/calm/"
+    },
+    "calm-front-door": {
+      "cmd": "local/calm-front-door.js",
+      "builds": [
+        "calm"
+      ],
+      "timeout": 900,
+      "tee": true,
+      "mins": 5,
+      "needsPair": true,
+      "note": "2026-12-23 (SPEC_home_calm Amendment 3 A, B, D; handoff 56283a2): where the app opens (a new open → Home, a door link, a manual reload, a restored tab, a shared recipe link, my trip → List, the pair’s trip → Home), the 60-minute return (59 / 61 / under a sheet), the tappable list line, \"All set.\" with two people (the pair’s Home turns without a reload; an add and its removal on both). Needs the pair (Harness A + harness-a2); ages the house’s trips of the last 7 days by 8 days first"
     }
   },
   "smoke": {
@@ -822,7 +847,11 @@
       "picker-frame",
       "budget-goal"
     ],
-    "events-note": "2026-12-21 (SPEC_fast_dev_push, Dan's list + budget-goal; prompt 0ef24fa): the smoke set tier.js --pre-push runs before every dev push, on the events build (policy.incubate.build). cold-shop or ask-offline, whichever is faster: cold-shop (0.7 min against ask-offline · phone 3.8 min, both on the events build, 2026-12-21). idle-tap only through smokeIf. Was the three Events walks (events-walk, household-events-walk, event-delete; phone), which stay mapped to the Events files and run as closest / post-push walks when Events code changes. one-add (incubate --build one-add) and flag-off (a hotfix on main) are unchanged."
+    "events-note": "2026-12-21 (SPEC_fast_dev_push, Dan's list + budget-goal; prompt 0ef24fa): the smoke set tier.js --pre-push runs before every dev push, on the events build (policy.incubate.build). cold-shop or ask-offline, whichever is faster: cold-shop (0.7 min against ask-offline · phone 3.8 min, both on the events build, 2026-12-21). idle-tap only through smokeIf. Was the three Events walks (events-walk, household-events-walk, event-delete; phone), which stay mapped to the Events files and run as closest / post-push walks when Events code changes. one-add (incubate --build one-add) and flag-off (a hotfix on main) are unchanged.",
+    "calm": [
+      "calm-home",
+      "calm-front-door"
+    ]
   },
   "smokeIf": [
     {
@@ -949,6 +978,14 @@
       "swipe-undo",
       "categories-persist",
       "toast-place",
+      "budget-goal"
+    ],
+    "calm": [
+      "calm-home",
+      "calm-front-door",
+      "home-card",
+      "week-card",
+      "landscape-tip:phone",
       "budget-goal"
     ]
   },
@@ -1475,6 +1512,20 @@
         "src/lib/budgetLine.js",
         "src/components/BudgetLine.js"
       ]
+    },
+    {
+      "why": "calm Home (SPEC_home_calm; exp/calm-home): its figures and one line, the front door (landing, the 60-minute return), the wordmark looks (lib/homeCalm), the list section’s states (lib/events listCardState), Lettering, and the two calm walks themselves",
+      "walks": [
+        "calm-home",
+        "calm-front-door",
+        "home-card"
+      ],
+      "files": [
+        "src/lib/homeCalm.js",
+        "src/lib/lettering.js",
+        "tools/harness/local/calm-home.js",
+        "tools/harness/local/calm-front-door.js"
+      ]
     }
   ],
   "lineRules": {
@@ -1687,6 +1738,14 @@
           "budget-goal"
         ],
         "lines": "goalAmount|budgetNum|budgetRemaining|HomeBudgetLine|budgetPct|overBudget|hasEstimatedPrices|BUDGET LINE|budget=\\{|\\{budget &&|list, budget, listCard|set-budget-btn|home-budget|budget-banner|budget-goal|openBudgetModal|budgetInput|saveBudget|budgetLine|BudgetLine|listBudget|budget-line|bl-(row|left|right|total|bar|fill)|countPriced|onEventPill|list-total|li-subtotal|item-subtotal|showBudgetModal|clearBudget|budget-sheet|bs-|allDoneLine|all-done-money|hidePrices|setShowPrices"
+      },
+      {
+        "why": "calm Home in App.js (SPEC_home_calm; exp/calm-home): its CSS and sections, the front door (calm landing, the hash mark, the 60-minute return), the wordmark looks, the list section’s states and last-trip read",
+        "walks": [
+          "calm-home",
+          "calm-front-door"
+        ],
+        "lines": "calm|Calm|CALM_|entryDoorView|ownHashState|OWN_HASH_STATE|wordmarkLook|bannerLook|listCardState|homeShopped|sessionsReadFor|fieldsHoldText"
       }
     ]
   }

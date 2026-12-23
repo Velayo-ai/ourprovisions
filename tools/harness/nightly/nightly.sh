@@ -148,6 +148,8 @@ if [ -n "$TOKEN" ]; then
   dev_build events "Events (Ask + one add + Events on), both views" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on REACT_APP_FEATURE_EVENTS=on
   dev_build one-add "One add (Ask + one add on), both views" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on
   dev_build flag-off "one add OFF" REACT_APP_FEATURE_ASK=on
+  # calm Home (SPEC_home_calm, "Before calm Home reaches dev"): the events build with calm Home on — dev's own flags once it merges
+  dev_build calm "Calm Home (Events + calm Home on)" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on REACT_APP_FEATURE_EVENTS=on REACT_APP_FEATURE_CALM_HOME=on
   # GATE-ELIGIBLE: all three dev builds green on this dev head
   if [ "$(state_get dev:events greenHead)" = "$DEV" ] && [ "$(state_get dev:one-add greenHead)" = "$DEV" ] && [ "$(state_get dev:flag-off greenHead)" = "$DEV" ]; then
     node -e "const f='$STATE_N',s=require(f);s.gateEligible={sha:'$DEV',at:'$ET'};require('fs').writeFileSync(f,JSON.stringify(s,null,1))"

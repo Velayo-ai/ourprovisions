@@ -8,7 +8,7 @@
 //              to it." (D2), the one filled button, "Invite your household"; the staples tip (if shown) under the buttons,
 //              no "·" (D3); no "Coming up"                                                     → calm-new-household
 //   prices off the device default, eleven items all priced, a $150 goal: "11 things to get." (no words) → calm-prices-off
-//   no photo   prices on: the wordmark 26 px, "Provisions" 500, the greeting larger (D1)         → calm-no-photo
+//   no photo   prices on: the wordmark 28 px at 0.8 (Amendment 3 C: Large = today's Small), the greeting larger → calm-no-photo
 //   both       a header photo (uploaded for the walk): "11 things to get, all in budget." (A), Newsreader 22, the text
 //              colour; "Coming up" with its quiet count and "DEC 27" kept together at XXL (C1); On deck tonight with
 //              "Change of plan?"; the spacing table (B, A's 6 px) measured; the dinner's clearance above the nav (C2); the
@@ -28,7 +28,7 @@
 //   prefs      Display (Text size, Lettering: 4 choices in their own hands), Shopping (Show prices); Print applies
 // Round 3 addition, type sizes (Dan 2026-12-22): headings start smaller and grow less, small text keeps its full growth.
 // In `new` and `both`, at Default, XL and XXL: the greeting 30 px k .2, every headline 22 px k .45 (was .35), the Ballpoint label
-// 20 px k .35, the wordmark 26 px; the greeting the largest line; each headline larger than every Lato line and action
+// 20 px k .35, the wordmark 28 px (Amendment 3 C; was 26); the greeting the largest line; each headline larger than every Lato line and action
 // under it (font size; the cap heights are logged beside it, NOTE only). Shots at all three: calm-new-household(-xl|-xxl),
 // calm-all-in-budget(-xl|-xxl).
 // Tidy: the photo, the event, the meals and their placements, the list, the goal, Lettering / prices / text size as found.
@@ -101,7 +101,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     const z = await sizes();
     const heads = z.secs.filter((x) => x.head), labels = z.secs.filter((x) => x.label);
     check(`type ${scene} at ${tag}: greeting ${want(30, 0.2)} px (30 k .2), the largest line on Home (wordmark ${z.wordmark})`,
-      near(z.greeting?.px, want(30, 0.2), 0.2) && z.greeting.px > z.wordmark && z.greeting.px > z.largestOther && z.wordmark === 26, JSON.stringify({ g: z.greeting, wm: z.wordmark, next: z.largestOther }));
+      near(z.greeting?.px, want(30, 0.2), 0.2) && z.greeting.px > z.wordmark && z.greeting.px > z.largestOther && z.wordmark === 28, JSON.stringify({ g: z.greeting, wm: z.wordmark, next: z.largestOther }));
     check(`type ${scene} at ${tag}: every headline ${want(22, 0.45)} px (22 k .45) — ${heads.map((x) => `"${x.head.t}"`).join(", ")}`,
       heads.length >= 2 && heads.every((x) => near(x.head.px, want(22, 0.45), 0.2)), JSON.stringify(heads.map((x) => x.head)));
     check(`type ${scene} at ${tag}: every hand label ${want(20, 0.35)} px (Ballpoint 20 k .35)`, labels.length >= 2 && labels.every((x) => near(x.label.px, want(20, 0.35), 0.2)), JSON.stringify(labels.map((x) => x.label.px)));
@@ -219,11 +219,12 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
       const h1 = [...document.querySelectorAll("h1")].find((e) => /Provisions/.test(e.textContent));
       const prov = h1 && [...h1.querySelectorAll("span")].find((s) => s.textContent.trim() === "Provisions");
       const g = document.querySelector(".home.calm .home-greeting");
-      return { size: h1 ? parseFloat(getComputedStyle(h1).fontSize) : null, weight: prov ? getComputedStyle(prov).fontWeight : null,
+      return { size: h1 ? parseFloat(getComputedStyle(h1).fontSize) : null, weight: prov ? getComputedStyle(prov).fontWeight : null, opacity: h1 ? getComputedStyle(h1).opacity : null,
+        band: h1 ? getComputedStyle(h1.parentElement).paddingTop : null,
         greeting: g ? parseFloat(getComputedStyle(g).fontSize) : null, photo: !!document.querySelector('[style*="header.jpg"], [style*="household-photos"]') };
     });
     let wm = await wordmark();
-    check("no photo (D1): the wordmark 26 px, \"Provisions\" weight 500, the greeting larger", wm.size === 26 && String(wm.weight) === "500" && wm.greeting > wm.size, JSON.stringify(wm));
+    check("no photo (Amendment 3 C): the wordmark as today's Small — 28 px, 0.8, the 16 px band, \"Provisions\" 700 — the greeting larger", wm.size === 28 && wm.opacity === "0.8" && wm.band === "16px" && String(wm.weight) === "700" && wm.greeting > wm.size, JSON.stringify(wm));
     await shotBoth("calm-no-photo");
 
     // ── both, with a header photo (uploaded for the walk) ──
@@ -238,7 +239,16 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await rest("PATCH", `households?id=eq.${HH}`, { photo_path: `${HH}/header.jpg` }); photoSet = true;
     await home(); await sleep(2000);
     wm = await wordmark();
-    check("photo: the wordmark 26 px, \"Provisions\" 500, over a photo", wm.size === 26 && String(wm.weight) === "500" && wm.greeting > wm.size, JSON.stringify(wm));
+    check("photo, Large (Amendment 3 C): 28 px at 0.8 in the 16 px band, over a photo", wm.size === 28 && wm.opacity === "0.8" && wm.band === "16px" && wm.greeting > wm.size, JSON.stringify(wm));
+    // Small 20 px (smaller than Large), Hidden none — the household's setting, on a place with a photo
+    await rest("PATCH", `households?id=eq.${HH}`, { banner_wordmark: "small" }); await home(); await sleep(1500);
+    const wmS = await wordmark();
+    check("photo, Small (Amendment 3 C): 20 px at 0.8 — smaller than Large (Dan's bug: they looked swapped)", wmS.size === 20 && wmS.opacity === "0.8" && wmS.size < wm.size, JSON.stringify(wmS));
+    await shotBoth("calm-wordmark-small");
+    await rest("PATCH", `households?id=eq.${HH}`, { banner_wordmark: "hidden" }); await home(); await sleep(1500);
+    const wmH = await wordmark();
+    check("photo, Hidden (Amendment 3 C): no wordmark", wmH.size === null, JSON.stringify(wmH));
+    await rest("PATCH", `households?id=eq.${HH}`, { banner_wordmark: "large" }); await home(); await sleep(1500);
     r = await read();
     const order = r ? r.secs.map((s) => s.label) : [];
     check("both: the order Shopping list → Coming up → On deck tonight", JSON.stringify(order) === JSON.stringify(["Shopping list", "Coming up", "On deck tonight"]), JSON.stringify(order));
@@ -483,7 +493,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
       for (const id of Object.values(cids)) await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: id }).catch(() => {});
       await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: goal0 }).catch(() => {});
       if (photoSet) {
-        await rest("PATCH", `households?id=eq.${HH}`, { photo_path: null }).catch((e) => log(`NOTE  photo_path: ${e.message}`));
+        await rest("PATCH", `households?id=eq.${HH}`, { photo_path: null, banner_wordmark: "large" }).catch((e) => log(`NOTE  photo_path: ${e.message}`));
         await storage("DELETE", `household-photos/${HH}/header.jpg`).catch((e) => log(`NOTE  photo delete: ${e.message}`));
       }
     }
