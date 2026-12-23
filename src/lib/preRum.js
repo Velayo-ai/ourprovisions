@@ -133,6 +133,10 @@ export function heldStore() {
 // the tracer. The app reads this once, after, and emits the span (a boolean
 // fact, never the code).
 let inviteHeldThisLoad = false;
+// SPEC_home_calm Amendment 3 A rule 1 (calm Home): did this load come through a link (an invite, a referral, a shared
+// recipe's /g/ path)? Such a load lands "as today" (D4a), not on calm Home's front door. Read any number of times.
+let linkThisLoad = false;
+export function entryWasLink() { return linkThisLoad; }
 export function takeInviteHeld() {
   const was = inviteHeldThisLoad;
   inviteHeldThisLoad = false;
@@ -142,7 +146,9 @@ export function takeInviteHeld() {
 // The side effect: runs once, at import, before src/rum.js. replaceState, so
 // no history entry and no navigation; the app's hash route is untouched.
 try {
-  const hadInvite = !!new URL(window.location.href).searchParams.get("invite");
+  const entry = new URL(window.location.href);
+  const hadInvite = !!entry.searchParams.get("invite");
+  linkThisLoad = hadInvite || entry.searchParams.has("ref") || GIFT_PATH.test(entry.pathname);
   const cleaned = cleanEntryUrl(window.location.href, heldStore());
   // Held = the link carried a code AND storage kept it.
   inviteHeldThisLoad = hadInvite && !!readHeld(INVITE_KEY, INVITE_MAX_AGE_MS, heldStore());

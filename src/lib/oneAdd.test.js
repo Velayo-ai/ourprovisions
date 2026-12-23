@@ -34,7 +34,7 @@ describe("R1 — Browse is not a door with the flag on", () => {
     expect(NAV_DOORS.map((d) => d.key)).toEqual(["home", "plan", "browse", "shop"]);
   });
   test("every entry into a view goes through routeView", () => {
-    expect(APP).toContain('useState(() => routeView(viewForHash(window.location.hash)) || "home")');
+    expect(APP).toContain('useState(() => routeView(entryDoorView()) || "home")');   // calm Home Amendment 3 A: the door the address names (flag off: viewForHash)
     expect(APP).toContain("setView(routeView(v)); }");
     expect(APP).toContain("const v = routeView(door);");
     expect(APP).toContain('if (ONE_ADD_ENABLED) setView(routeView("input"));');

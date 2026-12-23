@@ -7,6 +7,10 @@
 //   - the first landscape use ends it at once (and after a reload)
 //   - a desktop (fine pointer) never sees it; fewer than 8 staples never (this tab's staples read faked empty)
 // The Ask-run term (no tip during a run) is Jest's (src/lib/oneAdd.test.js).
+// CALM HOME (a calm build; SPEC_home_calm "Before calm Home reaches dev"): Home's tip sits under the buttons of the
+// Shopping list section and the line "Everyone in the house can add to it." stays (Amendment 1 D2/D3); the empty list
+// must read "Let's build our list.", so the house's trips closed in the last 7 days are aged 8 days first (Amendment 3
+// D: else Home says "All set." and shows no tip).
 // Two views (2026-11-30): OP_VIEW unset = the phone steps, in the usual harness Chrome; OP_VIEW=desktop = the desktop
 // step only, in the desktop Chrome (README), and it checks the media FIRST: a Chrome that can't act as a desktop (no
 // hover / fine pointer, which headless Chrome 158 won't emulate) fails it outright instead of passing it unverified.
@@ -32,24 +36,38 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   const tips = () => p.evaluate(() => ({
     list: document.querySelector(".list-landscape-tip")?.textContent.trim() || null,
     listIcon: !!document.querySelector(".list-landscape-tip .tip-rotate"),
-    home: document.querySelector(".home-list-card .home-list-tip")?.textContent.trim() || null,
-    homeSub: document.querySelector(".home-list-card .deck-body .deck-status")?.textContent.trim() || null,
+    calm: !!document.querySelector(".home.calm") || document.querySelector("[data-op-calm-home]")?.getAttribute("data-op-calm-home") === "op-calm-home:on",
+    home: (document.querySelector(".home-list-card .home-list-tip") || document.querySelector(".home.calm .calm-list .calm-tip"))?.textContent.trim() || null,
+    homeSub: (document.querySelector(".home-list-card .deck-body .deck-status") || document.querySelector(".home.calm .calm-list > .calm-sub"))?.textContent.trim() || null,
     // the card's action line: the button, then the tip beside it (two elements; the layout's gap spaces them)
     homeLine: (() => { const a = document.querySelector(".home-list-card .deck-actions"); return a ? [...a.children].map((e) => e.textContent.replace(/\s+/g, " ").trim()).join(" ") : null; })(),
-    emptyList: !!document.querySelector(".list-guide"), emptyHome: document.querySelector(".home-list-card .deck-title")?.textContent.trim() === "Let's build our list.",
+    emptyList: !!document.querySelector(".list-guide"), emptyHome: (document.querySelector(".home-list-card .deck-title") || document.querySelector(".home.calm .calm-list .calm-title"))?.textContent.trim() === "Let's build our list.",
     screen: Math.min(screen.width, screen.height), coarse: matchMedia("(pointer: coarse)").matches,
   }));
   try {
    if (!lib.DESKTOP) {
     await phone();
-    await load("#/shop"); await reset(); await load("#/shop");
+    await load("#/shop");
+    if (await p.evaluate(() => document.querySelector("[data-op-calm-home]")?.getAttribute("data-op-calm-home") === "op-calm-home:on")) {
+      const { rest } = require("./rest.js").restFor(p);
+      const HOUSE = process.env.OP_HOUSE || "Cody Test House";
+      const hh = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`))[0];
+      const week = new Date(Date.now() - 7 * 24 * 3600e3).toISOString(), aged = new Date(Date.now() - 8 * 24 * 3600e3).toISOString();
+      if (hh) await rest("PATCH", `provision_cycles?household_id=eq.${hh.id}&closed_at=gt.${week}&deleted_at=is.null`, { closed_at: aged }).catch((e) => log(`NOTE  aging the house's recent trips: ${e.message}`));
+    }
+    await reset(); await load("#/shop");
     let t = await tips();
     check("the test house's list is empty (the guide shows)", t.emptyList, JSON.stringify(t));
     check("phone, empty List: \"Tip: turn your phone sideways to add your staples.\" with the rotating-phone icon", t.list === "Tip: turn your phone sideways to add your staples." && t.listIcon, JSON.stringify(t));
     check("… one show counted", (await record())?.shows === 1, JSON.stringify(await record()));
     await go("#/home"); t = await tips();
-    check("Home's empty list card: \"+ Add items · or turn your phone sideways for your staples\"", t.emptyHome && t.homeLine === "+ Add items · or turn your phone sideways for your staples", JSON.stringify(t));
-    check("… and the tip takes the subtitle's place (no \"Everyone in the house can add to it.\")", !t.homeSub, JSON.stringify(t.homeSub));
+    if (t.calm) {
+      check("calm Home's empty list: the tip \"or turn your phone sideways for your staples\" under the buttons", t.emptyHome && t.home === "or turn your phone sideways for your staples", JSON.stringify(t));
+      check("… and the line stays (calm D2): \"Everyone in the house can add to it.\"", t.homeSub === "Everyone in the house can add to it.", JSON.stringify(t.homeSub));
+    } else {
+      check("Home's empty list card: \"+ Add items · or turn your phone sideways for your staples\"", t.emptyHome && t.homeLine === "+ Add items · or turn your phone sideways for your staples", JSON.stringify(t));
+      check("… and the tip takes the subtitle's place (no \"Everyone in the house can add to it.\")", !t.homeSub, JSON.stringify(t.homeSub));
+    }
     check("… the same record: two shows", (await record())?.shows === 2, JSON.stringify(await record()));
     await go("#/shop"); t = await tips();
     check("the List again: the third show", !!t.list && (await record())?.shows === 3, JSON.stringify(await record()));

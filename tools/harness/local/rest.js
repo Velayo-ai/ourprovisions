@@ -41,6 +41,19 @@ function restFor(page) {
     return data;
   };
   const rpc = (fn, args) => rest("POST", `rpc/${fn}`, args);
+  // Storage as the same account (calm-home's header photo): PUT a file (upsert) or DELETE one, e.g.
+  // storage("POST", "household-photos/<hh>/header.jpg", buffer, "image/jpeg").
+  const storage = async (method, objectPath, body = null, contentType = "application/octet-stream") => {
+    const t = await token();
+    const r = await fetch(`${URL_}/storage/v1/object/${objectPath}`, {
+      method,
+      headers: { apikey: ANON, Authorization: `Bearer ${t}`, ...(body ? { "Content-Type": contentType, "x-upsert": "true" } : {}) },
+      body: body || undefined,
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`storage ${method} ${objectPath.replace(/\/[^/]+\//, "/…/")} ${r.status} ${text.slice(0, 120)}`);
+    return text;
+  };
   // Take named items off a household's list (every catalog row of that name), then read the list back.
   // Returns what is still live, plus "?<name>" for a name no catalog row has (a mis-read name must not pass).
   const unlist = async (householdName, names) => {
@@ -55,7 +68,7 @@ function restFor(page) {
     const live = await rest("GET", `list_items?select=quantity,catalog_items(name)&household_id=eq.${HH}&quantity=gt.0&status=neq.bought&deleted_at=is.null`);
     return [...live.map((r) => r.catalog_items?.name).filter((n) => names.includes(n)), ...unknown];
   };
-  return { rest, rpc, unlist };
+  return { rest, rpc, unlist, storage };
 }
 
 module.exports = { restFor, URL_ };

@@ -33,7 +33,8 @@ const NAME = `Week Card ${Date.now().toString(36).slice(-5)}`;
   const deck = async () => {
     await p.evaluate(() => { location.hash = "#/home"; }); await sleep(1800);
     const d = await p.evaluate(() => { const c = [...document.querySelectorAll(".home .deck")].find((e) => !e.classList.contains("home-list-card")); return c && {
-      eyebrow: c.querySelector(".deck-eyebrow")?.innerText.trim(), title: c.querySelector(".deck-title")?.textContent.trim(), status: c.querySelector(".deck-status")?.textContent.trim() || null,
+      // calm Home (a calm build): no eyebrow — the section's hand label "On deck tonight" (SPEC_home_calm C6)
+      eyebrow: c.querySelector(".deck-eyebrow")?.innerText.trim() || c.querySelector(".calm-label")?.textContent.trim(), title: c.querySelector(".deck-title")?.textContent.trim(), status: c.querySelector(".deck-status")?.textContent.trim() || null,
       mark: c.querySelector(".deck-mark")?.textContent.trim() || null, buttons: [...c.querySelectorAll(".deck-actions button")].map((x) => x.textContent.trim()) }; });
     await p.evaluate(() => { location.hash = "#/plan"; }); await sleep(1500);
     return d;
@@ -66,13 +67,14 @@ const NAME = `Week Card ${Date.now().toString(36).slice(-5)}`;
     check("planned → on This Week, nothing on the list: \"Add to list\" alone — no Planned chip, no \"Not on the list yet\", no mark",
       !!c0 && c0.buttons.join() === "Add to list" && !c0.mark && !c0.chip && !c0.line && db0.open === 1 && db0.listRows === 0, JSON.stringify({ c0, db0 }));
     const d0 = await deck();
-    check("Home's ON DECK the same: \"Add to list\", no mark (label ON DECK)", !!d0 && d0.eyebrow === "ON DECK" && d0.title === NAME && !d0.mark && !d0.status && d0.buttons[0] === "Add to list", JSON.stringify(d0));
+    check("Home's ON DECK the same: \"Add to list\", no mark (label ON DECK; calm: On deck tonight)", !!d0 && (d0.eyebrow === "ON DECK" || d0.eyebrow === "On deck tonight") && d0.title === NAME && !d0.mark && !d0.status && d0.buttons[0] === "Add to list", JSON.stringify(d0));
     await p.evaluate((name) => [...document.querySelectorAll(".board-card")].find((e) => e.querySelector(".board-card-title")?.textContent.trim() === name)?.querySelector(".board-lock")?.click(), NAME);
     await sleep(3500);
     const c = await card();
     check("the tap → the teal mark \"On the list\", no button", !!c && c.mark === "✓On the list" && c.buttons.length === 0 && !c.chip && !c.line, JSON.stringify(c));
     const d = await deck();
-    check("Home's ON DECK: the same mark, no button", !!d && d.mark === "✓On the list" && !d.status && !d.buttons.includes("Add to list"), JSON.stringify(d));
+    // calm Home's deck says it in full: "✓Ingredients are on the list" (SPEC_home_calm C6a; the board keeps "On the list")
+    check("Home's ON DECK: the same mark, no button", !!d && (d.mark === "✓On the list" || (d.eyebrow === "On deck tonight" && d.mark === "✓Ingredients are on the list")) && !d.status && !d.buttons.includes("Add to list"), JSON.stringify(d));
     const db = await dbRead();
     check("the DB: the meal on This Week, its ingredient on the list", db.live === 1 && db.open === 1 && db.listRows >= 1, JSON.stringify(db));
   } catch (e) {

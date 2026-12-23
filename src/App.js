@@ -35,7 +35,7 @@ import { ShelfPhotoStrip } from './components/ShelfPhotoStrip';
 import { manageRow, shelfNote, saveOutcome } from './lib/askManage';
 import { askBlocks, categoryPartShown, browseFilterCount as countBrowseFilters, browseFilterDescriptor as describeBrowseFilters } from './lib/askBrowse';
 import { GiftCard } from './components/GiftCard';
-import { GIFT_KEY, GIFT_MAX_AGE_MS, readHeld, clearHeld, heldStore, takeInviteHeld, heldInviteIsEvent } from './lib/preRum';
+import { GIFT_KEY, GIFT_MAX_AGE_MS, readHeld, clearHeld, heldStore, takeInviteHeld, heldInviteIsEvent, entryWasLink } from './lib/preRum';
 import { inviteCodeFromInput, inviteShareText } from './lib/inviteLink';
 import { useConnectivity } from './contexts/ConnectivityContext';
 import { useAuthHealth, useSessionLive, resetAuthHealth, markDeliberateSignOut, consumeDeliberateSignOut, isPollingOpen, REJECTED_HOLD_MS } from './lib/authHealth';
@@ -82,8 +82,8 @@ import { CategoryHeader, CATEGORY_HEADER_ACTION } from './components/CategoryHea
 import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
-import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst, creatorLine } from './lib/events';
+import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER, CALM_HOME_ENABLED, CALM_HOME_FLAG_MARKER } from './lib/featureFlags';
+import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst, creatorLine, listCardState, shoppedWhen } from './lib/events';
 import { editTargetLost, editTargetIsOpen, lossNotice } from './lib/placeLoss';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
@@ -94,11 +94,53 @@ import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
+import { allViewFigures, calmEventDateLine, calmListLine, calmOpenNames, CALM_PLAN_SUB, OWN_HASH_STATE, isOwnHashState, addressNamesDoor, calmLanding, calmReturnsHome, wordmarkLook } from './lib/homeCalm';
+import { LETTERINGS, readLettering, writeLettering, applyLettering, loadLetteringPreview } from './lib/lettering';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
 // LAND AT THE TOP on resume (2026-12-08, prompt 6c07180): away this long counts as opening the app (the header shows
 // again); a shorter trip away — the phone locked between aisles — leaves the List where it was.
 const RESUME_TOP_AFTER_MS = 5 * 60 * 1000;
+// CALM HOME, Amendment 3 A (Dan 2026-12-23, "every new open of the app should land here"): the door the address names
+// at load. Flag off, any door hash (as today). Calm Home: not the app's own leftover hash (history.state carries
+// OWN_HASH_STATE on every hash the app writes) unless the load is a manual reload, which may stay where it was.
+const ENTRY_NAV_TYPE = (() => {
+  try { return (window.performance?.getEntriesByType?.("navigation") || [])[0]?.type || "navigate"; } catch (e) { return "navigate"; }
+})();
+function entryDoorView() {
+  const v = viewForHash(window.location.hash);
+  if (!CALM_HOME_ENABLED) return v;
+  let state = null;
+  try { state = window.history.state; } catch (e) { /* no history: no mark */ }
+  return addressNamesDoor({ hashView: v, ownHash: isOwnHashState(state), navType: ENTRY_NAV_TYPE }) ? v : null;
+}
+// A sheet, modal or the picker on screen (Amendment 3 A's "not when"): a dialog that is drawn and in the viewport. Some
+// sheets stay mounted while closed (off screen, hidden or inert), so being in the DOM isn't being open.
+function overlayShowing() {
+  try {
+    return [...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].some((d) => {
+      if (d.closest('[aria-hidden="true"], [inert]')) return false;
+      const st = getComputedStyle(d);
+      if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return false;
+      const r = d.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth;
+    });
+  } catch (e) { return false; }
+}
+// The hash the app writes, with its mark on calm Home (flag off: null state, as today).
+const ownHashState = () => (CALM_HOME_ENABLED ? OWN_HASH_STATE : null);
+// A field holding text the user typed and hasn't saved: any visible text-like field with a value. (Amendment 3 A: the
+// 60-minute return to Home never moves someone mid-sentence.)
+function fieldsHoldText() {
+  try {
+    return [...document.querySelectorAll("input, textarea")].some((el) => {
+      if (el.tagName === "INPUT" && !/^(text|search|email|tel|url|number|)$/i.test(el.getAttribute("type") || "")) return false;
+      if (el.readOnly || el.disabled || !el.value) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+  } catch (e) { return false; }
+}
 
 // Same proxy pattern as ActiveHouseholdContext: binds to the provider rum.js
 // registers; a no-op provider stands in with no RUM token.
@@ -1444,7 +1486,7 @@ function Helm({ view, onChange, badgeCount, compact = false, onPlus = null }) {
 // whether it was ever shopped) the event card waits (an appearing card is not a reorder), at most HOME_ORDER_WAIT_MS,
 // then it is placed as if started.
 const HOME_ORDER_WAIT_MS = 4000;
-export function Home({ firstName, ready, deck, list, listCard = null, eventCard = null }) {
+export function Home({ firstName, ready, deck, list, listCard = null, eventCard = null, calm = null, rowRef = null }) {
   const evId = eventCard?.ev?.id || null;
   const evState = eventCard ? eventCardState(eventCard.count, eventCard.shoppedAt) : null;
   const decidable = !!(ready && evId && (evState !== null || homeEventCardFirst(eventCard.ev, null)));
@@ -1462,6 +1504,28 @@ export function Home({ firstName, ready, deck, list, listCard = null, eventCard 
   const hour = new Date().getHours();
   const part = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
   const dateLine = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  // CALM HOME (SPEC_home_calm, flag CALM_HOME_ENABLED, exp/calm-home only): the same elements and data, no cards. Top to
+  // bottom (C6): the greeting, the date in Lato caps (Q1), Shopping list, Coming up (only with an event), On deck tonight,
+  // a rule between sections. The order is the spec's, fixed: the event card's above/below experiment is today's Home.
+  if (calm) {
+    return (
+      <div className="home calm">
+        <div className="home-greeting">Good {part}{firstName ? `, ${firstName}` : ""}</div>
+        <div className="home-date">{dateLine}</div>
+        {/* Amendment to SPEC_nav_helm D12 (Dan 2026-12-22, calm Home only): the Helm compacts once the greeting and date
+            have scrolled out of view, full again when they're back — the doors' hook (useScrollCompact, its 8 px band),
+            with this marker as Home's control row. No + on Home (doorAdd has none). A Home that doesn't scroll stays full. */}
+        {rowRef && <div ref={rowRef} className="control-row-end" aria-hidden="true" />}
+        {ready && (
+          <>
+            <CalmListSection {...calm.list} />
+            {eventCard && <CalmEventSection {...eventCard} />}
+            <OnDeckCard {...deck} calm />
+          </>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="home">
       <div className="home-greeting">Good {part}{firstName ? `, ${firstName}` : ""}</div>
@@ -1633,14 +1697,20 @@ function DeckSwitch({ first, second, busy, onSwitch }) {
 export function OnDeckCard({
   boardMeals, boardCards, placements, rows, mealById, cookedIds, busyMealId, switching, holdNight,
   onAdd, onView, onLockIn, onCooked, onSkip, onSwitch, onLeftovers, onOut, onOther, afterglow, onEdit = null, onHand = null,
+  calm = false,
 }) {
+  // Calm Home (SPEC_home_calm C6.4 / C6a): the same rows, labelled "On deck tonight", no card. With a night on deck,
+  // Amendment 1 C's one "Change of plan? →" (in place of the swap and Q3's "Eating out instead?") opens CalmPlanChoices.
+  const [holdOpen, setHoldOpen] = useState(false);
+  const eyebrow = calm ? <h2 className="calm-label">On deck tonight</h2> : <div className="deck-eyebrow">On deck</div>;
+  const holdLabel = calm ? "Or hold the night" : "OR HOLD A NIGHT";
   // Row 0 — the afterglow reads the RENDERED list: boardMeals has already
   // dropped the cooked meal, boardCards keeps it until the next load.
   const head = boardCards[0];
   if (head && cookedIds?.has(head.id)) {
     return (
-      <section className="deck cooked" aria-label="On deck">
-        <div className="deck-eyebrow">On deck</div>
+      <section className={`deck cooked${calm ? " calm-sec" : ""}`} aria-label="On deck">
+        {eyebrow}
         <div className="deck-body">
           <h3 className="deck-title">{displayTitle(head.name)}</h3>
         </div>
@@ -1661,17 +1731,17 @@ export function OnDeckCard({
   // input of its own; the same three hold buttons as the board's welcome.
   if (!m) {
     return (
-      <section className="deck" aria-label="On deck">
-        <div className="deck-eyebrow">On deck</div>
+      <section className={`deck${calm ? " calm-sec" : ""}`} aria-label="On deck">
+        {eyebrow}
         <div className="deck-body">
           <h3 className="deck-title">What sounds good?</h3>
-          {/* One add: the empty List's "Plan a meal" line, and "+ Add" like the list card's button. */}
-          <p className="deck-status">{ONE_ADD_ENABLED ? PLAN_SUB : "Plan a meal and we'll turn it into your list."}</p>
+          {/* One add: the empty List's "Plan a meal" line, and "+ Add" like the list card's button. Calm (C6a): its own line. */}
+          <p className="deck-status">{calm ? CALM_PLAN_SUB : ONE_ADD_ENABLED ? PLAN_SUB : "Plan a meal and we'll turn it into your list."}</p>
         </div>
         <div className="deck-actions">
-          <button type="button" className="deck-primary add" onClick={onAdd}>{ONE_ADD_ENABLED ? "+ Add a meal" : "Add a meal"}</button>
+          <button type="button" className="deck-primary add" onClick={onAdd}>{calm || ONE_ADD_ENABLED ? "+ Add a meal" : "Add a meal"}</button>
         </div>
-        {holdNight && <HoldANightButtons label="OR HOLD A NIGHT" onLeftovers={onLeftovers} onOut={onOut} onOther={onOther} />}
+        {holdNight && <HoldANightButtons label={holdLabel} onLeftovers={onLeftovers} onOut={onOut} onOther={onOther} />}
       </section>
     );
   }
@@ -1681,7 +1751,8 @@ export function OnDeckCard({
   const canSwitch = boardMeals.length >= 2;
   // ONE ADD (flag on): This Week's rule — ingredients not on the list → "Add to list" (no "Not on the list yet");
   // once added → the teal mark "On the list" (no button) or "Everything's in" + Cooked it. Switch stays beside any.
-  const oaMark = ONE_ADD_ENABLED && !st.noShop && (st.toBuy || st.ready) ? (st.ready ? "Everything's in" : "On the list") : null;
+  const oaMark = ONE_ADD_ENABLED && !st.noShop && (st.toBuy || st.ready)
+    ? (st.ready ? "Everything's in" : calm ? "Ingredients are on the list" : "On the list") : null;
   const showLine = !(ONE_ADD_ENABLED && (st.canAdd || st.toBuy || st.ready));
   // One add: a planned meal with no ingredients reads "No ingredients yet" with "Add ingredients" (the recipe editor).
   const noIngr = ONE_ADD_ENABLED && st.planned && !st.canAdd;
@@ -1700,8 +1771,8 @@ export function OnDeckCard({
   }
   const open = () => { if (!busy && !st.noShop) onView(m); };
   return (
-    <section className={`deck${st.noShop ? " noshop" : ""}${busy ? " busy" : ""}`} aria-label="On deck">
-      <div className="deck-eyebrow">On deck</div>
+    <section className={`deck${st.noShop ? " noshop" : ""}${busy ? " busy" : ""}${calm ? " calm-sec" : ""}`} aria-label="On deck">
+      {eyebrow}
       {st.noShop ? (
         <div className="deck-body">
           <h3 className="deck-title">{st.title}</h3>
@@ -1722,17 +1793,33 @@ export function OnDeckCard({
           {skipped > 0 && <OnHandNote count={skipped} onReview={() => onHand.onReview(m.id)} onDismiss={() => onHand.onDismiss(m.id)} />}
         </div>
       )}
-      {(primary || st.noShop || canSwitch) && (
-        <div className="deck-actions">
-          {primary}
-          {st.noShop && (
-            <button type="button" className="deck-x" aria-label="Remove this night" disabled={busy} onClick={() => { if (!busy) onSkip(m.id, false); }}>×</button>
-          )}
-          {canSwitch && (
-            <DeckSwitch first={deckTitle(st)} second={deckTitle(boardCardState(boardMeals[1], { placements, rows, mealById, cookedIds }))}
-              busy={busy} onSwitch={onSwitch} />
-          )}
-        </div>
+      {/* Amendment 1 C (calm): one "Change of plan? →", beside the night's own action, in place of the swap — shown with a
+          next night, or (a meal tonight) when a night can be held; on a no-shop night only with a next night. */}
+      {(() => {
+        const change = calm && (canSwitch || (holdNight && !st.noShop));
+        if (!(primary || st.noShop || (canSwitch && !calm) || change)) return null;
+        return (
+          <div className="deck-actions">
+            {primary}
+            {st.noShop && (
+              <button type="button" className="deck-x" aria-label="Remove this night" disabled={busy} onClick={() => { if (!busy) onSkip(m.id, false); }}>×</button>
+            )}
+            {canSwitch && !calm && (
+              <DeckSwitch first={deckTitle(st)} second={deckTitle(boardCardState(boardMeals[1], { placements, rows, mealById, cookedIds }))}
+                busy={busy} onSwitch={onSwitch} />
+            )}
+            {change && <button type="button" className="calm-link calm-change" aria-expanded={holdOpen} onClick={() => setHoldOpen((o) => !o)}>Change of plan?</button>}
+          </div>
+        );
+      })()}
+      {calm && holdOpen && (
+        <CalmPlanChoices tonight={m} next={canSwitch ? boardMeals[1] : null}
+          nextTitle={canSwitch ? deckTitle(boardCardState(boardMeals[1], { placements, rows, mealById, cookedIds })) : ""}
+          holdNight={holdNight} busy={busy}
+          onSwitch={() => { setHoldOpen(false); onSwitch(); }}
+          onLeftovers={() => { setHoldOpen(false); onLeftovers(); }}
+          onOut={() => { setHoldOpen(false); onOut(); }}
+          onOther={() => { setHoldOpen(false); onOther(); }} />
       )}
     </section>
   );
@@ -1791,6 +1878,87 @@ export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, 
       <div className="deck-actions">
         <button type="button" className="deck-primary" onClick={(e) => { e.stopPropagation(); if (action === "add" && onAdd) onAdd(); else onOpen(); }}>{button}</button>
         {more > 0 && <button type="button" className="home-line-link op-event-more" onClick={(e) => { e.stopPropagation(); onMore(); }}>{more} more event{more === 1 ? "" : "s"}</button>}
+      </div>
+    </section>
+  );
+}
+
+// CALM HOME's Shopping list (SPEC_home_calm C6.2 / C6a). The figures are the List's All view (lib/homeCalm
+// allViewFigures), never the pill the List was left on. The states are today's list card's (the gratitude spec's
+// Part A states are not built yet: Live, In the cart and Build, restyled): with items "{n} things to get" or "All {n}
+// in the cart", the budget line (SPEC_budget_line B8: a status, not tappable) and "Open list →"; empty "Let's build our
+// list." with the one filled button on Home, "+ Add items", and beside it "Invite your household →" (Q5: the place's
+// invite share opens straight from here) while the place has one member. Text actions are leaf buttons with fixed copy;
+// the arrow is CSS (.calm-link::after), so the RUM unmask rule still sees one element.
+export const CALM_LIST_HOLD_MS = 4000;
+export function CalmListSection({ total, open, checked, line = null, shoppedAt, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
+  // Amendment 3 D (gratitude Part A, calm Home only): lib/events listCardState — live, in the cart, shopped ("All set."),
+  // build. An empty list whose last trip isn't read yet is not known: its text waits up to CALM_LIST_HOLD_MS (never
+  // "Let's build our list." flashed and taken back), then shows Build with the outline button. The splash doesn't wait.
+  const known = listCardState(total, open, shoppedAt);
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (known !== null) { setHeld(false); return undefined; }
+    const t = setTimeout(() => setHeld(true), CALM_LIST_HOLD_MS);
+    return () => clearTimeout(t);
+  }, [known]);
+  const state = known || (held ? "build" : null);
+  const empty = state === "build" || state === "shopped" || state === null;
+  const tip = useLandscapeTip(state === "build" && known === "build" && tipEligible);
+  // Amendment 2 A: the list says one thing (lib/homeCalm calmListLine): "17 things to get, all in budget." — the
+  // count, or 1 to 3 names, and the budget in words; no figure, no over colour. Household text, masked in replay.
+  const fallback = `${open} thing${open === 1 ? "" : "s"} to get.`;
+  return (
+    <section className="calm-sec calm-list" aria-label="Our list" data-state={state || "unknown"}>
+      <h2 className="calm-label">Shopping list</h2>
+      {state === null ? null : state === "shopped" ? (
+        <>
+          {/* "All set." — permission to be done: no filled button, no invite, no tip. Its one action is a text action,
+              "Add items →", styled as "Open list →" (Dan 2026-12-23, after his walk; was the outline button). */}
+          <h3 className="calm-title calm-done">All set.</h3>
+          <p className="calm-sub calm-shopped">{`Shopped ${shoppedWhen(shoppedAt)}.`}</p>
+          <div className="calm-actions"><button type="button" className="calm-link" onClick={onAdd}>Add items</button></div>
+        </>
+      ) : empty ? (
+        <>
+          <h3 className="calm-title">Let's build our list.</h3>
+          {/* Amendment 1 D2: the line stays when the landscape tip shows; D3: the tip sits under the buttons, no "·". */}
+          <p className="calm-sub">{isEvent ? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB}</p>
+          <div className="calm-actions">
+            {/* Not known after the hold: Build, with the outline button (Amendment 3 D). */}
+            <button type="button" className={known === "build" ? "calm-fill" : "calm-outline"} onClick={onAdd}>+ Add items</button>
+            {known === "build" && onInvite && <button type="button" className="calm-link" onClick={onInvite}>Invite your household</button>}
+          </div>
+          {tip && <p className="home-list-tip calm-tip" role="note"><RotatePhoneIcon /><span>{LANDSCAPE_TIP_HOME}</span></p>}
+        </>
+      ) : (
+        <>
+          {/* Amendment 3 B: the line opens the List, as "Open list →" does. A pointer target only (44 px, the padding
+              cancelled by a negative margin so nothing moves): "Open list" stays the one control screen readers meet. */}
+          <div className="calm-line-tap" onClick={onOpen}>
+            <h3 className="calm-title calm-headline">{open > 0 ? (line || fallback) : `All ${checked} in the cart`}</h3>
+          </div>
+          <div className="calm-actions"><button type="button" className="calm-link" onClick={onOpen}>Open list</button></div>
+        </>
+      )}
+    </section>
+  );
+}
+
+// CALM HOME's Coming up (C6.3): only with an upcoming event (the countdown card's own rule); no heading otherwise. The
+// event's name, "IN 5 DAYS · THURSDAY, DEC 24", its status (lib/events eventCardCopy, as the card), and its action as
+// a text action: "Open event list →" (the card's Open list), "Start the list →", "Add to the list →".
+export function CalmEventSection({ ev, countdown, count, shoppedAt, more = 0, onOpen, onAdd, onMore }) {
+  const { state, status, button, action } = eventCardCopy(ev, count, shoppedAt);
+  return (
+    <section className="calm-sec calm-event op-event-card" aria-label="Event" data-event-id={ev.id} data-state={state || undefined}>
+      <h2 className="calm-label">Coming up</h2>
+      <h3 className="calm-title op-name">{ev.name}</h3>
+      <p className="calm-caps op-event-date">{calmEventDateLine(countdown, ev.startsOn)}</p>
+      {status && <p className="calm-sub op-event-status">{status}</p>}
+      <div className="calm-actions">
+        <button type="button" className="calm-link" onClick={() => { if (action === "add" && onAdd) onAdd(); else onOpen(); }}>{button === "Open list" ? "Open event list" : button}</button>
+        {more > 0 && <button type="button" className="calm-link op-event-more" onClick={onMore}>{more} more event{more === 1 ? "" : "s"}</button>}
       </div>
     </section>
   );
@@ -2135,6 +2303,51 @@ function railWord(i, n) {
 // the empty-week welcome ("OR HOLD A NIGHT"). Icon + label, solid sand border,
 // 64px tall; dashed borders stay on the no-shop CARDS themselves. .plan-noshop
 // is the RUM selector for these three — keep the class.
+// CALM HOME's "Change of plan?" choices (SPEC_home_calm Amendment 1 C, settling Q3; Dan 2026-12-22). In place, under
+// the link; a second tap on the link closes them.
+//   1. The next night, when it is a meal: its own row, "{next night}" over "Next in your week" — today's swap (onSwitch),
+//      named for what it brings in (DECISIONS 2026-12-14).
+//   2. Leftovers · Eating out · Something else, today's three hold-a-night buttons (no "Or hold the night" label here).
+//      When the next night is itself one of those three, it shows once, as its button, with "Next in your week" under the
+//      label: a tap swaps it forward (onSwitch) and never adds a second one. Tonight's own kind (a no-shop night) is left out.
+// The meal row's title is household text (masked; .calm-next is not on CHROME_ALLOW_LIST); .plan-noshop carries fixed copy only.
+const CALM_HOLD_KINDS = [
+  { kind: "leftovers", label: "Leftovers", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="9" width="16" height="11" rx="2" /><path d="M3 9h18l-1.5-4h-15z" /><line x1="10" y1="13" x2="14" y2="13" /></svg> },
+  { kind: "out", label: "Eating out", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10" /><path d="M17 21V3c-2 1-3 4-3 7h3" /></svg> },
+  { kind: "other", label: "Something else", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2" /><line x1="4" y1="10" x2="20" y2="10" /><line x1="9" y1="3" x2="9" y2="7" /><line x1="15" y1="3" x2="15" y2="7" /></svg> },
+];
+export function CalmPlanChoices({ tonight, next = null, nextTitle = "", holdNight = true, busy = false, onSwitch, onLeftovers, onOut, onOther }) {
+  const tonightKind = tonight && isNoShop(tonight) ? tonight.kind : null;
+  const nextKind = next && isNoShop(next) ? next.kind : null;
+  const handler = { leftovers: onLeftovers, out: onOut, other: onOther };
+  const kinds = CALM_HOLD_KINDS.filter((k) => k.kind !== tonightKind && (holdNight || k.kind === nextKind));
+  return (
+    <div className="calm-choices" role="group" aria-label="Change of plan">
+      {next && !nextKind && (
+        <button type="button" className="calm-next" disabled={busy} onClick={() => { if (!busy) onSwitch(); }}>
+          <span className="calm-next-title">{nextTitle}</span>
+          <span className="calm-next-sub">Next in your week</span>
+        </button>
+      )}
+      {kinds.length > 0 && (
+        <div className="hold-night-btns">
+          {kinds.map((k) => {
+            const isNext = k.kind === nextKind;
+            return (
+              <button key={k.kind} type="button" className={`plan-noshop${isNext ? " next" : ""}`} disabled={busy}
+                onClick={() => { if (busy) return; if (isNext) onSwitch(); else handler[k.kind](); }}>
+                {k.icon}
+                {k.label}
+                {isNext && <span className="plan-noshop-next">Next in your week</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function HoldANightButtons({ label, onLeftovers, onOut, onOther }) {
   return (
     <div className="hold-night" role="group" aria-label={label}>
@@ -6671,6 +6884,7 @@ function ProvisionsApp({ scrollRootRef }) {
     _listRows,
     updateFullName,
     activeSession,
+    sessionsReadFor,
     partnerSession,
     storeSuggestions,
     checkedByMap,
@@ -7089,7 +7303,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // and Back land on the right door. No hash → Home until the landing rule has
   // spoken (SPEC_auth_state_ui_gating D4/D4a, §Landing — the effect sits below
   // the list counts it reads).
-  const [view, setView] = useState(() => routeView(viewForHash(window.location.hash)) || "home");
+  const [view, setView] = useState(() => routeView(entryDoorView()) || "home");
   // E26 (prompt 81d72ec): the countdown card on a place's Home — the events this place hosts, from 14 days out until
   // they end (lib/events countdownEvents; any "Show on <host>'s list" setting). "<n> on its list": an event the poll
   // already reads (its combined window) counts from eventRows; one it doesn't ("Never") gets one plural read
@@ -7146,7 +7360,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // signing in lands there). Otherwise true once the rule below has run, or the
   // moment the user taps a door / uses Back. Until then no hash is written, so a
   // reload of an undecided load is still an undecided load, not a bookmark of Home.
-  const [landingDecided, setLandingDecided] = useState(() => !!viewForHash(window.location.hash));
+  const [landingDecided, setLandingDecided] = useState(() => !!entryDoorView());
   // D9′ (amended 2026-09-12): compact exactly when the current door's control
   // row is off-screen. Each door hands its row (or a sentinel at the block's
   // bottom) to `controlRowRef`; only the active door renders one, so at most one
@@ -8761,12 +8975,27 @@ function ProvisionsApp({ scrollRootRef }) {
   // Resume from the background: after RESUME_TOP_AFTER_MS away it lands at the top, like an app open. A shorter trip
   // away (a phone locked between aisles, a glance at a message) keeps the List where it was, and nothing resets
   // under an open sheet or the picker (a lock is held).
+  // CALM HOME (Amendment 3 A): hidden 60 minutes or more, then shown → Home, at the top (the phone kept the app in memory,
+  // so the next morning is not a new load). Not while this person's trip is under way, a sheet / modal / the picker is
+  // open, a recipe is being edited, or a field holds text: then nothing moves, and the 5-minute rule stands as it was.
+  const calmAwayRef = useRef({ ownTrip: false, editingRecipe: false });
+  calmAwayRef.current = { ownTrip: !!activeSession, editingRecipe: !!mealSheet };
   useEffect(() => {
     let hiddenAt = null;
     const onVisibility = () => {
       if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
       const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
       hiddenAt = null;
+      if (CALM_HOME_ENABLED && calmReturnsHome({
+        away, ownTrip: calmAwayRef.current.ownTrip, editingRecipe: calmAwayRef.current.editingRecipe,
+        overlayOpen: scrollLockCount() > 0 || overlayShowing(),
+        unsavedText: fieldsHoldText(),
+      })) {
+        setLandingDecided(true);
+        setView("home");
+        landTop();
+        return;
+      }
       if (away >= RESUME_TOP_AFTER_MS && scrollLockCount() === 0) landTop();
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -8822,7 +9051,10 @@ function ProvisionsApp({ scrollRootRef }) {
     if (v === "plan" && view === "plan") { setPlanScreen("board"); scrollToTop(); }
     setView(v);
     const h = hashForView(v);
-    if (h && window.location.hash !== h) window.location.hash = h;
+    if (h && window.location.hash !== h) {
+      window.location.hash = h;
+      if (CALM_HOME_ENABLED) { try { window.history.replaceState(ownHashState(), "", h); } catch (e) { /* the mark is best effort */ } }
+    }
   }, [isLoaded, sessionLive, openSignIn, view]);
   // Not live — signed_out, session_lost, AND booting (Clerk still loading) —
   // every door shows the Home welcome variant, never the signed-in shell
@@ -8845,15 +9077,19 @@ function ProvisionsApp({ scrollRootRef }) {
   useEffect(() => {
     if (!landingDecided) return;   // §Landing: hold — no hash until this load has decided
     const h = hashForView(view);
-    if (!h || viewForHash(window.location.hash) === view) return;
-    window.history.replaceState(null, "", h);
+    if (!h || viewForHash(window.location.hash) === view) {
+      // Calm Home: a door hash this load kept (a link, a reload) becomes the app's own once the load has decided.
+      if (h && CALM_HOME_ENABLED && !isOwnHashState(window.history.state)) { try { window.history.replaceState(ownHashState(), "", window.location.hash); } catch (e) { /* best effort */ } }
+      return;
+    }
+    window.history.replaceState(ownHashState(), "", h);
   }, [view, landingDecided]);
   // Wrap up is the one modal with a hash (D3, decided 2026-09-16): the funnel's
   // last step is a page view. replaceState both ways — no extra history entry,
   // and Back from the open modal leaves Shop, which closes it (hashchange above).
   const closeWrapUp = useCallback(() => {
     setShowWrapUpModal(false);
-    if (window.location.hash === WRAP_UP_HASH) window.history.replaceState(null, "", hashForView("list"));
+    if (window.location.hash === WRAP_UP_HASH) window.history.replaceState(ownHashState(), "", hashForView("list"));
   }, []);
   const [wrappingUp, setWrappingUp] = useState(false);
   // Shop lens (SPEC_shop_lens_instore_capture.md): "aisles" (grouped) or "az"
@@ -9077,8 +9313,14 @@ function ProvisionsApp({ scrollRootRef }) {
 
   const { signOut } = useClerk();
   const [showProfileSheet, setShowProfileSheet] = useState(false);
+  // calm Home: the Lettering chooser shows each choice in its own hand (a labels-only cut of the three faces)
+  useEffect(() => { if (CALM_HOME_ENABLED && showProfileSheet) loadLetteringPreview(); }, [showProfileSheet]);
   const [editingName, setEditingName] = useState(false);
   const [profileName, setProfileName] = useState(() => user?.fullName || "");
+  // Lettering (SPEC_home_calm C4): device-local, like Text size. Read and first applied in src/index.js before the first
+  // paint; a choice here applies at once and is kept on this device. Calm Home only.
+  const [lettering, setLettering] = useState(() => (CALM_HOME_ENABLED ? readLettering() : null));
+  const chooseLettering = (id) => { setLettering(applyLettering(writeLettering(id))); };
   const [showPrices, setShowPrices] = useState(() => {
     return localStorage.getItem('op_showPrices') === 'true';
   });
@@ -9092,6 +9334,34 @@ function ProvisionsApp({ scrollRootRef }) {
     const saved = parseInt(localStorage.getItem("op_list_text_size"), 10);
     return Number.isInteger(saved) && saved >= 0 && saved < TEXT_STEPS.length ? saved : 1;
   });
+
+  // The Text size row, drawn in Preferences (calm Home: first, under DISPLAY; otherwise after Show prices & budget).
+  const textSizeRow = (
+    <>
+              {/* Text size stepper (SPEC_global_text_size decision 6: one knob, every surface).
+                  The two A glyphs are the control's iconography — chrome, fixed (k 0) like the
+                  glyph-only .qty-btn; the step readout is status text and follows the knob. */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "12px" }}>
+                <div>
+                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#2C1A0E" }}>Text size</div>
+                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), color: "#8A5F3A", marginTop: "2px" }}>Bigger text across the app, on this device</div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", border: "1px solid #E8D5B7", borderRadius: "7px", background: "#fff", padding: "5px 10px", flexShrink: 0 }}>
+                  <button
+                    onClick={() => setTextSizeIdx(i => Math.max(0, i - 1))}
+                    disabled={textSizeIdx === 0}
+                    style={{ background: "none", border: "none", cursor: textSizeIdx === 0 ? "default" : "pointer", fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "12.5px", color: textSizeIdx === 0 ? "#d8c8aa" : "#8A5F3A", lineHeight: 1, padding: 0 }}
+                  >A</button>
+                  <span style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), textTransform: "uppercase", letterSpacing: "1.5px", color: "#8A5F3A", minWidth: "56px", textAlign: "center" }}>{TEXT_LABELS[textSizeIdx]}</span>
+                  <button
+                    onClick={() => setTextSizeIdx(i => Math.min(TEXT_STEPS.length - 1, i + 1))}
+                    disabled={textSizeIdx === TEXT_STEPS.length - 1}
+                    style={{ background: "none", border: "none", cursor: textSizeIdx === TEXT_STEPS.length - 1 ? "default" : "pointer", fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "16.8px", color: textSizeIdx === TEXT_STEPS.length - 1 ? "#d8c8aa" : "#8A5F3A", lineHeight: 1, padding: 0 }}
+                  >A</button>
+                </div>
+              </div>
+    </>
+  );
 
   useEffect(() => {
     document.documentElement.style.setProperty("--op-text-scale", TEXT_STEPS[textSizeIdx]);
@@ -10388,7 +10658,7 @@ function ProvisionsApp({ scrollRootRef }) {
     }
     setWrapUpRollItems(pending);
     setShowWrapUpModal(true);
-    window.history.replaceState(null, "", WRAP_UP_HASH);
+    window.history.replaceState(ownHashState(), "", WRAP_UP_HASH);
   };
 
   // THE QUICK PICKER's openers (SPEC_one_list R7). Each runs inside its tap: picker.show() is the same-tap
@@ -11373,8 +11643,22 @@ function ProvisionsApp({ scrollRootRef }) {
   // signed_out / bootstrapping → hold (Home welcome or the splash covers it), so
   // signing in from the welcome runs this same rule once. "Unbought" is the Shop
   // badge's own count. After the decision the user's taps own the route.
+  // CALM HOME (Amendment 3 A, flag on): Home is the front door. No door in the address → the List only while THIS person
+  // has a trip under way (their own open, unexpired session); any other new open → Home, whatever is on the list. A load
+  // that came through an invite or a shared recipe link lands as today (D4a). Decided once; if the session read hasn't
+  // answered by the time the splash is gone, Home, and stay (lib/homeCalm calmLanding).
   useEffect(() => {
-    if (landingDecided || authPhase !== "ready") return;
+    if (!CALM_HOME_ENABLED || landingDecided || authPhase !== "ready") return;
+    const to = calmLanding({
+      link: entryWasLink(), listReady: householdReady, sessionKnown: !!household?.id && sessionsReadFor === household.id,
+      ownTrip: !!activeSession, unbought: totalItems - checkedCount, splashGone: !showSplash && !loading,
+    });
+    if (to === null) return;
+    setLandingDecided(true);
+    if (to === "list") setView("list");
+  }, [landingDecided, authPhase, householdReady, household?.id, sessionsReadFor, activeSession, showSplash, loading, totalItems, checkedCount]);
+  useEffect(() => {
+    if (CALM_HOME_ENABLED || landingDecided || authPhase !== "ready") return;
     if (householdReady) {
       setLandingDecided(true);
       if (totalItems - checkedCount > 0) setView("list");
@@ -11466,6 +11750,59 @@ function ProvisionsApp({ scrollRootRef }) {
     total: totalCost, priced: countPriced(shoppingList.flatMap((c) => c.items)), items: totalItems,
     goal: budgetNum, offerGoal: !onEventPill,
   });
+  // CALM HOME's figures (prompt cd20625): always the List's All view — the home rows and every hosted live event's, the
+  // same item drawn once — whichever pill the List was left on, so an event's own total is never read against the home
+  // goal. The prices are the List's own (a home row's as shoppingList prices it, an event row's pricePerUnit).
+  const calmFigures = useMemo(() => {
+    if (!CALM_HOME_ENABLED) return null;
+    const homePrice = (name) => (prices[name] && supabasePrices[name] ? prices[name] : (localPrices[name] || 0));
+    return allViewFigures({
+      homeRows: (listRows || []).map((r) => ({ ...r, price: homePrice(r.name) })),
+      // One item, one price (SPEC_trip_records Step 0): an event row with no price of its own takes the catalog's hint.
+      eventRows: (eventRows || []).map((r) => {
+        const hint = catalogMap?.[r.name]?.price_hint;
+        return { ...r, price: r.pricePerUnit != null ? r.pricePerUnit : (hint != null ? parseFloat(hint) : (localPrices[r.name] || 0)) };
+      }),
+      hostedIds: hostedEvents.map((e) => e.id),
+      checkedHome,
+    });
+  }, [listRows, eventRows, hostedEvents, checkedHome, prices, supabasePrices, localPrices, catalogMap]);
+  // Its one line (SPEC_home_calm Amendment 2 A, prompt ad59504): what's left to get, and the budget in words — never a
+  // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first; a catalog name goes lower case
+  // after the first word, an item someone typed (a household's own catalog row) keeps its casing.
+  const calmLine = useMemo(() => {
+    if (!calmFigures) return null;
+    const names = calmFigures.open > 0 && calmFigures.open <= 3 ? calmOpenNames({
+      homeRows: listRows || [], eventRows: eventRows || [], hostedIds: hostedEvents.map((e) => e.id), checkedHome,
+      isTyped: (name) => catalogMap?.[name]?.is_global === false,
+    }) : [];
+    return calmListLine({
+      open: calmFigures.open, names, cost: calmFigures.cost, priced: calmFigures.priced, items: calmFigures.total,
+      goal: budgetNum, showPrices,
+    });
+  }, [calmFigures, listRows, eventRows, hostedEvents, checkedHome, catalogMap, budgetNum, showPrices]);
+
+  // Amendment 3 D: this place's latest closed trip (provision_cycles.closed_at), for calm Home's "All set.". Read while
+  // Home shows an empty list — so again when the list empties under it (a Wrap up on another phone, via the 2 s poll) —
+  // and once more 2.5 s later, in case the poll saw the rows archived before the trip closed. undefined until read
+  // (the section holds its text), null never shopped. An event opened as its own place reads its own trips.
+  const [homeShopped, setHomeShopped] = useState({ id: null, at: undefined });
+  const homeShoppedKey = CALM_HOME_ENABLED && view === "home" && calmFigures && calmFigures.total === 0 && household?.id ? household.id : "";
+  useEffect(() => {
+    if (!homeShoppedKey || !supabase) return undefined;
+    let live = true;
+    const read = () => supabase.from("provision_cycles").select("closed_at").eq("household_id", homeShoppedKey)
+      .not("closed_at", "is", null).is("deleted_at", null).order("closed_at", { ascending: false }).limit(1)
+      .then(({ data, error: tripErr }) => {
+        if (!live || tripErr || !Array.isArray(data)) return;
+        const at = data[0]?.closed_at || null;
+        setHomeShopped((prev) => (prev.id === homeShoppedKey && prev.at === at ? prev : { id: homeShoppedKey, at }));
+      });
+    read();
+    const again = setTimeout(read, 2500);
+    return () => { live = false; clearTimeout(again); };
+  }, [homeShoppedKey, supabase]);
+  const homeShoppedAt = homeShopped.id && homeShopped.id === household?.id ? homeShopped.at : undefined;
 
   // ── OurBanner header state (migration 024) ──
   // Photo-gated by construction: no photoUrl → today's espresso header and no
@@ -11519,6 +11856,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // Dormancy (spec): wordmark choice persists even with no photo, but only takes
   // effect when a photo exists; with no photo the wordmark always renders large.
   const bannerWordmark = bannerHasPhoto ? (household?.banner_wordmark || "large") : "large";
+  const bannerLook = wordmarkLook(bannerWordmark, { calm: CALM_HOME_ENABLED, photo: bannerHasPhoto });   // null: hidden
   const bannerX = household?.photo_position_x ?? 50;
   const bannerY = household?.photo_position_y ?? 50;
   const bannerZoom = household?.photo_zoom ?? 100;
@@ -11544,7 +11882,7 @@ function ProvisionsApp({ scrollRootRef }) {
   return (
       <>
       {joiningEvent && <JoiningEvent name={eventJoin.name} />}
-      <div className="app-root" data-op-ask={ASK_FLAG_MARKER} data-op-one-add={ONE_ADD_FLAG_MARKER} data-op-events={EVENTS_ENABLED ? EVENTS_FLAG_MARKER : undefined} data-op-where-bar={WHERE_BAR_ENABLED ? WHERE_BAR_FLAG_MARKER : undefined} data-op-event-ended={eventEnded ? "1" : undefined} style={{ fontFamily: "'Georgia', serif", background: "#FAF4EC", color: "#2C1A0E", ...(joiningEvent ? { display: "none" } : null) }}>
+      <div className="app-root" data-op-ask={ASK_FLAG_MARKER} data-op-one-add={ONE_ADD_FLAG_MARKER} data-op-events={EVENTS_ENABLED ? EVENTS_FLAG_MARKER : undefined} data-op-where-bar={WHERE_BAR_ENABLED ? WHERE_BAR_FLAG_MARKER : undefined} data-op-calm-home={CALM_HOME_ENABLED ? CALM_HOME_FLAG_MARKER : undefined} data-op-event-ended={eventEnded ? "1" : undefined} style={{ fontFamily: "'Georgia', serif", background: "#FAF4EC", color: "#2C1A0E", ...(joiningEvent ? { display: "none" } : null) }}>
       {/* ready (§5): Clerk auth resolved, and — if signed in — household/provisions
           loaded. Signed-out has nothing to load, so it's ready once auth resolves. */}
       {/* Gated on householdReady for the same reason as the landing effect — the list must have actually arrived, not merely stopped loading — so the landing tab is settled before the splash dissolves and there is no flash of Browse before Shop; the 5s failsafe still bounds it. */}
@@ -11704,7 +12042,7 @@ function ProvisionsApp({ scrollRootRef }) {
         view={signedOutWelcome ? "home" : view}
         onChange={goToDoor}
         badgeCount={totalItems - checkedCount}
-        compact={scrollCompact && view !== "home"}
+        compact={scrollCompact && (view !== "home" || CALM_HOME_ENABLED)}
         onPlus={doorAdd[view] || null}
       />}
 
@@ -12610,6 +12948,99 @@ function ProvisionsApp({ scrollRootRef }) {
         .deck-x:hover { color: #6f5a45; }
         .deck-x:disabled { cursor: default; opacity: 0.5; }
         .deck .hold-night { margin-top: 18px; }
+        /* CALM HOME (SPEC_home_calm, flag CALM_HOME_ENABLED; exp/calm-home only — off, none of this matches). C1 three voices:
+           Newsreader for the things in your life (greeting, counts, meal and event names), Lato for the app's working voice
+           (the date, actions, status, the budget line), the Lettering face (--op-font-household, lib/lettering) for section
+           labels only — never a number or a date. C2: turquoise #0E7470 for actions and good status; every text action ends
+           in →, no status does. C3: no containers, a 1 px #E3D9CC rule between sections, nothing added above the nav.
+           Sizes follow the Text size knob. TYPE SIZES (round 3 addition, Dan 2026-12-22): headings start smaller and grow
+           less, small text keeps its full growth — greeting 30 px k .2; every section headline (the list line, the event,
+           the dinner, "What sounds good?", "Let's build our list.") 22 px k .45 (Dan raised it from .35 the same day); the hand labels Ballpoint 20 px (the other
+           faces in proportion, lib/lettering) k .35; buttons k .8, Lato body k 1. At XXL each headline still out-sizes the
+           small text under it (22 × 1.3375 = 29.4 px against 15 × 1.75 = 26.25). */
+        .home.calm { padding: 18px 6px 8px; color: #2B211B; }
+        .home.calm .home-greeting { font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(30px * (1 + (var(--op-text-scale) - 1) * 0.2)); line-height: 1.1; letter-spacing: -0.01em; color: #2B211B; }
+        .home.calm .home-date { margin-top: 8px; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(12px * var(--op-text-scale)); line-height: 1.2; letter-spacing: 0.14em; text-transform: uppercase; color: #5E5046; }
+        /* SPACING (Amendment 1 B, Dan 2026-12-22): what belongs together sits close; the space goes between sections. Seen
+           between line boxes: date → first label 28 · label → headline 6 + half-leading, Shopping list's everywhere (Dan 2026-12-23) · headline → each line under it 6 · last line →
+           its action 12 · action → rule 20 · rule → next label 20. A text action keeps a 44 px tap height that reaches
+           6 px above its text and the rest below (padding, cancelled by a negative margin), so the space it takes is its
+           text's; a link stacked under another link (Review → over the actions) reaches up instead — no tap area overlaps. */
+        .home.calm .calm-sec, .home.calm .deck.calm-sec { margin: 0; padding: 0 0 20px; background: none; border: none; border-radius: 0; outline: none; }
+        .home.calm .calm-sec:first-of-type { margin-top: 28px; }
+        .home.calm .calm-sec + .calm-sec { border-top: 1px solid #E3D9CC; padding-top: 20px; }
+        .home.calm .calm-label { margin: 0; font-family: var(--op-font-household, 'Kalam', cursive); font-style: var(--op-household-style, normal); font-weight: var(--op-household-weight, 400);
+                                 font-size: calc(var(--op-household-size, 20px) * (1 + (var(--op-text-scale) - 1) * 0.35)); line-height: 1.05; color: #4A3A2F; }
+        /* Every label → headline gap is Shopping list's (Dan 2026-12-23): the ink of each headline starts where the list
+           line's does, 6 px + its half-leading (line-height 1.25 → 0.125 em) under the label's box. A 1.2 headline adds
+           0.025 em to its 6 px, the 1.15 meal title 0.05 em, so the gap holds at every text size. */
+        .home.calm .calm-title, .home.calm .deck-title { margin: calc(6px + 0.025em) 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.2; color: #2B211B; overflow-wrap: anywhere; }
+        .home.calm .deck-title { line-height: 1.15; margin-top: calc(6px + 0.05em); }
+        /* The list's one line (Amendment 2 A): the headline size, 6 px under the label; two lines, then an ellipsis. */
+        .home.calm .calm-list .calm-title { margin-top: 6px; line-height: 1.25;
+                                            display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+        /* Amendment 3 B: the list line opens the List. Its tap area reaches 9 px above the text box and 6 px below it
+           (≥ 44 px at every size), cancelled by negative margins so nothing moves, and stops where "Open list →"'s begins. */
+        .home.calm .calm-line-tap { padding: 9px 0 6px; margin: -9px 0 -6px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        /* Amendment 3 D: "All set." then "Shopped {when}." in Lato, the normal text colour; then "Add items →", a text action
+           (Dan 2026-12-23). The outline stays for the list not yet known after its hold. */
+        .home.calm .calm-sub.calm-shopped { color: #2B211B; }
+        .home.calm .calm-outline { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border: 1.5px solid #0E7470; border-radius: 23px;
+                                   background: transparent; color: #0E7470; cursor: pointer; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(16px * (1 + (var(--op-text-scale) - 1) * 0.8)); }
+        .home.calm .calm-outline:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
+        .home.calm .deck-body { margin: 0; padding: 0; }
+        .home.calm .calm-sub, .home.calm .deck-status { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.35; color: #5E5046; }
+        .home.calm .calm-caps { margin: 6px 0 0; line-height: 1.2; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(12px * var(--op-text-scale)); letter-spacing: 0.14em; color: #5E5046; }
+        .home.calm .calm-count { margin: 12px 0 0; font-family: 'Newsreader', Georgia, serif; font-size: calc(19px * (1 + (var(--op-text-scale) - 1) * 0.5)); color: #2B211B; }
+        .home.calm .calm-actions, .home.calm .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 26px 20px; margin-top: 12px; }
+        /* Text actions: Lato bold turquoise, ≥ 44 px tall, the arrow from CSS so the button stays a leaf with fixed copy. */
+        .home.calm .calm-link, .home.calm .deck-primary, .home.calm .deck-switch, .home.calm .onhand-review, .home.calm .op-event-more {
+          display: inline-flex; align-items: center; min-height: 0; padding: 6px 0 max(0px, calc(44px - 1.2em - 6px)); margin: -6px 0 min(0px, calc(1.2em + 6px - 44px));
+          border: none; border-radius: 0; background: none; cursor: pointer; line-height: 1.2;
+          font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(16px * (1 + (var(--op-text-scale) - 1) * 0.8)); letter-spacing: 0; color: #0E7470; text-decoration: none; text-align: left; }
+        .home.calm .deck-primary::before { display: none; }
+        .home.calm .calm-link::after, .home.calm .deck-primary::after, .home.calm .onhand-review::after { content: " →"; }
+        .home.calm .deck-switch .deck-switch-tail::after, .home.calm .deck-switch.swap::after { content: " →"; }
+        .home.calm .deck-switch-measure .deck-switch-tail::after { content: " →"; }
+        .home.calm .calm-link:focus-visible, .home.calm .deck-primary:focus-visible, .home.calm .deck-switch:focus-visible, .home.calm .calm-fill:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
+        /* The one filled button on Home (C2): "+ Add items" on the empty list. "+ Add a meal" is the turquoise outline. */
+        .home.calm .calm-fill { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px; border: none; border-radius: 24px; background: #0E7470; color: #fff; cursor: pointer;
+                                font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(16px * (1 + (var(--op-text-scale) - 1) * 0.8)); }
+        .home.calm .deck-primary.add { min-height: 46px; padding: 0 22px; margin: 0; border: 1.5px solid #0E7470; border-radius: 23px; background: transparent; color: #0E7470; justify-content: center; }
+        .home.calm .deck-primary.add::after { content: none; }
+        .home.calm .deck-primary.done, .home.calm .deck-primary.done:disabled { color: #0E7470; cursor: default; }
+        .home.calm .deck-primary.done::after { content: none; }
+        /* Status, not action: the tick and "Ingredients are on the list" in turquoise, Lato regular, no arrow. */
+        .home.calm .board-mark { font-weight: 400; color: #0E7470; font-size: calc(14px * var(--op-text-scale)); }
+        .home.calm .board-mark-tick { background: #0E7470; }
+        .home.calm .deck-mark { margin-top: 6px; }
+        .home.calm .onhand-note { margin-top: 6px; color: #5E5046; font-size: calc(14px * var(--op-text-scale)); line-height: 1.2; }
+        .home.calm .onhand-review { font-size: calc(14px * var(--op-text-scale));
+                                    padding: max(0px, calc(44px - 1.2em - 6px)) 0 6px; margin: min(0px, calc(1.2em + 6px - 44px)) 0 -6px; }
+        .home.calm .deck.noshop .deck-title { font-style: italic; }
+        /* Hold the night (C6a): "Or hold the night" in Lato, three equal outline buttons, the icon turquoise, the label dark. */
+        .home.calm .hold-night { margin-top: 22px; }
+        .home.calm .hold-night-rule > span:not(.hold-night-label) { display: none; }
+        .home.calm .hold-night-label { font-weight: 400; font-size: calc(14px * var(--op-text-scale)); letter-spacing: 0; color: #5E5046; }
+        .home.calm .hold-night-btns { margin-top: 10px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        .home.calm .plan-noshop { min-height: 66px; border: 1px solid #DCCFBF; border-radius: 14px; color: #3B2E25; font-family: 'Lato', sans-serif; font-weight: 700; }
+        .home.calm .plan-noshop svg { color: #0E7470; }
+        /* "Change of plan?" (Amendment 1 C): the next meal as its own row, then the three buttons; a held next night is
+           its button with "Next in your week" under the label. */
+        .home.calm .calm-choices { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+        .home.calm .calm-choices .hold-night-btns { margin-top: 0; }
+        .home.calm .calm-next { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 56px; padding: 8px 14px; border: 1.5px solid #0E7470; border-radius: 14px;
+                                background: transparent; cursor: pointer; text-align: left; }
+        .home.calm .calm-next-title { font-family: 'Newsreader', Georgia, serif; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.5)); line-height: 1.2; color: #2B211B; overflow-wrap: anywhere; }
+        .home.calm .calm-next-sub, .home.calm .plan-noshop-next { font-family: 'Lato', sans-serif; font-weight: 400; font-size: calc(12px * var(--op-text-scale)); line-height: 1.2; color: #0E7470; }
+        .home.calm .plan-noshop.next { border: 1.5px solid #0E7470; }
+        .home.calm .plan-noshop-next { display: block; margin-top: 2px; }
+        .home.calm .calm-tip { display: flex; align-items: center; gap: 8px; margin: 16px 0 0; }
+        /* Lettering choices (Preferences, calm Home only): each written in its own hand. */
+        .op-lettering-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+        .op-lettering-choice { min-height: 52px; border-radius: 12px; border: 1px solid #DCCFBF; background: #fff; color: #3B2E25; cursor: pointer; line-height: 1.1; }
+        .op-lettering-choice.on { border: 2px solid #0E7470; background: #E4F0EE; color: #0B4F4C; }
+        .op-lettering-choice:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
         /* THE LIST LINE — a ruled block under the card. The line reads as one sentence; only the link is a tap target (a leaf
            button with fixed copy — RUM). Home's budget strip left 2026-12-21 (Dan's budget walk; back with calm Home, B8). */
         .home-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; margin-top: 16px; padding: 8px 0 4px; border-top: 1px solid #EADCC6;
@@ -13517,9 +13948,10 @@ function ProvisionsApp({ scrollRootRef }) {
                 position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)",
                 background: "none", border: "none", padding: "4px 8px", cursor: "pointer",
                 display: "inline-flex", alignItems: "center", gap: "6px", maxWidth: "55%",
-                fontFamily: "'Lato', sans-serif", fontSize: "13px", textTransform: "uppercase",
-                letterSpacing: "0.6px", color: bannerHasPhoto ? "#FAF4EC" : "#C9A97A", whiteSpace: "nowrap", overflow: "hidden",
-                fontWeight: bannerHasPhoto ? 700 : undefined,
+                fontFamily: "'Lato', sans-serif", fontSize: CALM_HOME_ENABLED && bannerOnHome ? "12px" : "13px", textTransform: "uppercase",
+                letterSpacing: CALM_HOME_ENABLED && bannerOnHome ? "0.18em" : "0.6px", color: bannerHasPhoto ? "#FAF4EC" : "#C9A97A", whiteSpace: "nowrap", overflow: "hidden",
+                // Calm Home (C5): the household name in Lato bold tracked caps on Home, photo or not.
+                fontWeight: bannerHasPhoto || (CALM_HOME_ENABLED && bannerOnHome) ? 700 : undefined,
                 textShadow: CHROME_SHADOW,
               }}
             >
@@ -13597,7 +14029,7 @@ function ProvisionsApp({ scrollRootRef }) {
         {bannerOnHome && sessionLive && (
         <div style={{
           position: "relative", zIndex: 1,
-          padding: bannerWordmark === "small" ? "16px 16px" : "20px 16px",
+          padding: bannerLook ? bannerLook.padding : "20px 16px",
           textAlign: "center",
           background: bannerHasPhoto ? "transparent" : "#2C1A0E",
           minHeight: bannerHasPhoto ? "64px" : undefined,
@@ -13606,12 +14038,16 @@ function ProvisionsApp({ scrollRootRef }) {
           {bannerWordmark === "hidden" ? null : (
             <h1 style={{
               fontFamily: "'Playfair Display', serif",
-              fontSize: bannerWordmark === "small" ? "28px" : "42px",
+              // Calm Home (C5; Amendment 1 D1, photo or not; 26 px since the round 3 type sizes): the wordmark is lighter and smaller (26 px, "Provisions"
+              // italic 500) so the greeting stays the largest line. The household's small / hidden setting still wins.
+              // Amendment 3 C (Dan 2026-12-23): calm Large = today's Small (28 px, 0.8, the 16 px band), calm Small 20 px;
+              // flag off 42 / 28 as before (lib/homeCalm wordmarkLook).
+              fontSize: bannerLook.fontSize,
               letterSpacing: "0.02em", color: "#FAF4EC", fontWeight: 400, margin: 0,
               // No longer gated on showSplash. The splash used to hide this element
               // and land a travelling clone on it (§6b); that machinery is deleted,
               // so the header simply renders on its own terms.
-              opacity: bannerWordmark === "small" ? 0.8 : 1,
+              opacity: bannerLook.opacity,
               textShadow: WORDMARK_SHADOW,
               transform: bannerHasPhoto ? "translateY(-5%)" : "none",
             }}>
@@ -13646,7 +14082,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     maxWidth: hasEarnedOur ? "3em" : "0em",
                     transition: "opacity 600ms ease, max-width 600ms ease",
                   }}
-                >Our</span><span style={{ fontWeight: 700, fontStyle: "italic" }}>Provisions</span>
+                >Our</span><span style={{ fontWeight: bannerLook.weight, fontStyle: "italic" }}>Provisions</span>
               </button>
             </h1>
           )}
@@ -14362,14 +14798,15 @@ function ProvisionsApp({ scrollRootRef }) {
                     the draft banner_wordmark. */}
                 {(() => {
                   const pw = edHasPhoto ? edWordmark : "large";
-                  if (pw === "hidden") return null;
+                  const look = wordmarkLook(pw, { calm: CALM_HOME_ENABLED, preview: true, photo: edHasPhoto });   // Small always the smaller
+                  if (!look) return null;
                   return (
                     <div style={{
                       position: "relative",
                       fontFamily: "'Playfair Display', serif", fontStyle: "italic", fontWeight: 700,
                       color: "#FAF4EC",
-                      fontSize: pw === "small" ? "18px" : "26px",
-                      opacity: pw === "small" ? 0.8 : 1,
+                      fontSize: look.fontSize,
+                      opacity: look.opacity,
                       textShadow: edHasPhoto ? "0 2px 14px rgba(0,0,0,0.85), 0 1px 3px rgba(0,0,0,0.7)" : "none",
                       transform: edHasPhoto ? "translateY(-5%)" : "none",
                       pointerEvents: "none",
@@ -14655,6 +15092,17 @@ function ProvisionsApp({ scrollRootRef }) {
               onStartList: () => goToDoor("list"),   // SPEC_one_list R11: List (the guide, Slice 3), not Browse
               onShop: () => goToDoor("list"),
             }}
+            rowRef={CALM_HOME_ENABLED ? controlRowRef : null}
+            calm={calmFigures ? {
+              list: {
+                total: calmFigures.total, open: calmFigures.open, checked: calmFigures.checked, line: calmLine,
+                shoppedAt: homeShoppedAt, tipEligible, isEvent: !!openEvent,
+                onAdd: () => { goToDoor("list"); openPicker("home"); },
+                onOpen: () => goToDoor("list"),
+                // Q5: today's invite share opens straight from Home; offered while the place has one member.
+                onInvite: !openEvent && membersLoaded && !hasEarnedOur ? handleInviteShare : null,
+              },
+            } : null}
           />
         )}
 
@@ -16334,10 +16782,29 @@ function ProvisionsApp({ scrollRootRef }) {
 
             {/* Preferences */}
             <div style={{ padding: "14px 20px 8px" }}>
-              <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "2px", textTransform: "uppercase", color: "#8A5F3A", marginBottom: "12px" }}>Preferences</div>
+              <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "2px", textTransform: "uppercase", color: "#8A5F3A", marginBottom: "12px" }}>{CALM_HOME_ENABLED ? "Display" : "Preferences"}</div>
+
+              {/* Calm Home (SPEC_home_calm C4): DISPLAY holds Text size and Lettering; Show prices & budget moves under
+                  SHOPPING, below. Without the flag: today's Preferences, prices first. */}
+              {CALM_HOME_ENABLED && textSizeRow}
+              {CALM_HOME_ENABLED && (
+                <div className="op-lettering" style={{ padding: "14px 0", borderTop: "0.5px solid #e8ddd0", borderBottom: "0.5px solid #e8ddd0", marginTop: "12px" }}>
+                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#2C1A0E" }} id="op-lettering-label">Lettering</div>
+                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), color: "#8A5F3A", marginTop: "2px" }}>How headings and notes are written, on this device</div>
+                  <div role="radiogroup" aria-labelledby="op-lettering-label" className="op-lettering-choices">
+                    {LETTERINGS.map((l) => (
+                      <button key={l.id} type="button" role="radio" aria-checked={lettering === l.id}
+                        className={`op-lettering-choice${lettering === l.id ? " on" : ""}`}
+                        style={{ fontFamily: l.family, fontStyle: l.style, fontWeight: l.weight, fontSize: ts(Math.round(l.px * 0.92), 0.5) }}
+                        onClick={() => chooseLettering(l.id)}>{l.label}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {CALM_HOME_ENABLED && <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "2px", textTransform: "uppercase", color: "#8A5F3A", margin: "16px 0 12px" }}>Shopping</div>}
 
               {/* Show prices toggle */}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: "12px", borderBottom: "0.5px solid #e8ddd0" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: "12px", borderBottom: CALM_HOME_ENABLED ? undefined : "0.5px solid #e8ddd0" }}>
                 <div>
                   <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#2C1A0E" }}>Show prices &amp; budget</div>
                   <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), color: "#8A5F3A", marginTop: "2px" }}>Display item prices and estimated total</div>
@@ -16350,28 +16817,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 </div>
               </div>
 
-              {/* Text size stepper (SPEC_global_text_size decision 6: one knob, every surface).
-                  The two A glyphs are the control's iconography — chrome, fixed (k 0) like the
-                  glyph-only .qty-btn; the step readout is status text and follows the knob. */}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "12px" }}>
-                <div>
-                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#2C1A0E" }}>Text size</div>
-                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), color: "#8A5F3A", marginTop: "2px" }}>Bigger text across the app, on this device</div>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "10px", border: "1px solid #E8D5B7", borderRadius: "7px", background: "#fff", padding: "5px 10px", flexShrink: 0 }}>
-                  <button
-                    onClick={() => setTextSizeIdx(i => Math.max(0, i - 1))}
-                    disabled={textSizeIdx === 0}
-                    style={{ background: "none", border: "none", cursor: textSizeIdx === 0 ? "default" : "pointer", fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "12.5px", color: textSizeIdx === 0 ? "#d8c8aa" : "#8A5F3A", lineHeight: 1, padding: 0 }}
-                  >A</button>
-                  <span style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), textTransform: "uppercase", letterSpacing: "1.5px", color: "#8A5F3A", minWidth: "56px", textAlign: "center" }}>{TEXT_LABELS[textSizeIdx]}</span>
-                  <button
-                    onClick={() => setTextSizeIdx(i => Math.min(TEXT_STEPS.length - 1, i + 1))}
-                    disabled={textSizeIdx === TEXT_STEPS.length - 1}
-                    style={{ background: "none", border: "none", cursor: textSizeIdx === TEXT_STEPS.length - 1 ? "default" : "pointer", fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "16.8px", color: textSizeIdx === TEXT_STEPS.length - 1 ? "#d8c8aa" : "#8A5F3A", lineHeight: 1, padding: 0 }}
-                  >A</button>
-                </div>
-              </div>
+              {!CALM_HOME_ENABLED && textSizeRow}
             </div>
 
             {/* Sign out */}

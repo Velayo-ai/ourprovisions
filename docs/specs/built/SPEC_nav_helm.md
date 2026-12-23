@@ -159,6 +159,8 @@ controls with their own hand: scrolling.
 | D10 | Unchanged in substance: Wrap up is muted (outlined sand) at 0 in cart and amber once one item is checked; tappable in both states. Now on the header chip. | — |
 | D1, D2, D5, D6, D7, D8 | Unchanged. | — |
 
+> **D12 amended 2026-12-22 (Dan; calm Home only, SPEC_home_calm Amendment 1, `exp/calm-home`):** on calm Home the helm compacts like the other doors — once the greeting and date have scrolled out of view, full again when they are back. The same hook (`useScrollCompact`) and the same ~8 px band, with a marker under the date as Home's control row. No + on Home yet (`doorAdd` has no Home entry). A calm Home that doesn't scroll stays full. Flag off, Home is unchanged: it never compacts. If calm Home wins, this replaces D12; if it loses, D12 stands.
+
 ## Sizing
 
 - At rest: 56px tall, `left/right: 24px`, `border-radius: 28px`, icons 18px over 0.58rem labels, active capsule `rgba(201,169,122,0.10)`.
