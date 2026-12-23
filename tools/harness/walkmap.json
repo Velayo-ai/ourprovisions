@@ -681,7 +681,8 @@
       "cmd": "walks/events-walk.js",
       "tee": true,
       "builds": [
-        "events"
+        "events",
+        "calm"
       ],
       "views": {
         "phone": {
