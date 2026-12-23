@@ -38,7 +38,7 @@ Today a wrap-up and an 8-hour expiry both only set `shopping_sessions.ended_at`,
 | `cart_items` | rows in the cart, more than 0 |
 | `priced_items` | how many of those had a price |
 | `cart_total` | quantity × price over the priced rows, numeric(10,2) |
-| `goal` | the place's `budget_goal` at that moment. **Always null for an event**: an event isn't measured against the home goal |
+| `goal` | that place's **own** `budget_goal` at that moment, home or event; null when it has none. An event never takes the home's goal. *(Changed 2026-12-23: the List already measures an event against its own goal, and this can't be recovered later.)* |
 | `created_at` | |
 
 - Index on `(household_id, wrapped_at desc)`.
@@ -88,7 +88,7 @@ The savings feature and its wording, any backfill, receipts, live "is at the sto
 
 ## Step 0: read before building, and report anything that contradicts this
 
-1. The List's exact price rule: the row's own price, any household price, `price_hint`. The function must match it, and a test must prove it.
+1. The List's exact price rule. **Answered 2026-12-23:** the row's own price, else the catalog item's `price_hint`, else none. The List's event rows skip the hint today; they change to use it, so one item shows one price everywhere.
 2. How "in the cart" is stored at the moment of a wrap-up, including rows checked by another member.
 3. Whether the shopper's session is always on the home when they shop from All or from an event's pill.
 
@@ -103,7 +103,8 @@ The savings feature and its wording, any backfill, receipts, live "is at the sto
 | Called twice for one cycle | one row, updated |
 | The cycle is already closed | no write |
 | Someone else's session id | row written, `session_id` and `store_name` null |
-| An event's cycle | goal null |
+| An event with no goal of its own, hosted by a home with one | goal null |
+| An event with its own goal | that goal |
 | Not a member | `42501` |
 | Direct insert, update or delete by a member | refused |
 | Select by a non-member | no rows |

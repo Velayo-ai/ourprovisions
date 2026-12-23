@@ -11,7 +11,8 @@
 --       (the shopper's own session when there was one; the home row and the event rows of one trip share it),
 --       wrapped_by → users ON DELETE SET NULL (nullable, so account deletion can clear it), wrapped_at (the tap, not
 --       the reconnect), store_name (the session's store_name_raw), cart_items > 0, priced_items between 0 and
---       cart_items, cart_total numeric(10,2) ≥ 0, goal numeric (the place's budget_goal; always null for an event),
+--       cart_items, cart_total numeric(10,2) ≥ 0, goal numeric (that place's OWN budget_goal, home or event; null when it
+--       has none — an event never takes the home's; Dan 2026-12-23, spec updated in 17adf35),
 --       created_at. No location, no item names (T7).
 --       Index (household_id, wrapped_at desc).
 --   · RLS on; one policy, members read (is_member_of(household_id)). Table grants: revoked from public, anon,
@@ -37,7 +38,12 @@
 --
 -- APPLY: dev first through the CLI (`npx --no-install supabase db query --linked -f`, linked to zxwtxjjmssykhqrghouf),
 --   never the SQL editor (CRLF). PARSE CHECK = this file with `commit;` → `rollback;`. Proofs: 102_proofs.sql.
---   NOT APPLIED. Waits for Dan's go (prompt 2a13191: "Show Dan and wait for his go before it touches the dev database").
+-- APPLIED ON DEV 2026-12-23 07:10 UTC (Dan's go typed in Claude Code, prompt 17adf35; the goal per place from the
+--   updated spec). Before it: the parse check (rolled back) and 102_proofs.sql with this body spliced in, 33/33, rolled
+--   back. Through the CLI linked to zxwtxjjmssykhqrghouf, LF sent, no CR. Read back: which_db 7642734024280108049;
+--   table grants authenticated=SELECT only; RLS on, one policy trip_records_select:r; record_trip authenticated=EXECUTE
+--   only, definer, search_path "", body (CR stripped) = this file's 0c876fef…. Proofs again after the apply: 33/33.
+--   Ledger 20261223071026 102_trip_records. 0 rows. NOT ON PROD.
 -- PROD (NOT APPLIED, not in this prompt): the same body with the preflight narrowed to prod's 7606130613603586966,
 --   on Dan's yes only, BEFORE the client promotion (a client without the function logs one console.warn per Wrap up
 --   and wraps up as today).
@@ -130,9 +136,9 @@ begin
     return v_id;   -- the existing row's id, or null; nothing written
   end if;
 
+  -- the place's own goal, home or event (an event with none stays null; it never takes the host's)
   select h.kind, h.host_household_id, h.budget_goal into v_kind, v_host, v_goal
     from public.households h where h.id = v_hh;
-  if v_kind = 'event' then v_goal := null; end if;   -- an event isn't measured against the home goal
 
   v_me := public.get_current_user_id();
 
@@ -207,7 +213,7 @@ select
       where table_schema = 'public' and table_name = 'trip_records' and grantee in ('PUBLIC', 'anon', 'authenticated')
       group by grantee) g) as table_grants,
   (select relrowsecurity from pg_class where oid = 'public.trip_records'::regclass) as rls,
-  (select string_agg(polname || ':' || polcmd, ',') from pg_policy where polrelid = 'public.trip_records'::regclass) as policies,
+  (select string_agg(polname || ':' || polcmd::text, ',') from pg_policy where polrelid = 'public.trip_records'::regclass) as policies,
   (select string_agg(proname || '=' || acl || case when prosecdef then ' definer' else ' invoker' end
                      || ' ' || coalesce(array_to_string(proconfig, ';'), '-') || ' ' || body, ' | ') from f) as functions;
 

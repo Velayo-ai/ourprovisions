@@ -31,25 +31,30 @@ create function pg_temp.id(k text) returns uuid language sql as $$ select id fro
 grant execute on function pg_temp.id(text) to authenticated, anon;
 -- a record as text, read as postgres (the truth, not what RLS shows)
 create function pg_temp.rec(c uuid) returns text language sql as $$
-  select coalesce((select format('%s/%s/%s/%s sess=%s store=%s by=%s', cart_items, priced_items, cart_total, coalesce(goal::text, 'null'),
+  select coalesce((select format('%s/%s/%s/%s sess=%s store=%s by=%s', cart_items, priced_items, cart_total, coalesce(trim_scale(goal)::text, 'null'),   -- budget_goal keeps its scale (150.00)
                  case when session_id is null then 'null' else 'set' end, coalesce(store_name, 'null'),
                  coalesce((select label from who where uid = wrapped_by), 'null'))
             from public.trip_records where cycle_id = c), 'none') $$;
 insert into r(label, ok, detail) select 'setup: pool users A, A2, C', count(*) = 3, string_agg(label, ',') from who;
 
 -- ── fixtures (postgres) ──
-insert into v values ('H', gen_random_uuid()), ('E', gen_random_uuid()), ('cH', gen_random_uuid()), ('cE', gen_random_uuid()),
+insert into v values ('H', gen_random_uuid()), ('E', gen_random_uuid()), ('N', gen_random_uuid()), ('cN', gen_random_uuid()),
+  ('cH', gen_random_uuid()), ('cE', gen_random_uuid()),
   ('cE2', gen_random_uuid()), ('cX', gen_random_uuid()), ('sA', gen_random_uuid()), ('sA2', gen_random_uuid()), ('sAo', gen_random_uuid());
 insert into households (id, name, created_by, budget_goal) values (pg_temp.id('H'), 'FX102 Home', (select uid from who where label = 'A'), 150);
 insert into households (id, name, created_by, budget_goal, kind, host_household_id, starts_on, ends_on)
   values (pg_temp.id('E'), 'FX102 Event', (select uid from who where label = 'A'), 80, 'event', pg_temp.id('H'), current_date, current_date + 3);
+insert into households (id, name, created_by, budget_goal, kind, host_household_id, starts_on, ends_on)
+  values (pg_temp.id('N'), 'FX102 Event no goal', (select uid from who where label = 'A'), null, 'event', pg_temp.id('H'), current_date, current_date + 3);
 insert into household_members (household_id, user_id, role) select pg_temp.id('H'), uid, 'member' from who where label in ('A', 'A2')
   on conflict do nothing;
+-- one open cycle per place (uq_open_cycle_per_household): cX is made closed
+insert into provision_cycles (id, household_id, started_at, closed_at) values
+  (pg_temp.id('cX'), pg_temp.id('H'), now() - interval '3 days', now() - interval '2 days');
 insert into provision_cycles (id, household_id, started_at) values
   (pg_temp.id('cH'), pg_temp.id('H'), now() - interval '2 hours'),
   (pg_temp.id('cE'), pg_temp.id('E'), now() - interval '2 hours'),
-  (pg_temp.id('cX'), pg_temp.id('H'), now() - interval '3 days');
-update provision_cycles set closed_at = now() - interval '2 days' where id = pg_temp.id('cX');
+  (pg_temp.id('cN'), pg_temp.id('N'), now() - interval '2 hours');
 insert into shopping_sessions (id, household_id, cycle_id, user_id, store_name_raw, started_at) values
   (pg_temp.id('sA'),  pg_temp.id('H'), pg_temp.id('cH'), (select uid from who where label = 'A'),  'FX Market', now() - interval '1 hour'),
   (pg_temp.id('sA2'), pg_temp.id('H'), pg_temp.id('cH'), (select uid from who where label = 'A2'), 'FX Other',  now() - interval '1 hour'),
@@ -75,9 +80,12 @@ select pg_temp.id('H'), it.id, q, p, s, pg_temp.id('cH'), d from it join (values
 -- the event: one bought row ×2 @ 3.10
 insert into list_items (household_id, catalog_item_id, quantity, price_per_unit, status, cycle_id)
 select pg_temp.id('E'), it.id, 2, 3.10, 'bought', pg_temp.id('cE') from it where k = 8;
-insert into r(label, ok, detail) select 'setup: FX102 Home (A, A2), FX102 Event hosted by it, 3 cycles, 3 sessions, 8 rows',
+-- the event with no goal of its own: one bought row ×1 @ 2.00
+insert into list_items (household_id, catalog_item_id, quantity, price_per_unit, status, cycle_id)
+select pg_temp.id('N'), it.id, 1, 2.00, 'bought', pg_temp.id('cN') from it where k = 9;
+insert into r(label, ok, detail) select 'setup: FX102 Home (A, A2), two events hosted by it, 4 cycles, 3 sessions, 9 rows',
   (select count(*) from household_members where household_id = pg_temp.id('H') and deleted_at is null) = 2
-  and (select count(*) from list_items where household_id in (pg_temp.id('H'), pg_temp.id('E'))) = 8, '';
+  and (select count(*) from list_items where household_id in (pg_temp.id('H'), pg_temp.id('E'), pg_temp.id('N'))) = 9, '';
 
 -- ── 4 in the cart, 3 priced, a goal ──
 select pg_temp.as_('A'); set local role authenticated;
@@ -123,16 +131,23 @@ reset role;
 insert into r(label, ok, detail) select 'A2 with A2''s own session: by A2, store FX Other', x = '5/4/27.47/150 sess=set store=FX Other by=A2', x
   from (select pg_temp.rec(pg_temp.id('cH')) x) q;
 
--- ── an event's cycle: goal null; the host's session is kept ──
+-- ── an event's cycle: its OWN goal (80, not the home's 150); the host's session is kept ──
 select pg_temp.as_('A'); set local role authenticated;
 select public.record_trip(pg_temp.id('cE'), pg_temp.id('sA'), now());
 reset role;
-insert into r(label, ok, detail) select 'event: 1 / 1 / 6.20 / goal null (its own 80 not used), the host''s session kept', x = '1/1/6.20/null sess=set store=FX Market by=A', x
+insert into r(label, ok, detail) select 'event with its own goal: 1 / 1 / 6.20 / 80 (never the home''s 150), the host''s session kept', x = '1/1/6.20/80 sess=set store=FX Market by=A', x
   from (select pg_temp.rec(pg_temp.id('cE')) x) q;
+-- ── an event with no goal of its own, hosted by a home with one: null ──
+select pg_temp.as_('A'); set local role authenticated;
+select public.record_trip(pg_temp.id('cN'), pg_temp.id('sA'), now());
+reset role;
+insert into r(label, ok, detail) select 'event with no goal, host has 150: 1 / 1 / 2.00 / null', x = '1/1/2.00/null sess=set store=FX Market by=A', x
+  from (select pg_temp.rec(pg_temp.id('cN')) x) q;
 insert into r(label, ok, detail) select 'event: the event and the home rows share the session',
   (select session_id from trip_records where cycle_id = pg_temp.id('cE')) = pg_temp.id('sA'), '';
 
 -- ── nothing in the cart: no row ──
+update provision_cycles set closed_at = now() where id = pg_temp.id('cE');   -- one open cycle per place
 insert into provision_cycles (id, household_id, started_at) values (pg_temp.id('cE2'), pg_temp.id('E'), now() - interval '1 hour');
 update list_items set status = 'pending' where household_id = pg_temp.id('E');
 select pg_temp.as_('A'); set local role authenticated;
@@ -165,8 +180,8 @@ insert into r(label, ok, detail) select 'an unknown cycle: 42501', x = 'ERR:4250
 insert into r(label, ok, detail) select 'C reads zero rows', x = '0', x
   from (select pg_temp.val(format('select count(*) from public.trip_records where household_id in (%L, %L)', pg_temp.id('H'), pg_temp.id('E'))) x) q;
 reset role; select pg_temp.as_('A2'); set local role authenticated;
-insert into r(label, ok, detail) select 'A2 (member) reads the home and the event rows', x = '2', x
-  from (select pg_temp.val(format('select count(*) from public.trip_records where household_id in (%L, %L)', pg_temp.id('H'), pg_temp.id('E'))) x) q;
+insert into r(label, ok, detail) select 'A2 (member) reads the home and both event rows', x = '3', x
+  from (select pg_temp.val(format('select count(*) from public.trip_records where household_id in (%L, %L, %L)', pg_temp.id('H'), pg_temp.id('E'), pg_temp.id('N'))) x) q;
 insert into r(label, ok, detail) select format('A2 direct %s: 42501', w), x = '42501', x
   from (values ('insert', format('insert into public.trip_records (household_id, cycle_id, wrapped_at, cart_items, priced_items, cart_total) values (%L, %L, now(), 1, 0, 0)', pg_temp.id('H'), pg_temp.id('cE2'))),
                ('update', 'update public.trip_records set cart_total = 0'),
