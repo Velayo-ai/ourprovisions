@@ -73,7 +73,8 @@ const NAME = `Week Card ${Date.now().toString(36).slice(-5)}`;
     const c = await card();
     check("the tap → the teal mark \"On the list\", no button", !!c && c.mark === "✓On the list" && c.buttons.length === 0 && !c.chip && !c.line, JSON.stringify(c));
     const d = await deck();
-    check("Home's ON DECK: the same mark, no button", !!d && d.mark === "✓On the list" && !d.status && !d.buttons.includes("Add to list"), JSON.stringify(d));
+    // calm Home's deck says it in full: "✓Ingredients are on the list" (SPEC_home_calm C6a; the board keeps "On the list")
+    check("Home's ON DECK: the same mark, no button", !!d && (d.mark === "✓On the list" || (d.eyebrow === "On deck tonight" && d.mark === "✓Ingredients are on the list")) && !d.status && !d.buttons.includes("Add to list"), JSON.stringify(d));
     const db = await dbRead();
     check("the DB: the meal on This Week, its ingredient on the list", db.live === 1 && db.open === 1 && db.listRows >= 1, JSON.stringify(db));
   } catch (e) {

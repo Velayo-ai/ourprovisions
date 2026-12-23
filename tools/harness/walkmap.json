@@ -307,7 +307,8 @@
       "cmd": "local/meal-auto-add.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 900,
       "mins": 4.1
@@ -986,7 +987,8 @@
       "home-card",
       "week-card",
       "landscape-tip:phone",
-      "budget-goal"
+      "budget-goal",
+      "meal-auto-add"
     ]
   },
   "groups": {
