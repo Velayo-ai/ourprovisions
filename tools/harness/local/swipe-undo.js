@@ -89,7 +89,7 @@ async function openPair(HH, rpc) {
   let { pb, q } = await open();
   if (!(await q.evaluate(() => !!window.Clerk.user))) {
     pb.disconnect();
-    spawnSync("node", ["signin.js"], { cwd: dir, env: { ...env, OP_USER: process.env.OP_PAIR_USER, OP_HOUSE: HOUSE }, timeout: 180000 });
+    spawnSync("node", [...(REMOTE ? [] : ["-r", "./local/use-local.js"]), "signin.js"], { cwd: dir, env: { ...env, OP_USER: process.env.OP_PAIR_USER, OP_HOUSE: HOUSE }, timeout: 180000 });
     ({ pb, q } = await open());
   }
   const clerk = await q.evaluate(() => window.Clerk.user.id);
