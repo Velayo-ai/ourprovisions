@@ -282,6 +282,8 @@ Each stands alone. All behind `REACT_APP_FEATURE_WELCOME`; with it off, today's 
 - VoiceOver: each box is named, errors are read out. Largest text size: nothing is cut off.
 - The new preview card shows in Messages.
 
+**Low priority, never a gate (Dan, 2026-12-23): DuckDuckGo on a phone.** Craig's browser. One quick look by hand once the welcome screen is built: open an invite link, sign in, join, add an item. It isn't in the harness or the nightly, and it never holds up a build or a promotion. It matters less once there's an app, but a first link still opens in whatever browser someone uses.
+
 **Done when** someone who has never seen the app goes from a tapped link to a first item without help, while Dan watches and says nothing.
 
 ## 17. Not in this
