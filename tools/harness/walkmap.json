@@ -781,6 +781,16 @@
       "mins": 1,
       "note": "2026-12-21 (SPEC_budget_line, prompt e22ce5d; was prompt c75e58a's banner chip): the List's budget line and its goal. Phone view, prices on, one item on the List priced $4.50: the line shows, the banner / Set Budget strip / Trip Total don't, the line is a button named by aria-labelledby with no '$' in any attribute; the Budget sheet opens from the line and its field is the pad with a '.' (type text, inputMode decimal); goals 0.86 / 150 / 150.50 typed and saved in the sheet, read back on the server, the line 'of $0.86' (over) / 'of $150' / 'of $150.50', over / to spare = the exact difference, Home's line ('… $0.86', 'of $150', 'of $150.50'); the item unpriced reads 'Getting to know your prices · $150.50 goal'; Plan has no budget line; the goal and the price put back as found"
     },
+    "trip-records": {
+      "cmd": "local/trip-records.js",
+      "builds": [
+        "events"
+      ],
+      "timeout": 420,
+      "tee": true,
+      "mins": 2.5,
+      "note": "2026-12-23 (SPEC_trip_records §1–3, migration 102, prompt 17adf35): each finished list leaves one trip_records row, compared with the List's own All done figure just before the Wrap up. online (3 in the cart, 2 priced, 12.47, the house goal 120.50, my session, the store's name, the closed cycle, the tap); offline then the signal back 15 s later (nothing while offline, then one record at the TAP, not the reconnect); from All with an event in 5 days (two records sharing my session, the event's own goal, home + event = All done's figure); a session aged past 8 h (the app ends it, no record, the cycle still open). Records stay (no client can delete one)."
+    },
     "toast-place": {
       "cmd": "local/toast-place.js",
       "builds": [
@@ -1287,6 +1297,7 @@
     {
       "why": "trips / Wrap up",
       "walks": [
+        "trip-records",
         "shop-burst:phone",
         "others",
         "sheet-frame:phone",
