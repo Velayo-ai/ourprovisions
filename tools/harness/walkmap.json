@@ -1538,7 +1538,7 @@
       ]
     },
     {
-      "why": "calm Home (SPEC_home_calm; exp/calm-home): its figures and one line, the front door (landing, the 60-minute return), the wordmark looks (lib/homeCalm), the list section’s states (lib/events listCardState), Lettering, and the two calm walks themselves",
+      "why": "calm Home (SPEC_home_calm; exp/calm-home): its figures and one line, the front door (landing, the 60-minute return), the wordmark looks (lib/homeCalm), the list section’s states (lib/events listCardState), Lettering, family news (lib/familyNews, SPEC_trip_records §4: the pair's half is calm-front-door's D), and the two calm walks themselves",
       "walks": [
         "calm-home",
         "calm-front-door",
@@ -1546,6 +1546,7 @@
       ],
       "files": [
         "src/lib/homeCalm.js",
+        "src/lib/familyNews.js",
         "src/lib/lettering.js",
         "tools/harness/local/calm-home.js",
         "tools/harness/local/calm-front-door.js"

@@ -184,6 +184,11 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     me = (await rest("GET", `household_members?select=user_id&household_id=eq.${HH}`))[0]?.user_id || null;
     [letter0, prices0, size0] = await p.evaluate(() => ["op_lettering", "op_showPrices", "op_list_text_size"].map((k) => localStorage.getItem(k)));
     await p.evaluate(() => localStorage.setItem("op_list_text_size", "1"));
+    // Family news (SPEC_trip_records §4): another member's trip today would put its line between the date and the list;
+    // this walk measures that gap without one, so the house's records from today are cleared on this phone first.
+    { const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+      const recs = (await rest("GET", `trip_records?select=id&household_id=eq.${HH}&wrapped_at=gte.${midnight.toISOString()}`).catch(() => [])) || [];
+      await p.evaluate((ids) => { let v = []; try { v = JSON.parse(localStorage.getItem("op_news_cleared") || "[]"); } catch (e) { v = []; } localStorage.setItem("op_news_cleared", JSON.stringify([...v, ...ids])); }, recs.map((x) => x.id)); }
     const names = [...ITEMS.map((i) => i[0]), ...MEAL_ITEMS, ...EVENT_ITEMS, ...EXTRA];
     const rows = await rest("GET", `catalog_items?select=id,name&is_global=eq.true&deleted_at=is.null&name=in.(${names.map((n) => `"${n}"`).join(",")})`);
     for (const r of rows) cids[r.name] = cids[r.name] || r.id;

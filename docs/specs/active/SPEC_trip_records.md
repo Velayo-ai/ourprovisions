@@ -76,6 +76,14 @@ Part B of the round 3 prompt, with its source now settled. One quiet line betwee
 - **Look:** Newsreader 18 px, normal ink, up to two lines, no label, no arrow, not in handwriting. 20 px under the date, 24 px above "Shopping list".
 - Read on the slow poll. Masked in replay; nothing added to `CHROME_ALLOW_LIST`.
 
+**As built (2026-12-23, on dev behind the calm Home flag; Dan: "build it on dev, behind the calm flag", not on exp/calm-home).**
+- `lib/familyNews` (pure): `FAMILY_NEWS_SELECT` is the six columns plus two embeds the rules need, `provision_cycles!inner(closed_at)` (the cycle has closed, T6) and `shopping_sessions(reality_answer)` (testing); no money column. `pickFamilyNews` skips the viewer's own, no `wrapped_by`, testing, not closed, not today on this phone, another place, and a wrapper with no first name to show (an event guest's trip seen from the host home); the newest left wins. Rows sharing a `session_id` are one trip: one line, the store from any of them, cleared together.
+- The read (App.js): while calm Home shows, for the open place (an event: `[event]`; a home: `[home, …hosted live events]`), `wrapped_at` from local midnight, newest 20; then every 20 s (`FAMILY_NEWS_POLL_MS`, the catalog poll's pace) while Home stays. A failed read is a `console.warn` and keeps the last line.
+- Names: the place's member list (`householdMembers`, host members included in an event), first word of `full_name`.
+- Cleared: `op_news_cleared` in localStorage, the trip's record ids, newest 100 kept. `SwipeToRemove` with "Clear", no Undo, no keyboard path (as the spec's swipe).
+- Look: `.calm-news`, Newsreader 18 with the headlines' growth (k .45, so it stays under them at XXL), `#2B211B`, two lines at most; 20 px under the date, 24 px above "Shopping list" (the first section's 28 becomes 24). `.op-name` on the line.
+- Verify: Jest (`familyNews.test.js`, `HomeCalm.test.js`); calm-front-door's D step: after this user's Wrap up, the pair's open Home turns to "{First} went shopping[ at {store}]." between the date and Shopping list without a reload, this user's Home shows none, the pair swipes it away and it stays gone after a reload. calm-home clears the house's records from today on its phone first, so its date → list gap is measured without a news line.
+
 ## Out of scope
 
 The savings feature and its wording, any backfill, receipts, live "is at the store", news between households.

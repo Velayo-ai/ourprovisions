@@ -371,3 +371,7 @@ An ended event is read-only (Events E11: `.app-root[data-op-event-ended]` hides 
 
 - Jest: `wordmarkLook` on calm is opacity 1 for banner and preview, flag off keeps Small 0.8; `calmEventShare` for counted / not counted / names / nothing open / all; `calmLineShowsCount`; CalmEventSection shows the share in place of the count and today's words without one.
 - calm-home walk: over a photo, Large 28 and Small 20 at opacity 1; "both" reads "3 of those 11"; at the end, a hosted event's 3 with the home's 2 → "3 of those 5"; the home's 2 removed (the line names the 3) → "3 things to get"; a 4th on the event → "All 4 are for this". Screenshots calm-share and calm-share-all.
+
+## Family news, built (2026-12-23)
+
+Amendment 2 B's line is built on dev behind this flag, from `trip_records` (migration 102): SPEC_trip_records §4 and its "As built" note. With a news line, the first section sits 24 px under it (else 28 under the date).

@@ -210,6 +210,30 @@ async function openPair() {
     s = await waitFor(async () => { const x = await listSec(); return x && x.state === "shopped" ? x : null; }, 10000) || await listSec();
     t = await waitFor(async () => { const x = await listSec(pair.q); return x && x.state === "shopped" ? x : null; }, 10000) || await listSec(pair.q);
     check("D: it leaves → both back to \"All set.\"", s?.state === "shopped" && t?.state === "shopped", JSON.stringify({ me: s?.state, pair: t?.state }));
+
+    // ── Family news (SPEC_trip_records §4): my wrap-up is the pair's news, never mine; the pair swipes it away, it stays gone ──
+    const rec = ((await rest("GET", `trip_records?select=id,store_name,wrapped_by&household_id=eq.${HH}&order=wrapped_at.desc&limit=1`).catch(() => [])) || [])[0] || null;
+    const prof = ((await rpc("get_household_member_profiles", { p_household_id: HH }).catch(() => [])) || []).find((x) => x.user_id === me);
+    const first = String(prof?.full_name || "").trim().split(/\s+/)[0] || "";
+    const want = first ? `${first} went shopping${rec?.store_name ? ` at ${rec.store_name}` : ""}.` : null;
+    const news = (pg) => pg.evaluate(() => {
+      const n = document.querySelector(".home.calm .calm-news"); if (!n) return null;
+      const d = document.querySelector(".home.calm .home-date").getBoundingClientRect(), l = document.querySelector(".home.calm .calm-label").getBoundingClientRect(), r = n.getBoundingClientRect();
+      const s = getComputedStyle(n);
+      return { id: n.getAttribute("data-news-id"), text: n.textContent.trim(), between: d.bottom <= r.top && r.bottom <= l.top, font: s.fontFamily.split(",")[0].replace(/["']/g, ""), px: parseFloat(s.fontSize) };
+    });
+    const pn = await waitFor(async () => { const x = await news(pair.q); return x && rec && x.id === rec.id ? x : null; }, 26000) || await news(pair.q);
+    check(`news: the pair's Home (no reload) says "${want}" between the date and Shopping list, Newsreader 18`, !!rec && rec.wrapped_by === me && !!pn && pn.text === want && pn.id === rec.id && pn.between && pn.font === "Newsreader" && pn.px === 18, JSON.stringify({ rec, pn, want }));
+    await open();
+    check("news: my own Home shows none (my own trip)", !(await news(p)));
+    const bx = await pair.q.evaluate(() => { const r = document.querySelector(".home.calm .calm-news")?.getBoundingClientRect(); return r ? { x: r.left + r.width * 0.8, y: r.top + r.height / 2 } : null; });
+    if (bx) { await pair.q.mouse.move(bx.x, bx.y); await pair.q.mouse.down(); for (let i = 1; i <= 12; i++) { await pair.q.mouse.move(bx.x - i * 18, bx.y); await sleep(16); } await pair.q.mouse.up(); await sleep(1000); }
+    const goneNow = !(await news(pair.q));
+    const kept = await pair.q.evaluate(() => localStorage.getItem("op_news_cleared") || "");
+    await open(pair.q);
+    await sleep(2500);
+    const goneAfter = !(await news(pair.q));
+    check("news: the pair swipes it away (Clear) — gone, and still gone after a reload (kept on that phone)", !!bx && goneNow && goneAfter && !!rec && kept.includes(rec.id), JSON.stringify({ swiped: !!bx, goneNow, goneAfter, kept: kept.slice(-120) }));
   } catch (e) {
     check("the walk ran to the end", false, e.message);
   } finally {

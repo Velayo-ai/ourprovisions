@@ -110,6 +110,33 @@ describe("calm Home (C6)", () => {
     expect(APP).toContain("eventShare: calmShareFor,");
     expect(APP).toContain("counted: hostedEvents.some((h) => h.id === evId),");
   });
+  test("family news (SPEC_trip_records §4): one line between the date and Shopping list, swiped away with Clear", () => {
+    const onClear = jest.fn();
+    const { container: c } = render(<Home firstName="T" ready deck={DECK} list={{}} listCard={LIST}
+      calm={{ list: { ...LIST, line: null }, news: { id: "t1", text: "Dan went shopping at Market Basket.", onClear } }} />);
+    const n = c.querySelector(".calm-news");
+    expect(text(n)).toBe("Dan went shopping at Market Basket.");
+    expect(n.classList.contains("op-name")).toBe(true);   // masked in replay
+    const h = c.querySelector(".home.calm");
+    const order = [...h.querySelectorAll(".home-date, .calm-news, .calm-label")].map((e) => e.className.split(" ")[0]);
+    expect(order.slice(0, 3)).toEqual(["home-date", "calm-news", "calm-label"]);
+    expect(n.closest(".calm-news-wrap").querySelectorAll("button, a, .calm-label")).toHaveLength(0);   // no label, no arrow
+    expect(c.querySelector(".calm-news-wrap").textContent).toContain("Clear");   // the swipe's panel
+    expect(APP).toContain('<SwipeToRemove onRemove={calm.news.onClear} removeLabel="Clear" panelColor="#8A7968">');
+    expect(APP).toContain(".home.calm .calm-news-wrap { margin-top: 20px; }");
+    expect(APP).toContain(".home.calm .calm-news-wrap ~ .calm-sec:first-of-type { margin-top: 24px; }");
+    expect(APP).toContain("font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.3; color: #2B211B;");
+    expect(APP).toContain("-webkit-line-clamp: 2;");
+    // no news: nothing between the date and the list
+    const none = calmHome().container;
+    expect(none.querySelector(".calm-news, .calm-news-wrap")).toBeNull();
+  });
+  test("family news is read with lib/familyNews's columns, for the open place (an event: only its own)", () => {
+    expect(APP).toContain('supabase.from("trip_records").select(FAMILY_NEWS_SELECT)');
+    expect(APP).toContain("(openEvent ? [household.id] : [household.id, ...hostedEvents.map((e) => e.id)])");
+    expect(APP).toContain("const newsPlaces = CALM_HOME_ENABLED && view === \"home\" && household?.id");
+    expect(APP).toContain('.gte("wrapped_at", startOfToday()).not("provision_cycles.closed_at", "is", null)');
+  });
   test("no upcoming event: no Coming up, no empty heading", () => {
     const { container: c } = calmHome({ event: false });
     expect([...c.querySelectorAll(".calm-label")].map(text)).toEqual(["Shopping list", "On deck tonight"]);

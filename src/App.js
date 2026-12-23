@@ -94,6 +94,7 @@ import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
+import { FAMILY_NEWS_SELECT, FAMILY_NEWS_POLL_MS, newsRowFromRead, pickFamilyNews, readCleared, writeCleared, startOfToday } from './lib/familyNews';
 import { allViewFigures, calmEventDateLine, calmEventShare, calmLineShowsCount, calmListLine, calmOpenNames, CALM_PLAN_SUB, OWN_HASH_STATE, isOwnHashState, addressNamesDoor, calmLanding, calmReturnsHome, wordmarkLook } from './lib/homeCalm';
 import { LETTERINGS, readLettering, writeLettering, applyLettering, loadLetteringPreview } from './lib/lettering';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
@@ -1516,6 +1517,14 @@ export function Home({ firstName, ready, deck, list, listCard = null, eventCard 
             have scrolled out of view, full again when they're back — the doors' hook (useScrollCompact, its 8 px band),
             with this marker as Home's control row. No + on Home (doorAdd has none). A Home that doesn't scroll stays full. */}
         {rowRef && <div ref={rowRef} className="control-row-end" aria-hidden="true" />}
+        {/* Family news (SPEC_trip_records §4): one quiet line, no label, no arrow; swiped away on this phone ("Clear"). */}
+        {calm.news && (
+          <div className="calm-news-wrap" key={calm.news.id}>
+            <SwipeToRemove onRemove={calm.news.onClear} removeLabel="Clear" panelColor="#8A7968">
+              <p className="calm-news op-name" data-news-id={calm.news.id}>{calm.news.text}</p>
+            </SwipeToRemove>
+          </div>
+        )}
         {ready && (
           <>
             <CalmListSection {...calm.list} />
@@ -11820,6 +11829,35 @@ function ProvisionsApp({ scrollRootRef }) {
   }, [homeShoppedKey, supabase]);
   const homeShoppedAt = homeShopped.id && homeShopped.id === household?.id ? homeShopped.at : undefined;
 
+  // FAMILY NEWS (SPEC_trip_records §4, calm Home only): "Dan went shopping at Market Basket." — the newest trip someone
+  // else in the place wrapped up today (trip_records, 102), for the open place: an event its own rows, a home its own
+  // and the live events it hosts. Read when Home shows and on the slow poll's pace while it stays (FAMILY_NEWS_POLL_MS);
+  // never the money columns (lib/familyNews FAMILY_NEWS_SELECT). Cleared per record on this phone (a swipe, no Undo).
+  const newsPlaces = CALM_HOME_ENABLED && view === "home" && household?.id
+    ? (openEvent ? [household.id] : [household.id, ...hostedEvents.map((e) => e.id)]).join(",") : "";
+  const [newsRead, setNewsRead] = useState({ key: "", rows: [] });
+  useEffect(() => {
+    if (!newsPlaces || !supabase) return undefined;
+    let live = true;
+    const read = () => supabase.from("trip_records").select(FAMILY_NEWS_SELECT).in("household_id", newsPlaces.split(","))
+      .gte("wrapped_at", startOfToday()).not("provision_cycles.closed_at", "is", null)
+      .order("wrapped_at", { ascending: false }).limit(20)
+      .then(({ data, error: newsErr }) => {
+        if (!live) return;
+        if (newsErr || !Array.isArray(data)) { if (newsErr) console.warn("family news: read failed", newsErr.message); return; }
+        setNewsRead({ key: newsPlaces, rows: data.map(newsRowFromRead) });
+      });
+    read();
+    const t = setInterval(read, FAMILY_NEWS_POLL_MS);
+    return () => { live = false; clearInterval(t); };
+  }, [newsPlaces, supabase]);
+  const [newsCleared, setNewsCleared] = useState(() => readCleared(typeof window !== "undefined" ? window.localStorage : null));
+  const familyNews = newsPlaces && newsRead.key === newsPlaces ? pickFamilyNews({
+    rows: newsRead.rows, me: _internalUserId?.current || null, firstOf: firstNameOf, cleared: newsCleared,
+    places: newsPlaces.split(","),
+  }) : null;
+  const clearFamilyNews = (ids) => setNewsCleared((prev) => writeCleared(window.localStorage, prev, ids));
+
   // ── OurBanner header state (migration 024) ──
   // Photo-gated by construction: no photoUrl → today's espresso header and no
   // banner control (spec D3). photoUrl is a signed URL resolved on switch, so it
@@ -12986,6 +13024,12 @@ function ProvisionsApp({ scrollRootRef }) {
            text's; a link stacked under another link (Review → over the actions) reaches up instead — no tap area overlaps. */
         .home.calm .calm-sec, .home.calm .deck.calm-sec { margin: 0; padding: 0 0 20px; background: none; border: none; border-radius: 0; outline: none; }
         .home.calm .calm-sec:first-of-type { margin-top: 28px; }
+        /* Family news (SPEC_trip_records §4): Newsreader 18 (the headlines' growth), normal ink, up to two lines; 20 px
+           under the date, 24 px above "Shopping list". The cream ground covers the swipe's Clear panel until it moves. */
+        .home.calm .calm-news-wrap { margin-top: 20px; }
+        .home.calm .calm-news-wrap ~ .calm-sec:first-of-type { margin-top: 24px; }
+        .home.calm .calm-news { margin: 0; background: #FAF4EC; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.3; color: #2B211B;
+          display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
         .home.calm .calm-sec + .calm-sec { border-top: 1px solid #E3D9CC; padding-top: 20px; }
         .home.calm .calm-label { margin: 0; font-family: var(--op-font-household, 'Kalam', cursive); font-style: var(--op-household-style, normal); font-weight: var(--op-household-weight, 400);
                                  font-size: calc(var(--op-household-size, 20px) * (1 + (var(--op-text-scale) - 1) * 0.35)); line-height: 1.05; color: #4A3A2F; }
@@ -15121,6 +15165,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 onInvite: !openEvent && membersLoaded && !hasEarnedOur ? handleInviteShare : null,
               },
               eventShare: calmShareFor,
+              news: familyNews ? { id: familyNews.id, text: familyNews.text, onClear: () => clearFamilyNews(familyNews.ids) } : null,
             } : null}
           />
         )}
