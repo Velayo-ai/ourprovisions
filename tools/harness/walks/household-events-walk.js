@@ -951,9 +951,27 @@ const a2Places = async (p) => {
       const WK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
       const MO = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
       const cardDay = (s) => { const [y, m, d] = s.split("-").map(Number); return `${WK[new Date(y, m - 1, d).getDay()]}, ${MO[m - 1]} ${d}`; };
+      // Calm Home (on dev since 2026-12-23, SPEC_home_calm C6.3): the event is the "Coming up" section — one caps line
+      // "IN 5 DAYS · MONDAY, DEC 28" (its first day; "DAY 2 OF 3" alone while it runs), the status, a text action
+      // ("Open event list" for Open list), and the Shopping list always first. Same shape as the card's reading.
+      const CALM = await A.evaluate(() => /:on$/.test(document.querySelector(".app-root")?.getAttribute("data-op-calm-home") || ""));
+      log(`NOTE  E26 on ${CALM ? "calm Home (the Coming up section)" : "today's Home (the countdown card)"}`);
+      const MO3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+      const calmDay = (s) => { const [y, m, d] = s.split("-").map(Number); return `${WK[new Date(y, m - 1, d).getDay()].toUpperCase()}, ${MO3[m - 1]} ${d}`; };
+      const lineOf = (date, status) => [date, status].filter(Boolean).join(" | ");
+      const openLabel = CALM ? "Open event list" : "Open list";
+      const firstOrder = CALM ? "list first" : "event first";
+      const ACT = ".op-event-card .deck-primary, .op-event-card .calm-link:not(.op-event-more)";
       const cardState = (p) => p.evaluate(() => {
         const c = document.querySelector(".op-event-card"); if (!c) return null;
         const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
+        if (c.classList.contains("calm-sec")) {
+          const caps = t(c.querySelector(".calm-caps")); const i = caps.indexOf(" · ");
+          const secs = [...document.querySelectorAll(".home.calm .calm-sec")], l = document.querySelector(".home.calm .calm-list");
+          return { calm: true, id: c.getAttribute("data-event-id"), countdown: i >= 0 ? caps.slice(0, i) : caps, name: t(c.querySelector(".calm-title")),
+            line: [i >= 0 ? caps.slice(i + 3) : "", t(c.querySelector(".op-event-status"))].filter(Boolean).join(" | "), more: t(c.querySelector(".op-event-more")) || null,
+            button: t(c.querySelector(".calm-link:not(.op-event-more)")), order: l ? (secs.indexOf(c) < secs.indexOf(l) ? "event first" : "list first") : "no list card" };
+        }
         const decks = [...document.querySelectorAll(".home .deck")], l = document.querySelector(".home .home-list-card");
         return { id: c.getAttribute("data-event-id"), countdown: t(c.querySelector(".op-event-countdown")), name: t(c.querySelector(".deck-title")),
           line: [t(c.querySelector(".op-event-date")), t(c.querySelector(".op-event-status"))].filter(Boolean).join(" | "), more: t(c.querySelector(".op-event-more")) || null,
@@ -975,13 +993,13 @@ const a2Places = async (p) => {
         const sA = plus(a), sB = plus(b);
         const res = await rpc("update_event_dates", { p_household_id: id1, p_starts_on: sA, p_ends_on: sB }).catch((e) => `refused: ${String(e.message || e).slice(0, 80)}`);
         await go(A, "#/home");
-        const lineWant = `${dateWant(a, b)} | ${nLine}`;
-        const orderWant = a <= 2 || onList === 0 ? "event first" : "list first";
+        const lineWant = CALM ? lineOf(want && /^Day /.test(want) ? "" : calmDay(sA), nLine) : `${dateWant(a, b)} | ${nLine}`;
+        const orderWant = CALM ? "list first" : a <= 2 || onList === 0 ? "event first" : "list first";
         // wait for the countdown AND the count line: the card can show before its count reads the add (the first-run miss, 2026-12-13)
         const c = want ? await waitFor(async () => { const s = await cardState(A); return s && s.countdown.toLowerCase() === want.toLowerCase() && s.line === lineWant ? s : null; }, 12000, 500) || await cardState(A)
           : (await sleep(2500), await cardState(A));
         const ok = want ? !!c && c.id === id1 && c.name === name1 && c.countdown.toLowerCase() === want.toLowerCase() && c.line === lineWant && !c.more
-          && c.button === (onList > 0 ? "Open list" : "Start the list") && c.order === orderWant : !c;
+          && c.button === (onList > 0 ? openLabel : "Start the list") && c.order === orderWant : !c;
         seen.push(ok);
         check(`E26: ${a} day${Math.abs(a) === 1 ? "" : "s"} to go (${sA} – ${sB}) → ${want ? `the card "${want}" · ${name1} · "${lineWant}" · ${orderWant}` : "no card yet (more than 14 days out)"}`, ok,
           JSON.stringify({ c, res: typeof res === "string" ? res : undefined }));
@@ -1004,22 +1022,22 @@ const a2Places = async (p) => {
         // B while it runs (Today, 3 days long): "Anything you still need?" + "Add to the list"
         await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(0), p_ends_on: plus(2) });
         await go(A, "#/home");
-        const dWant = `Through ${cardDay(plus(2))} | Anything you still need?`;
+        const dWant = CALM ? lineOf(calmDay(plus(0)), "Anything you still need?") : `Through ${cardDay(plus(2))} | Anything you still need?`;
         const cD = await waitFor(async () => { const s = await cardState(A); return s && s.line === dWant ? s : null; }, 12000, 500) || await cardState(A);
         check(`E26 B during: its list never started, Today → "${dWant}", "Add to the list", the card above the list card`,
-          !!cD && cD.line === dWant && cD.button === "Add to the list" && cD.order === "event first", JSON.stringify(cD));
+          !!cD && cD.line === dWant && cD.button === "Add to the list" && cD.order === firstOrder, JSON.stringify(cD));
         await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(5), p_ends_on: plus(6) });
         await go(A, "#/home");
-        const eWant = `${cardDay(plus(5))} | Ready to start the list?`;
+        const eWant = `${CALM ? calmDay(plus(5)) : cardDay(plus(5))} | Ready to start the list?`;
         const cE = await waitFor(async () => { const s = await cardState(A); return s && s.line === eWant ? s : null; }, 12000, 500) || await cardState(A);
         check(`E26 B before: its list never started, 5 days out → "${eWant}", "Start the list", the card above the list card`,
-          !!cE && cE.line === eWant && cE.button === "Start the list" && cE.order === "event first", JSON.stringify(cE));
+          !!cE && cE.line === eWant && cE.button === "Start the list" && cE.order === firstOrder, JSON.stringify(cE));
         // the order is frozen while Home stays on screen: a poll brings 1 thing, the copy follows, the cards don't move
         await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });
-        const fWant = `${cardDay(plus(5))} | 1 thing to get`;
+        const fWant = `${CALM ? calmDay(plus(5)) : cardDay(plus(5))} | 1 thing to get`;
         const cF = await waitFor(async () => { const s = await cardState(A); return s && s.line === fWant ? s : null; }, 45000, 1000) || await cardState(A);
         check(`E26: Home stays open, a poll brings 1 thing → "${fWant}" and "Open list", the cards don't reorder (still the event first)`,
-          !!cF && cF.line === fWant && cF.button === "Open list" && cF.order === "event first", JSON.stringify(cF));
+          !!cF && cF.line === fWant && cF.button === openLabel && cF.order === firstOrder, JSON.stringify(cF));
         await go(A, "#/home");
         const cG = await waitFor(async () => { const s = await cardState(A); return s && s.line === fWant ? s : null; }, 12000, 500) || await cardState(A);
         check("E26: … the next time Home opens, the new order: the list card first", !!cG && cG.order === "list first", JSON.stringify(cG));
@@ -1031,7 +1049,7 @@ const a2Places = async (p) => {
         const made = await rest("POST", "provision_cycles", { household_id: id1, cycle_type: "planned", started_at: before.toISOString(), closed_at: yest.toISOString() })
           .catch((e) => `refused: ${String(e.message || e).slice(0, 80)}`);
         await go(A, "#/home");
-        const cWant = `${cardDay(plus(5))} | All set · shopped yesterday`;
+        const cWant = `${CALM ? calmDay(plus(5)) : cardDay(plus(5))} | All set · shopped yesterday`;
         const cC = await waitFor(async () => { const s = await cardState(A); return s && s.line === cWant ? s : null; }, 12000, 500) || await cardState(A);
         check(`E26 C: its list shopped (a trip closed yesterday), 5 days out → "${cWant}", "Add to the list", the card below the list card`,
           !!cC && cC.line === cWant && cC.button === "Add to the list" && cC.order === "list first", JSON.stringify({ cC, made: typeof made === "string" ? made : undefined }));
@@ -1040,7 +1058,7 @@ const a2Places = async (p) => {
         const evQty = async () => ((await rest("GET", `list_items?select=quantity&household_id=eq.${id1}&catalog_item_id=eq.${hItem.id}&deleted_at=is.null`))[0] || {}).quantity || 0;
         const houseRows = async () => (await rest("GET", `list_items?select=id,quantity&household_id=eq.${h.id}&deleted_at=is.null&quantity=gt.0`)).map((r) => `${r.id}:${r.quantity}`).sort().join(",");
         const houseBefore = await houseRows();
-        await A.evaluate(() => document.querySelector(".op-event-card .deck-primary")?.click());
+        await A.evaluate((sel) => document.querySelector(sel)?.click(), ACT);
         const pk = await waitFor(async () => { const open = await A.evaluate(() => !!document.querySelector(".item-picker.open")); const hd = await headerLabel(A); return open && has(hd, name1) ? { open, hd, hash: await A.evaluate(() => location.hash) } : null; }, 15000, 500);
         check(`E26 C: "Add to the list" switches to ${name1} and opens the add picker on its list`, !!pk && /#\/(list|shop)/.test(pk.hash),
           JSON.stringify(pk || { open: await A.evaluate(() => !!document.querySelector(".item-picker.open")), header: await headerLabel(A), hash: await A.evaluate(() => location.hash) }));
@@ -1064,7 +1082,7 @@ const a2Places = async (p) => {
         await rpc("adjust_list_item_quantity", { p_household_id: id1, p_catalog_item_id: hItem.id, p_delta: 1 });
       }
       // the card's tap opens the event's list
-      await A.evaluate(() => document.querySelector(".op-event-card .deck-primary")?.click());
+      await A.evaluate((sel) => document.querySelector(sel)?.click(), ACT);
       const opened = await waitFor(async () => (has(await headerLabel(A), name1) && /#\/(list|shop)/.test(await A.evaluate(() => location.hash))) || null, 15000, 500);
       check(`E26: a tap on the card opens ${name1}'s list`, !!opened, JSON.stringify({ header: await headerLabel(A), hash: await A.evaluate(() => location.hash) }));
       await openPlaces(A); await clickButton(A, new RegExp(`^${h.name}`, "i"));

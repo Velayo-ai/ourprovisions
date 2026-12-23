@@ -91,7 +91,8 @@ const headerDates = (p) => p.evaluate(() => (document.querySelector(".op-event-h
 // the controls an ended event hides (App.js: .app-root[data-op-event-ended] …), counted where visible
 const HIDDEN_WHEN_ENDED = [".hdr-action", ".helm-plus", ".shop-check", ".add-btn", ".qty-controls", ".rv-plan", ".plan-welcome-add", ".deck-actions", ".board-actions", ".plan-addall"];
 // Home's List card, empty: who can add (one add's card; an event says "aboard")
-const deckStatus = (p) => p.evaluate(() => (document.querySelector(".home-list-card .deck-status")?.innerText || "").replace(/\s+/g, " ").trim());
+// Calm Home (on dev since 2026-12-23): the list is a section, its line .calm-sub (not "Shopped …", the All set state's)
+const deckStatus = (p) => p.evaluate(() => (document.querySelector(".home-list-card .deck-status, .home.calm .calm-list .calm-sub:not(.calm-shopped)")?.innerText || "").replace(/\s+/g, " ").trim());
 // the Edit place / Edit event sheet, read by its words (textContent: the labels are upper-cased by CSS)
 const editSheet = (p) => p.evaluate(() => {
   const words = (re) => [...document.querySelectorAll("div, button, span")].some((e) => e.offsetParent && re.test((e.textContent || "").replace(/\s+/g, " ").trim()));
@@ -389,10 +390,12 @@ async function existingUser(browser, h) {
   try {
     // ── Home's List card on the empty home (after the reset): today's line ──
     // (a house with 8+ staples may show the landscape tip in the line's place, as the card intends: either is today's card)
-    const homeCard = await waitFor(() => A.evaluate(() => (document.querySelector(".home-list-card")?.innerText || "").replace(/\s+/g, " ").trim() || null), 8000);
+    // (calm Home: a house that shopped in the last 7 days reads "All set." in place of the empty line — Amendment 3 D)
+    const homeCard = await waitFor(() => A.evaluate(() => (document.querySelector(".home-list-card, .home.calm .calm-list:not([data-state=\"unknown\"])")?.innerText || "").replace(/\s+/g, " ").trim() || null), 8000);
     const homeLine = await deckStatus(A);
-    check("Home's List card on a home: \"Everyone in the house can add to it.\" (or the landscape tip), never \"aboard\"",
-      !!homeCard && !/aboard/i.test(homeCard) && (homeLine === "Everyone in the house can add to it." || (homeLine === "" && /sideways/i.test(homeCard))), homeCard);
+    const allSet = await A.evaluate(() => document.querySelector(".home.calm .calm-list")?.getAttribute("data-state") === "shopped");
+    check("Home's List card on a home: \"Everyone in the house can add to it.\" (or the landscape tip; calm: or \"All set.\"), never \"aboard\"",
+      !!homeCard && !/aboard/i.test(homeCard) && (homeLine === "Everyone in the house can add to it." || (homeLine === "" && /sideways/i.test(homeCard)) || (allSet && /^Shopping list All set\./.test(homeCard))), homeCard);
 
     // ── seed the home so the guest's zeros mean something: a global and a custom item on the list, a meal ──
     const g = (await rest("GET", "catalog_items?select=id&is_global=eq.true&deleted_at=is.null&order=name&limit=2"));
