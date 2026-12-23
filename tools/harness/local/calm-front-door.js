@@ -135,6 +135,12 @@ async function openPair() {
     await rest("PATCH", `list_items?household_id=eq.${HH}&status=eq.bought&deleted_at=is.null`, { status: "pending" }).catch(() => {});
     await endMySessions();
     pair = await openPair();
+    // the pair's open place on this site may be its own (on the dev site it was "My Household", 2026-12-23: every pair
+    // check read the wrong place): the walk's house, as the app remembers it (lib/rememberedHousehold activeKeyFor)
+    await pair.q.evaluate((hh) => localStorage.setItem(`activeHouseholdId:${window.Clerk.user.id}`, hh), HH);
+    await open(pair.q);
+    const pairPlace = await pair.q.evaluate(() => (document.querySelector('button[aria-label="Manage place"]')?.innerText || "").trim());
+    check(`the pair is in ${HOUSE}`, pairPlace.toLowerCase() === HOUSE.toLowerCase(), pairPlace);
     const { rest: qrest, rpc: qrpc } = restFor(pair.q);
     const pairId = await qrpc("get_current_user_id", {}).catch(() => null);
     // the pair checks one off on their List, as a person would: their trip is under way
