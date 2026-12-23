@@ -680,6 +680,24 @@ async function existingUser(browser, h) {
     await home(A, "#/plan");
     const afterPlan = await visibleControls(A);
     check("ended: none of the controls on Plan either", Object.keys(afterPlan).length === 0, JSON.stringify(afterPlan));
+    // ── Home in the ended event (Dan 2026-12-23: calm Home still offered "Add items →" and "+ Add a meal"): no add action
+    //    in either Home; calm keeps "Open list →" while the list has items. Then the list emptied: calm's "+ Add items"
+    //    (Let's build our list.) hides too. Today's Home hides its card rows whole (.deck-actions), Open list included. ──
+    const homeAdds = (p) => p.evaluate(() => {
+      const vis = (e) => !!(e.offsetParent || e.getClientRects().length);
+      const btns = [...document.querySelectorAll(".home button, .home [role=button]")].filter(vis).map((b) => (b.innerText || "").replace(/\s+/g, " ").trim());
+      const calm = !!document.querySelector(".home.calm");
+      return { calm, state: document.querySelector(".home.calm .calm-list")?.getAttribute("data-state") || null, ready: !!document.querySelector(".home .calm-list, .home .home-list-card, .home .deck"),
+        adds: btns.filter((t) => /\badd\b/i.test(t)), open: btns.filter((t) => /^Open list/.test(t)) };
+    });
+    await home(A);
+    const hLive = await waitFor(async () => { const v = await homeAdds(A); return v.ready && (!v.calm || (v.state && v.state !== "unknown")) ? v : null; }, 12000);
+    check(`ended, Home with items: no add action${hLive?.calm ? "; calm keeps \"Open list →\"" : ""}`, !!hLive && hLive.adds.length === 0 && (!hLive.calm || (hLive.state === "live" && hLive.open.length === 1)), JSON.stringify(hLive));
+    const evRows = await rpc("get_list_items_for_households", { p_household_ids: [createdId] }).catch(() => []);
+    for (const r of evRows || []) await rpc("remove_list_item", { p_household_id: createdId, p_catalog_item_id: r.catalog_item_id }).catch((e) => log(`NOTE  remove ${r.name}: ${e.message}`));
+    await home(A);
+    const hEmpty = await waitFor(async () => { const v = await homeAdds(A); return v.ready && (!v.calm || v.state === "build" || v.state === "shopped") ? v : null; }, 12000);
+    check(`ended, Home with the list emptied: no add action${hEmpty?.calm ? ` (calm: ${hEmpty.state}, its + Add items hidden)` : ""}`, !!hEmpty && hEmpty.adds.length === 0, JSON.stringify(hEmpty));
     await shot(A, "ev-ended");
 
     // ── Ended (n) folds and unfolds; back at home ──

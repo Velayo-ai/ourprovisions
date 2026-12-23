@@ -239,11 +239,29 @@ describe("calm Home, Amendment 3", () => {
     expect(s.getAttribute("data-state")).toBe("shopped");
     expect(text(s.querySelector(".calm-title"))).toBe("All set.");
     expect(text(s.querySelector(".calm-sub.calm-shopped"))).toBe("Shopped today.");
-    expect([...s.querySelectorAll("button")].map((b) => [b.className, text(b)])).toEqual([["calm-link", "Add items"]]);   // the → is CSS
+    expect([...s.querySelectorAll("button")].map((b) => [b.className, text(b)])).toEqual([["calm-link calm-add", "Add items"]]);   // the → is CSS
     expect(s.querySelectorAll(".calm-fill, .calm-outline, .calm-tip")).toHaveLength(0);
     fireEvent.click(s.querySelector(".calm-link"));
     expect(onAdd).toHaveBeenCalledTimes(1);
     expect(text(homeWith({ total: 0, open: 0, checked: 0, shoppedAt: at(1) }).container.querySelector(".calm-shopped"))).toBe("Shopped yesterday.");
+  });
+  test("an ended event (E11, Dan 2026-12-23): every calm add control and its row hide; Open list stays", () => {
+    // The hide list is CSS on .app-root[data-op-event-ended]: Home marks each add control .calm-add and a row of nothing
+    // else .calm-add-row, so the rule hides "Add items →", "+ Add items" (fill or outline) and their rows, never Open list.
+    expect(APP).toContain(".app-root[data-op-event-ended] .calm-add, .app-root[data-op-event-ended] .calm-add-row { display: none !important; }");
+    expect(APP).toContain(".app-root[data-op-event-ended] .plan-welcome-add, .app-root[data-op-event-ended] .deck-actions,");   // + Add a meal's row
+    const shopped = homeWith({ total: 0, open: 0, checked: 0, shoppedAt: at(0), isEvent: true }).container;
+    expect([...shopped.querySelectorAll(".calm-list .calm-actions")].map((r) => r.className)).toEqual(["calm-actions calm-add-row"]);
+    expect([...shopped.querySelectorAll(".calm-list button")].every((b) => b.classList.contains("calm-add"))).toBe(true);
+    const build = homeWith({ total: 0, open: 0, checked: 0, shoppedAt: null, isEvent: true }).container;
+    expect([...build.querySelectorAll(".calm-list .calm-actions")].map((r) => r.className)).toEqual(["calm-actions calm-add-row"]);
+    expect([...build.querySelectorAll(".calm-list button")].map((b) => b.className)).toEqual(["calm-fill calm-add"]);
+    const live = homeWith({ total: 3, open: 3, checked: 0, isEvent: true }).container;
+    expect(live.querySelectorAll(".calm-list .calm-add, .calm-list .calm-add-row")).toHaveLength(0);
+    expect([...live.querySelectorAll(".calm-list button")].map(text)).toEqual(["Open list"]);
+    // a home with one member keeps its invite beside + Add items: that row is not add-only
+    const invite = homeWith({ total: 0, open: 0, checked: 0, shoppedAt: null, onInvite: noop }).container;
+    expect([...invite.querySelectorAll(".calm-list .calm-actions")].map((r) => r.className)).toEqual(["calm-actions"]);
   });
   test("D: never shopped, or more than 7 days ago → Let's build our list. with the filled button", () => {
     for (const shoppedAt of [null, at(8)]) {
@@ -265,7 +283,7 @@ describe("calm Home, Amendment 3", () => {
       expect(c.querySelector(".calm-list .calm-title")).toBeNull();
       act(() => { jest.advanceTimersByTime(1); });
       expect(text(c.querySelector(".calm-list .calm-title"))).toBe("Let's build our list.");
-      expect([...c.querySelectorAll(".calm-list button")].map((b) => b.className)).toEqual(["calm-outline"]);
+      expect([...c.querySelectorAll(".calm-list button")].map((b) => b.className)).toEqual(["calm-outline calm-add"]);
     } finally { jest.useRealTimers(); }
   });
   test("D: the trip read arriving turns the hold into All set. with no Build in between", () => {

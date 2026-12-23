@@ -1914,19 +1914,20 @@ export function CalmListSection({ total, open, checked, line = null, shoppedAt, 
       {state === null ? null : state === "shopped" ? (
         <>
           {/* "All set." — permission to be done: no filled button, no invite, no tip. Its one action is a text action,
-              "Add items →", styled as "Open list →" (Dan 2026-12-23, after his walk; was the outline button). */}
+              "Add items →", styled as "Open list →" (Dan 2026-12-23, after his walk; was the outline button). calm-add marks
+              an add control, calm-add-row a row of nothing else: an ended event hides both (data-op-event-ended, E11). */}
           <h3 className="calm-title calm-done">All set.</h3>
           <p className="calm-sub calm-shopped">{`Shopped ${shoppedWhen(shoppedAt)}.`}</p>
-          <div className="calm-actions"><button type="button" className="calm-link" onClick={onAdd}>Add items</button></div>
+          <div className="calm-actions calm-add-row"><button type="button" className="calm-link calm-add" onClick={onAdd}>Add items</button></div>
         </>
       ) : empty ? (
         <>
           <h3 className="calm-title">Let's build our list.</h3>
           {/* Amendment 1 D2: the line stays when the landscape tip shows; D3: the tip sits under the buttons, no "·". */}
           <p className="calm-sub">{isEvent ? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB}</p>
-          <div className="calm-actions">
+          <div className={`calm-actions${known === "build" && onInvite ? "" : " calm-add-row"}`}>
             {/* Not known after the hold: Build, with the outline button (Amendment 3 D). */}
-            <button type="button" className={known === "build" ? "calm-fill" : "calm-outline"} onClick={onAdd}>+ Add items</button>
+            <button type="button" className={`${known === "build" ? "calm-fill" : "calm-outline"} calm-add`} onClick={onAdd}>+ Add items</button>
             {known === "build" && onInvite && <button type="button" className="calm-link" onClick={onInvite}>Invite your household</button>}
           </div>
           {tip && <p className="home-list-tip calm-tip" role="note"><RotatePhoneIcon /><span>{LANDSCAPE_TIP_HOME}</span></p>}
@@ -12911,12 +12912,14 @@ function ProvisionsApp({ scrollRootRef }) {
         .app-root[data-op-one-add$=":on"] .home-greeting { font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4)); }
         .app-root[data-op-one-add$=":on"] .deck-title { font-weight: 400; }
         /* Events E11: an ended event is read-only — no add, check, quantity or plan control (the attribute is set
-           only in an events build, on an event past its grace; the handlers are guarded too). */
+           only in an events build, on an event past its grace; the handlers are guarded too). Calm Home: its add
+           controls (.calm-add) and rows of nothing else (.calm-add-row) too; "Open list →" stays (Dan 2026-12-23). */
         .app-root[data-op-event-ended] .hdr-action, .app-root[data-op-event-ended] .helm-plus,
         .app-root[data-op-event-ended] .shop-check, .app-root[data-op-event-ended] .add-btn,
         .app-root[data-op-event-ended] .qty-controls, .app-root[data-op-event-ended] .rv-plan,
         .app-root[data-op-event-ended] .plan-welcome-add, .app-root[data-op-event-ended] .deck-actions,
-        .app-root[data-op-event-ended] .board-actions, .app-root[data-op-event-ended] .plan-addall { display: none !important; }
+        .app-root[data-op-event-ended] .board-actions, .app-root[data-op-event-ended] .plan-addall,
+        .app-root[data-op-event-ended] .calm-add, .app-root[data-op-event-ended] .calm-add-row { display: none !important; }
         .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 16px; }
         /* Primary: espresso outline (Add to list); teal fill ONLY for Cooked it — the household finished something; deep sand (--op-add) for
            Add a meal, the same as both of Plan's add buttons. */

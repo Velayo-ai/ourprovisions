@@ -199,7 +199,7 @@ async function openPair() {
     for (let i = 0; i < 3; i++) { await lib.clickText(p, /^(Skip|Not now|Done|Close)\b/).catch(() => null); await sleep(900); }
     await open();
     let s = await waitFor(async () => { const x = await listSec(); return x && x.state === "shopped" ? x : null; }, 8000) || await listSec();
-    check("D: after my Wrap up — \"All set.\" · \"Shopped today.\", then \"Add items →\" as a text action like \"Open list →\" (Dan 2026-12-23), no filled button on Home", !!done && s?.state === "shopped" && s.title === "All set." && s.sub === "Shopped today." && JSON.stringify(s.buttons) === JSON.stringify([{ cls: "calm-link", text: "Add items", after: '"\u00a0\u2192"' }]) && s.fills === 0, JSON.stringify(s));
+    check("D: after my Wrap up — \"All set.\" · \"Shopped today.\", then \"Add items →\" as a text action like \"Open list →\" (Dan 2026-12-23), no filled button on Home", !!done && s?.state === "shopped" && s.title === "All set." && s.sub === "Shopped today." && JSON.stringify(s.buttons) === JSON.stringify([{ cls: "calm-link calm-add", text: "Add items", after: '"\u00a0\u2192"' }]) && s.fills === 0, JSON.stringify(s));
     let t = await waitFor(async () => { const x = await listSec(pair.q); return x && x.state === "shopped" ? x : null; }, 10000) || await listSec(pair.q);
     check("D: the pair's Home (open the whole time) turns to \"All set.\" without a reload", pairBefore?.state === "live" && t?.state === "shopped" && t.title === "All set.", JSON.stringify({ before: pairBefore?.state, after: t }));
     await qrpc("adjust_list_item_quantity", { p_household_id: HH, p_catalog_item_id: cid.Carrots, p_delta: 1, p_price_per_unit: null });

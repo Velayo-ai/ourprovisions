@@ -354,3 +354,10 @@ Dan walked Amendment 3 on the exp/calm-home preview and passed it, with three ch
 ### Before calm Home reaches dev
 
 Make the home-card, week-card, landscape-tip and budget-goal walks work with calm on and off; add the calm build to tier.js; map calm-home.js, homeCalm.js and lettering.js in walkmap.json.
+
+## Fix on dev: an ended event (2026-12-23)
+
+An ended event is read-only (Events E11: `.app-root[data-op-event-ended]` hides every add, check, quantity and plan control). Calm Home's list section wasn't on that list, so an ended event's Home still offered "Add items →" (All set.) and "+ Add items" (Let's build our list.). Now every calm add control carries `calm-add`, and a row that holds nothing else carries `calm-add-row`; the ended-event rule hides both. "Open list →" stays, so the list can still be read. "+ Add a meal" (On deck tonight) sits in `.deck-actions`, which the rule already hides.
+
+- Jest (HomeCalm.test.js): the rule hides `.calm-add` and `.calm-add-row`; in an event, All set.'s and Let's build's rows are add-only, the live state has only "Open list"; a home's row with its invite is not add-only.
+- events-walk (now also in the calm set): in the ended event, Home shows no add action, calm keeps "Open list →"; with the list emptied, still no add action.
