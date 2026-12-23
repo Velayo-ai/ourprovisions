@@ -204,6 +204,17 @@ describe("Amendment 3 C — the wordmark setting on calm Home", () => {
     expect(px(wordmarkLook("small", { calm: true }))).toBeLessThan(px(wordmarkLook("large", { calm: true })));
     expect(px(wordmarkLook("large", { calm: true }))).toBeLessThan(30);   // the greeting stays the largest line
   });
+  test("calm with no header photo: full opacity, sizes and band unchanged; the fade stays over a photo (Dan 2026-12-23)", () => {
+    for (const setting of ["large", "small"]) {
+      expect(wordmarkLook(setting, { calm: true, photo: false })).toEqual({ ...wordmarkLook(setting, { calm: true, photo: true }), opacity: 1 });
+      expect(wordmarkLook(setting, { calm: true, photo: true }).opacity).toBe(0.8);
+      expect(wordmarkLook(setting, { calm: true, preview: true, photo: false }).opacity).toBe(1);
+      expect(wordmarkLook(setting, { calm: true, preview: true, photo: true }).opacity).toBe(0.8);
+      // flag off: no change either way
+      expect(wordmarkLook(setting, { photo: false })).toEqual(wordmarkLook(setting));
+    }
+    expect(wordmarkLook("hidden", { calm: true, photo: false })).toBeNull();
+  });
   test("flag off: 42 / 28 / hidden, unchanged", () => {
     expect(wordmarkLook("large")).toEqual({ fontSize: "42px", opacity: 1, padding: "20px 16px", weight: 700 });
     expect(wordmarkLook("small")).toEqual({ fontSize: "28px", opacity: 0.8, padding: "16px 16px", weight: 700 });

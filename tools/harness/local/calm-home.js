@@ -8,7 +8,8 @@
 //              to it." (D2), the one filled button, "Invite your household"; the staples tip (if shown) under the buttons,
 //              no "·" (D3); no "Coming up"                                                     → calm-new-household
 //   prices off the device default, eleven items all priced, a $150 goal: "11 things to get." (no words) → calm-prices-off
-//   no photo   prices on: the wordmark 28 px at 0.8 (Amendment 3 C: Large = today's Small), the greeting larger → calm-no-photo
+//   no photo   prices on: the wordmark 28 px (Amendment 3 C: Large = today's Small) at full opacity (Dan 2026-12-23: the
+//              0.8 fade is only over a photo), the greeting larger                                   → calm-no-photo
 //   both       a header photo (uploaded for the walk): "11 things to get, all in budget." (A), Newsreader 22, the text
 //              colour; "Coming up" with its quiet count and "DEC 27" kept together at XXL (C1); On deck tonight with
 //              "Change of plan?"; the spacing table (B, A's 6 px) measured; the dinner's clearance above the nav (C2); the
@@ -89,8 +90,13 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
       return { px: Math.round(px * 100) / 100, cap: Math.round(cv.measureText("H").actualBoundingBoxAscent * px / 100) / 10, f: st.fontFamily.split(",")[0].replace(/["']/g, ""), t: e.textContent.trim().slice(0, 40) }; };
     const h1 = [...document.querySelectorAll("h1")].find((e) => /Provisions/.test(e.textContent));
     const SMALL = ".calm-sub, .calm-caps, .deck-status, .op-event-status, .board-mark, .onhand-note, .calm-link, .deck-primary, .calm-fill, .hold-night-label";
+    // the label → headline gap as the eye sees it: from the label's box to where the headline's text starts (its line
+    // box top plus its half-leading), Dan 2026-12-23: every one is Shopping list's
+    const ink = (s) => { const l = s.querySelector(".calm-label"), hd = s.querySelector(".calm-title, .deck-title"); if (!l || !hd || !hd.getClientRects().length) return null;
+      const st = getComputedStyle(hd); const lh = parseFloat(st.lineHeight), fs = parseFloat(st.fontSize);
+      return Math.round((hd.getBoundingClientRect().top + (lh - fs) / 2 - l.getBoundingClientRect().bottom) * 100) / 100; };
     const secs = [...document.querySelectorAll(".home.calm .calm-sec")].map((s) => ({ label: m(s.querySelector(".calm-label")), head: m(s.querySelector(".calm-title, .deck-title")),
-      small: [...s.querySelectorAll(SMALL)].map(m).filter(Boolean) }));
+      small: [...s.querySelectorAll(SMALL)].map(m).filter(Boolean), ink: ink(s) }));
     const all = [...document.querySelectorAll(".home.calm *")].filter((e) => e.children.length === 0 && e.textContent.trim()).map(m).filter(Boolean);
     return { greeting: m(document.querySelector(".home.calm .home-greeting")), wordmark: h1 ? parseFloat(getComputedStyle(h1).fontSize) : null, secs,
       largestOther: Math.max(...all.filter((x) => x.t !== document.querySelector(".home.calm .home-greeting").textContent.trim().slice(0, 40)).map((x) => x.px)) };
@@ -105,6 +111,10 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     check(`type ${scene} at ${tag}: every headline ${want(22, 0.45)} px (22 k .45) — ${heads.map((x) => `"${x.head.t}"`).join(", ")}`,
       heads.length >= 2 && heads.every((x) => near(x.head.px, want(22, 0.45), 0.2)), JSON.stringify(heads.map((x) => x.head)));
     check(`type ${scene} at ${tag}: every hand label ${want(20, 0.35)} px (Ballpoint 20 k .35)`, labels.length >= 2 && labels.every((x) => near(x.label.px, want(20, 0.35), 0.2)), JSON.stringify(labels.map((x) => x.label.px)));
+    const inks = z.secs.filter((x) => x.label && x.head).map((x) => ({ l: x.label.t, ink: x.ink }));
+    const listInk = inks.find((x) => x.l === "Shopping list");
+    check(`type ${scene} at ${tag}: every label → headline gap is Shopping list's (${listInk && listInk.ink} px to the text, within 0.5)`,
+      !!listInk && inks.length >= 2 && inks.every((x) => x.ink !== null && Math.abs(x.ink - listInk.ink) <= 0.5), JSON.stringify(inks));
     const under = heads.map((x) => { const big = x.small.reduce((a, b) => (b.px > (a ? a.px : 0) ? b : a), null); return { head: x.head.t, px: x.head.px, cap: x.head.cap, small: big && big.t, spx: big && big.px, scap: big && big.cap }; });
     check(`type ${scene} at ${tag}: each headline larger than the small text under it`, under.every((u) => u.spx === null || u.px > u.spx), JSON.stringify(under.map((u) => `${u.head} ${u.px} > ${u.small} ${u.spx}`)));
     log(`NOTE  type ${scene} at ${tag}, cap heights (ink of "H"): ${under.map((u) => `"${u.head}" ${u.cap} vs "${u.small}" ${u.scap}`).join(" · ")}`);
@@ -228,7 +238,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
         greeting: g ? parseFloat(getComputedStyle(g).fontSize) : null, photo: !!document.querySelector('[style*="header.jpg"], [style*="household-photos"]') };
     });
     let wm = await wordmark();
-    check("no photo (Amendment 3 C): the wordmark as today's Small — 28 px, 0.8, the 16 px band, \"Provisions\" 700 — the greeting larger", wm.size === 28 && wm.opacity === "0.8" && wm.band === "16px" && String(wm.weight) === "700" && wm.greeting > wm.size, JSON.stringify(wm));
+    check("no photo (Amendment 3 C + Dan 2026-12-23): the wordmark 28 px at full opacity, the 16 px band, \"Provisions\" 700 — the greeting larger", wm.size === 28 && wm.opacity === "1" && wm.band === "16px" && String(wm.weight) === "700" && wm.greeting > wm.size, JSON.stringify(wm));
     await shotBoth("calm-no-photo");
 
     // ── both, with a header photo (uploaded for the walk) ──
@@ -286,12 +296,13 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
         "event name → date (6)": g(q(es, ".calm-title"), q(es, ".calm-caps")),
         "event action → rule (20)": g(q(es, ".calm-link"), rule(ds)),
         "rule → On deck (20)": g(rule(ds), q(ds, ".calm-label")),
-        "On deck label → meal (4)": g(q(ds, ".calm-label"), q(ds, ".deck-title")),
+        "Coming up label → name (6.6)": g(q(es, ".calm-label"), q(es, ".calm-title")),
+        "On deck label → meal (7.1)": g(q(ds, ".calm-label"), q(ds, ".deck-title")),
         "meal → its status (6)": g(q(ds, ".deck-title"), q(ds, ".deck-mark")),
         "status → Change of plan (12)": g(q(ds, ".deck-mark"), q(ds, ".calm-change")),
       };
     });
-    const want = { "date → first label (28)": 28, "label → the line (6)": 6, "the line → Open list (12)": 12, "Open list → rule (20)": 20, "rule → Coming up (20)": 20, "event name → date (6)": 6, "event action → rule (20)": 20, "rule → On deck (20)": 20, "On deck label → meal (4)": 4, "meal → its status (6)": 6, "status → Change of plan (12)": 12 };
+    const want = { "date → first label (28)": 28, "label → the line (6)": 6, "the line → Open list (12)": 12, "Open list → rule (20)": 20, "rule → Coming up (20)": 20, "event name → date (6)": 6, "event action → rule (20)": 20, "rule → On deck (20)": 20, "Coming up label → name (6.6)": 6.55, "On deck label → meal (7.1)": 7.1, "meal → its status (6)": 6, "status → Change of plan (12)": 12 };
     const off = Object.entries(want).filter(([k, v]) => !near(gaps[k], v));
     check("both (B): the spacing table, each gap within 3 px (line boxes)", off.length === 0, JSON.stringify(gaps));
     const taps = await p.evaluate(() => { const ls = [...document.querySelectorAll(".home.calm .calm-link, .home.calm .deck-primary:not(.add), .home.calm .onhand-review")].map((e) => e.getBoundingClientRect());

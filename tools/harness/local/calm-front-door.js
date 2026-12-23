@@ -10,8 +10,8 @@
 //   A  coming back: hidden 61 min → Home at the top; 59 min → stays; 61 min with a sheet open → stays (the clock is
 //      moved in the page, the hide / show is a visibilitychange)
 //   B  the list line opens the List; its tap area ≥ 44 px and clear of "Open list →"'s; one button in the section
-//   D  "All set.": this user wraps up everything → their Home says "All set." · "Shopped today." with the outline
-//      "+ Add items" and no filled button; the pair's Home turns too, without a reload; the pair adds one item → both
+//   D  "All set.": this user wraps up everything → their Home says "All set." · "Shopped today." with "Add items →"
+//      (a text action, as "Open list →") and no filled button; the pair's Home turns too, without a reload; the pair adds one item → both
 //      show its line; it leaves → both "All set." again
 // Trips the house closed in the last 7 days before the walk are aged 8 days first (else Home would already say
 // "All set."). Tidy: the walk's items off the List, the recipe and its gift gone, sessions ended.
@@ -67,7 +67,7 @@ async function openPair() {
     const s = document.querySelector(".home.calm .calm-list"); if (!s) return null;
     const t = (e) => (e ? e.textContent.replace(/\s+/g, " ").trim() : null);
     return { state: s.getAttribute("data-state"), title: t(s.querySelector(".calm-title")), sub: t(s.querySelector(".calm-sub")),
-      buttons: [...s.querySelectorAll("button")].map((x) => ({ cls: x.className, text: t(x) })), fills: document.querySelectorAll(".home.calm .calm-fill").length };
+      buttons: [...s.querySelectorAll("button")].map((x) => ({ cls: x.className, text: t(x), after: getComputedStyle(x, "::after").content })), fills: document.querySelectorAll(".home.calm .calm-fill").length };
   });
   await open();
   check("a calm-on build (data-op-calm-home = op-calm-home:on)", await p.evaluate(() => document.querySelector("[data-op-calm-home]")?.getAttribute("data-op-calm-home") === "op-calm-home:on"));
@@ -199,7 +199,7 @@ async function openPair() {
     for (let i = 0; i < 3; i++) { await lib.clickText(p, /^(Skip|Not now|Done|Close)\b/).catch(() => null); await sleep(900); }
     await open();
     let s = await waitFor(async () => { const x = await listSec(); return x && x.state === "shopped" ? x : null; }, 8000) || await listSec();
-    check("D: after my Wrap up — \"All set.\" · \"Shopped today.\", + Add items as the outline, no filled button on Home", !!done && s?.state === "shopped" && s.title === "All set." && s.sub === "Shopped today." && JSON.stringify(s.buttons) === JSON.stringify([{ cls: "calm-outline", text: "+ Add items" }]) && s.fills === 0, JSON.stringify(s));
+    check("D: after my Wrap up — \"All set.\" · \"Shopped today.\", then \"Add items →\" as a text action like \"Open list →\" (Dan 2026-12-23), no filled button on Home", !!done && s?.state === "shopped" && s.title === "All set." && s.sub === "Shopped today." && JSON.stringify(s.buttons) === JSON.stringify([{ cls: "calm-link", text: "Add items", after: '" →"' }]) && s.fills === 0, JSON.stringify(s));
     let t = await waitFor(async () => { const x = await listSec(pair.q); return x && x.state === "shopped" ? x : null; }, 10000) || await listSec(pair.q);
     check("D: the pair's Home (open the whole time) turns to \"All set.\" without a reload", pairBefore?.state === "live" && t?.state === "shopped" && t.title === "All set.", JSON.stringify({ before: pairBefore?.state, after: t }));
     await qrpc("adjust_list_item_quantity", { p_household_id: HH, p_catalog_item_id: cid.Carrots, p_delta: 1, p_price_per_unit: null });

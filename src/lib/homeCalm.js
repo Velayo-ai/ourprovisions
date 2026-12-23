@@ -151,13 +151,15 @@ export function calmReturnsHome({ away = 0, ownTrip = false, overlayOpen = false
 // Flag off, as today: Large 42 px, Small 28 px at 0.8 with the tighter band, Hidden none. Calm Home: Large looks
 // exactly as Small does today (28 px, 0.8, the 16 px band), Small 20 px in the same look, Hidden none — so Small is
 // always the smaller one. The settings sheet's preview keeps the same order (preview: true).
-export function wordmarkLook(setting, { calm = false, preview = false } = {}) {
+export function wordmarkLook(setting, { calm = false, preview = false, photo = true } = {}) {
   if (setting === "hidden") return null;
   const small = setting === "small";
+  // Calm: the 0.8 fade is for over a photo; with no header photo the wordmark is at full opacity (Dan 2026-12-23).
+  const calmOpacity = photo ? 0.8 : 1;
   if (preview) {
-    if (calm) return { fontSize: small ? "13px" : "18px", opacity: 0.8 };
+    if (calm) return { fontSize: small ? "13px" : "18px", opacity: calmOpacity };
     return { fontSize: small ? "18px" : "26px", opacity: small ? 0.8 : 1 };
   }
-  if (calm) return { fontSize: small ? "20px" : "28px", opacity: 0.8, padding: "16px 16px", weight: 700 };
+  if (calm) return { fontSize: small ? "20px" : "28px", opacity: calmOpacity, padding: "16px 16px", weight: 700 };
   return small ? { fontSize: "28px", opacity: 0.8, padding: "16px 16px", weight: 700 } : { fontSize: "42px", opacity: 1, padding: "20px 16px", weight: 700 };
 }

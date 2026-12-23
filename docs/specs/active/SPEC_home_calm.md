@@ -169,7 +169,7 @@ Dan likes the direction; this is refinement. Built on `exp/calm-home` only: no m
 | Between | About |
 |---|---|
 | Date → first label | 28 px |
-| Label → headline | 4 px |
+| Label → headline | 4 px (Amendment 4: now Shopping list's, 6 px + 0.125 em to the text, for every section) |
 | Headline → the lines under it, and between those lines | 6 px |
 | Last line → its action | 12 px |
 | Action → rule, and rule → next label | 20 px each |
@@ -319,7 +319,7 @@ The line under "Shopping list" ("17 things to get, all in budget.") opens the Li
 |---|---|---|
 | Live | open > 0 | as now |
 | In the cart | total > 0, open = 0 | as now |
-| **Shopped** | total = 0 and this place's latest closed cycle is 7 days old or less | **"All set."** (the headline size) then **"Shopped {when}."** (Lato, normal text colour), then **"+ Add items"** as the turquoise *outline* button |
+| **Shopped** | total = 0 and this place's latest closed cycle is 7 days old or less | **"All set."** (the headline size) then **"Shopped {when}."** (Lato, normal text colour), then **"Add items →"**, a text action styled like "Open list →" (Amendment 4; was the turquoise outline button) |
 | Build | total = 0, never shopped or more than 7 days ago | "Let's build our list.", as now |
 
 - `{when}` comes from `shoppedWhen` in lib/events.
@@ -336,6 +336,20 @@ The line under "Shopping list" ("17 things to get, all in budget.") opens the Li
 - Jest and the calm-home walk: Small is smaller than Large, Hidden shows none, on a place with a photo; flag off keeps 42 / 28.
 - Walk: new open with items left → Home; the same during a trip → List; an invite link and a shared recipe link still land right; the list line opens the List.
 - Dan's phone: close the app and reopen it; start a trip, close it and reopen it; leave it overnight.
+
+## Amendment 4: after Dan's walk (2026-12-23)
+
+Dan walked Amendment 3 on the exp/calm-home preview and passed it, with three changes. Then calm Home merges to dev: the flag on for dev, off for Production.
+
+1. **"All set." ends in a text action.** In the Shopped state, "+ Add items" (the outline button) becomes **"Add items →"**, styled exactly like "Open list →" (Lato bold turquoise, the arrow from CSS, a 44 px tap height). Everything under On deck tonight stays as it is. A new household keeps its filled "+ Add items" (Build). The list not known yet after its 4 s hold keeps the outline.
+2. **The wordmark at full opacity with no header photo.** On calm Home with no header photo, the wordmark is at full opacity (sizes and band unchanged: Large 28, Small 20, Hidden none). Over a photo it keeps today's 0.8 fade. The settings preview follows the same rule. With the flag off, nothing changes.
+3. **Every label → headline gap is Shopping list's.** The space between each handwritten label ("Shopping list", "Coming up", "On deck tonight") and its headline matches Shopping list's, measured to where the headline's text starts: 6 px plus the list line's half-leading (0.125 em). Each headline keeps its own line height and adds the difference to its margin: a 1.2 headline 6 px + 0.025 em, the 1.15 meal title 6 px + 0.05 em, so the gap holds at every text size. This replaces Amendment 1 B's "label → headline 4".
+
+### Verify (Amendment 4)
+
+- Jest: the Shopped state's one button is the text action ("Add items", class calm-link), no outline or fill; `wordmarkLook` with no photo returns opacity 1 on calm (banner and preview), 0.8 over a photo, flag off unchanged; the margins add up to the list's 0.125 em.
+- calm-front-door walk: after the Wrap up, "All set." · "Shopped today." · "Add items →" (calm-link, its ::after " →").
+- calm-home walk: the no-photo wordmark at opacity 1 (over a photo still 0.8); at Default, XL and XXL, every label → headline gap to the text within 0.5 px of Shopping list's; the spacing table's line-box gaps 6 / 6.6 / 7.1; a new household still has one filled "+ Add items".
 
 ### Before calm Home reaches dev
 

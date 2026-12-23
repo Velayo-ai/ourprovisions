@@ -51,8 +51,12 @@ describe("flag off: today's Home, unchanged", () => {
   // Round 3 type sizes (Dan 2026-12-22): headings start smaller and grow less; small text keeps its full growth.
   test("type sizes: greeting 30 k .2, every headline 22 k .45, labels 20 k .35, wordmark by wordmarkLook; XXL headline > small text", () => {
     expect(APP).toContain(".home.calm .home-greeting { font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(30px * (1 + (var(--op-text-scale) - 1) * 0.2));");
-    expect(APP).toContain(".home.calm .calm-title, .home.calm .deck-title { margin: 4px 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.45));");
+    expect(APP).toContain(".home.calm .calm-title, .home.calm .deck-title { margin: calc(6px + 0.025em) 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.45));");
     expect(APP).toContain("font-size: calc(var(--op-household-size, 20px) * (1 + (var(--op-text-scale) - 1) * 0.35));");
+    // Every label → headline gap is Shopping list's (Dan 2026-12-23): margin + half-leading = 6 px + 0.125 em for each.
+    expect(APP).toContain(".home.calm .deck-title { line-height: 1.15; margin-top: calc(6px + 0.05em); }");
+    expect(APP).toContain(".home.calm .calm-list .calm-title { margin-top: 6px; line-height: 1.25;");
+    for (const [m, lh] of [[0, 1.25], [0.025, 1.2], [0.05, 1.15]]) expect(m + (lh - 1) / 2).toBeCloseTo(0.125, 10);
     expect(APP).toContain("fontSize: bannerLook.fontSize,");   // Amendment 3 C replaces Amendment 2 E's 26 px
     // No other calm headline rule sets its own size.
     expect(APP).not.toMatch(/\.home\.calm \.(calm-title|deck-title|calm-list \.calm-title)[^{]*\{[^}]*font-size: calc\((24|26)px/);
@@ -228,16 +232,16 @@ describe("calm Home, Amendment 3", () => {
     expect(homeWith({ total: 0, open: 0, checked: 0, shoppedAt: null }).container.querySelector(".calm-line-tap")).toBeNull();
     expect(homeWith({ total: 0, open: 0, checked: 0, shoppedAt: at(1) }).container.querySelector(".calm-line-tap")).toBeNull();
   });
-  test("D: shopped in the last 7 days → All set. · Shopped {when}. · + Add items as the outline; no fill, invite or tip", () => {
+  test("D: shopped in the last 7 days → All set. · Shopped {when}. · \"Add items →\" as a text action (Dan 2026-12-23); no fill, outline, invite or tip", () => {
     const onAdd = jest.fn();
     const { container: c } = homeWith({ total: 0, open: 0, checked: 0, shoppedAt: at(0), onAdd, onInvite: noop, tipEligible: true });
     const s = c.querySelector(".calm-list");
     expect(s.getAttribute("data-state")).toBe("shopped");
     expect(text(s.querySelector(".calm-title"))).toBe("All set.");
     expect(text(s.querySelector(".calm-sub.calm-shopped"))).toBe("Shopped today.");
-    expect([...s.querySelectorAll("button")].map((b) => [b.className, text(b)])).toEqual([["calm-outline", "+ Add items"]]);
-    expect(s.querySelectorAll(".calm-fill, .calm-link, .calm-tip")).toHaveLength(0);
-    fireEvent.click(s.querySelector(".calm-outline"));
+    expect([...s.querySelectorAll("button")].map((b) => [b.className, text(b)])).toEqual([["calm-link", "Add items"]]);   // the → is CSS
+    expect(s.querySelectorAll(".calm-fill, .calm-outline, .calm-tip")).toHaveLength(0);
+    fireEvent.click(s.querySelector(".calm-link"));
     expect(onAdd).toHaveBeenCalledTimes(1);
     expect(text(homeWith({ total: 0, open: 0, checked: 0, shoppedAt: at(1) }).container.querySelector(".calm-shopped"))).toBe("Shopped yesterday.");
   });
@@ -294,8 +298,8 @@ describe("calm Home, Amendment 3", () => {
     expect(HOOK.indexOf("await loadSessions(db, hh.id);")).toBeLessThan(HOOK.indexOf("await loadListItems(db, hh.id);"));
   });
   test("C: the banner and the settings preview take their sizes from wordmarkLook", () => {
-    expect(APP).toContain("const bannerLook = wordmarkLook(bannerWordmark, { calm: CALM_HOME_ENABLED });");
-    expect(APP).toContain("const look = wordmarkLook(pw, { calm: CALM_HOME_ENABLED, preview: true });");
+    expect(APP).toContain("const bannerLook = wordmarkLook(bannerWordmark, { calm: CALM_HOME_ENABLED, photo: bannerHasPhoto });");
+    expect(APP).toContain("const look = wordmarkLook(pw, { calm: CALM_HOME_ENABLED, preview: true, photo: edHasPhoto });");
     expect(APP).not.toMatch(/bannerWordmark === "(large|small)"/);
   });
 });

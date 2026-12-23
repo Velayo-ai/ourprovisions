@@ -1913,10 +1913,11 @@ export function CalmListSection({ total, open, checked, line = null, shoppedAt, 
       <h2 className="calm-label">Shopping list</h2>
       {state === null ? null : state === "shopped" ? (
         <>
-          {/* "All set." — permission to be done: no filled button, no invite, no tip. */}
+          {/* "All set." — permission to be done: no filled button, no invite, no tip. Its one action is a text action,
+              "Add items →", styled as "Open list →" (Dan 2026-12-23, after his walk; was the outline button). */}
           <h3 className="calm-title calm-done">All set.</h3>
           <p className="calm-sub calm-shopped">{`Shopped ${shoppedWhen(shoppedAt)}.`}</p>
-          <div className="calm-actions"><button type="button" className="calm-outline" onClick={onAdd}>+ Add items</button></div>
+          <div className="calm-actions"><button type="button" className="calm-link" onClick={onAdd}>Add items</button></div>
         </>
       ) : empty ? (
         <>
@@ -11852,7 +11853,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // Dormancy (spec): wordmark choice persists even with no photo, but only takes
   // effect when a photo exists; with no photo the wordmark always renders large.
   const bannerWordmark = bannerHasPhoto ? (household?.banner_wordmark || "large") : "large";
-  const bannerLook = wordmarkLook(bannerWordmark, { calm: CALM_HOME_ENABLED });   // null: hidden
+  const bannerLook = wordmarkLook(bannerWordmark, { calm: CALM_HOME_ENABLED, photo: bannerHasPhoto });   // null: hidden
   const bannerX = household?.photo_position_x ?? 50;
   const bannerY = household?.photo_position_y ?? 50;
   const bannerZoom = household?.photo_zoom ?? 100;
@@ -12958,7 +12959,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .home.calm .home-greeting { font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(30px * (1 + (var(--op-text-scale) - 1) * 0.2)); line-height: 1.1; letter-spacing: -0.01em; color: #2B211B; }
         .home.calm .home-date { margin-top: 8px; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(12px * var(--op-text-scale)); line-height: 1.2; letter-spacing: 0.14em; text-transform: uppercase; color: #5E5046; }
         /* SPACING (Amendment 1 B, Dan 2026-12-22): what belongs together sits close; the space goes between sections. Seen
-           between line boxes: date → first label 28 · label → headline 4 · headline → each line under it 6 · last line →
+           between line boxes: date → first label 28 · label → headline 6 + half-leading, Shopping list's everywhere (Dan 2026-12-23) · headline → each line under it 6 · last line →
            its action 12 · action → rule 20 · rule → next label 20. A text action keeps a 44 px tap height that reaches
            6 px above its text and the rest below (padding, cancelled by a negative margin), so the space it takes is its
            text's; a link stacked under another link (Review → over the actions) reaches up instead — no tap area overlaps. */
@@ -12967,15 +12968,19 @@ function ProvisionsApp({ scrollRootRef }) {
         .home.calm .calm-sec + .calm-sec { border-top: 1px solid #E3D9CC; padding-top: 20px; }
         .home.calm .calm-label { margin: 0; font-family: var(--op-font-household, 'Kalam', cursive); font-style: var(--op-household-style, normal); font-weight: var(--op-household-weight, 400);
                                  font-size: calc(var(--op-household-size, 20px) * (1 + (var(--op-text-scale) - 1) * 0.35)); line-height: 1.05; color: #4A3A2F; }
-        .home.calm .calm-title, .home.calm .deck-title { margin: 4px 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.2; color: #2B211B; overflow-wrap: anywhere; }
-        .home.calm .deck-title { line-height: 1.15; }
+        /* Every label → headline gap is Shopping list's (Dan 2026-12-23): the ink of each headline starts where the list
+           line's does, 6 px + its half-leading (line-height 1.25 → 0.125 em) under the label's box. A 1.2 headline adds
+           0.025 em to its 6 px, the 1.15 meal title 0.05 em, so the gap holds at every text size. */
+        .home.calm .calm-title, .home.calm .deck-title { margin: calc(6px + 0.025em) 0 0; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(22px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.2; color: #2B211B; overflow-wrap: anywhere; }
+        .home.calm .deck-title { line-height: 1.15; margin-top: calc(6px + 0.05em); }
         /* The list's one line (Amendment 2 A): the headline size, 6 px under the label; two lines, then an ellipsis. */
         .home.calm .calm-list .calm-title { margin-top: 6px; line-height: 1.25;
                                             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
         /* Amendment 3 B: the list line opens the List. Its tap area reaches 9 px above the text box and 6 px below it
            (≥ 44 px at every size), cancelled by negative margins so nothing moves, and stops where "Open list →"'s begins. */
         .home.calm .calm-line-tap { padding: 9px 0 6px; margin: -9px 0 -6px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-        /* Amendment 3 D: "All set." then "Shopped {when}." in Lato, the normal text colour; "+ Add items" the outline. */
+        /* Amendment 3 D: "All set." then "Shopped {when}." in Lato, the normal text colour; then "Add items →", a text action
+           (Dan 2026-12-23). The outline stays for the list not yet known after its hold. */
         .home.calm .calm-sub.calm-shopped { color: #2B211B; }
         .home.calm .calm-outline { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border: 1.5px solid #0E7470; border-radius: 23px;
                                    background: transparent; color: #0E7470; cursor: pointer; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(16px * (1 + (var(--op-text-scale) - 1) * 0.8)); }
@@ -14790,7 +14795,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     the draft banner_wordmark. */}
                 {(() => {
                   const pw = edHasPhoto ? edWordmark : "large";
-                  const look = wordmarkLook(pw, { calm: CALM_HOME_ENABLED, preview: true });   // Small always the smaller
+                  const look = wordmarkLook(pw, { calm: CALM_HOME_ENABLED, preview: true, photo: edHasPhoto });   // Small always the smaller
                   if (!look) return null;
                   return (
                     <div style={{
