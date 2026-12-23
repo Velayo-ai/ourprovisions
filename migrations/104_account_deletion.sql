@@ -8,6 +8,10 @@
 --   a fixed order for the places after the hosted events, which is uuid order (random); the proof now checks the set
 --   and E5 before H2, and account_deletion_state keeps the purge order explicitly (with ordinality). Then 46/46, twice.
 --   Two helper bugs in the proofs file itself (= any ((select array_agg…)) → array(select …)) were fixed first.
+-- APPLIED ON DEV 2026-12-23 19:56Z (Dan: "yes go ahead with all four on dev"), through the CLI, after the proofs again
+--   (75/75, rolled back). Read-back: account_deletions no client grant, RLS on, no policy; trg_users_refuse_deleted_clerk;
+--   14 functions, each ACL as granted, definer, search_path "", every stored body's md5 = this file's. Ledger
+--   20261223195611 104_account_deletion. NOT ON PROD (A9 first).
 -- DESIGN REVIEW FIXES (prompt 76dedf5, 2026-12-23; reviewed at 07f180f). Proofs 73/73 on dev, rolled back.
 --   1  Lock before planning: delete_account_begin locks every place the person is in or created (and the household
 --      events those host), in id order, before the plan, then their own users row. A second deletion waits and plans
