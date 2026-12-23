@@ -94,6 +94,14 @@
 - Two requests at once: the second finds the row and returns the same answer.
 - Logs carry counts and step names only. Never an email, a name, an id or a path.
 
+**A8, the design review's fixes (2026-12-23, prompt 76dedf5; built in 104, proofs 73/73 on dev).**
+1. **Lock before planning.** Step 2 locks every place the person is in or created (and the events those host), in id order, before it works out the plan. Two members deleting at once: the second waits, then plans with the first gone. A join waits too.
+2. **Nobody is left in a place without an owner.** Step 2 closes every open invite to a place that will be purged, whoever made it. If a purge still finds a live member, the place goes to the one who joined earliest and comes off the purge list. If an event's host gained a member, the host is handed over and the event follows it.
+3. **Never delete a place the screen didn't show.** Step 2 takes the ids screen 2 listed as deleted. If the plan would purge any other, it refuses with `OPD01` and changes nothing; the app shows screen 2 again. Purging fewer is fine.
+4. **One stuck place doesn't hold up the rest.** A place D4 refuses (or a host whose events are all stuck) is recorded as stuck. The other places, the photos and the Clerk step finish; `clerk_id` is cleared 24 hours after those (the "no coming back" guard holds until then). The daily job reports the stuck place and tries it again until it's resolved.
+5. **With the switch on, the header photo goes too** when they uploaded it (read from `storage.objects.owner_id` before D5 clears it): the object is removed and the place's photo resets.
+6. **An empty crew goes** when its last member leaves this way.
+
 **A9. Before it can run on prod.**
 - **A verified, off-site `pg_dump` of prod right before the prod migration**, its contents checked by listing. This is the first code that permanently deletes households, and there's no undo.
 - **The paid Supabase plan with daily backups comes after this ships** (Dan, 2026-12-21). Until then, take the same dump weekly, so a mistake costs days, not everything. A dump holds deleted people's details, so **delete each one after 30 days**. That also keeps the policy's "Backups age out on a regular schedule" true.

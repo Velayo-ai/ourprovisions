@@ -8,6 +8,21 @@
 --   a fixed order for the places after the hosted events, which is uuid order (random); the proof now checks the set
 --   and E5 before H2, and account_deletion_state keeps the purge order explicitly (with ordinality). Then 46/46, twice.
 --   Two helper bugs in the proofs file itself (= any ((select array_agg…)) → array(select …)) were fixed first.
+-- DESIGN REVIEW FIXES (prompt 76dedf5, 2026-12-23; reviewed at 07f180f). Proofs 73/73 on dev, rolled back.
+--   1  Lock before planning: delete_account_begin locks every place the person is in or created (and the household
+--      events those host), in id order, before the plan, then their own users row. A second deletion waits and plans
+--      with the first gone; a join (its member row's key-share lock on the place) waits too.
+--   2  Nobody left without an owner: every open invite to a place being purged closes (whoever made it); a purge that
+--      finds a live member hands the place to the member who joined earliest (household_set_owner) and takes it off
+--      the list. A hosted event whose host gained a member: the host is handed over, the event follows it.
+--   3  delete_account_begin(p_clerk_id, p_delete_content, p_purge_shown uuid[]): the ids screen 2 listed as deleted.
+--      A plan that would purge any other refuses with OPD01 and changes nothing. Fewer is fine.
+--   4  A stuck place (D4, or a host whose events are all stuck) is recorded in places_stuck (not raised, so it
+--      commits); purged_at is set once every place is done or stuck, so objects / complete / clerk_id's 24 h go on.
+--      account_deletion_state reports places_stuck; the daily job keeps returning the deletion until it's resolved.
+--   5  Switch on: the header photo of a place that carries on goes when they uploaded it (storage owner_id, read
+--      before D5): its path joins the objects to remove and the place's photo columns reset.
+--   6  A crew they leave with no live member goes (households.crew_id cleared, its member rows, the crew).
 --
 -- WHAT THIS ADDS
 --   · public.account_deletions (A8): one row per deletion, written only by the functions below. No client grants, RLS
@@ -27,7 +42,7 @@
 --   · public.transfer_household_owner(p_household_id, p_new_owner) — A13, for the signed-in owner. EXECUTE authenticated.
 --   · public.account_deletion_preview() — screen 2 for the signed-in person: each place, its outcome, the new owner's
 --     first name, whether the recipes-and-photos switch shows. EXECUTE authenticated.
---   · public.delete_account_begin(p_clerk_id, p_delete_content) — A8 step 2, ONE transaction: A7 (when on), A4, A5,
+--   · public.delete_account_begin(p_clerk_id, p_delete_content, p_purge_shown) — A8 step 2, ONE transaction: A7 (when on), A4, A5,
 --     the empty marker, the account_deletions row. A second call returns the same answer. EXECUTE service_role.
 --   · public.purge_household(p_deletion_id, p_household_id) — A6, one place per call (one transaction each), only a
 --     place on that deletion's plan, the place locked, refused while it has a live member with an open account.
@@ -48,8 +63,9 @@
 --       meals and photos stay (they are the receiver's). The "other households unchanged" proof excepts receipts.
 --   D3  A soft-deleted place they created is purged even if someone's member row is still live there (the place is
 --       already gone for everyone). The guard applies to live places only.
---   D4  A purge is refused (23503) when another place still uses this place's custom items (pre-092 data): nothing is
---       deleted and the daily job reports it. No silent cross-household loss.
+--   D4  A purge is refused when another place still uses this place's custom items (pre-092 data): nothing is
+--       deleted. Since fix 4 it is recorded as stuck (not an error) and the daily job reports and retries it. No
+--       silent cross-household loss.
 --   D5  storage.objects.owner_id (the uploader's Clerk id) is cleared for every object they uploaded, so no Clerk id
 --       stays anywhere. The preflight refuses to run if postgres can't update storage.objects.
 --   D6  With the switch ON, gifts of their recipes are revoked (the gift link stops; the snapshot stays readable only
@@ -110,6 +126,7 @@ create table public.account_deletions (
   delete_content       boolean     not null default false,                -- A7's switch
   places_purge         uuid[]      not null default '{}',                 -- hosted events first
   places_done          uuid[]      not null default '{}',
+  places_stuck         uuid[]      not null default '{}',                 -- fix 4: refused for now (D4), retried daily
   pending_objects      jsonb       not null default '[]'::jsonb,          -- [{bucket, path} | {bucket, prefix}]
   counts               jsonb       not null default '{}'::jsonb,          -- rows touched per step; never ids or names
   requested_at         timestamptz not null default now(),
@@ -352,6 +369,7 @@ as $function$
            'places_left', (select coalesce(jsonb_agg(t.p order by t.o), '[]'::jsonb)   -- the purge order: hosted events first
                              from unnest(d.places_purge) with ordinality as t(p, o)
                             where not (t.p = any (d.places_done))),
+           'places_stuck', to_jsonb(d.places_stuck),                                     -- fix 4: reported until resolved
            'objects', d.pending_objects,
            'db_done', d.db_done_at is not null, 'clerk_done', d.clerk_done_at is not null,
            'completed', d.completed_at is not null)
@@ -359,7 +377,7 @@ as $function$
 $function$;
 
 -- ── 10. A8 step 2: one transaction (A7 when on, A4, A5, the marker) ───────────────────────────────────────────────
-create or replace function public.delete_account_begin(p_clerk_id text, p_delete_content boolean default false)
+create or replace function public.delete_account_begin(p_clerk_id text, p_delete_content boolean, p_purge_shown uuid[])
  returns jsonb
  language plpgsql
  security definer
@@ -376,6 +394,8 @@ declare
   v_objs   jsonb := '[]'::jsonb;
   v_n      jsonb := '{}'::jsonb;
   v_c      integer;
+  v_crews  uuid[];
+  v_hp     text[];
   r        record;
 begin
   if coalesce(btrim(p_clerk_id), '') = '' or p_clerk_id like 'deleted:%' then
@@ -388,9 +408,25 @@ begin
     return public.account_deletion_state(v_id);
   end if;
 
-  select u.id, u.email, u.deleted_at into v_uid, v_email, v_closed
-    from public.users u where u.clerk_id = p_clerk_id for update;
+  select u.id into v_uid from public.users u where u.clerk_id = p_clerk_id;
   if v_uid is null then
+    raise exception 'no such account' using errcode = 'P0002';
+  end if;
+  -- fix 1 (design review 2026-12-23): lock every place this person is in or created, and the household events those
+  -- host, in id order, BEFORE the plan. Two members deleting at once: the second waits here, then plans with the first
+  -- gone (each statement after this sees it), so neither counts the other as staying. A join inserts a member row,
+  -- which takes a key-share lock on the place: it waits too. Places before the person's own row, so a second deletion
+  -- never holds its user row while it waits (the first may update it: referred_by).
+  perform h.id from public.households h
+   where h.created_by = v_uid
+      or h.id in (select m.household_id from public.household_members m where m.user_id = v_uid and m.deleted_at is null)
+      or h.host_household_id in (select m.household_id from public.household_members m where m.user_id = v_uid and m.deleted_at is null)
+      or h.host_household_id in (select h2.id from public.households h2 where h2.created_by = v_uid)
+   order by h.id
+     for update;
+  select u.email, u.deleted_at into v_email, v_closed
+    from public.users u where u.id = v_uid and u.clerk_id = p_clerk_id for update;
+  if not found then
     raise exception 'no such account' using errcode = 'P0002';
   end if;
   if v_closed is not null then
@@ -405,6 +441,11 @@ begin
   v_purge := coalesce((select array_agg(x.household_id order by (x.hosted_by is null), x.household_id)
                          from jsonb_to_recordset(v_plan) as x(household_id uuid, hosted_by uuid, outcome text)
                         where x.outcome = 'purge'), '{}');
+  -- fix 3: never delete a place the screen didn't show. The app sends the ids screen 2 listed as deleted; a plan that
+  -- would purge any other refuses with its own code and changes nothing (the app shows screen 2 again). Fewer is fine.
+  if exists (select 1 from unnest(v_purge) as t(p) where not (t.p = any (coalesce(p_purge_shown, '{}'::uuid[])))) then
+    raise exception 'what goes has changed: show it again' using errcode = 'OPD01';
+  end if;
 
   insert into public.account_deletions (user_id, clerk_id, delete_content, places_purge)
   values (v_uid, p_clerk_id, coalesce(p_delete_content, false) and v_keep, v_purge)
@@ -431,6 +472,17 @@ begin
         from public.meal_gifts g
        where g.source_meal_id in (select m.id from public.meals m where m.created_by = v_uid)),
       '[]'::jsonb);
+    -- fix 5: the header photo of a place that carries on, when they uploaded it (storage owner_id is their Clerk id;
+    -- read here, before D5 clears it). A place being purged loses its whole folder anyway.
+    select coalesce(array_agg(o.name), '{}') into v_hp from storage.objects o
+     where o.bucket_id = 'household-photos' and o.owner_id = p_clerk_id
+       and not (split_part(o.name, '/', 1) in (select t.p::text from unnest(v_purge) as t(p)));
+    v_objs := v_objs || coalesce((select jsonb_agg(jsonb_build_object('bucket', 'household-photos', 'path', t.n))
+                                    from unnest(v_hp) as t(n)), '[]'::jsonb);
+    update public.households set photo_path = null, photo_position_x = 50, photo_position_y = 50, photo_zoom = 100,
+                                 updated_at = now()
+     where photo_path = any (v_hp);
+    get diagnostics v_c = row_count; v_n := v_n || jsonb_build_object('a7_header_photos', v_c);
     update public.meal_gifts set revoked_at = coalesce(revoked_at, now())                                -- D6
      where source_meal_id in (select m.id from public.meals m where m.created_by = v_uid);
     get diagnostics v_c = row_count; v_n := v_n || jsonb_build_object('a7_gifts_revoked', v_c);
@@ -455,10 +507,26 @@ begin
   end loop;
   v_n := v_n || jsonb_build_object('places', jsonb_array_length(v_plan), 'purge', cardinality(v_purge));
 
+  -- fix 2: nobody can join a place that is about to be purged: every open invite to it closes, whoever made it
+  update public.household_invites set deleted_at = now()
+   where household_id = any (v_purge) and accepted_at is null and deleted_at is null;
+  get diagnostics v_c = row_count; v_n := v_n || jsonb_build_object('purge_invites_closed', v_c);
+
   -- A5: what happens to their data in places that carry on
   delete from public.household_members where user_id = v_uid;
   get diagnostics v_c = row_count; v_n := v_n || jsonb_build_object('memberships', v_c);
+  select coalesce(array_agg(distinct cm.crew_id), '{}') into v_crews
+    from public.velayo_crew_members cm where cm.user_id = v_uid and cm.deleted_at is null;
   delete from public.velayo_crew_members where user_id = v_uid;
+  -- fix 6: a crew they leave with no live member goes (its places first let go of it; its old member rows with it)
+  v_crews := coalesce((select array_agg(c.id) from public.velayo_crews c
+                        where c.id = any (v_crews)
+                          and not exists (select 1 from public.velayo_crew_members cm join public.users u on u.id = cm.user_id
+                                           where cm.crew_id = c.id and cm.deleted_at is null and u.deleted_at is null)), '{}');
+  update public.households set crew_id = null where crew_id = any (v_crews);
+  delete from public.velayo_crew_members where crew_id = any (v_crews);
+  delete from public.velayo_crews where id = any (v_crews);
+  v_n := v_n || jsonb_build_object('crews_gone', cardinality(v_crews));
   update public.velayo_crew_members set invited_by = null where invited_by = v_uid;
   update public.household_invites set deleted_at = now()
    where created_by = v_uid and accepted_at is null and deleted_at is null;
@@ -502,6 +570,36 @@ begin
 end;
 $function$;
 
+-- ── 10b. fix 4: every place to purge is done or stuck → purged_at (objects and complete can be stamped) ───────────
+create or replace function public.account_deletion_settle(p_deletion_id uuid)
+ returns void
+ language sql
+ security definer
+ set search_path to ''
+as $function$
+  update public.account_deletions d
+     set purged_at = coalesce(d.purged_at, now())
+   where d.id = p_deletion_id and d.db_done_at is not null
+     and not exists (select 1 from unnest(d.places_purge) as t(p)
+                      where not (t.p = any (d.places_done)) and not (t.p = any (d.places_stuck)));
+$function$;
+
+-- fix 4: a place that can't go yet is recorded (not raised, so it commits) and reported until it's resolved
+create or replace function public.account_deletion_stick(p_deletion_id uuid, p_household_id uuid, p_why text)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to ''
+as $function$
+begin
+  update public.account_deletions
+     set places_stuck = case when p_household_id = any (places_stuck) then places_stuck else places_stuck || p_household_id end
+   where id = p_deletion_id;
+  perform public.account_deletion_settle(p_deletion_id);
+  return jsonb_build_object('household_id', p_household_id, 'stuck', p_why);
+end;
+$function$;
+
 -- ── 11. A6: purge one place (one transaction per call) ────────────────────────────────────────────────────────────
 create or replace function public.purge_household(p_deletion_id uuid, p_household_id uuid)
  returns jsonb
@@ -513,13 +611,15 @@ declare
   v_purge  uuid[];
   v_done   uuid[];
   v_dbdone timestamptz;
+  v_user   uuid;
+  v_next   uuid;
   v_host   uuid;
   v_del    timestamptz;
   v_objs   jsonb;
   v_rows   integer := 0;
   v_c      integer;
 begin
-  select d.places_purge, d.places_done, d.db_done_at into v_purge, v_done, v_dbdone
+  select d.places_purge, d.places_done, d.db_done_at, d.user_id into v_purge, v_done, v_dbdone, v_user
     from public.account_deletions d where d.id = p_deletion_id for update;
   if not found or v_dbdone is null or not (p_household_id = any (v_purge)) then
     raise exception 'not a place this deletion purges' using errcode = '42501';
@@ -531,28 +631,63 @@ begin
   select h.host_household_id, h.deleted_at into v_host, v_del
     from public.households h where h.id = p_household_id for update;
   if not found then   -- gone already (a re-run after a commit that lost its stamp)
-    update public.account_deletions set places_done = places_done || p_household_id where id = p_deletion_id;
+    update public.account_deletions set places_done = places_done || p_household_id,
+                                        places_stuck = array_remove(places_stuck, p_household_id) where id = p_deletion_id;
+    perform public.account_deletion_settle(p_deletion_id);
     return jsonb_build_object('household_id', p_household_id, 'already', true);
   end if;
 
   -- THE GUARD, after the lock: never a live place with a live member who has an open account (D3: soft-deleted
-  -- places are already gone for everyone)
-  if v_del is null and exists (select 1 from public.household_members m join public.users u on u.id = m.user_id
-                                where m.household_id = p_household_id and m.deleted_at is null and u.deleted_at is null) then
-    raise exception 'this place has a live member' using errcode = '42501';
+  -- places are already gone for everyone). Fix 2 (design review 2026-12-23): it doesn't only refuse, it leaves
+  -- nobody without an owner — the place is handed to the member who joined earliest and comes off the purge list.
+  if v_del is null then
+    -- a hosted event whose host gained a live member: the host carries on (handed over now, if it was to go) and the
+    -- event follows it, as its creator_moves would have
+    if v_host is not null and exists (select 1 from public.household_members m join public.users u on u.id = m.user_id
+                                       join public.households hh on hh.id = m.household_id
+                                      where m.household_id = v_host and hh.deleted_at is null
+                                        and m.deleted_at is null and u.deleted_at is null) then
+      if v_host = any (v_purge) and not (v_host = any (v_done)) then
+        perform public.household_set_owner(v_host, public.account_deletion_successor(v_host, v_user));
+        update public.account_deletions set places_purge = array_remove(places_purge, v_host),
+                                            places_stuck = array_remove(places_stuck, v_host)
+         where id = p_deletion_id;
+      end if;
+      update public.households set created_by = (select hh.created_by from public.households hh where hh.id = v_host),
+                                   updated_at = now()
+       where id = p_household_id;
+      update public.account_deletions set places_purge = array_remove(places_purge, p_household_id),
+                                          places_stuck = array_remove(places_stuck, p_household_id),
+                                          counts = counts || jsonb_build_object('handed_over_late', coalesce((counts ->> 'handed_over_late')::integer, 0) + 1)
+       where id = p_deletion_id;
+      perform public.account_deletion_settle(p_deletion_id);
+      return jsonb_build_object('household_id', p_household_id, 'handed_over', true, 'follows_host', v_host);
+    end if;
+    v_next := public.account_deletion_successor(p_household_id, v_user);
+    if v_next is not null then
+      if v_host is not null then   -- its host is going (D1): detached, the earliest guest owns it
+        update public.households set host_household_id = null, updated_at = now() where id = p_household_id;
+      end if;
+      perform public.household_set_owner(p_household_id, v_next);
+      update public.account_deletions set places_purge = array_remove(places_purge, p_household_id),
+                                          places_stuck = array_remove(places_stuck, p_household_id),
+                                          counts = counts || jsonb_build_object('handed_over_late', coalesce((counts ->> 'handed_over_late')::integer, 0) + 1)
+       where id = p_deletion_id;
+      perform public.account_deletion_settle(p_deletion_id);
+      return jsonb_build_object('household_id', p_household_id, 'handed_over', true);
+    end if;
   end if;
-  -- a hosted event: its host must be going too, with no live member of its own
-  if v_host is not null and v_del is null and exists (
-       select 1 from public.household_members m join public.users u on u.id = m.user_id
-        join public.households hh on hh.id = m.household_id
-        where m.household_id = v_host and hh.deleted_at is null and m.deleted_at is null and u.deleted_at is null) then
-    raise exception 'this event''s host has a live member' using errcode = '42501';
-  end if;
-  -- its household events go first (or were detached in step 2)
+  -- its household events go first (or were detached in step 2). Fix 4: when every one left is stuck, so is this place.
   if exists (select 1 from public.households e where e.host_household_id = p_household_id) then
-    raise exception 'its household events go first' using errcode = '55000';
+    if exists (select 1 from public.households e where e.host_household_id = p_household_id
+                and not exists (select 1 from public.account_deletions d where d.id = p_deletion_id and e.id = any (d.places_stuck))) then
+      raise exception 'its household events go first' using errcode = '55000';
+    end if;
+    return public.account_deletion_stick(p_deletion_id, p_household_id, 'events_stuck');
   end if;
-  -- D4: another place still uses this place's items (pre-092): refuse, delete nothing
+  -- D4: another place still uses this place's items (pre-092): delete nothing. Fix 4: not a refusal that holds up the
+  -- rest — the place is recorded as stuck (this commits), the others, the photos and Clerk go on, and the daily job
+  -- reports it and tries it again until it's resolved.
   if exists (select 1 from public.list_items li join public.catalog_items ci on ci.id = li.catalog_item_id
               where ci.household_id = p_household_id and li.household_id <> p_household_id)
      or exists (select 1 from public.waste_events w join public.catalog_items ci on ci.id = w.catalog_item_id
@@ -567,7 +702,7 @@ begin
               where ci.household_id = p_household_id and a.household_id <> p_household_id)
      or exists (select 1 from public.household_item_photos p join public.catalog_items ci on ci.id = p.catalog_item_id
               where ci.household_id = p_household_id and p.household_id <> p_household_id) then
-    raise exception 'another place uses this place''s items' using errcode = '23503';
+    return public.account_deletion_stick(p_deletion_id, p_household_id, 'items_in_use');
   end if;
 
   -- the objects: every folder of the place, and its gifts' folders (gift-photos is filed by gift id, C5)
@@ -640,11 +775,11 @@ begin
 
   update public.account_deletions
      set places_done = places_done || p_household_id,
+         places_stuck = array_remove(places_stuck, p_household_id),                -- fix 4: resolved
          pending_objects = pending_objects || v_objs,
-         counts = counts || jsonb_build_object('purged_rows', coalesce((counts ->> 'purged_rows')::integer, 0) + v_rows + 1),
-         purged_at = case when (select bool_and(t.p = any (places_done || p_household_id)) from unnest(places_purge) as t(p))
-                          then now() else purged_at end
+         counts = counts || jsonb_build_object('purged_rows', coalesce((counts ->> 'purged_rows')::integer, 0) + v_rows + 1)
    where id = p_deletion_id;
+  perform public.account_deletion_settle(p_deletion_id);
   return jsonb_build_object('household_id', p_household_id, 'rows', v_rows + 1, 'objects', v_objs);
 end;
 $function$;
@@ -695,9 +830,11 @@ begin
   update public.account_deletions
      set clerk_id = null, clerk_id_cleared_at = now()
    where completed_at < now() - interval '24 hours' and clerk_id is not null;
+  -- fix 4: a completed deletion with a stuck place (or objects a late purge added) stays on the list until it's resolved
   return query
     select public.account_deletion_state(d.id) from public.account_deletions d
-     where d.completed_at is null order by d.requested_at;
+     where d.completed_at is null or cardinality(d.places_stuck) > 0 or d.pending_objects <> '[]'::jsonb
+     order by d.requested_at;
 end;
 $function$;
 
@@ -709,13 +846,15 @@ revoke all on function public.household_set_owner(uuid, uuid)                   
 revoke all on function public.account_deletion_state(uuid)                      from public, anon, authenticated, service_role;
 revoke all on function public.transfer_household_owner(uuid, uuid)              from public, anon, authenticated, service_role;
 revoke all on function public.account_deletion_preview()                        from public, anon, authenticated, service_role;
-revoke all on function public.delete_account_begin(text, boolean)               from public, anon, authenticated, service_role;
+revoke all on function public.delete_account_begin(text, boolean, uuid[])       from public, anon, authenticated, service_role;
+revoke all on function public.account_deletion_settle(uuid)                     from public, anon, authenticated, service_role;
+revoke all on function public.account_deletion_stick(uuid, uuid, text)          from public, anon, authenticated, service_role;
 revoke all on function public.purge_household(uuid, uuid)                       from public, anon, authenticated, service_role;
 revoke all on function public.account_deletion_mark(uuid, text)                 from public, anon, authenticated, service_role;
 revoke all on function public.account_deletions_due()                           from public, anon, authenticated, service_role;
 grant execute on function public.transfer_household_owner(uuid, uuid)           to authenticated;
 grant execute on function public.account_deletion_preview()                     to authenticated;
-grant execute on function public.delete_account_begin(text, boolean)            to service_role;
+grant execute on function public.delete_account_begin(text, boolean, uuid[])    to service_role;
 grant execute on function public.purge_household(uuid, uuid)                    to service_role;
 grant execute on function public.account_deletion_mark(uuid, text)              to service_role;
 grant execute on function public.account_deletions_due()                        to service_role;
@@ -735,7 +874,7 @@ with f as (
      and p.proname in ('users_refuse_deleted_clerk', 'account_deletion_successor', 'account_deletion_plan',
                        'household_set_owner', 'account_deletion_state', 'transfer_household_owner',
                        'account_deletion_preview', 'delete_account_begin', 'purge_household', 'account_deletion_mark',
-                       'account_deletions_due')
+                       'account_deletions_due', 'account_deletion_settle', 'account_deletion_stick')
 )
 select
   (select system_identifier from pg_control_system())::text as which_db,
