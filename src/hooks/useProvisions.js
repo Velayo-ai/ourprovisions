@@ -38,6 +38,7 @@ import { unknownContributors, catchUpDue, contributorName, memberCountDisagrees 
 import { ensureTripSession } from "../lib/tripSession";
 import { readPlacements } from "../lib/placementsRead";
 import { assertNotTruncated, ROW_CAP } from "../lib/readCap";
+import { recordTrip } from "../lib/tripRecord";
 
 // RUM custom events ride the provider SplunkOtelWeb.init() registers in src/rum.js
 // (same module-level pattern as ActiveHouseholdContext). @splunk/otel-web 3.0.0
@@ -369,6 +370,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const [activeSession, setActiveSession] = useState(null);
   const activeCycleRef = useRef(null);
   const activeSessionRef = useRef(null);
+  // Trip records (SPEC_trip_records §3): the Wrap up just made, { sessionId, tapAt }. wrapUpTrip clears activeSessionRef
+  // before the archive, and a Wrap up from All closes the events right after it: their records share this session.
+  const lastTripRef = useRef(null);
   // In-store capture (SPEC_shop_lens_instore_capture.md, migration 046).
   // partnerSession — another member's currently-open session, which feeds the
   //   store prompt's FIRST chip (D10: ask, don't guess; sessions are per person).
@@ -3241,12 +3245,15 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // OFFLINE (2026-12-06): when the host's Wrap up was queued (offline, or checks still waiting — C6), the events'
   // close rides it: their bought rows leave the screen now, and the replay closes each event's list right after the
   // host's, once the checks tapped before the Wrap up have landed — what a home's offline Wrap up does.
-  async function closeEventList(db, evId, keep) {
-    const { error: archErr } = await db.rpc("archive_trip_items", { p_household_id: evId, p_keep_item_ids: keep });
-    if (archErr) throw archErr;
+  // Trip records: the event's own cycle is read first, so its record (best effort, the host's session and tap) is made
+  // before the archive empties its cart.
+  async function closeEventList(db, evId, keep, trip = null) {
     const { data: cyc } = await db
       .from("provision_cycles").select("id").eq("household_id", evId).is("closed_at", null)
       .order("started_at", { ascending: false }).limit(1);
+    if (cyc?.[0]?.id) await recordTrip(db, { cycleId: cyc[0].id, sessionId: trip?.sessionId || null, tapAt: trip?.tapAt || null });
+    const { error: archErr } = await db.rpc("archive_trip_items", { p_household_id: evId, p_keep_item_ids: keep });
+    if (archErr) throw archErr;
     if (cyc?.[0]?.id) {
       const { error: closeErr } = await db.rpc("close_cycle", { p_cycle_id: cyc[0].id, p_roll_item_ids: keep });
       if (closeErr) throw closeErr;
@@ -3271,7 +3278,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     for (const evId of eventIds) {
       try {
         const keep = eventRowsRef.current.filter((r) => r.householdId === evId && r.status !== "bought").map((r) => r.id);
-        await closeEventList(db, evId, keep);
+        await closeEventList(db, evId, keep, lastTripRef.current);
       } catch (err) {
         ok = false;
         console.error("wrapUpEvents error:", err?.message || err);
@@ -3293,7 +3300,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const shown = checkedLiveRef.current;
     const contributors = contributorsLiveRef.current;
     const rollIds = rows.filter((r) => names.has(r.name) && !shown[r.id]).map((r) => r.id);
-    const wrap = makeQueuedWrap({ tapAt: new Date().toISOString(), rows, checked: shown, rollIds });
+    const wrap = makeQueuedWrap({ tapAt: new Date().toISOString(), rows, checked: shown, rollIds, sessionId: activeSessionRef.current?.id || null });
     setWrapQueue({ clerkId: clerk, householdId: hh.id, wrap });
     // The finished trip leaves the screen now (and the cached list, so a reload agrees).
     const kept = hideForWrap(rows, wrap);
@@ -3329,6 +3336,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     try {
       await loadSessions(db, hh.id, { withStores: false });
       const s = activeSessionRef.current;
+      const trip = { sessionId: s?.id || wrap.sessionId || null, tapAt: wrap.tapAt };   // the record: the tap, not the reconnect
       if (s) {
         const endAt = Date.parse(wrap.tapAt) > Date.parse(s.started_at) ? wrap.tapAt : s.started_at;
         const { error: endErr } = await db.from("shopping_sessions").update({ ended_at: endAt }).eq("id", s.id);
@@ -3356,6 +3364,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         .is("deleted_at", null);
       if (pendErr) throw pendErr;
       const keep = wrapKeepIds((pending || []).map((r) => r.id), wrap.dropIds);
+      await recordTrip(db, { cycleId: cycle.id, ...trip });   // best effort: a failure loses the record, never the Wrap up
       const { error: archErr } = await db.rpc("archive_trip_items", { p_household_id: hh.id, p_keep_item_ids: keep });
       if (archErr) throw archErr;
       const { data: newCycleId, error: closeErr } = await db.rpc("close_cycle", { p_cycle_id: cycle.id, p_roll_item_ids: keep });
@@ -3367,7 +3376,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           const { data: evPending, error: evPendErr } = await db
             .from("list_items").select("id").eq("household_id", evId).eq("status", "pending").is("deleted_at", null);
           if (evPendErr) throw evPendErr;
-          await closeEventList(db, evId, (evPending || []).map((r) => r.id));
+          await closeEventList(db, evId, (evPending || []).map((r) => r.id), trip);
         } catch (err) {
           console.error("queued wrapUpEvents error:", err?.message || err);
         }
@@ -3421,6 +3430,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     if (offlineNow || waiting || currentWrap(hh.id)) return queueWrapUp(rollItemNames);
 
     wrappingUpRef.current = true;
+    const tapAt = new Date().toISOString();
     try {
       // If no active cycle, open (or adopt) one now so we have something to close
       let cycle = activeCycleRef.current;
@@ -3429,6 +3439,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         if (!cycle) { setError("Could not create cycle"); return false; }
       }
 
+      // Trip records: hold on to the session's id before it is cleared (the events from All record with it too).
+      const trip = { sessionId: activeSessionRef.current?.id || null, tapAt };
+      lastTripRef.current = trip;
       // Close active session if one is open
       if (activeSessionRef.current) {
         await db
@@ -3455,6 +3468,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           .map(li => li.id);
       }
 
+      // The record first (best effort, at most 3 s): archiving empties the cart it counts.
+      await recordTrip(db, { cycleId: cycle.id, ...trip });
       await db.rpc("archive_trip_items", {
         p_household_id: hh.id,
         p_keep_item_ids: rollIds,

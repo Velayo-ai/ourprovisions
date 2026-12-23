@@ -239,14 +239,18 @@ const idList = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === "string" 
 
 // rows = the list this phone shows at the tap (listRows: { id, name }), checked = its checked map,
 // rollIds = the unchecked rows the person chose to carry forward.
-export function makeQueuedWrap({ tapAt, rows, checked, rollIds }) {
+export function makeQueuedWrap({ tapAt, rows, checked, rollIds, sessionId = null }) {
   const roll = new Set(idList(rollIds));
   const ids = (rows || []).map((r) => r.id).filter(Boolean);
-  return {
+  const wrap = {
     tapAt,
     dropIds: ids.filter((id) => !checked?.[id] && !roll.has(id)),
     hideIds: ids.filter((id) => !roll.has(id)),
   };
+  // Trip records (SPEC_trip_records §3): the shopper's session at the tap, so the replay's record names it even when
+  // the session has expired by the reconnect.
+  if (typeof sessionId === "string" && sessionId) wrap.sessionId = sessionId;
+  return wrap;
 }
 
 export function readWrap(clerkId, householdId, store = defaultStorage()) {
@@ -257,6 +261,7 @@ export function readWrap(clerkId, householdId, store = defaultStorage()) {
     const w = JSON.parse(raw);
     if (!w || typeof w.tapAt !== "string" || Number.isNaN(Date.parse(w.tapAt))) return null;
     const out = { tapAt: w.tapAt, dropIds: idList(w.dropIds), hideIds: idList(w.hideIds) };
+    if (typeof w.sessionId === "string" && w.sessionId) out.sessionId = w.sessionId;
     // A Wrap up from All also closes each shown event's own list (E5): their ids, and the event rows it took off screen.
     if (Array.isArray(w.eventIds) && w.eventIds.length) { out.eventIds = idList(w.eventIds); out.eventHideIds = idList(w.eventHideIds); }
     return out;

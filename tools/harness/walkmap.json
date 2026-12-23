@@ -1294,6 +1294,7 @@
       ],
       "files": [
         "src/lib/tripSession.js",
+        "src/lib/tripRecord.js",
         "src/components/WrapUpBar.js"
       ]
     },
