@@ -1,22 +1,19 @@
-Reported: 2026-12-23 11:58 ET · dev cec6716 · main e5a98c8 · re: Dan's four-step list — step 1 (103 on prod)
+Reported: 2026-12-23 12:06 ET · dev f49e3df · main e5a98c8 · re: Dan's four-step list — step 2 (calm Home in an ended event)
 
-## Step 1: migration 103 (created_by lock) is LIVE ON PROD
+## Step 2: Pushed to dev without asking — calm Home in an ended event offers no add action
 
-Applied at 16:58 UTC with Dan's approval at the terminal (the first try earlier was held by the permission check, nothing written):
-`npx -y supabase@3.6.0 db query --remote=parpauldmbetptkmdwbd --yes -f migrations/103_created_by_lock.sql`, the
-file as on dev (LF, 6400 bytes, no diff against origin/dev).
+**The bug:** `.app-root[data-op-event-ended]` (Events E11) hid today's card rows but not calm Home's list section, so an
+ended event's Home still offered "Add items →" (All set.) and "+ Add items" (Let's build our list.).
+**The fix (6ef80c1):** every calm add control carries `calm-add`, a row of nothing else `calm-add-row`; the ended rule
+hides both. "Open list →" stays (it reads, it doesn't add). "+ Add a meal" sits in `.deck-actions`, already on the list
+(a calm build in the walk confirms it hidden). A home's row with its invite isn't add-only (invites never show in an event).
+f49e3df maps events-walk to the calm build too. Spec: SPEC_home_calm "Fix on dev: an ended event".
 
-| 103_prodcheck | before | after |
-|---|---|---|
-| which_db | 7606130613603586966 (prod) | same |
-| body md5 | 8ab09ffae6fc85cb6536ad9078ca95ce (096) | **8b8f9467b4a0a55ebf13cad0480aa486** (103, = dev's) |
-| acl / security / config | {postgres=X/postgres} · invoker · search_path="" | same |
-| trigger | BEFORE UPDATE … FOR EACH ROW EXECUTE FUNCTION households_lock_event_columns() | same |
-| live_places | 38 | 38 |
-| owner_mismatch | 1 (58ec251c…, the old home) | 1 (same; 103 touches no data) |
-
-Everything read as expected; nothing was different, so no stop. No ledger on prod (as before).
-Now on prod: households.created_by changes only through the functions (refused 42501 for members and owners); the app's
-own PATCHes (name, budget_goal, photo fields, banner_wordmark) are unaffected (dev proofs 18/18, before and after apply).
-Rollback if ever needed: migrations/103_rollback.sql (restores 096's body; refuses once account_deletions exists).
-Next on prod for 104: its preflight needs this body, which is now there. 104 stays unapplied everywhere.
+**Checks:**
+- Jest: new HomeCalm test (the rule, the classes in every state, invite row) — 2049 × 4 modes, and calm off/on.
+- events-walk, two new checks in the ended event: Home with items → no add action, calm keeps "Open list →"; the list
+  emptied → no add action (calm: Let's build, its + Add items hidden). On a local calm build: **54/54**.
+  events-walk:phone joins the calm set. (Not run against the old code; the emptied-list check is the one it would fail.)
+- Calm set on the fix (local calm build main.9f017d0e.js): calm-home 76/76, calm-front-door 21/21, home-card 6/6.
+- Pre-push (events build, calm off): Jest 4 modes 2049 each; smoke 11 + closest 1 = **12/12 PASS**; VERDICT PUSH.
+- Pushed cec6716..f49e3df. Post-push running against dev; its walks append here.
