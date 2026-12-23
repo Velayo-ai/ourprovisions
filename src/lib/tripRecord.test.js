@@ -114,3 +114,16 @@ describe("an offline Wrap up keeps its tap and its session", () => {
     expect(body("function queueWrapUp(rollItemNames)")).toContain("sessionId: activeSessionRef.current?.id || null");
   });
 });
+
+describe("one item, one price everywhere (Step 0, Dan 2026-12-23)", () => {
+  const APP = fs.readFileSync(path.join(__dirname, "..", "App.js"), "utf8");
+  test("an event row on the host's list: its own price, else the catalog's price_hint, else this phone's — as record_trip counts", () => {
+    expect(APP).toContain("const hint = catalogMap?.[row.name]?.price_hint;");
+    expect(APP).toContain("const price = row.pricePerUnit != null ? row.pricePerUnit : (hint != null ? parseFloat(hint) : (localPrices[row.name] || 0));");
+  });
+  test("the migration's rule is the same: the row's own price, then price_hint, then 0", () => {
+    const SQL = fs.readFileSync(path.join(__dirname, "..", "..", "migrations", "102_trip_records.sql"), "utf8");
+    expect(SQL).toContain("coalesce(li.price_per_unit, ci.price_hint, 0) as price");
+    expect(SQL).toContain("count(*) filter (where x.price > 0)::integer");
+  });
+});

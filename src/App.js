@@ -11034,7 +11034,10 @@ function ProvisionsApp({ scrollRootRef }) {
     // every row is the event's.
     for (const row of shownEventRows) {
       const rawCat = row.category || "Household";
-      const price = row.pricePerUnit != null ? row.pricePerUnit : (localPrices[row.name] || 0);
+      // One item, one price everywhere (SPEC_trip_records Step 0, Dan 2026-12-23): the row's own price, else the catalog's
+      // price_hint (as a home row has, and as record_trip counts), else what this phone was just told.
+      const hint = catalogMap?.[row.name]?.price_hint;
+      const price = row.pricePerUnit != null ? row.pricePerUnit : (hint != null ? parseFloat(hint) : (localPrices[row.name] || 0));
       put(rawCat, {
         name: row.name, catalogItemId: row.catalogItemId, listItemId: row.id, qty: row.quantity,
         price, subtotal: (row.quantity || 0) * price, category: CATEGORY_DISPLAY[rawCat] || rawCat,
@@ -11076,7 +11079,7 @@ function ProvisionsApp({ scrollRootRef }) {
       rawCategory: rawCat,
       items: groups[rawCat].sort((a, b) => a.name.localeCompare(b.name)),
     }));
-  }, [listRows, prices, supabasePrices, localPrices, contributorsMap, user?.id, listFilter, shownEventRows, mergedGroups, quantities]);
+  }, [listRows, prices, supabasePrices, localPrices, catalogMap, contributorsMap, user?.id, listFilter, shownEventRows, mergedGroups, quantities]);
   // "See" after an Ask (2026-11-15, revised): the landed rows get the soft teal tint; once the scroll to
   // the first one settles it holds, then fades over the last ~1.2s of ~5.2s. Leaving Shop clears it; a
   // check drops its own row. The rules are in hooks/useLandedHighlight.
