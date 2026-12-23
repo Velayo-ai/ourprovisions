@@ -25,6 +25,127 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-12-23] — [OurProvisions] — The budget live on prod (main `e5a98c8`); calm Home, trip records (102) and the first family news on dev; an ownership hole closed on prod (103); account deletion (104 + `delete-account`) on dev, dry run only (design handoff `b9ea32c` merged, carrying `45fdf0c0`)
+**Goal:** Walk calm Home, decide whether it becomes Home, and get the budget to prod. Claude Code's session ran from the 12-21 SESSION END (`8ee7e85`) to 12-23 and carried prompts `e22ce5d`, `cd20625`, `08f41ad`, `ad59504`, `2a13191`, `17adf35` and `76dedf5`, plus Dan's direct asks.
+**Completed:**
+- **Built the new budget and put it on prod** (`SPEC_budget_line` B1–B11, prompt `e22ce5d`; dev `0515d21` → `2054d16`).
+  - Main `e5a98c8` = dev `bab382d`'s tree, 2026-12-22: `dpl_BM8z5tgN…` / `main.4118c012.js`; rollback `dpl_HBPf7UbU…` (`0597c8a`).
+  - Dan said "Dont wait", so it went on a same-day gate: Events local 19/19 and live dev 19/19, One add and flag-off from that night's nightly. Relays `0e8a7bc`, `c365c7a`.
+  - Dan's phone check on prod passed all five points.
+  - The first GATE-ELIGIBLE line followed at 02:30 on 12-23 (`bab382d`), so Fast-dev mode is proven end to end.
+- **Built calm Home on `exp/calm-home` in three rounds, then made it the Home on dev** (`SPEC_home_calm` Amendments 1–6; prompts `cd20625`, `08f41ad`, `ad59504`).
+  - The rounds brought money in words, type sizes (headline growth 0.45) and the Lettering chooser.
+  - Merged into dev (`80fcd23`) after Dan passed his walk. `REACT_APP_FEATURE_CALM_HOME` is on for the dev branch preview only (`5423qe3H…`), with no Production entry.
+  - Then: "Add items →", the wordmark at full opacity, no add action in an ended event (`6ef80c1`), "{n} of those {total}" (`71f24d0`), and "All set. Shopped today." (`1b7ee9d`).
+  - Gratitude Part A is built as calm's "All set.".
+- **Specced and shipped trip records to dev** (`SPEC_trip_records`, prompts `2a13191` + `17adf35`).
+  - 102 `trip_records` / `record_trip` applied on dev (ledger `20261223071026`; authenticated = SELECT only).
+  - The client calls `record_trip` before every archive (`fe29ff7`). One item now shows one price everywhere (`15690a0`).
+  - The `trip-records` walk passed 12/12 (`3b73f95`).
+- **Shipped the first family news and the two-anchor where-am-I bar to dev.**
+  - Family news: "Dan went shopping at Test Home." (`lib/familyNews`, a 20 s poll; `3506bc9`, `822f672`). Its swipe band is 44 px, sand, with "Clear" (`1b7ee9d`).
+  - The where-am-I bar has an anchor each side, with the name centred (`e9ab2f7`).
+  - Every push went on a PUSH verdict. Phone walks: relays `80c5841`, `483a065`.
+- **Closed an ownership hole (103):** a member could set `households.created_by` through the API.
+  - Proofs 18/18. On dev at 13:38 UTC; on prod at 16:58 UTC with Dan at the terminal (body `8b8f9467…`, relay `614cb30`).
+  - Dan's rename check on prod passed.
+- **Built account deletion's back end on dev, dry run only** (prompt `76dedf5`; branch `acctdel/104-draft` `0140fd3`).
+  - 104 with the design review's six fixes and `account_deletion_dry_run`: proofs 75/75. Applied on dev at 19:56 UTC (ledger `20261223195611`); every stored body's md5 matches the file.
+  - The Edge Function `delete-account` v3 is on dev, with the review's four fixes:
+    - a 1 MB body limit;
+    - only exact place-id prefixes;
+    - `CLERK_ISSUER` required (now set on dev);
+    - a 202, then the clean-up in the background.
+  - Dry run as Harness A: 665 places, 1 handed over, 664 purged on paper; bad tokens get 401; nothing written (relay `d4ad7a4`).
+  - The owner backfill ran on dev: the creator of `4e753001…` is now its owner.
+- **Designed welcome and sign-in** (`SPEC_welcome_and_sign_in`, in a parallel design chat; filed in `docs/specs/active/`).
+  - New ideas captured in the Project: Settle up, one event across apps, a table at The Oak House, Home moments, the Nasher doodle.
+**Unfinished:**
+- **Account deletion:**
+  - `CLERK_SECRET_KEY` on dev (Dan sets it);
+  - a real end-to-end run on a throwaway dev account;
+  - the daily job that calls `account_deletions_due`;
+  - the client screens (Dan: not yet).
+  - 104 lives on `acctdel/104-draft`, not merged into dev. Prod waits for A9's off-site dump and the design chat's second read.
+- **Prod owner backfill:** home `58ec251c…` still has no owner row. It waits for Dan's own typed go.
+- **Not on prod:** trip records (102 first), calm Home, family news. Dev's head `1b7ee9d` is past the last GATE-ELIGIBLE (`bab382d`), so a promotion needs tonight's nightly or a same-day gate.
+- **The privacy policy:**
+  - It doesn't mention prices, budgets or what a trip came to. One addition goes live with trip records or before.
+  - It says an account can be deleted in the app. That is true only once deletion ships.
+- **Phone checks owed on dev:** calm Home with family news and the two-anchor bar (relays `80c5841`, `483a065`).
+- **Terms of Service draft:** waits for Dan's approval. The new sign-in links to it.
+- **From 12-22, still open:**
+  - ourprovisions.app's agreed copy;
+  - two test rows in prod `beta_signups`;
+  - one real sign-up as a new person;
+  - `household-events-walk` in quarantine (the retry fix is found, not made).
+- **Docs:**
+  - The roadmap needs a cleanup: NOW holds blocks back to September.
+  - `SPEC_fast_dev_push` moved to `built/` without the Shipped line the 12-21 plan named (spec content is Dan's call).
+  - `SPEC_trip_records`, `SPEC_home_calm` and `SPEC_gratitude_moments` stay in `active/` until they reach prod.
+**Next session:**
+SESSION START
+Goal: Promote trip records to prod with calm Home still off, so trip history starts.
+State:
+- **Prod:** main `e5a98c8` (the budget) + migration 103; rollback `dpl_HBPf7UbU…` (`0597c8a`); 102 is not on prod.
+- **Dev:** `1b7ee9d` = trip records (102), calm Home and family news behind the calm flag (dev preview only), the two-anchor where-am-I bar, 103.
+- **Account deletion:** 104 applied on dev from `acctdel/104-draft` `0140fd3`; `delete-account` v3 on dev, dry run only.
+- **Gate:** the last GATE-ELIGIBLE is `bab382d`.
+- `PROMPT.md` (`76dedf5c`) is already taken.
+Done when:
+- 102 is on prod and read back;
+- the client is live from a GATE-ELIGIBLE sha with no calm Home in the bundle;
+- the privacy line is published;
+- Dan's next real trip leaves a record.
+Watch-outs: Leave prod alone on Dec 24 and 25: the family is shopping with it. Calm Home follows a few days later, once Dan has used it on dev.
+**Files updated:**
+- handoff/PROMPT.md: `cd20625` → `08f41ad` → `ad59504` → `2a13191` → `17adf35` → `76dedf5c`.
+- Design chat: `SPEC_budget_line`, `SPEC_account_deletion`, `SPEC_trip_records`, `SPEC_home_calm` Amendments 1–6, `SPEC_welcome_and_sign_in` (new); Project ideas (`IDEA_*`).
+- Claude Code:
+  - src/App.js; src/lib: budgetLine.js, homeCalm.js, familyNews.js, lettering.js, tripRecord.js, featureFlags.js (each with tests); src/hooks/useProvisions.js; src/WhereBar.test.js, src/HomeCalm.test.js;
+  - migrations 102 + 103 (each with rollback and proofs; 103_prodcheck.sql); 104 + supabase/functions/delete-account on `acctdel/104-draft`;
+  - tools/harness: walkmap.json, tier.js, local/ (calm-home.js, calm-front-door.js, trip-records.js, budget-goal.js, household-events-walk.js, events-walk.js and others);
+  - CLAUDE.md (dev never waits for the nightly; the fast-dev spec path);
+  - docs/specs: `SPEC_budget_line` + `SPEC_fast_dev_push` → built/; `SPEC_welcome_and_sign_in` filed in active/.
+**DB changes:**
+- **102** `trip_records` + `record_trip`: dev only (ledger `20261223071026`).
+- **103** created_by lock: dev (ledger `20261223133843`) and prod (16:58 UTC, read back).
+- **104** account deletion: dev only (ledger `20261223195611`); not on prod.
+- **Dev data:** the owner backfill on `4e753001…` (member → owner).
+- **Edge Function** `delete-account` v3 on dev; dev secret `CLERK_ISSUER` set.
+
+### [2026-12-22] — [Cross] — The budget redesigned, built and walked; calm Home building on its own preview; OurProvisions goes to beta on both websites (design handoff `45fdf0c0`, carried by `b9ea32c`; merged 2026-12-23)
+
+**Goal:** Catch the budget up to the rest of the app's design, then start calm Home.
+
+**Completed:**
+- **Designed, specced and walked the new budget** (`SPEC_budget_line` B1–B11, dev `0515d21` → `2054d16`). Dan's iPhone walk passed every state: starting, learning, to spare, over, the sheet, All done, both swipes. Two fixes came out of the walk and passed: "Still to get" says "No prices yet" (it said $0.00), and the old budget strip left today's Home.
+- **Specced account deletion** (`SPEC_account_deletion` A1–A14, final), including owner succession, the living handover, and Help / Privacy / Terms links in the app. Not built.
+- **Set the rule that dev never waits for the nightly** (CLAUDE.md, dev `16a6bfd`).
+- **Started calm Home** (prompt `cd20625`, `exp/calm-home`, latest seen `046844d`), with its open questions Q1, Q2, Q3 and Q5 settled for the preview.
+- **Moved OurProvisions from alpha to beta on velayo.ai** (velayo-web `main` `633edcc`): beta badge, "Come Aboard →" to ourprovisions.app, a new feature list, and the privacy policy now covers ourprovisions.app and its sign-up questions. ourprovisions.app gained "by VELAYO" (landing `main` `dc30adf`).
+- **Captured the next budget steps:** trip savings, and estimated prices with opt-in sharing (`IDEA_trip_savings.md`, `IDEA_price_estimates.md`, in the Project).
+- **Drafted new Terms of Service** (Claude Doc, 21 sections). Dan also reports the VELAYO trademark application was filed with the USPTO on 2026-12-21.
+
+**Unfinished:**
+- **Calm Home:** building. No preview-ready report yet, and Dan hasn't seen it.
+- **The budget isn't on prod.** It waits for a green nightly and Dan's go. Not reported from the walk: the largest text size, and turning prices back on from Preferences.
+- **Terms:** Dan's approval, and his answers on the promises it makes (30 days' notice of closing, 14 days before material changes, a person reads every abuse report) and on adding "Report this" to shared recipes. A lawyer's read is suggested.
+- **ourprovisions.app is behind the product:** it still says "Try it early" and lists recipe import and recipe sharing as not built. The wording is agreed (see ROADMAP_DECISIONS) but was never given to Claude Code.
+- **Sign-up as a brand-new person** isn't confirmed past Clerk's "Verify you are human".
+- **Two prod `beta_signups` test rows** (`beta-path-check-20261221@velayo.ai`): no word that they've been deleted.
+- **`household-events-walk` is quarantined** after two connection drops on the test machine. The retry fix is found, not made.
+
+**Next session:**
+> SESSION START
+> **Goal:** Walk calm Home on Dan's iPhone and decide whether it becomes Home.
+> **State:** Prod `0597c8a`, unchanged. Dev `bab382d` = the budget (app code as walked at `2054d16`), the digit pad and the 12-21 round, plus docs and harness. The 02:30 nightly on 12-22 runs on dev's head. Calm Home is on `exp/calm-home` only, behind `REACT_APP_FEATURE_CALM_HOME`.
+> **Done when:** Dan has walked the calm Home preview and said keep, change or drop, with any changes in a prompt. And, if the nightly wrote GATE-ELIGIBLE, Dan has ruled on promoting dev to prod.
+
+**Files updated:** `SPEC_budget_line.md` and `SPEC_account_deletion.md` (new); Project ideas `IDEA_trip_savings.md`, `IDEA_price_estimates.md`. Repo docs by Claude Code: `SPEC_home_calm.md` (C7 pointer), `CLAUDE.md`.
+
+**DB changes:** None.
+
 ### [2026-12-21] — [Cross] — Round `23093b7` closed on the phone (digit pad + goal cents on dev); Fast-dev mode built and in force; velayo.ai /privacy + /support live through Worker Previews, its `.git` leak closed (design handoff `5fa0270` merged)
 **Goal:** Close UI round `23093b7`, build `SPEC_fast_dev_push`, then publish the App Store legal pages on velayo.ai. Claude Code's session continued from the 12-21 SESSION END (`f9f7dda`) and carried prompts `c75e58a`, `0ef24fa` and `2563f47`.
 **Completed:**

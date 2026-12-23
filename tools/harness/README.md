@@ -66,7 +66,7 @@ line is a FAIL too. `OP_RESET_DRY=1 node local/reset-state.js remote` shows what
 OP_RESET=remote bash runwalk.sh "dev · one-list-walk" timeout 900 node one-list-walk.js
 ```
 
-**The run policy today: fast-dev** (`docs/specs/active/SPEC_fast_dev_push.md`, 2026-12-21; `walkmap.json` `policy.mode:
+**The run policy today: fast-dev** (`docs/specs/built/SPEC_fast_dev_push.md`, 2026-12-21; `walkmap.json` `policy.mode:
 "fast-dev"`; CLAUDE.md says the same). **Before a dev push**, `--pre-push` builds the head locally (`out/prepush/`, the
 events build) while Jest runs in all four modes, serves it, and runs **the smoke set** (`smoke.events`, ≤ 10 min) plus
 the **1–3 closest** mapped walks (the most changed-line matches, then the shortest). It ends with a verdict: **PUSH** (to

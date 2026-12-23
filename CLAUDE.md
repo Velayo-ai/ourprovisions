@@ -147,7 +147,7 @@ Commit + push dev, then verify on dev.ourprovisions.velayo.ai — NOT localhost.
 Local edits don't reach the deployed domain. Report what you verified.
 
 **Run policy — Fast-dev mode: fast to dev, careful to prod, in force until the App Store launch**
-(`docs/specs/active/SPEC_fast_dev_push.md`, built 2026-12-21; `tools/harness/tier.js`, `walkmap.json`
+(`docs/specs/built/SPEC_fast_dev_push.md`, built 2026-12-21; `tools/harness/tier.js`, `walkmap.json`
 `policy.mode: "fast-dev"`; replaces Incubate mode, Dan 2026-12-10). Prod users are my family and a few households:
 dev is the test kitchen, prod is careful. Each thing is tested where the test is truthful: logic in Jest, the
 paths that must never break in the smoke set, look and feel on my phone, data in SQL proofs and read-backs,
