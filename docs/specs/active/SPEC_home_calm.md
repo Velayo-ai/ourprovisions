@@ -264,7 +264,7 @@ Checked in this order; the first match wins. The figures are the All view's (`li
 
 - Lato text and the news line don't change.
 - **The rule:** at the largest setting, each headline is still bigger than the small text under it. At XXL (1.75) a headline is 22 × 1.3375 = 29.4 px; under it, Lato body is 15 × 1.75 = 26.25 px and an action is 16 × 1.6 = 25.6 px. The greeting is 30 × 1.15 = 34.5 px.
-- **Measured** (calm-home walk, 390 wide): cap height of "H" at XXL, headline 20.0 px against Lato 18.9 px; at Default 15.8 against 11.8.
+- **Measured** (calm-home walk, 390 wide): cap height of "H" at XXL, headline 21.1 px against Lato 18.9 px (20.0 at growth 0.35); at Default 15.8 against 11.8.
 - The Preferences Lettering chooser draws each choice at 92 % of its label size, so it shrinks with the labels (Ballpoint 21 → 18 px).
 - The household's "small" wordmark (28 px) is unchanged, so on calm Home it is now larger than "large" (26 px). The greeting still out-sizes both.
 - **Verification:** Jest pins the four rules and the XXL arithmetic at every step. The walk measures `new` and `both` at Default, XL and XXL: every headline and label at its size, the greeting the largest line on Home, each headline over the largest Lato line or action under it. Screenshots at all three sizes: calm-new-household(-xl|-xxl) and calm-all-in-budget(-xl|-xxl).
