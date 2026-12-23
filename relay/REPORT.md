@@ -1,18 +1,15 @@
-Reported: 2026-12-23 15:07 ET · dev 1b7ee9d · main e5a98c8 · re: the design review's four delete-account fixes (104 + delete-account passed)
+Reported: 2026-12-23 15:29 ET · dev 1b7ee9d · main e5a98c8 · re: Dan "Yes to all three: set CLERK_ISSUER on dev, push the 104 branch and deploy to dev. Run the dry run once more"
 
-**Done locally on acctdel/104-draft (0140fd3), deno check clean. Not pushed, not deployed: dev still runs v1.**
-1. **Body limit 16 KB → 1 MB.** Harness A's 664 place ids would have been a 413. purge_shown is capped at 20,000.
-2. **Prefix guard.** A prefix is listed only when it is exactly one place or gift id plus "/". An empty one would list the whole bucket.
-   - A path must name one file inside a folder: no leading or trailing slash, no "..".
-   - The bucket must be one of the four.
-   - Anything else is an error: the deletion stays unfinished and the daily job reports it.
-   - Checked on 12 cases: 12/12.
-3. **CLERK_ISSUER is required, with no default.** If it's unset, every call is refused with 500 not_configured, so prod can't come up trusting dev's sign-in.
-   - Dev needs CLERK_ISSUER=https://many-puma-34.clerk.accounts.dev set before this version is deployed. It's the public issuer, not a secret.
-4. **The app is answered once the Clerk account is gone:** 202, signed_out, places_left.
-   - The purges, the object removal and the stamps finish in the background (EdgeRuntime.waitUntil). Logs carry counts only.
-   - Whatever that doesn't finish, the daily job does.
+**Done.**
+- **CLERK_ISSUER** is set on dev (https://many-puma-34.clerk.accounts.dev, the public issuer).
+- **Pushed:** origin/acctdel/104-draft at 0140fd3.
+- **Deployed:** delete-account on dev, version 3, ACTIVE, verify_jwt false.
 
-**Not started (Dan):** the screens.
+**The dry run as Harness A** (from its signed-in page, the token kept in the browser):
+- 200: places 665, hand_over 1, leave 0, creator_moves 0, purge 664, content_switch true, already_deleting false, recent_check false, clerk_key_set false. The same as v1.
+- The default (no dry_run flag) is the same dry run.
+- A ~30 KB body (700 ids) → 200. v1's 16 KB limit would have answered 413.
+- The template token, no token and a garbage token → 401.
+- account_deletions rows: 0. Nothing written, nothing deleted.
 
-**SESSION END waits for Dan to type it here** (CLAUDE.md: a pasted "run SESSION END" isn't the trigger).
+**Still before a real run:** CLERK_SECRET_KEY on dev (Dan sets it; where: relay a37448e). The screens are not started.
