@@ -235,7 +235,26 @@ async function openPair() {
     const myNews = await news(p);
     const mineBy = myNews ? (((await rest("GET", `trip_records?select=wrapped_by&id=eq.${myNews.id}`).catch(() => [])) || [])[0] || {}).wrapped_by : null;
     check("news: my own Home never shows my own trip", !!rec && (!myNews || (myNews.id !== rec.id && mineBy !== me)), JSON.stringify({ myNews, mineBy }));
-    const bx = await pair.q.evaluate(() => { const r = document.querySelector(".home.calm .calm-news")?.getBoundingClientRect(); return r ? { x: r.left + r.width * 0.8, y: r.top + r.height / 2 } : null; });
+    // the band (Dan 2026-12-23): 44 px, edge to edge, square, the deck's sand, "Clear" in the quiet brown (≥ 4.5:1); the
+    // line itself where it was (its text 20 px under the date, 24 px over "Shopping list")
+    const band = await pair.q.evaluate(() => {
+      const n = document.querySelector(".home.calm .calm-news"); if (!n) return null;
+      const sw = n.closest(".calm-news-wrap").firstElementChild, panel = sw.firstElementChild, label = panel.querySelector("span");
+      const r = sw.getBoundingClientRect(), ns = getComputedStyle(n), lines = Math.round((n.getBoundingClientRect().height - parseFloat(ns.paddingTop) - parseFloat(ns.paddingBottom)) / parseFloat(ns.lineHeight));
+      const textTop = n.getBoundingClientRect().top + parseFloat(ns.paddingTop), textBottom = n.getBoundingClientRect().bottom - parseFloat(ns.paddingBottom);
+      const d = document.querySelector(".home.calm .home-date").getBoundingClientRect(), l = document.querySelector(".home.calm .calm-label").getBoundingClientRect();
+      const lum = (c) => { const v = c.match(/\d+(\.\d+)?/g).slice(0, 3).map((x) => x / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+      const ps = getComputedStyle(panel), ls = getComputedStyle(label), a = lum(ps.backgroundColor), b = lum(ls.color);
+      return { h: Math.round(r.height * 10) / 10, lines, left: Math.round(r.left), right: Math.round(r.right), vw: document.documentElement.clientWidth,
+        radius: getComputedStyle(sw).borderTopLeftRadius + "/" + ps.borderTopLeftRadius, bg: ps.backgroundColor, ink: ls.color,
+        contrast: Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100) / 100,
+        above: Math.round((textTop - d.bottom) * 10) / 10, below: Math.round((l.top - textBottom) * 10) / 10, top: r.top };
+    });
+    check("news band: 44 px for one line, edge to edge, square, sand #F1E7D8 with \"Clear\" in #6F5A45 (≥ 4.5:1); the line still 20 px under the date and 24 over Shopping list",
+      !!band && (band.lines !== 1 || Math.abs(band.h - 44) <= 0.5) && band.left === 0 && band.right === band.vw && band.radius === "0px/0px"
+        && band.bg === "rgb(241, 231, 216)" && band.ink === "rgb(111, 90, 69)" && band.contrast >= 4.5 && Math.abs(band.above - 20) <= 1 && Math.abs(band.below - 24) <= 1, JSON.stringify(band));
+    // the swipe starts 3 px inside the band's top edge: the whole 44 px is the swipe area
+    const bx = await pair.q.evaluate(() => { const r = document.querySelector(".home.calm .calm-news-wrap")?.firstElementChild?.getBoundingClientRect(); return r ? { x: r.left + r.width * 0.8, y: r.top + 3 } : null; });
     if (bx) { await pair.q.mouse.move(bx.x, bx.y); await pair.q.mouse.down(); for (let i = 1; i <= 12; i++) { await pair.q.mouse.move(bx.x - i * 18, bx.y); await sleep(16); } await pair.q.mouse.up(); await sleep(1000); }
     const goneNow = !(await news(pair.q));
     const kept = await pair.q.evaluate(() => localStorage.getItem("op_news_cleared") || "");

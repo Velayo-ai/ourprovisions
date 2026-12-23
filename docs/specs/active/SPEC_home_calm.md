@@ -375,3 +375,14 @@ An ended event is read-only (Events E11: `.app-root[data-op-event-ended]` hides 
 ## Family news, built (2026-12-23)
 
 Amendment 2 B's line is built on dev behind this flag, from `trip_records` (migration 102): SPEC_trip_records §4 and its "As built" note. With a news line, the first section sits 24 px under it (else 28 under the date).
+
+## Amendment 6: two touch-ups on dev (Dan, 2026-12-23)
+
+1. **The family news swipe band.** Its panel is 44 px tall for one line and runs to both screen edges, square corners, in the On deck card's sand `#F1E7D8` (one step darker than the page `#FAF4EC`), with "Clear" in the budget line's quiet brown `#6F5A45` (5.32:1 on that sand; the label sits 22 px in, on the text column). The whole band is the swipe area. The extra height comes out of the margins: `--news-pad` = (44 − one line) / 2 (10.3 px at the default size, 0 once a line is 44 px or more) is added above and below the line and taken off the 20 px above and the 24 px below, so the line and everything under it don't move. The wrap reaches 22 px past each side (container 16 + Home 6) and the line takes them back as padding. Lists keep their own swipe panels: `SwipeToRemove` gains `panelStyle` / `labelStyle`, unused elsewhere.
+2. **Coming up, shopped: "All set. Shopped today."** The Shopping list section's words on one line, in place of the card's "All set · shopped today"; the same for every day word (yesterday, a weekday, "Dec 12"). `calmShoppedLine` (lib/homeCalm). Calm Home only: the flag-off card keeps "All set · shopped …".
+
+### Verify (Amendment 6)
+
+- Jest: `calmShoppedLine` for each day word and no date; CalmEventSection shopped reads "All set. Shopped today." / "yesterday."; the news panel's sand, brown and square corners, and the band's CSS.
+- calm-front-door (news): the band is 44 px for one line, from the screen's left edge to its right, square, `rgb(241, 231, 216)` with `rgb(111, 90, 69)` at ≥ 4.5:1; the line's text 20 px under the date and 24 px over "Shopping list" (±1); the swipe starts 3 px inside the band's top edge and clears it.
+- household-events-walk (calm build): the shopped card reads "All set. Shopped yesterday.".

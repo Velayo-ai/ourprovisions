@@ -1049,7 +1049,7 @@ const a2Places = async (p) => {
         const made = await rest("POST", "provision_cycles", { household_id: id1, cycle_type: "planned", started_at: before.toISOString(), closed_at: yest.toISOString() })
           .catch((e) => `refused: ${String(e.message || e).slice(0, 80)}`);
         await go(A, "#/home");
-        const cWant = `${CALM ? calmDay(plus(5)) : cardDay(plus(5))} | All set · shopped yesterday`;
+        const cWant = CALM ? `${calmDay(plus(5))} | All set. Shopped yesterday.` : `${cardDay(plus(5))} | All set · shopped yesterday`;   // calm: the Shopping list section's words (Dan 2026-12-23)
         const cC = await waitFor(async () => { const s = await cardState(A); return s && s.line === cWant ? s : null; }, 12000, 500) || await cardState(A);
         check(`E26 C: its list shopped (a trip closed yesterday), 5 days out → "${cWant}", "Add to the list", the card below the list card`,
           !!cC && cC.line === cWant && cC.button === "Add to the list" && cC.order === "list first", JSON.stringify({ cC, made: typeof made === "string" ? made : undefined }));

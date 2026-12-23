@@ -95,7 +95,7 @@ import { assertNotTruncated } from './lib/readCap';
 import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
 import { FAMILY_NEWS_SELECT, FAMILY_NEWS_POLL_MS, newsRowFromRead, pickFamilyNews, readCleared, writeCleared, startOfToday } from './lib/familyNews';
-import { allViewFigures, calmEventDateLine, calmEventShare, calmLineShowsCount, calmListLine, calmOpenNames, CALM_PLAN_SUB, OWN_HASH_STATE, isOwnHashState, addressNamesDoor, calmLanding, calmReturnsHome, wordmarkLook } from './lib/homeCalm';
+import { allViewFigures, calmEventDateLine, calmEventShare, calmLineShowsCount, calmListLine, calmShoppedLine, calmOpenNames, CALM_PLAN_SUB, OWN_HASH_STATE, isOwnHashState, addressNamesDoor, calmLanding, calmReturnsHome, wordmarkLook } from './lib/homeCalm';
 import { LETTERINGS, readLettering, writeLettering, applyLettering, loadLetteringPreview } from './lib/lettering';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
@@ -331,7 +331,12 @@ function WhereAnchor({ mirror = false }) {
     </svg>
   );
 }
-function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", panelColor = "#8A7968", swallowClick = false, style: outerStyle, children }) {
+// Family news's swipe panel (calm Home; Dan 2026-12-23): square, the label lined up with the text column (22 px in).
+const NEWS_PANEL = { bg: "#F1E7D8", ink: "#6F5A45" };
+const NEWS_SQUARE = { borderRadius: 0 };
+const NEWS_SQUARE_PANEL = { borderRadius: 0, paddingRight: "22px" };
+const NEWS_LABEL = { color: NEWS_PANEL.ink };
+function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", panelColor = "#8A7968", panelStyle, labelStyle, swallowClick = false, style: outerStyle, children }) {
   // Reveal width scales with the number of actions the caller actually wired,
   // at a constant 80px per action. Counting HANDLERS (not rendered buttons) is
   // deliberate: `canEdit` hides the Edit button on non-editable catalog rows,
@@ -486,9 +491,9 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
         <div style={{
           position: "absolute", inset: 0, background: panelColor, borderRadius: "8px",
           display: "flex", alignItems: "center", justifyContent: "flex-end",
-          paddingRight: "18px", opacity: isRevealing ? 1 : 0, transition: "opacity 0.15s"
+          paddingRight: "18px", opacity: isRevealing ? 1 : 0, transition: "opacity 0.15s", ...panelStyle
         }}>
-          <span style={{ color: "white", fontFamily: "'Lato', sans-serif", fontSize: "0.8rem", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase" }}>{removeLabel}</span>
+          <span style={{ color: "white", fontFamily: "'Lato', sans-serif", fontSize: "0.8rem", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", ...labelStyle }}>{removeLabel}</span>
         </div>
       )}
       <div
@@ -1529,10 +1534,13 @@ export function Home({ firstName, ready, deck, list, listCard = null, eventCard 
             have scrolled out of view, full again when they're back — the doors' hook (useScrollCompact, its 8 px band),
             with this marker as Home's control row. No + on Home (doorAdd has none). A Home that doesn't scroll stays full. */}
         {rowRef && <div ref={rowRef} className="control-row-end" aria-hidden="true" />}
-        {/* Family news (SPEC_trip_records §4): one quiet line, no label, no arrow; swiped away on this phone ("Clear"). */}
+        {/* Family news (SPEC_trip_records §4): one quiet line, no label, no arrow; swiped away on this phone ("Clear").
+            Its panel (Dan 2026-12-23): 44 px, edge to edge, square, the deck's sand (#F1E7D8, a step under the page) with
+            "Clear" in the budget line's brown (#6F5A45, 5.32:1 on it). Lists keep their own panels. */}
         {calm.news && (
           <div className="calm-news-wrap" key={calm.news.id}>
-            <SwipeToRemove onRemove={calm.news.onClear} removeLabel="Clear" panelColor="#8A7968">
+            <SwipeToRemove onRemove={calm.news.onClear} removeLabel="Clear" panelColor={NEWS_PANEL.bg} style={NEWS_SQUARE}
+              panelStyle={NEWS_SQUARE_PANEL} labelStyle={NEWS_LABEL}>
               <p className="calm-news op-name" data-news-id={calm.news.id}>{calm.news.text}</p>
             </SwipeToRemove>
           </div>
@@ -1975,7 +1983,8 @@ export function CalmListSection({ total, open, checked, line = null, shoppedAt, 
 export function CalmEventSection({ ev, countdown, count, shoppedAt, more = 0, onOpen, onAdd, onMore, share = null }) {
   const copy = eventCardCopy(ev, count, shoppedAt);
   const { state, button, action } = copy;
-  const status = state === "live" && share ? share : copy.status;
+  // shopped: "All set. Shopped today." — the Shopping list section's words (Dan 2026-12-23), not the card's "All set · …"
+  const status = state === "live" && share ? share : state === "shopped" ? calmShoppedLine(shoppedAt) : copy.status;
   return (
     <section className="calm-sec calm-event op-event-card" aria-label="Event" data-event-id={ev.id} data-state={state || undefined}>
       <h2 className="calm-label">Coming up</h2>
@@ -13037,10 +13046,14 @@ function ProvisionsApp({ scrollRootRef }) {
         .home.calm .calm-sec, .home.calm .deck.calm-sec { margin: 0; padding: 0 0 20px; background: none; border: none; border-radius: 0; outline: none; }
         .home.calm .calm-sec:first-of-type { margin-top: 28px; }
         /* Family news (SPEC_trip_records §4): Newsreader 18 (the headlines' growth), normal ink, up to two lines; 20 px
-           under the date, 24 px above "Shopping list". The cream ground covers the swipe's Clear panel until it moves. */
-        .home.calm .calm-news-wrap { margin-top: 20px; }
-        .home.calm .calm-news-wrap ~ .calm-sec:first-of-type { margin-top: 24px; }
-        .home.calm .calm-news { margin: 0; background: #FAF4EC; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.3; color: #2B211B;
+           under the date, 24 px above "Shopping list". The cream ground covers the swipe's Clear panel until it moves.
+           The swipe band (Dan 2026-12-23) is 44 px for one line, edge to edge: --news-pad above and below the line comes
+           out of those two margins, so the line and everything under it stay put (0 once a line is 44 px or more); the
+           wrap reaches past Home's 22 px (container 16 + home 6) and the line takes them back as padding. */
+        .home.calm { --news-pad: max(0px, calc((44px - 18px * (1 + (var(--op-text-scale) - 1) * 0.45) * 1.3) / 2)); }
+        .home.calm .calm-news-wrap { margin: calc(20px - var(--news-pad)) -22px 0; }
+        .home.calm .calm-news-wrap ~ .calm-sec:first-of-type { margin-top: calc(24px - var(--news-pad)); }
+        .home.calm .calm-news { margin: 0; padding: var(--news-pad) 22px; background: #FAF4EC; font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.3; color: #2B211B;
           display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
         .home.calm .calm-sec + .calm-sec { border-top: 1px solid #E3D9CC; padding-top: 20px; }
         .home.calm .calm-label { margin: 0; font-family: var(--op-font-household, 'Kalam', cursive); font-style: var(--op-household-style, normal); font-weight: var(--op-household-weight, 400);

@@ -107,6 +107,15 @@ describe("calm Home (C6)", () => {
     expect(status({ share: "All 17 are for this" })).toBe("All 17 are for this");
     expect(status({ share: null })).toBe("9 things to get");
     expect(status({})).toBe("9 things to get");   // no eventShare handed in
+  });
+  test("Coming up, shopped (Dan 2026-12-23): \"All set. Shopped today.\", the Shopping list section's words, not \"All set · shopped today\"", () => {
+    const at = (daysAgo) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - daysAgo); return d.toISOString(); };
+    const shopped = (shoppedAt, share) => text(render(<Home firstName="T" ready deck={DECK} list={{}} listCard={LIST}
+      eventCard={{ ev: EV, countdown: "In 5 days", count: 0, shoppedAt, onOpen: noop, onAdd: noop, onMore: noop }}
+      calm={{ list: { ...LIST }, ...(share ? { eventShare: () => share } : {}) }} />).container.querySelector(".calm-event .op-event-status"));
+    expect(shopped(at(0))).toBe("All set. Shopped today.");
+    expect(shopped(at(1))).toBe("All set. Shopped yesterday.");
+    expect(shopped(at(0), "3 of those 5")).toBe("All set. Shopped today.");   // a share is for a live list only
     expect(APP).toContain("eventShare: calmShareFor,");
     expect(APP).toContain("counted: hostedEvents.some((h) => h.id === evId),");
   });
@@ -122,9 +131,20 @@ describe("calm Home (C6)", () => {
     expect(order.slice(0, 3)).toEqual(["home-date", "calm-news", "calm-label"]);
     expect(n.closest(".calm-news-wrap").querySelectorAll("button, a, .calm-label")).toHaveLength(0);   // no label, no arrow
     expect(c.querySelector(".calm-news-wrap").textContent).toContain("Clear");   // the swipe's panel
-    expect(APP).toContain('<SwipeToRemove onRemove={calm.news.onClear} removeLabel="Clear" panelColor="#8A7968">');
-    expect(APP).toContain(".home.calm .calm-news-wrap { margin-top: 20px; }");
-    expect(APP).toContain(".home.calm .calm-news-wrap ~ .calm-sec:first-of-type { margin-top: 24px; }");
+    // the panel (Dan 2026-12-23): square, edge to edge, the deck's sand, "Clear" in the quiet brown; 44 px of swipe
+    // taken out of the 20 / 24 margins, so the line and what's under it don't move
+    expect(APP).toContain('<SwipeToRemove onRemove={calm.news.onClear} removeLabel="Clear" panelColor={NEWS_PANEL.bg} style={NEWS_SQUARE}');
+    expect(APP).toContain('const NEWS_PANEL = { bg: "#F1E7D8", ink: "#6F5A45" };');
+    const wrap = c.querySelector(".calm-news-wrap > div");
+    expect(wrap.style.borderRadius).toBe("0");
+    const panel = wrap.firstChild;
+    expect(panel.style.background).toBe("rgb(241, 231, 216)");
+    expect(panel.style.borderRadius).toBe("0");
+    expect(panel.querySelector("span").style.color).toBe("rgb(111, 90, 69)");
+    expect(APP).toContain(".home.calm { --news-pad: max(0px, calc((44px - 18px * (1 + (var(--op-text-scale) - 1) * 0.45) * 1.3) / 2)); }");
+    expect(APP).toContain(".home.calm .calm-news-wrap { margin: calc(20px - var(--news-pad)) -22px 0; }");
+    expect(APP).toContain(".home.calm .calm-news-wrap ~ .calm-sec:first-of-type { margin-top: calc(24px - var(--news-pad)); }");
+    expect(APP).toContain(".home.calm .calm-news { margin: 0; padding: var(--news-pad) 22px; background: #FAF4EC;");
     expect(APP).toContain("font-family: 'Newsreader', Georgia, serif; font-weight: 400; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.3; color: #2B211B;");
     expect(APP).toContain("-webkit-line-clamp: 2;");
     // no news: nothing between the date and the list

@@ -82,6 +82,7 @@ Part B of the round 3 prompt, with its source now settled. One quiet line betwee
 - Names: the place's member list (`householdMembers`, host members included in an event), first word of `full_name`.
 - Cleared: `op_news_cleared` in localStorage, the trip's record ids, newest 100 kept. `SwipeToRemove` with "Clear", no Undo, no keyboard path (as the spec's swipe).
 - Look: `.calm-news`, Newsreader 18 with the headlines' growth (k .45, so it stays under them at XXL), `#2B211B`, two lines at most; 20 px under the date, 24 px above "Shopping list" (the first section's 28 becomes 24). `.op-name` on the line.
+- The swipe band (Dan 2026-12-23, SPEC_home_calm Amendment 6): 44 px for one line, edge to edge, square, sand `#F1E7D8`, "Clear" in `#6F5A45`; its height comes out of the 20 / 24 margins, so the line doesn't move.
 - Verify: Jest (`familyNews.test.js`, `HomeCalm.test.js`); calm-front-door's D step: after this user's Wrap up, the pair's open Home turns to "{First} went shopping[ at {store}]." between the date and Shopping list without a reload, this user's Home shows none, the pair swipes it away and it stays gone after a reload. calm-home clears the house's records from today on its phone first, so its date → list gap is measured without a news line.
 
 ## Out of scope

@@ -1,5 +1,6 @@
 // Calm Home's figures (SPEC_home_calm, prompt cd20625). Pure: no React, no network.
 import { mergeGroups, mergedChecked } from "./mergedRows";
+import { shoppedWhen } from "./events";
 
 // Home's numbers never follow the List's pill (prompt cd20625): they are always the List's All view — the home list
 // plus every live event the place hosts, the same item on both drawn ONCE (lib/mergedRows, as the List's E23 rows),
@@ -177,4 +178,11 @@ export function wordmarkLook(setting, { calm = false, preview = false } = {}) {
   }
   if (calm) return { fontSize: small ? "20px" : "28px", opacity: calmOpacity, padding: "16px 16px", weight: 700 };
   return small ? { fontSize: "28px", opacity: 0.8, padding: "16px 16px", weight: 700 } : { fontSize: "42px", opacity: 1, padding: "20px 16px", weight: 700 };
+}
+
+// Coming up, an event list that was shopped (Dan 2026-12-23): "All set. Shopped today." — the Shopping list section's
+// "All set." + "Shopped {when}." on one line, every day word as shoppedWhen gives it (yesterday, Thursday, Dec 12).
+export function calmShoppedLine(at, now = new Date()) {
+  const when = at ? shoppedWhen(at, now) : null;
+  return when ? `All set. Shopped ${when}.` : "All set.";
 }

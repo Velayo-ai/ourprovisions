@@ -1,5 +1,5 @@
 // Calm Home's figures (SPEC_home_calm, prompt cd20625).
-import { allViewFigures, calmEventDateLine, calmEventShare, calmLineShowsCount, calmListLine, calmOpenNames } from "./homeCalm";
+import { allViewFigures, calmEventDateLine, calmEventShare, calmLineShowsCount, calmListLine, calmOpenNames, calmShoppedLine } from "./homeCalm";
 
 const HOME = [
   { id: "h1", catalogItemId: "c-milk", name: "Milk", quantity: 1, price: 4 },
@@ -273,5 +273,19 @@ describe("Amendment 3 D — listCardState", () => {
   test("not known yet: no count, or an empty list whose trip read hasn't landed", () => {
     expect(listCardState(undefined, 0, null, now)).toBeNull();
     expect(listCardState(0, 0, undefined, now)).toBeNull();
+  });
+});
+
+describe("calmShoppedLine (Coming up, shopped; Dan 2026-12-23)", () => {
+  const now = new Date(2026, 11, 19, 15);
+  test("the Shopping list section's words, every day word", () => {
+    expect(calmShoppedLine(new Date(2026, 11, 19, 9), now)).toBe("All set. Shopped today.");
+    expect(calmShoppedLine(new Date(2026, 11, 18, 23), now)).toBe("All set. Shopped yesterday.");
+    expect(calmShoppedLine(new Date(2026, 11, 17, 9), now)).toBe("All set. Shopped Thursday.");
+    expect(calmShoppedLine(new Date(2026, 11, 12, 9), now)).toBe("All set. Shopped Dec 12.");
+  });
+  test("no date (or a bad one): just \"All set.\"", () => {
+    expect(calmShoppedLine(null, now)).toBe("All set.");
+    expect(calmShoppedLine("not a date", now)).toBe("All set.");
   });
 });
