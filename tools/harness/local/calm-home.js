@@ -27,7 +27,7 @@
 //   2 items    "Apples and carrots, all in budget." (newest first, a catalog name lower case)  → calm-2-items
 //   prefs      Display (Text size, Lettering: 4 choices in their own hands), Shopping (Show prices); Print applies
 // Round 3 addition, type sizes (Dan 2026-12-22): headings start smaller and grow less, small text keeps its full growth.
-// In `new` and `both`, at Default, XL and XXL: the greeting 30 px k .2, every headline 22 px k .35, the Ballpoint label
+// In `new` and `both`, at Default, XL and XXL: the greeting 30 px k .2, every headline 22 px k .45 (was .35), the Ballpoint label
 // 20 px k .35, the wordmark 26 px; the greeting the largest line; each headline larger than every Lato line and action
 // under it (font size; the cap heights are logged beside it, NOTE only). Shots at all three: calm-new-household(-xl|-xxl),
 // calm-all-in-budget(-xl|-xxl).
@@ -102,8 +102,8 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     const heads = z.secs.filter((x) => x.head), labels = z.secs.filter((x) => x.label);
     check(`type ${scene} at ${tag}: greeting ${want(30, 0.2)} px (30 k .2), the largest line on Home (wordmark ${z.wordmark})`,
       near(z.greeting?.px, want(30, 0.2), 0.2) && z.greeting.px > z.wordmark && z.greeting.px > z.largestOther && z.wordmark === 26, JSON.stringify({ g: z.greeting, wm: z.wordmark, next: z.largestOther }));
-    check(`type ${scene} at ${tag}: every headline ${want(22, 0.35)} px (22 k .35) — ${heads.map((x) => `"${x.head.t}"`).join(", ")}`,
-      heads.length >= 2 && heads.every((x) => near(x.head.px, want(22, 0.35), 0.2)), JSON.stringify(heads.map((x) => x.head)));
+    check(`type ${scene} at ${tag}: every headline ${want(22, 0.45)} px (22 k .45) — ${heads.map((x) => `"${x.head.t}"`).join(", ")}`,
+      heads.length >= 2 && heads.every((x) => near(x.head.px, want(22, 0.45), 0.2)), JSON.stringify(heads.map((x) => x.head)));
     check(`type ${scene} at ${tag}: every hand label ${want(20, 0.35)} px (Ballpoint 20 k .35)`, labels.length >= 2 && labels.every((x) => near(x.label.px, want(20, 0.35), 0.2)), JSON.stringify(labels.map((x) => x.label.px)));
     const under = heads.map((x) => { const big = x.small.reduce((a, b) => (b.px > (a ? a.px : 0) ? b : a), null); return { head: x.head.t, px: x.head.px, cap: x.head.cap, small: big && big.t, spx: big && big.px, scap: big && big.cap }; });
     check(`type ${scene} at ${tag}: each headline larger than the small text under it`, under.every((u) => u.spx === null || u.px > u.spx), JSON.stringify(under.map((u) => `${u.head} ${u.px} > ${u.small} ${u.spx}`)));
