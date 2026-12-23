@@ -243,14 +243,21 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     // CALM HOME (a calm build; SPEC_home_calm Amendment 1 C): no swap button — "Change of plan?" opens the next meal as its
     // own row ("… · Next in your week"), whose tap swaps. Same subject, calm's form; the narrow-row forms don't exist there.
     const calm = await p.evaluate(() => document.querySelector("[data-op-calm-home]")?.getAttribute("data-op-calm-home") === "op-calm-home:on");
-    const calmNext = () => p.evaluate(() => {
-      const link = [...document.querySelectorAll(".home.calm .calm-link")].find((e) => e.textContent.trim() === "Change of plan?");
-      if (!link) return null;
-      if (link.getAttribute("aria-expanded") !== "true") link.click();
+    const calmNext = async () => {
+      const had = await p.evaluate(() => {
+        const link = [...document.querySelectorAll(".home.calm .calm-link")].find((e) => e.textContent.trim() === "Change of plan?");
+        if (!link) return false;
+        if (link.getAttribute("aria-expanded") !== "true") link.click();
+        return true;
+      });
+      if (!had) return null;
+      await sleep(600);   // the choices open on the next render
+      return p.evaluate(() => {
       const r = document.querySelector(".home.calm .calm-choices .calm-next");
       return r ? { title: r.querySelector(".calm-next-title")?.textContent.trim(), sub: (r.querySelector(".calm-next-sub, .plan-noshop-next")?.textContent || "").trim(),
         deck: document.querySelector(".home.calm .deck .deck-title")?.textContent.trim() } : { title: null };
-    });
+      });
+    };
     let ds = calm ? null : await deckSwitch();
     if (calm) {
       await sleep(400);

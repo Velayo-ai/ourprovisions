@@ -164,6 +164,10 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     if (!hh) throw new Error(`no household "${HOUSE}"`);
     if (hh.photo_path) throw new Error(`${HOUSE} already has a header photo; the walk adds and removes its own`);
     HH = hh.id; goal0 = hh.budget_goal;
+    // Amendment 3 D: a trip closed in the last 7 days makes the empty list "All set."; `new` needs a list never shopped
+    // lately, so the house's recent trips are aged 8 days (harness data only)
+    { const week = new Date(Date.now() - 7 * 24 * 3600e3).toISOString(), aged = new Date(Date.now() - 8 * 24 * 3600e3).toISOString();
+      await rest("PATCH", `provision_cycles?household_id=eq.${HH}&closed_at=gt.${week}&deleted_at=is.null`, { closed_at: aged }).catch((e) => log(`NOTE  aging the house's recent trips: ${e.message}`)); }
     me = (await rest("GET", `household_members?select=user_id&household_id=eq.${HH}`))[0]?.user_id || null;
     [letter0, prices0, size0] = await p.evaluate(() => ["op_lettering", "op_showPrices", "op_list_text_size"].map((k) => localStorage.getItem(k)));
     await p.evaluate(() => localStorage.setItem("op_list_text_size", "1"));

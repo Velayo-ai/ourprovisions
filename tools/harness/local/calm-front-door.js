@@ -118,7 +118,7 @@ async function openPair() {
     const gift = mealId ? await rpc("give_meal", { p_meal_id: mealId, p_note: null }).catch((e) => ({ error: e.message })) : null;
     const code = gift && (gift.code || (Array.isArray(gift) && gift[0]?.code) || null);
     if (code) {
-      await p.goto(`${BASE}/g/${code}`, { waitUntil: "networkidle2" }); await sleep(4500);
+      await p.goto(new URL(`g/${code}`, BASE).href, { waitUntil: "networkidle2" }); await sleep(4500);
       w = await where();
       check("A rule 1: a shared recipe link lands as today (D4a: the List, 3 things left)", w.hash.startsWith("#/shop") && !w.home, JSON.stringify(w));
       for (let i = 0; i < 2; i++) { await lib.clickText(p, /^(Not now|Close|Maybe later|Skip)\b/).catch(() => null); await sleep(600); }
@@ -168,9 +168,10 @@ async function openPair() {
     const top = await p.evaluate(() => Math.round(window.scrollY + (document.querySelector(".phone-scroll")?.scrollTop || 0)));
     check("A: … at the top", top === 0, String(top));
     await open(p, "#/plan");
-    const sheet = await p.evaluate(() => { const bt = [...document.querySelectorAll("button")].find((x) => /^\+ ?Add a meal|^Add a meal/.test(x.textContent.trim())); bt?.click(); return !!bt; });
+    // Plan's + (the Meals feeder, a sheet), as week-card opens it
+    const sheet = await p.evaluate(() => { const bt = document.querySelector('.plan-ctl .hdr-action[aria-label="Add a meal to this week"]') || document.querySelector(".plan-welcome-add"); bt?.click(); return !!bt; });
     await sleep(1200);
-    const open1 = await p.evaluate(() => !!document.querySelector('[role="dialog"], [aria-modal="true"]'));
+    const open1 = await p.evaluate(() => !!document.querySelector(".meals-feeder.open"));
     r = await away(61);
     check("A: hidden 61 min with a sheet open → nothing moves", sheet && open1 && r.hash === "#/plan", JSON.stringify({ sheet, open: open1, ...r }));
     await p.keyboard.press("Escape").catch(() => {}); await sleep(600);

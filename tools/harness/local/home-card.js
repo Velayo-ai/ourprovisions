@@ -108,7 +108,7 @@ async function calmWalk(p, home) {
     check("a one-add build", await nav.isOneAdd(p));
     if (await p.evaluate(() => document.querySelector("[data-op-calm-home]")?.getAttribute("data-op-calm-home") === "op-calm-home:on")) {
       added = await calmWalk(p, home);
-      return;
+      throw { calmDone: true };   // the calm walk is the whole walk: on to the tidy and the summary
     }
     // the meal card, nothing on deck: "+ Add a meal" and the empty List's Plan line
     const deck = await p.evaluate(() => { const d = [...document.querySelectorAll(".home .deck")].find((e) => !e.classList.contains("home-list-card")); return d && { title: d.querySelector(".deck-title")?.textContent.trim(), status: d.querySelector(".deck-status")?.textContent.trim(), button: d.querySelector(".deck-primary")?.textContent.trim() }; });
@@ -154,7 +154,7 @@ async function calmWalk(p, home) {
     await p.evaluate(() => document.querySelector(".home .home-list-card .deck-actions button").click()); await sleep(1200);
     check("Open list → List", await p.evaluate(() => /shop/.test(location.hash) && !!document.querySelector(".list-header .list-title")));
   } catch (e) {
-    check("the walk ran to the end", false, e.message);
+    if (!(e && e.calmDone)) check("the walk ran to the end", false, e.message);
   } finally {
     if (added.length) log(`tidied: ${JSON.stringify(await nav.feederZero(p, BASE, added))} back to 0`);
   }

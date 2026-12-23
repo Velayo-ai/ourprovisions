@@ -114,6 +114,19 @@ function entryDoorView() {
   try { state = window.history.state; } catch (e) { /* no history: no mark */ }
   return addressNamesDoor({ hashView: v, ownHash: isOwnHashState(state), navType: ENTRY_NAV_TYPE }) ? v : null;
 }
+// A sheet, modal or the picker on screen (Amendment 3 A's "not when"): a dialog that is drawn and in the viewport. Some
+// sheets stay mounted while closed (off screen, hidden or inert), so being in the DOM isn't being open.
+function overlayShowing() {
+  try {
+    return [...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].some((d) => {
+      if (d.closest('[aria-hidden="true"], [inert]')) return false;
+      const st = getComputedStyle(d);
+      if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return false;
+      const r = d.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth;
+    });
+  } catch (e) { return false; }
+}
 // The hash the app writes, with its mark on calm Home (flag off: null state, as today).
 const ownHashState = () => (CALM_HOME_ENABLED ? OWN_HASH_STATE : null);
 // A field holding text the user typed and hasn't saved: any visible text-like field with a value. (Amendment 3 A: the
@@ -8974,7 +8987,7 @@ function ProvisionsApp({ scrollRootRef }) {
       hiddenAt = null;
       if (CALM_HOME_ENABLED && calmReturnsHome({
         away, ownTrip: calmAwayRef.current.ownTrip, editingRecipe: calmAwayRef.current.editingRecipe,
-        overlayOpen: scrollLockCount() > 0 || !!document.querySelector('[role="dialog"], [aria-modal="true"]'),
+        overlayOpen: scrollLockCount() > 0 || overlayShowing(),
         unsavedText: fieldsHoldText(),
       })) {
         setLandingDecided(true);

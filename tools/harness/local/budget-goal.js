@@ -67,6 +67,7 @@ const cents = (n) => Math.round(n * 100);
   const homeBudget = () => p.evaluate(() => {
     const h = document.querySelector(".home");
     if (!h || h.children.length < 3) return null;
+    if (h.classList.contains("calm") && !h.querySelector(".calm-list .calm-title")) return null;   // calm: wait for the list's line
     return { strip: [".home-budget", ".home-budget-bar", ".home-budget-label", '[aria-label="Budget"]'].filter((q) => h.querySelector(q)),
       text: h.textContent.replace(/\s+/g, " ").trim(),
       // calm Home (SPEC_home_calm Amendment 2 A): the budget in words on the list's one line, never a figure
