@@ -4,7 +4,8 @@
 --   npx --no-install supabase db query --linked -f migrations/104_proofs.sql
 -- Before 104 is applied, 104's body (between its begin; and commit;) goes at the marked line.
 --
--- FIXTURES ARE INVENTED PEOPLE (users rows made here, rolled back): X is deleted with the switch OFF, W with it ON.
+-- FIXTURES ARE INVENTED PEOPLE (users rows made here, rolled back): X is deleted with the switch OFF, W with it ON,
+-- N (no email: joined by phone) with the switch OFF.
 -- No real account is touched; the only real data read is the row counts of every other household (unchanged) and the
 -- owner-consistency count (D7).
 --   X  "Xavierfx Test"  owner of H1 (with Y, Z), H2 (alone), E1 (with guest G), E2 (alone); member of H3 (Y's);
@@ -383,6 +384,38 @@ insert into r(label, ok, detail) select 'A7: the gift of W''s recipe is revoked;
          (select count(*) from meals where id = pg_temp.id('m1')) x) q;
 insert into r(label, ok, detail) select 'A7: the objects to remove name the photos'' paths and the gift''s folder', x = '5', x from (
   select jsonb_array_length(d.pending_objects)::text x from account_deletions d where d.user_id = pg_temp.id('W')) q;
+
+-- ── 10. no email (SPEC_account_deletion 2026-12-23: people can join by phone; SPEC_welcome_and_sign_in Migration B) ──
+-- Migration B makes users.email nullable (still unique); that change is made here, inside this rolled-back run, as B will.
+-- The phone number itself is Clerk's alone (we keep no copy), so "the same number can sign up fresh" is Clerk's delete:
+-- the Edge Function's dry run, not provable here.
+alter table public.users alter column email drop not null;
+insert into v values ('N', gen_random_uuid()), ('H9', gen_random_uuid());
+insert into users (id, clerk_id, email, full_name) values (pg_temp.id('N'), 'fx103_clerk_n', null, 'Nadiafx Test');
+insert into households (id, name, created_by) values (pg_temp.id('H9'), 'FX103 H9', pg_temp.id('N'));
+insert into household_members (household_id, user_id, role, joined_at) values (pg_temp.id('H9'), pg_temp.id('N'), 'owner', now() - interval '3 days');
+create temp table bnull as select count(*) n from beta_signups;
+set local role service_role;
+insert into r(label, ok, detail) select 'no email: begin N (joined by phone, no email); its one place, H9, to purge', x = 'H9', x from (
+  select pg_temp.val($q$ select string_agg(pg_temp.lbl(p::uuid), ' ' order by o) from
+         jsonb_array_elements_text(public.delete_account_begin('fx103_clerk_n', false) -> 'places_left') with ordinality as t(p, o) $q$) x) q;
+reset role;
+insert into v select 'DN', id from account_deletions where user_id = pg_temp.id('N');
+set local role service_role;
+insert into r(label, ok, detail) select 'no email: H9 purges', x = '', x from (
+  select pg_temp.try(format('select public.purge_household(%L, %L)', pg_temp.id('DN'), pg_temp.id('H9'))) x) q;
+reset role;
+insert into r(label, ok, detail) select 'no email: the same empty marker (random-id clerk_id and email, no name, closed); no beta signup touched', x = 'ok 0', x from (
+  select case when u.clerk_id = 'deleted:' || u.id and u.email = 'deleted-' || u.id || '@deleted.invalid' and u.full_name is null and u.deleted_at is not null
+              then 'ok' else to_jsonb(u)::text end || ' ' || ((select n from bnull) - (select count(*) from beta_signups)) x
+    from users u where u.id = pg_temp.id('N')) q;
+insert into r(label, ok, detail) select 'no email: N is in no place, H9 is gone, and no column anywhere holds N''s name or Clerk id', x = '0 0 ', x from (
+  select (select count(*) from household_members where user_id = pg_temp.id('N')) || ' ' ||
+         (select count(*) from households where id = pg_temp.id('H9')) || ' ' ||
+         pg_temp.scan(array['%Nadiafx%', '%fx103_clerk_n%']) x) q;
+insert into r(label, ok, detail) select 'no email: two more people with no email can join after it (empty emails don''t clash; the marker doesn''t either)', x = '|', x from (
+  select pg_temp.try($q$ insert into public.users (clerk_id, email) values ('fx103_clerk_n2', null) $q$) || '|' ||
+         pg_temp.try($q$ insert into public.users (clerk_id, email) values ('fx103_clerk_n3', null) $q$) x) q;
 
 -- ── the result: RAISE rolls every write back ──
 do $$
