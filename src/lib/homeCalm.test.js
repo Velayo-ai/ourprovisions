@@ -1,5 +1,5 @@
 // Calm Home's figures (SPEC_home_calm, prompt cd20625).
-import { allViewFigures, calmEventDateLine, calmListLine, calmOpenNames } from "./homeCalm";
+import { allViewFigures, calmEventDateLine, calmEventShare, calmLineShowsCount, calmListLine, calmOpenNames } from "./homeCalm";
 
 const HOME = [
   { id: "h1", catalogItemId: "c-milk", name: "Milk", quantity: 1, price: 4 },
@@ -115,6 +115,31 @@ describe("calmListLine — money in words, every row", () => {
   });
 });
 
+describe("Coming up's share of the list's number (Dan 2026-12-23)", () => {
+  test("calmLineShowsCount: a number unless 1 to 3 open with their names; nothing open, no number", () => {
+    expect(calmLineShowsCount(17, [])).toBe(true);
+    expect(calmLineShowsCount(4, ["a", "b", "c", "d"])).toBe(true);
+    expect(calmLineShowsCount(3, ["a", "b", "c"])).toBe(false);
+    expect(calmLineShowsCount(1, ["a"])).toBe(false);
+    expect(calmLineShowsCount(2, ["a"])).toBe(true);   // names not all known: the count
+    expect(calmLineShowsCount(0, [])).toBe(false);
+    expect(calmListLine({ open: 3, names: ["Apples", "bread", "milk"] })).toBe("Apples, bread and milk.");
+    expect(calmListLine({ open: 17, names: [] })).toBe("17 things to get.");
+  });
+  test("counted: \"{n} of those {total}\", all of them \"All {n} are for this\"", () => {
+    expect(calmEventShare({ counted: true, eventOpen: 3, listCount: 17 })).toBe("3 of those 17");
+    expect(calmEventShare({ counted: true, eventOpen: 1, listCount: 17 })).toBe("1 of those 17");
+    expect(calmEventShare({ counted: true, eventOpen: 17, listCount: 17 })).toBe("All 17 are for this");
+  });
+  test("today's words (null): not counted, names on the line, nothing open, or a count that doesn't fit", () => {
+    expect(calmEventShare({ counted: false, eventOpen: 3, listCount: 17 })).toBeNull();
+    expect(calmEventShare({ counted: true, eventOpen: 3, listCount: null })).toBeNull();
+    expect(calmEventShare({ counted: true, eventOpen: 0, listCount: 17 })).toBeNull();
+    expect(calmEventShare({ counted: true, eventOpen: 18, listCount: 17 })).toBeNull();
+    expect(calmEventShare()).toBeNull();
+  });
+});
+
 describe("calmOpenNames — 1 to 3 names, newest first", () => {
   let t = 0;
   const at = () => new Date(Date.UTC(2026, 11, 22, 8, 0, t++)).toISOString();   // each call newer than the last
@@ -197,23 +222,21 @@ describe("Amendment 3 A — where the app opens", () => {
 describe("Amendment 3 C — the wordmark setting on calm Home", () => {
   const { wordmarkLook } = require("./homeCalm");
   const px = (l) => parseFloat(l.fontSize);
-  test("calm: Large is today's Small (28 px, 0.8, the 16 px band); Small 20 px; Hidden none", () => {
-    expect(wordmarkLook("large", { calm: true })).toEqual(wordmarkLook("small", { calm: false }));
-    expect(wordmarkLook("small", { calm: true })).toEqual({ fontSize: "20px", opacity: 0.8, padding: "16px 16px", weight: 700 });
+  test("calm: Large is today's Small in size and band (28 px, the 16 px band) at full opacity; Small 20 px; Hidden none", () => {
+    expect(wordmarkLook("large", { calm: true })).toEqual({ ...wordmarkLook("small", { calm: false }), opacity: 1 });
+    expect(wordmarkLook("small", { calm: true })).toEqual({ fontSize: "20px", opacity: 1, padding: "16px 16px", weight: 700 });
     expect(wordmarkLook("hidden", { calm: true })).toBeNull();
     expect(px(wordmarkLook("small", { calm: true }))).toBeLessThan(px(wordmarkLook("large", { calm: true })));
     expect(px(wordmarkLook("large", { calm: true }))).toBeLessThan(30);   // the greeting stays the largest line
   });
-  test("calm with no header photo: full opacity, sizes and band unchanged; the fade stays over a photo (Dan 2026-12-23)", () => {
+  test("calm: full opacity with or without a header photo, banner and preview; flag off keeps Small's 0.8 (Dan 2026-12-23)", () => {
     for (const setting of ["large", "small"]) {
-      expect(wordmarkLook(setting, { calm: true, photo: false })).toEqual({ ...wordmarkLook(setting, { calm: true, photo: true }), opacity: 1 });
-      expect(wordmarkLook(setting, { calm: true, photo: true }).opacity).toBe(0.8);
-      expect(wordmarkLook(setting, { calm: true, preview: true, photo: false }).opacity).toBe(1);
-      expect(wordmarkLook(setting, { calm: true, preview: true, photo: true }).opacity).toBe(0.8);
-      // flag off: no change either way
-      expect(wordmarkLook(setting, { photo: false })).toEqual(wordmarkLook(setting));
+      expect(wordmarkLook(setting, { calm: true }).opacity).toBe(1);
+      expect(wordmarkLook(setting, { calm: true, preview: true }).opacity).toBe(1);
     }
-    expect(wordmarkLook("hidden", { calm: true, photo: false })).toBeNull();
+    expect(wordmarkLook("small").opacity).toBe(0.8);
+    expect(wordmarkLook("small", { preview: true }).opacity).toBe(0.8);
+    expect(wordmarkLook("hidden", { calm: true })).toBeNull();
   });
   test("flag off: 42 / 28 / hidden, unchanged", () => {
     expect(wordmarkLook("large")).toEqual({ fontSize: "42px", opacity: 1, padding: "20px 16px", weight: 700 });

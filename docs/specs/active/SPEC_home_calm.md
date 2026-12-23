@@ -361,3 +361,13 @@ An ended event is read-only (Events E11: `.app-root[data-op-event-ended]` hides 
 
 - Jest (HomeCalm.test.js): the rule hides `.calm-add` and `.calm-add-row`; in an event, All set.'s and Let's build's rows are add-only, the live state has only "Open list"; a home's row with its invite is not add-only.
 - events-walk (now also in the calm set): in the ended event, Home shows no add action, calm keeps "Open list →"; with the list emptied, still no add action.
+
+## Amendment 5: two touch-ups on dev (Dan, 2026-12-23)
+
+1. **The wordmark at full opacity over a photo too.** Calm Home's wordmark is at full opacity whether or not the place has a header photo, at the same sizes (Large 28, Small 20, Hidden none, the 16 px band). This replaces Amendment 4 item 2's "over a photo it keeps the 0.8 fade". The settings preview follows. Flag off is unchanged (Small 0.8). `wordmarkLook` no longer takes `photo`.
+2. **Coming up says its share of the list's number.** The Shopping list line is the All view, which counts every live event the place hosts. So when Coming up's event is one of those, the list's line shows a number (not item names), and the event has open items, Coming up's line says how many of that number are the event's: **"{n} of those {total}"**, or **"All {n} are for this"** when they're every one. Otherwise it keeps today's "{n} things to get": a standalone event or another place's (not counted), a list line showing 1 to 3 names, or an event with nothing open. Pure helpers `calmLineShowsCount` and `calmEventShare` (lib/homeCalm); n is the event's open rows (quantity > 0, not bought). Lato 15, the quiet line, as today.
+
+### Verify (Amendment 5)
+
+- Jest: `wordmarkLook` on calm is opacity 1 for banner and preview, flag off keeps Small 0.8; `calmEventShare` for counted / not counted / names / nothing open / all; `calmLineShowsCount`; CalmEventSection shows the share in place of the count and today's words without one.
+- calm-home walk: over a photo, Large 28 and Small 20 at opacity 1; "both" reads "3 of those 11"; at the end, a hosted event's 3 with the home's 2 → "3 of those 5"; the home's 2 removed (the line names the 3) → "3 things to get"; a 4th on the event → "All 4 are for this". Screenshots calm-share and calm-share-all.

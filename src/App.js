@@ -94,7 +94,7 @@ import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
-import { allViewFigures, calmEventDateLine, calmListLine, calmOpenNames, CALM_PLAN_SUB, OWN_HASH_STATE, isOwnHashState, addressNamesDoor, calmLanding, calmReturnsHome, wordmarkLook } from './lib/homeCalm';
+import { allViewFigures, calmEventDateLine, calmEventShare, calmLineShowsCount, calmListLine, calmOpenNames, CALM_PLAN_SUB, OWN_HASH_STATE, isOwnHashState, addressNamesDoor, calmLanding, calmReturnsHome, wordmarkLook } from './lib/homeCalm';
 import { LETTERINGS, readLettering, writeLettering, applyLettering, loadLetteringPreview } from './lib/lettering';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
 const STAPLES_CATEGORY = "⭐ My Custom Items";
@@ -1519,7 +1519,7 @@ export function Home({ firstName, ready, deck, list, listCard = null, eventCard 
         {ready && (
           <>
             <CalmListSection {...calm.list} />
-            {eventCard && <CalmEventSection {...eventCard} />}
+            {eventCard && <CalmEventSection {...eventCard} share={calm.eventShare ? calm.eventShare(eventCard.ev.id) : null} />}
             <OnDeckCard {...deck} calm />
           </>
         )}
@@ -1949,8 +1949,12 @@ export function CalmListSection({ total, open, checked, line = null, shoppedAt, 
 // CALM HOME's Coming up (C6.3): only with an upcoming event (the countdown card's own rule); no heading otherwise. The
 // event's name, "IN 5 DAYS · THURSDAY, DEC 24", its status (lib/events eventCardCopy, as the card), and its action as
 // a text action: "Open event list →" (the card's Open list), "Start the list →", "Add to the list →".
-export function CalmEventSection({ ev, countdown, count, shoppedAt, more = 0, onOpen, onAdd, onMore }) {
-  const { state, status, button, action } = eventCardCopy(ev, count, shoppedAt);
+// share (Dan 2026-12-23): with the event's open items already counted in the list's line, "3 of those 17" or "All 17 are
+// for this" in place of "{n} things to get" (lib/homeCalm calmEventShare); null keeps today's words.
+export function CalmEventSection({ ev, countdown, count, shoppedAt, more = 0, onOpen, onAdd, onMore, share = null }) {
+  const copy = eventCardCopy(ev, count, shoppedAt);
+  const { state, button, action } = copy;
+  const status = state === "live" && share ? share : copy.status;
   return (
     <section className="calm-sec calm-event op-event-card" aria-label="Event" data-event-id={ev.id} data-state={state || undefined}>
       <h2 className="calm-label">Coming up</h2>
@@ -11771,17 +11775,28 @@ function ProvisionsApp({ scrollRootRef }) {
   // Its one line (SPEC_home_calm Amendment 2 A, prompt ad59504): what's left to get, and the budget in words — never a
   // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first; a catalog name goes lower case
   // after the first word, an item someone typed (a household's own catalog row) keeps its casing.
-  const calmLine = useMemo(() => {
+  // count: the number the line leads with, or null when it shows names (or no line) — Coming up's "3 of those 17" reads it.
+  const calmLineInfo = useMemo(() => {
     if (!calmFigures) return null;
     const names = calmFigures.open > 0 && calmFigures.open <= 3 ? calmOpenNames({
       homeRows: listRows || [], eventRows: eventRows || [], hostedIds: hostedEvents.map((e) => e.id), checkedHome,
       isTyped: (name) => catalogMap?.[name]?.is_global === false,
     }) : [];
-    return calmListLine({
-      open: calmFigures.open, names, cost: calmFigures.cost, priced: calmFigures.priced, items: calmFigures.total,
-      goal: budgetNum, showPrices,
-    });
+    return {
+      line: calmListLine({
+        open: calmFigures.open, names, cost: calmFigures.cost, priced: calmFigures.priced, items: calmFigures.total,
+        goal: budgetNum, showPrices,
+      }),
+      count: calmLineShowsCount(calmFigures.open, names) ? calmFigures.open : null,
+    };
   }, [calmFigures, listRows, eventRows, hostedEvents, checkedHome, catalogMap, budgetNum, showPrices]);
+  const calmLine = calmLineInfo ? calmLineInfo.line : null;
+  // Coming up's share of that number (Dan 2026-12-23): only for an event the All view takes in (hosted here).
+  const calmShareFor = (evId) => calmEventShare({
+    counted: hostedEvents.some((h) => h.id === evId),
+    eventOpen: (eventRows || []).filter((r) => r.householdId === evId && (r.quantity || 0) > 0 && r.status !== "bought").length,
+    listCount: calmLineInfo ? calmLineInfo.count : null,
+  });
 
   // Amendment 3 D: this place's latest closed trip (provision_cycles.closed_at), for calm Home's "All set.". Read while
   // Home shows an empty list — so again when the list empties under it (a Wrap up on another phone, via the 2 s poll) —
@@ -11857,7 +11872,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // Dormancy (spec): wordmark choice persists even with no photo, but only takes
   // effect when a photo exists; with no photo the wordmark always renders large.
   const bannerWordmark = bannerHasPhoto ? (household?.banner_wordmark || "large") : "large";
-  const bannerLook = wordmarkLook(bannerWordmark, { calm: CALM_HOME_ENABLED, photo: bannerHasPhoto });   // null: hidden
+  const bannerLook = wordmarkLook(bannerWordmark, { calm: CALM_HOME_ENABLED });   // null: hidden
   const bannerX = household?.photo_position_x ?? 50;
   const bannerY = household?.photo_position_y ?? 50;
   const bannerZoom = household?.photo_zoom ?? 100;
@@ -14801,7 +14816,7 @@ function ProvisionsApp({ scrollRootRef }) {
                     the draft banner_wordmark. */}
                 {(() => {
                   const pw = edHasPhoto ? edWordmark : "large";
-                  const look = wordmarkLook(pw, { calm: CALM_HOME_ENABLED, preview: true, photo: edHasPhoto });   // Small always the smaller
+                  const look = wordmarkLook(pw, { calm: CALM_HOME_ENABLED, preview: true });   // Small always the smaller
                   if (!look) return null;
                   return (
                     <div style={{
@@ -15105,6 +15120,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 // Q5: today's invite share opens straight from Home; offered while the place has one member.
                 onInvite: !openEvent && membersLoaded && !hasEarnedOur ? handleInviteShare : null,
               },
+              eventShare: calmShareFor,
             } : null}
           />
         )}

@@ -71,7 +71,7 @@ describe("flag off: today's Home, unchanged", () => {
 describe("calm Home (C6)", () => {
   const calmHome = (over = {}) => render(<Home firstName="Test" ready deck={DECK} list={{}} listCard={LIST}
     eventCard={over.event === false ? null : { ev: EV, countdown: "In 5 days", count: 9, shoppedAt: null, onOpen: noop, onAdd: noop, onMore: noop }}
-    calm={{ list: { ...LIST, line: "17 things to get, all in budget.", ...(over.list || {}) } }} />);
+    calm={{ list: { ...LIST, line: "17 things to get, all in budget.", ...(over.list || {}) }, ...(over.share !== undefined ? { eventShare: () => over.share } : {}) }} />);
 
   test("Shopping list, Coming up, On deck tonight, in that order; no cards, no eyebrows", () => {
     const { container: c } = calmHome();
@@ -100,6 +100,15 @@ describe("calm Home (C6)", () => {
     expect(text(s.querySelector(".calm-sub.op-event-status"))).toBe("9 things to get");   // Amendment 1 A: the quiet Lato line
     expect(s.querySelector(".calm-count")).toBeNull();
     expect([...s.querySelectorAll("button")].map(text)).toEqual(["Open event list"]);
+  });
+  test("Coming up, counted in the list's line (Dan 2026-12-23): \"9 of those 17\" / \"All 17 are for this\"; null keeps today's", () => {
+    const status = (over) => text(calmHome(over).container.querySelector(".calm-event .op-event-status"));
+    expect(status({ share: "9 of those 17" })).toBe("9 of those 17");
+    expect(status({ share: "All 17 are for this" })).toBe("All 17 are for this");
+    expect(status({ share: null })).toBe("9 things to get");
+    expect(status({})).toBe("9 things to get");   // no eventShare handed in
+    expect(APP).toContain("eventShare: calmShareFor,");
+    expect(APP).toContain("counted: hostedEvents.some((h) => h.id === evId),");
   });
   test("no upcoming event: no Coming up, no empty heading", () => {
     const { container: c } = calmHome({ event: false });
@@ -316,8 +325,8 @@ describe("calm Home, Amendment 3", () => {
     expect(HOOK.indexOf("await loadSessions(db, hh.id);")).toBeLessThan(HOOK.indexOf("await loadListItems(db, hh.id);"));
   });
   test("C: the banner and the settings preview take their sizes from wordmarkLook", () => {
-    expect(APP).toContain("const bannerLook = wordmarkLook(bannerWordmark, { calm: CALM_HOME_ENABLED, photo: bannerHasPhoto });");
-    expect(APP).toContain("const look = wordmarkLook(pw, { calm: CALM_HOME_ENABLED, preview: true, photo: edHasPhoto });");
+    expect(APP).toContain("const bannerLook = wordmarkLook(bannerWordmark, { calm: CALM_HOME_ENABLED });");
+    expect(APP).toContain("const look = wordmarkLook(pw, { calm: CALM_HOME_ENABLED, preview: true });");
     expect(APP).not.toMatch(/bannerWordmark === "(large|small)"/);
   });
 });

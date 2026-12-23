@@ -55,7 +55,7 @@ export function allViewFigures({ homeRows = [], eventRows = [], hostedIds = [], 
 //   showPrices  this device's Show prices & budget
 export function calmListLine({ open = 0, names = [], cost = 0, priced = 0, items = 0, goal = null, showPrices = false } = {}) {
   if (!(open > 0)) return null;
-  const head = open <= 3 && names.length === open ? listJoin(names) : `${open} thing${open === 1 ? "" : "s"} to get`;
+  const head = calmLineShowsCount(open, names) ? `${open} thing${open === 1 ? "" : "s"} to get` : listJoin(names);
   const g = Number(goal);
   let ending = "";
   if (showPrices && goal != null && g > 0) {
@@ -65,6 +65,21 @@ export function calmListLine({ open = 0, names = [], cost = 0, priced = 0, items
     else if (items > 0 && priced >= items) ending = ", all in budget";       // every item priced, at or under
   }
   return sentence(`${head}${ending}.`);
+}
+// Whether the list's line leads with the number ("17 things to get") rather than the 1 to 3 names. No line, no number.
+export function calmLineShowsCount(open, names = []) {
+  return open > 0 && !(open <= 3 && (names || []).length === open);
+}
+// COMING UP's line, when the list's line already counts the event's items (Dan 2026-12-23). The Shopping list line is the
+// All view, which takes in every live event this place hosts; so for a hosted event whose open items are in that number,
+// Coming up says how many of them are its own: "3 of those 17", or "All 17 are for this" when they are every one. Null —
+// keep today's "{n} things to get" — when the event isn't counted there (not hosted here: a standalone event, or another
+// place's), when the line shows names instead of a number, or when the event has nothing open.
+//   eventOpen  the event's open rows (quantity > 0, not bought);  listCount  the number the list's line shows, or null
+//   counted    the event is one of the hosted events the All view takes in
+export function calmEventShare({ eventOpen = 0, listCount = null, counted = false } = {}) {
+  if (!counted || !(listCount > 0) || !(eventOpen > 0) || eventOpen > listCount) return null;
+  return eventOpen === listCount ? `All ${eventOpen} are for this` : `${eventOpen} of those ${listCount}`;
 }
 // The open items' names for the 1-to-3 line, newest added first (a home row's newest add; an event's rows carry none and
 // follow), a shared item once (as allViewFigures). A catalog item's name goes lower case after the sentence's first word;
@@ -148,14 +163,14 @@ export function calmReturnsHome({ away = 0, ownTrip = false, overlayOpen = false
 }
 
 // ── Amendment 3 C: the wordmark setting on calm Home ──
-// Flag off, as today: Large 42 px, Small 28 px at 0.8 with the tighter band, Hidden none. Calm Home: Large looks
-// exactly as Small does today (28 px, 0.8, the 16 px band), Small 20 px in the same look, Hidden none — so Small is
-// always the smaller one. The settings sheet's preview keeps the same order (preview: true).
-export function wordmarkLook(setting, { calm = false, preview = false, photo = true } = {}) {
+// Flag off, as today: Large 42 px, Small 28 px at 0.8 with the tighter band, Hidden none. Calm Home: Large 28 px with
+// the 16 px band, Small 20 px in the same look, Hidden none — so Small is always the smaller one — and both at full
+// opacity, over a photo or not (Dan 2026-12-23, twice: first with no photo, then with one too; sizes unchanged). The
+// settings sheet's preview keeps the same order (preview: true).
+export function wordmarkLook(setting, { calm = false, preview = false } = {}) {
   if (setting === "hidden") return null;
   const small = setting === "small";
-  // Calm: the 0.8 fade is for over a photo; with no header photo the wordmark is at full opacity (Dan 2026-12-23).
-  const calmOpacity = photo ? 0.8 : 1;
+  const calmOpacity = 1;
   if (preview) {
     if (calm) return { fontSize: small ? "13px" : "18px", opacity: calmOpacity };
     return { fontSize: small ? "18px" : "26px", opacity: small ? 0.8 : 1 };

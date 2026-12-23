@@ -8,8 +8,8 @@
 //              to it." (D2), the one filled button, "Invite your household"; the staples tip (if shown) under the buttons,
 //              no "·" (D3); no "Coming up"                                                     → calm-new-household
 //   prices off the device default, eleven items all priced, a $150 goal: "11 things to get." (no words) → calm-prices-off
-//   no photo   prices on: the wordmark 28 px (Amendment 3 C: Large = today's Small) at full opacity (Dan 2026-12-23: the
-//              0.8 fade is only over a photo), the greeting larger                                   → calm-no-photo
+//   no photo   prices on: the wordmark 28 px (Amendment 3 C: Large = today's Small) at full opacity (Dan 2026-12-23: and over
+//              a photo too, both sizes), the greeting larger                                   → calm-no-photo
 //   both       a header photo (uploaded for the walk): "11 things to get, all in budget." (A), Newsreader 22, the text
 //              colour; "Coming up" with its quiet count and "DEC 27" kept together at XXL (C1); On deck tonight with
 //              "Change of plan?"; the spacing table (B, A's 6 px) measured; the dinner's clearance above the nav (C2); the
@@ -26,6 +26,9 @@
 //   meal only  the event deleted: "8 things to get, all in budget.", no Coming up                → calm-meal-only
 //   14 items   the meal skipped, 14 home items: "14 things to get, all in budget."               → calm-14-items
 //   2 items    "Apples and carrots, all in budget." (newest first, a catalog name lower case)  → calm-2-items
+//   share      (Dan 2026-12-23) a hosted event's 3 + the home's 2: Coming up "3 of those 5"            → calm-share
+//              the home's 2 removed (the line names the 3): Coming up keeps "3 things to get"
+//              a 4th on the event: Coming up "All 4 are for this"                                    → calm-share-all
 //   prefs      Display (Text size, Lettering: 4 choices in their own hands), Shopping (Show prices); Print applies
 // Round 3 addition, type sizes (Dan 2026-12-22): headings start smaller and grow less, small text keeps its full growth.
 // In `new` and `both`, at Default, XL and XXL: the greeting 30 px k .2, every headline 22 px k .45 (was .35), the Ballpoint label
@@ -253,11 +256,11 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await rest("PATCH", `households?id=eq.${HH}`, { photo_path: `${HH}/header.jpg` }); photoSet = true;
     await home(); await sleep(2000);
     wm = await wordmark();
-    check("photo, Large (Amendment 3 C): 28 px at 0.8 in the 16 px band, over a photo", wm.size === 28 && wm.opacity === "0.8" && wm.band === "16px" && wm.greeting > wm.size, JSON.stringify(wm));
+    check("photo, Large (Amendment 3 C; Dan 2026-12-23: full opacity over a photo too): 28 px at 1 in the 16 px band, over a photo", wm.size === 28 && wm.opacity === "1" && wm.band === "16px" && wm.greeting > wm.size, JSON.stringify(wm));
     // Small 20 px (smaller than Large), Hidden none — the household's setting, on a place with a photo
     await rest("PATCH", `households?id=eq.${HH}`, { banner_wordmark: "small" }); await home(); await sleep(1500);
     const wmS = await wordmark();
-    check("photo, Small (Amendment 3 C): 20 px at 0.8 — smaller than Large (Dan's bug: they looked swapped)", wmS.size === 20 && wmS.opacity === "0.8" && wmS.size < wm.size, JSON.stringify(wmS));
+    check("photo, Small (Amendment 3 C): 20 px at full opacity — smaller than Large (Dan's bug: they looked swapped)", wmS.size === 20 && wmS.opacity === "1" && wmS.size < wm.size, JSON.stringify(wmS));
     await shotBoth("calm-wordmark-small");
     await rest("PATCH", `households?id=eq.${HH}`, { banner_wordmark: "hidden" }); await home(); await sleep(1500);
     const wmH = await wordmark();
@@ -275,7 +278,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     });
     check("both (A): the line Newsreader 22 px in the normal text colour; the event's count quiet Lato 15", styles.line?.f === "Newsreader" && styles.line?.px === 22 && styles.line?.color === "rgb(43, 33, 27)" && styles.event?.f === "Lato" && styles.event?.px === 15, JSON.stringify(styles));
     const E = sec(r, "Coming up");
-    check("both: Coming up — the event's name as its headline, \"IN 5 DAYS · <WEEKDAY>, <MON> <D>\", \"3 things to get\"", !!E && E.title === "Holiday dinner" && /IN 5 DAYS · [A-Z]+DAY, [A-Z]{3} \d{1,2}/.test(E.text) && E.subs.includes("3 things to get"), E && E.text);
+    check(`both: Coming up — the event's name as its headline, "IN 5 DAYS · <WEEKDAY>, <MON> <D>", "3 of those ${allN}" (its 3 are in the list's ${allN}: Dan 2026-12-23)`, !!E && E.title === "Holiday dinner" && /IN 5 DAYS · [A-Z]+DAY, [A-Z]{3} \d{1,2}/.test(E.text) && E.subs.includes(`3 of those ${allN}`), E && E.text);
     const D1 = sec(r, "On deck tonight");
     check("both: On deck tonight — Lemon Chicken, \"Ingredients are on the list\", one \"Change of plan?\" (C)", !!D1 && D1.title === "Lemon Chicken" && /Ingredients are on the list/.test(D1.text) && JSON.stringify(D1.links) === JSON.stringify(["Change of plan?"]), D1 && JSON.stringify({ t: D1.text, l: D1.links }));
     check("both: no \"{member}'s pick\" line (the data holds no picker, Q2)", !/'s pick/.test(r.secs.map((s) => s.text).join(" ")));
@@ -476,6 +479,22 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     if (fits <= 8) check("E: a Home that doesn't scroll keeps the Helm full", !(await p.evaluate(() => document.querySelector("nav.helm").classList.contains("compact"))), `overflow ${fits} px`);
     else log(`NOTE  2 items: Home still scrolls (${fits} px), so the "doesn't scroll" case isn't reached here`);
     await shotBoth("calm-2-items");
+
+    // ── Coming up's share of the list's number (Dan 2026-12-23) — a hosted event is in the All view's count ──
+    const until = async (ok) => { let v = null; for (let i = 0; i < 16; i++) { await home(); v = await read(); if (ok(v)) break; await sleep(500); } return v; };
+    const evLine = (v) => (sec(v, "Coming up")?.subs || []).join(" | ");
+    eventId = await rpc("create_event", { p_name: "Holiday dinner", p_starts_on: plus(5), p_ends_on: plus(5), p_host_household_id: HH });
+    for (const n of EVENT_ITEMS) await rpc("adjust_list_item_quantity", { p_household_id: eventId, p_catalog_item_id: cids[n], p_delta: 1, p_price_per_unit: null });
+    r = await until((v) => /^5 things to get/.test(sec(v, "Shopping list")?.title || "") && !!sec(v, "Coming up"));
+    check("share: home 2 + the event's 3 — the list \"5 things to get…\", Coming up \"3 of those 5\"", /^5 things to get/.test(sec(r, "Shopping list")?.title || "") && evLine(r) === "3 of those 5", JSON.stringify({ list: sec(r, "Shopping list")?.title, event: evLine(r) }));
+    await shotBoth("calm-share");
+    for (const n of ["Carrots", "Apples"]) await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: cids[n] });
+    r = await until((v) => !/things to get/.test(sec(v, "Shopping list")?.title || "x things to get") && !!sec(v, "Coming up"));
+    check("share: the list names the event's 3 (no number) — Coming up keeps today's \"3 things to get\"", !/\d/.test(sec(r, "Shopping list")?.title || "1") && evLine(r) === "3 things to get", JSON.stringify({ list: sec(r, "Shopping list")?.title, event: evLine(r) }));
+    await rpc("adjust_list_item_quantity", { p_household_id: eventId, p_catalog_item_id: cids[extra[0]], p_delta: 1, p_price_per_unit: null });
+    r = await until((v) => /^4 things to get/.test(sec(v, "Shopping list")?.title || ""));
+    check("share: every open item is the event's — the list \"4 things to get…\", Coming up \"All 4 are for this\"", /^4 things to get/.test(sec(r, "Shopping list")?.title || "") && evLine(r) === "All 4 are for this", JSON.stringify({ list: sec(r, "Shopping list")?.title, event: evLine(r) }));
+    await shotBoth("calm-share-all");
 
     // ── prefs: Profile → Display (Text size, Lettering), Shopping (Show prices) ──
     await p.evaluate(() => document.querySelector('button[aria-label="Open profile"]')?.click()); await sleep(1500);
