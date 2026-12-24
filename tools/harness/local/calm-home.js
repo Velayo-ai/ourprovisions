@@ -143,6 +143,15 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     return { greeting: t(h.querySelector(".home-greeting")), secs, date: t(h.querySelector(".home-date")),
       dollar: /\$/.test(t(h)), tone: h.querySelectorAll(".over, .spare, .calm-budget, .budget-line").length, fills: h.querySelectorAll(".calm-fill").length };
   });
+  // The list line once it says what's expected, and still so after the app's next list read (every 2 s).
+  // On a slow line Home shows this phone's saved copy until the first answer, so one read could catch the count before the
+  // last add (13 for 14, 2026-12-24). Never there in 12 s: the last read, for the check to fail on.
+  const readList = async (want) => {
+    const is = (v) => sec(v, "Shopping list")?.title === want;
+    let v = await read();
+    for (const t0 = Date.now(); Date.now() - t0 < 12000; await sleep(250), v = await read()) if (is(v)) { await sleep(2300); v = await read(); if (is(v)) return v; }
+    return v;
+  };
   const sec = (r, label) => r && r.secs.find((s) => s.label === label);
   const changeLink = () => p.evaluate(() => { const bt = [...document.querySelectorAll(".home.calm .calm-link")].find((e) => e.textContent.trim() === "Change of plan?"); if (bt) bt.click(); return bt ? true : false; });
   const choices = () => p.evaluate(() => {
@@ -229,7 +238,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     // prices off (this device's default): the list keeps its count and no budget line shows (spec V2: prices off → absent)
     await p.evaluate(() => localStorage.setItem("op_showPrices", "false"));
     await home(); await sleep(1500);
-    r = await read();
+    r = await readList(`${ITEMS.length + MEAL_ITEMS.length + EVENT_ITEMS.length} things to get.`);
     const allN = ITEMS.length + MEAL_ITEMS.length + EVENT_ITEMS.length;
     check(`prices off (A): "${allN} things to get." — no budget words though a goal is set and every item priced, no figure`, sec(r, "Shopping list")?.title === `${allN} things to get.` && !r.dollar && !r.tone, JSON.stringify({ list: sec(r, "Shopping list"), dollar: r.dollar }));
     await shotBoth("calm-prices-off");
@@ -271,7 +280,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     const wmH = await wordmark();
     check("photo, Hidden (Amendment 3 C): no wordmark", wmH.size === null, JSON.stringify(wmH));
     await rest("PATCH", `households?id=eq.${HH}`, { banner_wordmark: "large" }); await home(); await sleep(1500);
-    r = await read();
+    r = await readList(`${allN} things to get, all in budget.`);
     const order = r ? r.secs.map((s) => s.label) : [];
     check("both: the order Shopping list → Coming up → On deck tonight", JSON.stringify(order) === JSON.stringify(["Shopping list", "Coming up", "On deck tonight"]), JSON.stringify(order));
     const L2 = sec(r, "Shopping list");
@@ -383,7 +392,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     // ── slightly over: goal $42, the list ~$45 (over by under 10 %) ──
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 42 });
     await home();
-    r = await read();
+    r = await readList(`${allN} things to get, slightly over budget.`);
     check(`slightly over (A): "${allN} things to get, slightly over budget." — no figure, no over colour`, sec(r, "Shopping list")?.title === `${allN} things to get, slightly over budget.` && !r.dollar && !r.tone, JSON.stringify({ list: sec(r, "Shopping list"), dollar: r.dollar, tone: r.tone }));
     await shotBoth("calm-slightly-over");
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 150 });
@@ -445,12 +454,12 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     // ── over budget ──
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 25 });
     await home();
-    r = await read();
+    r = await readList(`${allN} things to get, over budget.`);
     check(`over (A): goal $25 — "${allN} things to get, over budget.", no figure, no over colour`, sec(r, "Shopping list")?.title === `${allN} things to get, over budget.` && !r.dollar && !r.tone, JSON.stringify({ list: sec(r, "Shopping list"), dollar: r.dollar, tone: r.tone }));
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 150 });
     await rest("PATCH", `list_items?household_id=eq.${HH}&catalog_item_id=eq.${cids.Butter}`, { price_per_unit: null });
     await home();
-    r = await read();
+    r = await readList(`${allN} things to get.`);
     check(`a goal, one item unpriced, not over (A): "${allN} things to get." — no budget words`, sec(r, "Shopping list")?.title === `${allN} things to get.`, JSON.stringify(sec(r, "Shopping list")));
     await rest("PATCH", `list_items?household_id=eq.${HH}&catalog_item_id=eq.${cids.Butter}`, { price_per_unit: 6.29 });
 
@@ -459,7 +468,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await skip(outNight.id);
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 150 });
     await home();
-    r = await read();
+    r = await readList("8 things to get, all in budget.");
     const L3 = sec(r, "Shopping list");
     check("meal only (A): \"8 things to get, all in budget.\", no Coming up", !sec(r, "Coming up") && L3?.title === "8 things to get, all in budget." && L3?.subs.length === 0, JSON.stringify(L3));
     await shotBoth("calm-meal-only");
@@ -468,7 +477,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await skip(meal.id);
     for (const n of extra) await addItem(n, 1.99);
     await home();
-    r = await read();
+    r = await readList("14 things to get, all in budget.");
     const L4 = sec(r, "Shopping list");
     check("14 items (A): \"14 things to get, all in budget.\"", L4?.title === "14 things to get, all in budget." && L4?.subs.length === 0, JSON.stringify(L4));
     check("14 items: On deck tonight's empty state", /\+ Add a meal/.test(sec(r, "On deck tonight")?.text || ""));
@@ -477,7 +486,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     // ── 2 items ──
     for (const n of [...ITEMS.slice(2).map((i) => i[0]), ...MEAL_ITEMS, ...extra]) await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: cids[n] });
     await home();
-    r = await read();
+    r = await readList("Apples and carrots, all in budget.");
     const L5 = sec(r, "Shopping list");
     check("2 items (A): \"Apples and carrots, all in budget.\" (newest first, the catalog name lower case), no count line", L5?.title === "Apples and carrots, all in budget." && L5?.subs.length === 0, JSON.stringify(L5));
     const fits = await p.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
