@@ -1,35 +1,67 @@
-Reported: 2026-12-24 04:50 ET · dev 93a44b2 · main e5a98c8 · re: Dan: why TD and DH are no longer both in "Test Household" on dev
+Reported: 2026-12-24 10:44 ET · dev 93a44b2 · main e5a98c8 · re: the same-day gate on 93a44b2, and why the nightly skipped calm · prompt c383083
 
-# Nobody was removed. They are in two different places with nearly the same name.
+# The gate is green on all four builds and the live pass, after one rerun. 102 is on prod. Stage 3 waits for Dan's yes.
 
-Dev only, selects only, nothing changed. Times are UTC.
+## The gate (first run 2026-12-23 23:32 to 2026-12-24 01:05 ET; one labelled rerun 01:05 to 01:19)
 
-| Place | id | Made | Made by | Members, removed ones included |
-|---|---|---|---|---|
-| Test Household**s** | 28ad9ec5-b610-4792-9bcf-26e24d20f950 | 2026-12-18 14:35:04 | DH (Dan Holmes) | DH only, owner, joined at creation, not removed |
-| Test Household | 03191341-7246-463e-859b-424fa94bbb8a | 2026-12-20 04:59:33 | TD (Test Dan User) | TD only, owner, joined at creation, not removed |
+| Run | First run | Failed walks | Rerun, same build |
+|---|---|---|---|
+| Calm, local | 8/8 | none | not needed |
+| Events, local | 20/20 | none | not needed |
+| One add, local | 50/51 | meal-confirm-timing 12/13 | 13/13 |
+| Flag-off, local | 28/30 | sheet-frame desktop 61/62; checkoff-jump phone 0/15 | 64/64; 15/15 |
+| Live dev, calm set (phone) | 8/8 | none | not needed |
+| Live dev, Events set (phone) | 9/11 | header-top 24/27; categories-persist 42/44 | 27/27; 44/44 |
 
-**Of the three choices: a different place open.** Not a new account, not a removed membership. Neither place ever had a second member, so there is no end date to report.
+Jest: 2070/2070 in each mode of all four builds. Only the five failed walks were rerun, not whole sets.
+household-events-walk is quarantined: it passed 119/119 each time and is not part of the green (the counts above include it).
+The calm set is phone only as mapped. Calm Home has had no desktop walk in this gate.
 
-Why a removal is ruled out:
-- Leave, remove member and delete place all keep the member row with a deleted_at. Neither place has one, and neither DH nor TD has had any member row ended since 12-18.
-- Neither place has ever had an invite, and all its items, carts and sessions are its owner's.
-- Only 104's functions erase member rows outright. account_deletions has 0 rows and no users row has been deleted since 12-20. (The live delete-account function has only done dry runs.)
+### The calm walks
+| Walk | Local | Live dev |
+|---|---|---|
+| calm-home | 79/79 | 79/79 |
+| calm-front-door | 26/26 | 25/25 |
+| home-card | 6/6 | 9/9 |
+| week-card | 6/6 | 6/6 |
+| landscape-tip, phone | 12/12 | 12/12 |
+| budget-goal | 38/38 | 38/38 |
+| meal-auto-add | 33/33 | 33/33 |
+| events-walk, phone | 54/54 | 54/54 |
 
-**Madbury_Dev is intact** (faadd8be…): DH owner since 06-28, TD member since 08-17, Cisco Dan member since 12-07, all live. Its one ended row is an old test user, removed 2026-06-29.
+### The live Events set
+event-delete 12/12, list-scroll 18/18 (simulated keyboard), checkoff-jump 15/15, wagon all pass, swipe-undo 60/60, toast-place 19/19 (simulated keyboard), trip-records 12/12.
+ask-offline 31/31 on its infra retry (net::ERR_SSL_PROTOCOL_ERROR at the reset, before its first check). header-top and categories-persist: see the reds.
 
-**DH and TD share now:** Madbury_Dev, Sacandaga_Dev, BVI - Sailing_Dev, and the event Christmas Eve 2026.
-**Last "Test House" they shared:** B2 - Test House (629ea3ef…), DH in 08-03, TD in 08-03. The place and both rows ended together at 2026-11-06 04:37:12, which is what deleting the place in the app does (only its maker, DH, can). Six other test places DH or TD made ended in the 70 seconds before it.
+### The reds and their cause
+No cause is proven; this is what the evidence supports. All five passed on the rerun. The three local ones also passed in the 02:30 nightly on this commit.
+- meal-confirm-timing: "Add to list" to its toast took 952 ms on the simulated slow network; the limit is 600 ms. A timing miss.
+- sheet-frame desktop: the "New ask" sheet did not open, one check. Cause not found.
+- checkoff-jump phone: no row to tap in any of 15 trials, so the jump was never tested. 15/15 in its other five runs in the first gate run. Why the List had no row was not found.
+- header-top live: the switch to the event had not finished after the walk's 2.5 s wait; the next step shows it had. Slow, not lost.
+- categories-persist live: a new category was missing right after a reload. Likely one failed read: the app keeps what it has and reads again on its 20 s poll. A connection error hit another walk on the same site about ten minutes earlier. That read is on prod already and is unchanged in this promotion.
 
-**Every place each account is in now**
-- DH (99074ecb…, account made 06-15): Madbury_Dev, Sacandaga_Dev, BVI - Sailing_Dev (all made 06-28), Test Households (12-18); events Golf Weekend Spring 2027, Thanksgiving 2027, Christmas Eve 2026 (12-06).
-- TD (5dcf6d82…, account made 06-16): My Test Household (made 06-27), the three _Dev places, Test Household (12-20); events Christmas Eve 2026, Event 3 (12-11).
-- Both have a sign-in id.
+## The nightly, 02:30 ET, same commit
+GATE-ELIGIBLE 93a44b2: Events 20/20, One add 51/51, flag-off 30/30.
+Its two reds are header-top (phone 23/27, desktop 24/28) on the old exp/calm-home preview a8f025b, not in this promotion. Not looked into.
+It lists household-events-walk as a release candidate (3 clean nightlies). Still quarantined.
 
-**Accounts made since Dec 22:** the harness's guests, and one other: **VelDan Holmes** (fdcc9b20…, 2026-12-23 22:33:35, a velayo.ai address, own place "VelHome" made the same second). It looks like a second account for Dan. It was never in Test Household(s) or Madbury_Dev.
+## Why the nightly had no calm section
+It ran the previous checkout's script. nightly.sh copies itself and runs that copy, and only then checks out origin/dev, so a change to it takes effect one run late. The clone was on bab382d, whose nightly.sh has no calm build (it came with 30731bf). It moved to 93a44b2 at 02:30:05, after the copy was made.
+The clone now holds the version with calm, so the next run should include it, as long as dev's head is due. GATE-ELIGIBLE still asks for three builds, not four.
 
-**Other similar names, still live:** "My Test Household" (TD alone, 06-27) and "Cody Test House" (harness, 11-11). About 25 older "Test House…" places, all deleted by 11-06.
+To fix after the promotion (nothing changed yet):
+1. After the checkout, if nightly.sh differs from the running copy, start again from the new one.
+2. GATE-ELIGIBLE needs calm green too, and the report's wording says four builds.
 
-How TD was identified: the only account with those initials in Madbury_Dev. Other Test Dan accounts from August exist; none was in either place.
+## Stages
+- Stage 0, privacy: live. velayo-web b52c237, dates December 24, 2026.
+- Stage 1, read-only checks: pass.
+- Stage 2, migration 102: APPLIED ON PROD on Dan's yes, about 10:42 ET 2026-12-24. Rehearsed with a rollback first; prod read back unchanged after it.
+  - Read-back on 7606130613603586966: record_trip body 0c876fef0e2118c8f8cfa1e3b6e39bf8 (= file = dev), definer, search_path "", EXECUTE to authenticated only.
+  - trip_records: authenticated SELECT only, anon nothing, RLS on, one select policy (is_member_of(household_id)), 0 rows. Columns, constraints and indexes equal dev's.
+  - Prod has no migration ledger; the read-back is the proof.
+- Stage 3, push to main: ready, NOT pushed. 29d553b, one commit on e5a98c8, tree = 93a44b2. Rollback: Instant Rollback to dpl_BM8z5tgNthj18BsiDWvTrJHzVHqM.
+- Stage 4, calm Home on: not started.
 
-**Promotion:** nothing here points to a fault in 93a44b2. Stage 3 is held until Dan has read this. The gate is still running (calm green 8/8).
+Dan's answers: no separate notice about the privacy change; phone walk on dev passed, all four steps; calm Home goes on in Stage 4.
