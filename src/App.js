@@ -83,7 +83,7 @@ import { onViewportSettled } from './lib/viewportSettled';
 import { holdFillCss } from './hooks/useHold';
 import { hintForNextVisit, beginHintVisit } from './lib/landscapeHint';
 import { ASK_ENABLED, ASK_FLAG_MARKER, ONE_ADD_ENABLED, ONE_ADD_FLAG_MARKER, EVENTS_ENABLED, EVENTS_FLAG_MARKER, WHERE_BAR_ENABLED, WHERE_BAR_FLAG_MARKER, CALM_HOME_ENABLED, CALM_HOME_FLAG_MARKER } from './lib/featureFlags';
-import { activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst, creatorLine, listCardState, shoppedWhen } from './lib/events';
+import { laterTrip, activeEvent, isEventEnded, endedLabel, formatEventDates, splitPlaces, eventInviteShareText, eventInviteShareTitle, withInviteUntil, endedGuard, createEventProblem, joiningEventLine, defaultHostId, hostChangeLine, hostNameFor, isHouseholdEvent, memberGroups, hostedLiveEvents, canSetCombinedView, COMBINED_CHOICES, localToday, eventCountdown, eventCardDateLine, countdownEvents, eventCardState, eventCardCopy, homeEventCardFirst, creatorLine, listCardState, shoppedWhen } from './lib/events';
 import { editTargetLost, editTargetIsOpen, lossNotice } from './lib/placeLoss';
 import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMatches, askPill, staplesHintVisit, staplesHintFor, guessAisle, AISLE_PILL_MIN, railCategoryTap,
   LANDSCAPE_TIP, LANDSCAPE_TIP_HOME, HOME_LIST_EMPTY_SUB, HOME_LIST_EMPTY_SUB_EVENT, landscapeTipRead, landscapeTipDue, landscapeTipShown, landscapeTipUsed, landscapeTipEligible,
@@ -6876,6 +6876,8 @@ function ProvisionsApp({ scrollRootRef }) {
     toggleChecked: toggleCheckedUnguarded,
     queuedChecks,
     queuedWrap,
+    wrappedAt,
+    finishWrapUps,
     needsSignal,
     clearNeedsSignal,
     updateBudgetGoal,
@@ -9127,6 +9129,7 @@ function ProvisionsApp({ scrollRootRef }) {
     if (window.location.hash === WRAP_UP_HASH) window.history.replaceState(ownHashState(), "", hashForView("list"));
   }, []);
   const [wrappingUp, setWrappingUp] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   // Shop lens (SPEC_shop_lens_instore_capture.md): "aisles" (grouped) or "az"
   // (flat). Replaces the three-phase cycle on Shop — checked items are no longer
   // a filter state, they live in the In cart tray. Per-device, survives a reload
@@ -11848,7 +11851,8 @@ function ProvisionsApp({ scrollRootRef }) {
     const again = setTimeout(read, 2500);
     return () => { live = false; clearTimeout(again); };
   }, [homeShoppedKey, supabase]);
-  const homeShoppedAt = homeShopped.id && homeShopped.id === household?.id ? homeShopped.at : undefined;
+  // A Wrap up made on this phone counts from its tap, before the server has the trip (SPEC_one_wrap_up U12).
+  const homeShoppedAt = laterTrip(homeShopped.id && homeShopped.id === household?.id ? homeShopped.at : undefined, wrappedAt[household?.id]);
 
   // FAMILY NEWS (SPEC_trip_records §4, calm Home only): "Dan went shopping at Market Basket." — the newest trip someone
   // else in the place wrapped up today (trip_records, 102), for the open place: an event its own rows, a home its own
@@ -15158,7 +15162,7 @@ function ProvisionsApp({ scrollRootRef }) {
             // rule), on List, so Done lands on Our list.
             eventCard={cardEvents.length ? {
               ev: cardEvents[0], countdown: eventCountdown(cardEvents[0]),
-              count: cardCountOf(cardEvents[0].id), shoppedAt: cardShopped[cardEvents[0].id], more: cardEvents.length - 1,
+              count: cardCountOf(cardEvents[0].id), shoppedAt: laterTrip(cardShopped[cardEvents[0].id], wrappedAt[cardEvents[0].id]), more: cardEvents.length - 1,
               onOpen: () => { switchHousehold(cardEvents[0].id); goToDoor("list"); },
               // Add to the list: the event's list with the add picker open, as the list card's + Add items opens it.
               onAdd: () => { switchHousehold(cardEvents[0].id); goToDoor("list"); openPicker("home"); },
@@ -16910,7 +16914,13 @@ function ProvisionsApp({ scrollRootRef }) {
             {/* Sign out */}
             <div style={{ height: "0.5px", background: "#e8ddd0", margin: "0 20px" }} />
             <button
-              onClick={() => { markDeliberateSignOut(); storeHeldAsk(null); clearCheckStorage(); signOut(() => setShowProfileSheet(false)); }}
+              disabled={signingOut}
+              onClick={async () => {
+                // A Wrap up still on its way finishes first, for at most 3 s (SPEC_one_wrap_up U5); then clear, as ever.
+                setSigningOut(true);
+                await finishWrapUps(3000);
+                markDeliberateSignOut(); storeHeldAsk(null); clearCheckStorage(); setSigningOut(false); signOut(() => setShowProfileSheet(false));
+              }}
               style={{ display: "flex", alignItems: "center", gap: "10px", padding: "14px 20px", background: "none", border: "none", cursor: "pointer", width: "100%" }}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c0392b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>

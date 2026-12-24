@@ -70,32 +70,26 @@ describe("recordTrip: best effort", () => {
   });
 });
 
-describe("every Wrap up path records before it archives", () => {
-  test("wrapUpTrip (online): the session id held before it's cleared, the record before archive_trip_items", () => {
+// ONE WRAP-UP (SPEC_one_wrap_up U1): one path. The order on the server is pinned in lib/wrapReplay.test.js; here, that
+// nothing in the hook goes round it.
+describe("every Wrap up goes through the queue", () => {
+  test("wrapUpTrip only queues: no archive, no close, no record of its own", () => {
     const f = body("const wrapUpTrip = useCallback(async");
-    expect(before(f, "const tapAt = new Date().toISOString();", "recordTrip(")).toBe(true);
-    expect(before(f, "const trip = { sessionId: activeSessionRef.current?.id || null, tapAt };", "activeSessionRef.current = null;")).toBe(true);
-    expect(before(f, "await recordTrip(db, { cycleId: cycle.id, ...trip });", 'db.rpc("archive_trip_items"')).toBe(true);
-    expect(f).toContain("lastTripRef.current = trip;");
+    expect(f).toContain("return queueWrapUp(rollItemNames);");
+    expect(f).not.toContain("db.rpc(");
   });
-  test("replayQueuedWrap (offline, then signal): the TAP time and the session at the tap, before the archive", () => {
+  test("the hook archives and closes nowhere itself", () => {
+    expect(HOOK).not.toContain('rpc("archive_trip_items"');
+    expect(HOOK).not.toContain('rpc("close_cycle"');
+    expect(HOOK).not.toContain("recordTrip(");
+  });
+  test("the replay hands the queued Wrap up to finishWrap and saves its progress on its own place", () => {
+    expect(body("async function replayQueuedWrap(wrap)")).toContain("finishWrap(db, { householdId: hh.id, me: internalUserIdRef.current, wrap, save: (w) => saveWrapOf(hh.id, w) })");
+  });
+  test("a refusal says so; no signal keeps it queued", () => {
     const f = body("async function replayQueuedWrap(wrap)");
-    expect(f).toContain("const trip = { sessionId: s?.id || wrap.sessionId || null, tapAt: wrap.tapAt };");
-    expect(before(f, "await recordTrip(db, { cycleId: cycle.id, ...trip });", 'db.rpc("archive_trip_items"')).toBe(true);
-    expect(f).toContain("await closeEventList(db, evId, (evPending || []).map((r) => r.id), trip);");
-  });
-  test("closeEventList (each event's own cycle): its cycle read and recorded before its archive", () => {
-    const f = body("async function closeEventList(db, evId, keep, trip = null)");
-    expect(before(f, 'from("provision_cycles")', "recordTrip(")).toBe(true);
-    expect(before(f, "recordTrip(", 'db.rpc("archive_trip_items"')).toBe(true);
-    expect(body("const wrapUpEvents = useCallback(async")).toContain("await closeEventList(db, evId, keep, lastTripRef.current);");
-  });
-  test("a failed or slow record never stops the Wrap up: recordTrip's answer is never checked, nothing returns on it", () => {
-    for (const decl of ["const wrapUpTrip = useCallback(async", "async function replayQueuedWrap(wrap)", "async function closeEventList(db, evId, keep, trip = null)"]) {
-      const f = body(decl);
-      expect(f).not.toMatch(/=\s*await recordTrip\(/);
-      expect(f).not.toMatch(/if \(!?\s*await recordTrip/);
-    }
+    expect(f).toContain("Could not wrap up trip");
+    expect(before(f, "if (isTransient(err)) { reportTransientFailure(); }", "clearWrapOf(hh.id);\n          noteWrapped")).toBe(true);
   });
 });
 
