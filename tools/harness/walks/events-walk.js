@@ -91,7 +91,8 @@ const headerDates = (p) => p.evaluate(() => (document.querySelector(".op-event-h
 // the controls an ended event hides (App.js: .app-root[data-op-event-ended] …), counted where visible
 const HIDDEN_WHEN_ENDED = [".hdr-action", ".helm-plus", ".shop-check", ".add-btn", ".qty-controls", ".rv-plan", ".plan-welcome-add", ".deck-actions", ".board-actions", ".plan-addall"];
 // Home's List card, empty: who can add (one add's card; an event says "aboard")
-const deckStatus = (p) => p.evaluate(() => (document.querySelector(".home-list-card .deck-status")?.innerText || "").replace(/\s+/g, " ").trim());
+// Calm Home (on dev since 2026-12-23): the list is a section, its line .calm-sub (not "Shopped …", the All set state's)
+const deckStatus = (p) => p.evaluate(() => (document.querySelector(".home-list-card .deck-status, .home.calm .calm-list .calm-sub:not(.calm-shopped)")?.innerText || "").replace(/\s+/g, " ").trim());
 // the Edit place / Edit event sheet, read by its words (textContent: the labels are upper-cased by CSS)
 const editSheet = (p) => p.evaluate(() => {
   const words = (re) => [...document.querySelectorAll("div, button, span")].some((e) => e.offsetParent && re.test((e.textContent || "").replace(/\s+/g, " ").trim()));
@@ -389,10 +390,12 @@ async function existingUser(browser, h) {
   try {
     // ── Home's List card on the empty home (after the reset): today's line ──
     // (a house with 8+ staples may show the landscape tip in the line's place, as the card intends: either is today's card)
-    const homeCard = await waitFor(() => A.evaluate(() => (document.querySelector(".home-list-card")?.innerText || "").replace(/\s+/g, " ").trim() || null), 8000);
+    // (calm Home: a house that shopped in the last 7 days reads "All set." in place of the empty line — Amendment 3 D)
+    const homeCard = await waitFor(() => A.evaluate(() => (document.querySelector(".home-list-card, .home.calm .calm-list:not([data-state=\"unknown\"])")?.innerText || "").replace(/\s+/g, " ").trim() || null), 8000);
     const homeLine = await deckStatus(A);
-    check("Home's List card on a home: \"Everyone in the house can add to it.\" (or the landscape tip), never \"aboard\"",
-      !!homeCard && !/aboard/i.test(homeCard) && (homeLine === "Everyone in the house can add to it." || (homeLine === "" && /sideways/i.test(homeCard))), homeCard);
+    const allSet = await A.evaluate(() => document.querySelector(".home.calm .calm-list")?.getAttribute("data-state") === "shopped");
+    check("Home's List card on a home: \"Everyone in the house can add to it.\" (or the landscape tip; calm: or \"All set.\"), never \"aboard\"",
+      !!homeCard && !/aboard/i.test(homeCard) && (homeLine === "Everyone in the house can add to it." || (homeLine === "" && /sideways/i.test(homeCard)) || (allSet && /^Shopping list All set\./.test(homeCard))), homeCard);
 
     // ── seed the home so the guest's zeros mean something: a global and a custom item on the list, a meal ──
     const g = (await rest("GET", "catalog_items?select=id&is_global=eq.true&deleted_at=is.null&order=name&limit=2"));
@@ -677,6 +680,24 @@ async function existingUser(browser, h) {
     await home(A, "#/plan");
     const afterPlan = await visibleControls(A);
     check("ended: none of the controls on Plan either", Object.keys(afterPlan).length === 0, JSON.stringify(afterPlan));
+    // ── Home in the ended event (Dan 2026-12-23: calm Home still offered "Add items →" and "+ Add a meal"): no add action
+    //    in either Home; calm keeps "Open list →" while the list has items. Then the list emptied: calm's "+ Add items"
+    //    (Let's build our list.) hides too. Today's Home hides its card rows whole (.deck-actions), Open list included. ──
+    const homeAdds = (p) => p.evaluate(() => {
+      const vis = (e) => !!(e.offsetParent || e.getClientRects().length);
+      const btns = [...document.querySelectorAll(".home button, .home [role=button]")].filter(vis).map((b) => (b.innerText || "").replace(/\s+/g, " ").trim());
+      const calm = !!document.querySelector(".home.calm");
+      return { calm, state: document.querySelector(".home.calm .calm-list")?.getAttribute("data-state") || null, ready: !!document.querySelector(".home .calm-list, .home .home-list-card, .home .deck"),
+        adds: btns.filter((t) => /\badd\b/i.test(t)), open: btns.filter((t) => /^Open list/.test(t)) };
+    });
+    await home(A);
+    const hLive = await waitFor(async () => { const v = await homeAdds(A); return v.ready && (!v.calm || (v.state && v.state !== "unknown")) ? v : null; }, 12000);
+    check(`ended, Home with items: no add action${hLive?.calm ? "; calm keeps \"Open list →\"" : ""}`, !!hLive && hLive.adds.length === 0 && (!hLive.calm || (hLive.state === "live" && hLive.open.length === 1)), JSON.stringify(hLive));
+    const evRows = await rpc("get_list_items_for_households", { p_household_ids: [createdId] }).catch(() => []);
+    for (const r of evRows || []) await rpc("remove_list_item", { p_household_id: createdId, p_catalog_item_id: r.catalog_item_id }).catch((e) => log(`NOTE  remove ${r.name}: ${e.message}`));
+    await home(A);
+    const hEmpty = await waitFor(async () => { const v = await homeAdds(A); return v.ready && (!v.calm || v.state === "build" || v.state === "shopped") ? v : null; }, 12000);
+    check(`ended, Home with the list emptied: no add action${hEmpty?.calm ? ` (calm: ${hEmpty.state}, its + Add items hidden)` : ""}`, !!hEmpty && hEmpty.adds.length === 0, JSON.stringify(hEmpty));
     await shot(A, "ev-ended");
 
     // ── Ended (n) folds and unfolds; back at home ──

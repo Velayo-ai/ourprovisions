@@ -1,5 +1,5 @@
 # OurProvisions — Architecture
-*Last updated: 2026-12-21 (evening) SESSION END + design handoff `5fa0270`: **velayo.ai's hosting and publish flow (Cloudflare Worker `sparkling-morning-e71c`, Worker Previews, `.assetsignore`); the hosting map for the factory diagram; `lib/budgetGoal` `goalAmount`; Fast-dev mode's harness (`tier.js --pre-push` / `--post-push`, hunk-kind escalation, quarantine, GATE-ELIGIBLE, `PROMOTION_TEMPLATE.md`).***
+*Last updated: 2026-12-23 SESSION END + design handoff `b9ea32c` (carrying `45fdf0c0`): **the budget's design principles and `lib/budgetLine`; calm Home's principles; `trip_records` + `record_trip` (102); the created_by lock (103) and "owner" in two places; account deletion (104: `account_deletions`, the begin / purge / settle RPCs, locks before the plan) and the `delete-account` Edge Function; family news reads `trip_records`.***
 
 ---
 
@@ -834,7 +834,7 @@ An event reuses every household path: it is a `households` row with `kind = 'eve
 - **Observability as it stands:** Splunk RUM on both apps. The EC2 OpenTelemetry collector watches the **dev** database only. **The prod database is unwatched** (a gap flagged 2026-12-21; ROADMAP NEXT).
 - **Direction, not built (Phase III):** the Harbour owns identity, households and crew, sharing (its three rings and photo rules), payments, notifications, the AI gateway, analytics, the design system and photo safety. Apps are thin, built from three templates.
 
-## The goal's cents; Fast-dev mode's harness *(2026-12-21; dev `8f84eb4` (prompt `c75e58a`) and `4799e9e` (prompt `0ef24fa`); spec `docs/specs/active/SPEC_fast_dev_push.md`; design handoff `5fa0270`)*
+## The goal's cents; Fast-dev mode's harness *(2026-12-21; dev `8f84eb4` (prompt `c75e58a`) and `4799e9e` (prompt `0ef24fa`); spec `docs/specs/built/SPEC_fast_dev_push.md`; design handoff `5fa0270`)*
 
 - **`lib/budgetGoal` `goalAmount(goal)` is the one place the goal is formatted** (the Shop chip, the empty-list chip, Home's budget line): whole dollars as "150", otherwise two decimals ("0.86", "150.50"). Price fields are cents entry on `inputMode="numeric"` (no "." key); the budget is `inputMode="decimal"`.
 - **`tier.js --pre-push`** builds the head locally (`tools/harness/out/prepush/`, reused per sha) and serves it; runs Jest in four modes (Ask off, Ask on, one add on, events on), the smoke set (`walkmap.json` `smoke.events`), then the `policy.fastDev.closest` (3) closest mapped walks. VERDICT: PUSH (exit 0), ASK BEFORE PUSH (4), RED (1).
@@ -842,6 +842,53 @@ An event reuses every household path: it is a `households` row with `kind = 'eve
 - **`tier.js --post-push`** waits for the dev bundle to carry the sha, runs the remaining mapped walks detached (`out/tier/postpush-<sha>.log`), and appends them to `relay/REPORT.md`.
 - **Quarantine:** `walkmap.json` `quarantine` (`{walk, since, reason}`); tier.js adds a walk after two machine-reason failures in 7 days (`out/tier/machine-fails.json`, `--record-machine-fail`). A quarantined walk leaves smoke and every verdict but still runs nightly; RELEASE CANDIDATE after 3 clean nightlies. Walks marked `"simulated": "keyboard"` report as simulated. A short form (`shortOf`, `OP_SHORT=1`) shares its parent's command.
 - **The nightly** skips `policy.fastDev.nightlySkipExp` and writes `GATE-ELIGIBLE <sha>` to `relay/NIGHTLY.md` when dev's three builds are green on one head; a promotion starts from that sha (`tools/harness/PROMOTION_TEMPLATE.md`). `src/harnessPolicy.test.js` pins the policy in Jest.
+
+## The budget's style, calm Home, trip records (102), the created_by lock (103), account deletion (104 + `delete-account`) *(2026-12-21 → 23; budget LIVE ON PROD main `e5a98c8`; 103 dev + prod; 102, calm Home, family news and 104 on dev only; design handoffs `45fdf0c0` + `b9ea32c`)*
+
+**Design principles, from what worked in the budget.** Dan: "we have found a real style to this app." Use them on every new or reworked screen:
+1. **Say it once, quietly.**
+2. **Never claim more than we know.**
+3. **Color means something.** Turquoise is good news or an action; the over red appears only when over.
+4. **No boxes unless they earn it.**
+
+**Calm Home extends them, for every new screen:** one voice, words before numbers, a button only when something is waiting on you, and anything new replaces something or goes away by itself.
+
+- **`lib/budgetLine` is the one place budget wording and rounding live.** The List, the Budget sheet and All done use it, and calm Home does too (`lib/homeCalm` puts money in words, with no figure on Home).
+- **A guess and a real price look the same in the data.** A `catalog_items.price_hint` counts as real in the List's total. Estimates can't be loaded into it until a price records its source. Browse still shows placeholder prices ("$3.00 each") as if they were real.
+- **One item, one price everywhere:** its own `price_per_unit`, then the catalog's `price_hint`, then none (`15690a0`). `record_trip` uses the same rule.
+- **Home's list total and counts used to follow the List's event pill.** Calm Home computes them from the All view (`lib/homeCalm`). Today's Home (calm off) still follows the pill for its list counts.
+- **Calm Home is a build flag:** `REACT_APP_FEATURE_CALM_HOME` (`src/lib/featureFlags.js`, only `"on"`), Preview scoped to the dev branch (`5423qe3H…`), with no Production entry. A prod build has no calm code in its bundle.
+- **`trip_records` (102; dev only):** one row per closed cycle with something in the cart.
+  - Columns: `household_id`, `cycle_id` (unique; a retry updates the same row), `session_id`, `wrapped_by` (SET NULL), `wrapped_at`, `store_name`, `cart_items`, `priced_items`, `cart_total`, and `goal` (the place's own `budget_goal`, home or event; an event never takes the home's). No location and no item names.
+  - Written only by `record_trip(p_cycle_id, p_session_id, p_wrapped_at)` (SECURITY DEFINER, search_path ''). The client calls it just before `archive_trip_items` in `wrapUpTrip`, `replayQueuedWrap` and `closeEventList`. It is best effort and never blocks a wrap-up.
+  - Members read; authenticated has SELECT only, with no client writes. A record counts only once its cycle has closed, and an expired session leaves none.
+  - `provision_cycles` still holds dates and counts only, so trips before 102 can't be rebuilt.
+- **Family news reads `trip_records` every 20 s while calm Home is open** (`lib/familyNews`) and never selects the money columns. Its dismissals live on the device; clearing the newest leaves nothing until a newer trip.
+- **`households.created_by` changes only through database functions** (103, on dev and prod). It was the one owner field a member could edit directly. Check every new owner or permission column against the client UPDATE grant.
+- **"Owner" lives in two places:** `households.created_by` and the member row's `role = 'owner'`. From 104 on, one function moves both (`household_set_owner`). Two old homes predate owner rows: dev's `4e753001…` was backfilled 2026-12-23; prod's `58ec251c…` waits for Dan.
+- **Account deletion (104; dev only, from `acctdel/104-draft`; `SPEC_account_deletion`):**
+  - `account_deletions`: one row per user and per clerk_id (partial unique). RLS on with no policy; no grant to any client role or to `service_role` (read it as postgres). `places_stuck uuid[]` records places that can't be purged safely.
+  - Service-role RPCs:
+    - `delete_account_begin(p_clerk_id, p_delete_content, p_purge_shown uuid[])`;
+    - `purge_household(id, place)`;
+    - `account_deletion_mark(id, step)`;
+    - `account_deletions_due()`;
+    - `account_deletion_dry_run(clerk_id)`: the plan as counts, nothing written.
+  - Authenticated: `account_deletion_preview()` and `transfer_household_owner(place, member)`. Internal helpers (no client or service grant): `account_deletion_plan`, `account_deletion_successor`, `account_deletion_state`, `account_deletion_settle`, `account_deletion_stick`, `household_set_owner`. The trigger `users_refuse_deleted_clerk` refuses to bring a deleted Clerk id back.
+  - **Irreversible work locks before it plans.** `delete_account_begin` locks every place the person is in or created (and the events those host), in id order, then their own users row, and only then decides what to delete.
+  - **Never delete anything the screen didn't show.** Any place outside `p_purge_shown` refuses the whole call with OPD01.
+  - **Nobody is left without an owner.** Open invites to a purged place close. A purge that finds a live member hands the place to the member who joined earliest instead. A hosted event follows its host.
+  - **A stuck place is recorded, not raised** (D4 items in use, or a host whose events are all stuck), so the rest commits. `purged_at` settles once every place is done or stuck, and the daily job keeps returning the deletion until it is resolved.
+- **The `delete-account` Edge Function** (`supabase/functions/delete-account/index.ts`; v3 on dev, `verify_jwt` off because it checks the token itself):
+  - **Sign-in:** RS256 against the JWKS of `CLERK_ISSUER`, which is required with no default (unset → 500 `not_configured`). It needs `sub` and `sid`. A real run needs a recent sign-in, from `fva` (≤ 10 minutes), which only Clerk's normal session token carries; the "supabase" template token doesn't.
+  - **Dry run by default**, unless `dry_run === false`.
+  - **A real run:**
+    - checks the request (the body ≤ 1 MB, `purge_shown` ≤ 20,000 ids);
+    - calls `delete_account_begin` (OPD01 → 409 `plan_changed`);
+    - deletes the Clerk user (`CLERK_SECRET_KEY`; a 404 counts as done) and marks it;
+    - answers 202, and finishes the purges, storage objects and stamps in the background (`EdgeRuntime.waitUntil`).
+  - **Storage removal** lists a prefix only when it is exactly a place or gift id plus "/", in one of four buckets. Each path must name one file.
+  - It logs counts only. The daily job for `account_deletions_due` is not built yet.
 
 ## Meal placements — the board is a queue; plan first, lock in later *(047 → 050 → 052, 2026-09-12 → 09-14; **schema LIVE ON PROD 2026-09-20** — 047, 048, 049, 050, 052 applied as the Wrap Up fix; **client LIVE ON PROD 2026-09-23 (`87bd674`)** — schema and client are level on both databases; `src/hooks/useProvisions.js`, `src/App.js`; specs `docs/specs/built/SPEC_meal_planning_v1_board{,_queue,_planned}.md`)*
 

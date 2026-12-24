@@ -240,7 +240,31 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     check("the drag hint shows (3 cards, the household never reordered)", await hint());
     // ── swap: Home's On Deck, B first ("Add to list"), C (long) second ──
     await toHome();
-    let ds = await deckSwitch();
+    // CALM HOME (a calm build; SPEC_home_calm Amendment 1 C): no swap button — "Change of plan?" opens the next meal as its
+    // own row ("… · Next in your week"), whose tap swaps. Same subject, calm's form; the narrow-row forms don't exist there.
+    const calm = await p.evaluate(() => document.querySelector("[data-op-calm-home]")?.getAttribute("data-op-calm-home") === "op-calm-home:on");
+    const calmNext = async () => {
+      const had = await p.evaluate(() => {
+        const link = [...document.querySelectorAll(".home.calm .calm-link")].find((e) => e.textContent.trim() === "Change of plan?");
+        if (!link) return false;
+        if (link.getAttribute("aria-expanded") !== "true") link.click();
+        return true;
+      });
+      if (!had) return null;
+      await sleep(600);   // the choices open on the next render
+      return p.evaluate(() => {
+      const r = document.querySelector(".home.calm .calm-choices .calm-next");
+      return r ? { title: r.querySelector(".calm-next-title")?.textContent.trim(), sub: (r.querySelector(".calm-next-sub, .plan-noshop-next")?.textContent || "").trim(),
+        deck: document.querySelector(".home.calm .deck .deck-title")?.textContent.trim() } : { title: null };
+      });
+    };
+    let ds = calm ? null : await deckSwitch();
+    if (calm) {
+      await sleep(400);
+      const n = await calmNext();
+      check(`calm Home: "Change of plan?" shows the next meal as its own row — "${C}" whole, "Next in your week"; tonight is ${B}`, !!n && n.title === C && /Next in your week/.test(n.sub) && n.deck === B, JSON.stringify(n));
+      await p.screenshot({ path: SHOTS + "/home-swap-long.png" });
+    } else {
     check(`Home's swap, long title: "${C} instead" cut with an ellipsis on "Add to list"'s line — one line, inside the card; aria-label "Swap B and C on the plan"`,
       !!ds && ds.primary === "Add to list" && ds.title === C && ds.text === `${C} instead` && ds.cut && ds.ellipsis === "ellipsis" && ds.shown >= 30 && ds.beside && ds.oneLine && ds.inRow && ds.aria === `Swap ${B} and ${C} on the plan`, JSON.stringify(ds));
     await p.screenshot({ path: SHOTS + "/home-swap-long.png" });
@@ -251,6 +275,7 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     await narrowDeck("");
     ds = await deckSwitch();
     check("… room again: the named form back", !!ds && ds.text === `${C} instead` && ds.cut && ds.beside, JSON.stringify(ds));
+    }
     await toPlan();
     await sleep(2500);
     await p.click(".plan-bulk");
@@ -265,12 +290,22 @@ require("fs").mkdirSync(SHOTS, { recursive: true });
     await sleep(2800);
     // the first reorder: Home's swap (cards 1 and 2 trade places)
     await toHome();
+    let sw;
+    if (calm) {
+      await sleep(400);
+      const n = await calmNext();
+      sw = await p.evaluate(() => { const r = document.querySelector(".home.calm .calm-choices .calm-next"); r?.click(); return !!r; }); await sleep(2500);
+      const after = await p.evaluate(() => document.querySelector(".home.calm .deck .deck-title")?.textContent.trim());
+      check(`calm Home: the next meal's row swaps — ${C} tonight now (the household's first reorder)`, !!n && n.title === C && sw && after === C, JSON.stringify({ n, after }));
+      await p.screenshot({ path: SHOTS + "/home-swap-short.png" });
+    } else {
     ds = await deckSwitch();
     check(`Home's swap, B on the list (no primary): "${C} instead" alone on its row, still cut, one line`, !!ds && !ds.primary && ds.text === `${C} instead` && ds.cut && ds.oneLine && ds.inRow, JSON.stringify(ds));
-    const sw = await p.evaluate(() => { const b = [...document.querySelectorAll(".home button.deck-switch")][0]; b?.click(); return !!b; }); await sleep(2500);
+    sw = await p.evaluate(() => { const b = [...document.querySelectorAll(".home button.deck-switch")][0]; b?.click(); return !!b; }); await sleep(2500);
     ds = await deckSwitch();
     check(`… after the swap, a short title: "${B} instead" whole, no ellipsis; aria-label "Swap C and B on the plan"`, !!ds && ds.text === `${B} instead` && !ds.cut && ds.oneLine && ds.aria === `Swap ${C} and ${B} on the plan`, JSON.stringify(ds));
     await p.screenshot({ path: SHOTS + "/home-swap-short.png" });
+    }
     await toPlan();
     check("after the first reorder (Home's swap): no drag hint", sw && !(await hint()), JSON.stringify({ sw }));
     await reload();

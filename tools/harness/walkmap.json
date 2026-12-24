@@ -281,14 +281,16 @@
     "home-card": {
       "cmd": "local/home-card.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "calm"
       ],
       "mins": 0.5
     },
     "landscape-tip": {
       "cmd": "local/landscape-tip.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "calm"
       ],
       "note": "two views: the phone steps in the usual Chrome; the desktop step in the desktop Chrome, media checked first (fails outright in a Chrome that cannot be a desktop)",
       "mins": 0.9,
@@ -305,7 +307,8 @@
       "cmd": "local/meal-auto-add.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 900,
       "mins": 4.1
@@ -327,7 +330,8 @@
     "week-card": {
       "cmd": "local/week-card.js",
       "builds": [
-        "one-add"
+        "one-add",
+        "calm"
       ],
       "mins": 0.7
     },
@@ -677,7 +681,8 @@
       "cmd": "walks/events-walk.js",
       "tee": true,
       "builds": [
-        "events"
+        "events",
+        "calm"
       ],
       "views": {
         "phone": {
@@ -774,12 +779,23 @@
       "cmd": "local/budget-goal.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 300,
       "tee": true,
       "mins": 1,
       "note": "2026-12-21 (SPEC_budget_line, prompt e22ce5d; was prompt c75e58a's banner chip): the List's budget line and its goal. Phone view, prices on, one item on the List priced $4.50: the line shows, the banner / Set Budget strip / Trip Total don't, the line is a button named by aria-labelledby with no '$' in any attribute; the Budget sheet opens from the line and its field is the pad with a '.' (type text, inputMode decimal); goals 0.86 / 150 / 150.50 typed and saved in the sheet, read back on the server, the line 'of $0.86' (over) / 'of $150' / 'of $150.50', over / to spare = the exact difference, Home's line ('… $0.86', 'of $150', 'of $150.50'); the item unpriced reads 'Getting to know your prices · $150.50 goal'; Plan has no budget line; the goal and the price put back as found"
+    },
+    "trip-records": {
+      "cmd": "local/trip-records.js",
+      "builds": [
+        "events"
+      ],
+      "timeout": 420,
+      "tee": true,
+      "mins": 2.5,
+      "note": "2026-12-23 (SPEC_trip_records §1–3, migration 102, prompt 17adf35): each finished list leaves one trip_records row, compared with the List's own All done figure just before the Wrap up. online (3 in the cart, 2 priced, 12.47, the house goal 120.50, my session, the store's name, the closed cycle, the tap); offline then the signal back 15 s later (nothing while offline, then one record at the TAP, not the reconnect); from All with an event in 5 days (two records sharing my session, the event's own goal, home + event = All done's figure); a session aged past 8 h (the app ends it, no record, the cycle still open). Records stay (no client can delete one)."
     },
     "toast-place": {
       "cmd": "local/toast-place.js",
@@ -792,6 +808,28 @@
       "mins": 1.5,
       "note": "2026-12-19 (prompt 105e71c): one toast placement. A toast with Undo is in the one host (a <body> child), wholly on screen and what a finger at the Undo hits, the Undo tapped for real: (a) nothing open, the List swipe-remove, 92 px over the bottom; (c) View & filter open, Category deleted, the same place; (b) the keyboard up (stand-in visualViewport, 380 px) over that sheet, 12 px above the keyboard",
       "simulated": "keyboard"
+    },
+    "calm-home": {
+      "cmd": "local/calm-home.js",
+      "builds": [
+        "calm"
+      ],
+      "timeout": 900,
+      "tee": true,
+      "mins": 6,
+      "note": "2026-12-23 (SPEC_home_calm rounds 1–3 + Amendment 3 C; exp/calm-home): calm Home on a calm build, Harness B, phone 390×844: the sections, the one line, money in words, the spacing table, type sizes at Default / XL / XXL, the wordmark setting (no photo 28; photo Large 28, Small 20, Hidden none), Lettering; shots to out/calm/",
+      "solo": true
+    },
+    "calm-front-door": {
+      "cmd": "local/calm-front-door.js",
+      "builds": [
+        "calm"
+      ],
+      "timeout": 900,
+      "tee": true,
+      "mins": 5,
+      "needsPair": true,
+      "note": "2026-12-23 (SPEC_home_calm Amendment 3 A, B, D; handoff 56283a2): where the app opens (a new open → Home, a door link, a manual reload, a restored tab, a shared recipe link, my trip → List, the pair’s trip → Home), the 60-minute return (59 / 61 / under a sheet), the tappable list line, \"All set.\" with two people (the pair’s Home turns without a reload; an add and its removal on both). Needs the pair (Harness A + harness-a2); ages the house’s trips of the last 7 days by 8 days first"
     }
   },
   "smoke": {
@@ -822,7 +860,11 @@
       "picker-frame",
       "budget-goal"
     ],
-    "events-note": "2026-12-21 (SPEC_fast_dev_push, Dan's list + budget-goal; prompt 0ef24fa): the smoke set tier.js --pre-push runs before every dev push, on the events build (policy.incubate.build). cold-shop or ask-offline, whichever is faster: cold-shop (0.7 min against ask-offline · phone 3.8 min, both on the events build, 2026-12-21). idle-tap only through smokeIf. Was the three Events walks (events-walk, household-events-walk, event-delete; phone), which stay mapped to the Events files and run as closest / post-push walks when Events code changes. one-add (incubate --build one-add) and flag-off (a hotfix on main) are unchanged."
+    "events-note": "2026-12-21 (SPEC_fast_dev_push, Dan's list + budget-goal; prompt 0ef24fa): the smoke set tier.js --pre-push runs before every dev push, on the events build (policy.incubate.build). cold-shop or ask-offline, whichever is faster: cold-shop (0.7 min against ask-offline · phone 3.8 min, both on the events build, 2026-12-21). idle-tap only through smokeIf. Was the three Events walks (events-walk, household-events-walk, event-delete; phone), which stay mapped to the Events files and run as closest / post-push walks when Events code changes. one-add (incubate --build one-add) and flag-off (a hotfix on main) are unchanged.",
+    "calm": [
+      "calm-home",
+      "calm-front-door"
+    ]
   },
   "smokeIf": [
     {
@@ -955,7 +997,18 @@
       "swipe-undo",
       "categories-persist",
       "toast-place",
-      "budget-goal"
+      "budget-goal",
+      "trip-records"
+    ],
+    "calm": [
+      "calm-home",
+      "calm-front-door",
+      "home-card",
+      "week-card",
+      "landscape-tip:phone",
+      "budget-goal",
+      "meal-auto-add",
+      "events-walk:phone"
     ]
   },
   "groups": {
@@ -1287,6 +1340,7 @@
     {
       "why": "trips / Wrap up",
       "walks": [
+        "trip-records",
         "shop-burst:phone",
         "others",
         "sheet-frame:phone",
@@ -1294,6 +1348,7 @@
       ],
       "files": [
         "src/lib/tripSession.js",
+        "src/lib/tripRecord.js",
         "src/components/WrapUpBar.js"
       ]
     },
@@ -1481,6 +1536,21 @@
         "src/lib/budgetLine.js",
         "src/components/BudgetLine.js"
       ]
+    },
+    {
+      "why": "calm Home (SPEC_home_calm; exp/calm-home): its figures and one line, the front door (landing, the 60-minute return), the wordmark looks (lib/homeCalm), the list section’s states (lib/events listCardState), Lettering, family news (lib/familyNews, SPEC_trip_records §4: the pair's half is calm-front-door's D), and the two calm walks themselves",
+      "walks": [
+        "calm-home",
+        "calm-front-door",
+        "home-card"
+      ],
+      "files": [
+        "src/lib/homeCalm.js",
+        "src/lib/familyNews.js",
+        "src/lib/lettering.js",
+        "tools/harness/local/calm-home.js",
+        "tools/harness/local/calm-front-door.js"
+      ]
     }
   ],
   "lineRules": {
@@ -1490,6 +1560,13 @@
       "src/hooks/useProvisions.js"
     ],
     "rules": [
+      {
+        "why": "the where-am-I bar (prompt 6c07180 §3; both anchors, Dan 2026-12-23): its markup, its anchor and its CSS",
+        "walks": [
+          "header-top"
+        ],
+        "lines": "op-where-|WhereAnchor|whereBar|WHERE_BAR"
+      },
       {
         "why": "Part B polish (splash, wrap-up freeze, aisle icons, meal card image)",
         "walks": [
@@ -1693,6 +1770,14 @@
           "budget-goal"
         ],
         "lines": "goalAmount|budgetNum|budgetRemaining|HomeBudgetLine|budgetPct|overBudget|hasEstimatedPrices|BUDGET LINE|budget=\\{|\\{budget &&|list, budget, listCard|set-budget-btn|home-budget|budget-banner|budget-goal|openBudgetModal|budgetInput|saveBudget|budgetLine|BudgetLine|listBudget|budget-line|bl-(row|left|right|total|bar|fill)|countPriced|onEventPill|list-total|li-subtotal|item-subtotal|showBudgetModal|clearBudget|budget-sheet|bs-|allDoneLine|all-done-money|hidePrices|setShowPrices"
+      },
+      {
+        "why": "calm Home in App.js (SPEC_home_calm; exp/calm-home): its CSS and sections, the front door (calm landing, the hash mark, the 60-minute return), the wordmark looks, the list section’s states and last-trip read",
+        "walks": [
+          "calm-home",
+          "calm-front-door"
+        ],
+        "lines": "calm|Calm|CALM_|entryDoorView|ownHashState|OWN_HASH_STATE|wordmarkLook|bannerLook|listCardState|homeShopped|sessionsReadFor|fieldsHoldText"
       }
     ]
   }

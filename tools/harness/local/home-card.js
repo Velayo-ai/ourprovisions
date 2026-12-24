@@ -5,6 +5,10 @@
 // to it." in the meal card's subtitle style (or the landscape tip in its place). In both states the greeting is
 // Home's largest text: bigger than every card heading (Playfair regular) and every other text on the page.
 // Flag-on build, signed in; local or `remote`.
+// CALM HOME (a calm build: data-op-calm-home; SPEC_home_calm "Before calm Home reaches dev"): the same subject on calm
+// Home — the Shopping list section first, no cards. Empty: "Let's build our list." and one filled "+ Add items" that
+// opens the List feeder (or "All set." with the outline button when the house wrapped up a trip in the last 7 days:
+// Amendment 3 D); with items: the one line + "Open list" → List; the greeting the largest text on Home.
 const lib = require("../lib.js");
 const nav = require("../oneadd-nav.js");
 const REMOTE = process.argv[2] === "remote";
@@ -48,6 +52,52 @@ const readCard = (p) => p.evaluate(() => {
   };
 });
 
+// The calm build's version of this walk (see the header).
+async function calmWalk(p, home) {
+  const sec = () => p.evaluate(() => {
+    const h = document.querySelector(".home.calm"), s = h && h.querySelector(".calm-list");
+    if (!s) return null;
+    const t = (e) => (e ? e.textContent.replace(/\s+/g, " ").trim() : null);
+    return { first: h.querySelector(".calm-sec") === s, state: s.getAttribute("data-state"), label: t(s.querySelector(".calm-label")), title: t(s.querySelector(".calm-title")),
+      subs: [...s.querySelectorAll(":scope > .calm-sub")].map(t), fill: [...s.querySelectorAll(".calm-fill")].map(t), outline: [...s.querySelectorAll(".calm-outline")].map(t), links: [...s.querySelectorAll(".calm-link")].map(t),
+      links: [...s.querySelectorAll(".calm-link")].map(t), fills: h.querySelectorAll(".calm-fill").length, cards: h.querySelectorAll(".home-list-card, .deck-eyebrow").length };
+  });
+  const largest = () => p.evaluate(() => {
+    const g = document.querySelector(".home.calm .home-greeting"), px = (e) => parseFloat(getComputedStyle(e).fontSize);
+    let other = { text: null, px: 0 };
+    for (const e of document.querySelectorAll(".home.calm *")) {
+      if (e === g || g.contains(e) || e.offsetParent === null) continue;
+      if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+      if (px(e) > other.px) other = { text: e.textContent.trim().slice(0, 40), px: px(e) };
+    }
+    return { greeting: px(g), other };
+  });
+  let c = await sec();
+  check("calm: Shopping list is the first section, no cards and no eyebrows", !!c && c.first && c.label === "Shopping list" && c.cards === 0, JSON.stringify(c));
+  if (c && c.state === "build") {
+    check("calm, empty: \"Let's build our list.\" and ONE filled button on Home, \"+ Add items\"", c.title === "Let's build our list." && c.fills === 1 && c.fill[0] === "+ Add items", JSON.stringify(c));
+    const z = await largest();
+    check("calm, empty: the greeting is the largest text on Home", z.other.px < z.greeting, JSON.stringify(z));
+    await p.evaluate(() => document.querySelector(".home.calm .calm-list .calm-fill").click());
+    await lib.waitSel(p, ".item-picker.open", { visible: true }); await sleep(600);
+    const st = await p.evaluate(() => ({ focused: document.activeElement === document.querySelector(".item-picker .item-search-field input"), hash: location.hash }));
+    check("calm: + Add items opens the List feeder, its field focused, on List", st.focused && /shop/.test(st.hash), JSON.stringify(st));
+    await nav.closeFeeder(p);
+    check("calm: … and Done lands on Our list", await p.evaluate(() => !!document.querySelector(".list-header .list-title") && /shop/.test(location.hash)));
+  } else if (c && c.state === "shopped") {
+    check("calm, empty after a recent trip (Amendment 3 D + 4): \"All set.\", then \"Add items →\" as a text action (no outline), no filled button", c.title === "All set." && c.fills === 0 && c.outline.length === 0 && JSON.stringify(c.links) === JSON.stringify(["Add items"]), JSON.stringify(c));
+  } else log(`SKIP  calm: the empty state — the list is not empty here (${c && c.title})`);
+  const added = await nav.feederAdd(p, BASE, 2);
+  await home();
+  c = await sec();
+  check("calm, with items: one line (the count or the names) + \"Open list\", no line under it", !!c && c.state === "live" && !!c.title && c.subs.length === 0 && c.links[0] === "Open list", JSON.stringify(c));
+  const z = await largest();
+  check("calm, with items: the greeting is the largest text on Home", z.other.px < z.greeting, JSON.stringify(z));
+  await p.evaluate(() => document.querySelector(".home.calm .calm-list .calm-link").click()); await sleep(1200);
+  check("calm: Open list → List", await p.evaluate(() => /shop/.test(location.hash) && !!document.querySelector(".list-header .list-title")));
+  return added;
+}
+
 (async () => {
   const b = await connect(); const p = await firstPage(b);
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -56,6 +106,10 @@ const readCard = (p) => p.evaluate(() => {
   try {
     await home();
     check("a one-add build", await nav.isOneAdd(p));
+    if (await p.evaluate(() => document.querySelector("[data-op-calm-home]")?.getAttribute("data-op-calm-home") === "op-calm-home:on")) {
+      added = await calmWalk(p, home);
+      throw { calmDone: true };   // the calm walk is the whole walk: on to the tidy and the summary
+    }
     // the meal card, nothing on deck: "+ Add a meal" and the empty List's Plan line
     const deck = await p.evaluate(() => { const d = [...document.querySelectorAll(".home .deck")].find((e) => !e.classList.contains("home-list-card")); return d && { title: d.querySelector(".deck-title")?.textContent.trim(), status: d.querySelector(".deck-status")?.textContent.trim(), button: d.querySelector(".deck-primary")?.textContent.trim() }; });
     if (deck && deck.title === "What sounds good?") check("the meal card: \"+ Add a meal\", \"Build or choose a meal, then add what it needs to the list.\"", deck.button === "+ Add a meal" && deck.status === "Build or choose a meal, then add what it needs to the list.", JSON.stringify(deck));
@@ -100,7 +154,7 @@ const readCard = (p) => p.evaluate(() => {
     await p.evaluate(() => document.querySelector(".home .home-list-card .deck-actions button").click()); await sleep(1200);
     check("Open list → List", await p.evaluate(() => /shop/.test(location.hash) && !!document.querySelector(".list-header .list-title")));
   } catch (e) {
-    check("the walk ran to the end", false, e.message);
+    if (!(e && e.calmDone)) check("the walk ran to the end", false, e.message);
   } finally {
     if (added.length) log(`tidied: ${JSON.stringify(await nav.feederZero(p, BASE, added))} back to 0`);
   }

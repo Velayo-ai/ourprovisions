@@ -67,8 +67,11 @@ const cents = (n) => Math.round(n * 100);
   const homeBudget = () => p.evaluate(() => {
     const h = document.querySelector(".home");
     if (!h || h.children.length < 3) return null;
+    if (h.classList.contains("calm") && !h.querySelector(".calm-list .calm-title")) return null;   // calm: wait for the list's line
     return { strip: [".home-budget", ".home-budget-bar", ".home-budget-label", '[aria-label="Budget"]'].filter((q) => h.querySelector(q)),
-      text: h.textContent.replace(/\s+/g, " ").trim() };
+      text: h.textContent.replace(/\s+/g, " ").trim(),
+      // calm Home (SPEC_home_calm Amendment 2 A): the budget in words on the list's one line, never a figure
+      calm: h.classList.contains("calm"), line: (h.querySelector(".calm-list .calm-title")?.textContent || "").replace(/\s+/g, " ").trim() };
   });
   const tidy = async () => {
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: GOAL0 }).catch(() => {});
@@ -104,9 +107,14 @@ const cents = (n) => Math.round(n * 100);
         Number.isFinite(total) && (over || spare) && over === diff < 0 && Math.abs(diff) === cents(shown) && ln.bar, JSON.stringify(ln));
     }
     await p.goto(`${BASE}?bg=${Date.now()}#/home`, { waitUntil: "networkidle2" });
-    const hb = await waitFor(homeBudget, 8000);
+    // calm: the line can show before the prices and goal it judges have loaded ("Carrots." a beat before "Carrots, all
+    // in budget."), so wait up to 8 s for its words; a line that never gets them still fails below
+    const words = (x) => !!x && (!x.calm || /(all in budget|slightly over budget|over budget)\.$/.test(x.line));
+    const hb = await waitFor(async () => { const x = await homeBudget(); return words(x) ? x : null; }, 8000) || await homeBudget();
     check(`${tag}: Home shows no budget strip (no bar, no "${ofWant}", no divider for it)`, !!hb && hb.strip.length === 0
       && !hb.text.includes(ofWant), JSON.stringify(hb));
+    if (hb && hb.calm) check(`${tag}, calm Home: the budget in words on the list's line ("${hb.line}"), no "$" anywhere on Home`,
+      /(all in budget|slightly over budget|over budget)\.$/.test(hb.line) && !hb.text.includes("$"), JSON.stringify({ line: hb.line }));
     await shop();
   };
   try {

@@ -20,6 +20,11 @@ The scripts read the file themselves and type the values into Clerk's fields onl
 prints, logs, screenshots or commits them. Dev Device Trust is on: the first sign-in from a new
 browser profile shows "Check your email"; on dev, `+clerk_test` accepts code `424242`.
 
+**Dev Clerk: password at sign-up is OFF since 2026-12-23** (`SPEC_welcome_and_sign_in` section 10). Clerk says
+existing passwords keep working, and the pool users already have theirs, but `signin.js` types into
+`input[name=password]`. **If walks fail at sign-in, look at this setting first:** the modal may now lead with a
+code, or show no password field.
+
 The walks sign in as the pool users, not the TEST account (its house, Cody Test House, is retired and `reset-state.js`
 refuses it): the file also needs `OP_USER_<A|B|C|D|A2>_EMAIL` / `_PASSWORD`, ten lines. The whole file lives in
 Bitwarden; copy it in from there. Check by name only: `grep -c '^OP_USER_' .env.test.local` is 10.
@@ -66,7 +71,7 @@ line is a FAIL too. `OP_RESET_DRY=1 node local/reset-state.js remote` shows what
 OP_RESET=remote bash runwalk.sh "dev · one-list-walk" timeout 900 node one-list-walk.js
 ```
 
-**The run policy today: fast-dev** (`docs/specs/active/SPEC_fast_dev_push.md`, 2026-12-21; `walkmap.json` `policy.mode:
+**The run policy today: fast-dev** (`docs/specs/built/SPEC_fast_dev_push.md`, 2026-12-21; `walkmap.json` `policy.mode:
 "fast-dev"`; CLAUDE.md says the same). **Before a dev push**, `--pre-push` builds the head locally (`out/prepush/`, the
 events build) while Jest runs in all four modes, serves it, and runs **the smoke set** (`smoke.events`, ≤ 10 min) plus
 the **1–3 closest** mapped walks (the most changed-line matches, then the shortest). It ends with a verdict: **PUSH** (to

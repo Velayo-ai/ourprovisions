@@ -327,6 +327,26 @@ export function eventCardState(count, shoppedAt) {
   return shoppedAt ? "shopped" : "new";
 }
 
+// CALM HOME's own list section (SPEC_home_calm Amendment 3 D; SPEC_gratitude_moments Part A, calm Home only): beside
+// eventCardState, for the place's own list. total / open: the All view's live rows and the open ones (lib/homeCalm
+// allViewFigures); shoppedAt: the place's latest closed trip (provision_cycles.closed_at), null never, undefined reading.
+//   "live"     open > 0                                   as now
+//   "cart"     total > 0, open = 0                        as now ("All {n} in the cart")
+//   "shopped"  total = 0, the latest trip ≤ 7 days old    "All set." · "Shopped {when}." · + Add items (outline)
+//   "build"    total = 0, never shopped or > 7 days ago   "Let's build our list.", as now
+//   null       not known yet (the count, or for an empty list the trip read)
+export const SHOPPED_WINDOW_DAYS = 7;
+export function listCardState(total, open, shoppedAt, now = new Date()) {
+  if (typeof total !== "number") return null;
+  if (open > 0) return "live";
+  if (total > 0) return "cart";
+  if (shoppedAt === undefined) return null;
+  if (!shoppedAt) return "build";
+  const at = (shoppedAt instanceof Date ? shoppedAt : new Date(shoppedAt)).getTime();
+  if (Number.isNaN(at)) return "build";
+  return now.getTime() - at <= SHOPPED_WINDOW_DAYS * 24 * 60 * 60 * 1000 ? "shopped" : "build";
+}
+
 // "today" · "yesterday" · "Monday" (2 to 6 days ago) · "Dec 3" (older): by the device's calendar day. A time ahead
 // of the device's clock reads "today".
 export function shoppedWhen(at, now = new Date()) {
