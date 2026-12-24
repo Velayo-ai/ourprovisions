@@ -46,11 +46,11 @@ export const WHERE_BAR_FLAG_MARKER = "op-where-bar:" + (process.env.REACT_APP_FE
 // CALM_HOME_ENABLED (2026-12-21, SPEC_home_calm C8: an experiment, not a ruling; prompt cd20625). Home restyled: no
 // cards, rules between sections, three voices (Newsreader content, Lato working, the Lettering face for labels), the
 // budget line from lib/budgetLine (SPEC_budget_line B8), and Settings › Preferences › Lettering. ON only when
-// REACT_APP_FEATURE_CALM_HOME is exactly "on". Vercel sets it as Preview variables scoped to the exp/calm-home branch
-// and, since Dan passed his walk (2026-12-23), to the dev branch; never Production until Dan's go. Off, Home is today's
+// REACT_APP_FEATURE_CALM_HOME is exactly "on". Vercel sets it as its own entry for the exp/calm-home branch, for the dev
+// branch (2026-12-23) and for Production (LIVE ON PROD 2026-12-24, Dan's go). Off, Home is today's
 // Home, with no Lettering row and no new font requests.
 export const CALM_HOME_ENABLED = askFlagOn(process.env.REACT_APP_FEATURE_CALM_HOME);
 
-// Same marker rule as One add: "op-calm-home:on" can appear only in a bundle built with the variable set, so a prod
-// bundle must NOT contain it; the dev and exp/calm-home preview bundles must.
+// Same marker rule as One add: "op-calm-home:on" can appear only in a bundle built with the variable set, so the prod,
+// dev and exp/calm-home bundles must contain it; a build without the flag must not.
 export const CALM_HOME_FLAG_MARKER = "op-calm-home:" + (process.env.REACT_APP_FEATURE_CALM_HOME || "off");

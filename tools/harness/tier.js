@@ -528,7 +528,7 @@ function waitForDev(sha) {
   return `dev was NOT on ${short} after ${mins} min: walked what it serves`;
 }
 // pre-push: build the head for this build and serve it (out/prepush/, reused per sha); stopped at exit
-// calm (SPEC_home_calm, "Before calm Home reaches dev"): the events build with calm Home on — the exp/calm-home preview's flags.
+// calm (SPEC_home_calm, "Before calm Home reaches dev"): the events build with calm Home on — the flags dev's preview and prod run (prod since 2026-12-24).
 const BUILD_FLAGS = { events: { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on" }, "one-add": { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }, "flag-off": { REACT_APP_FEATURE_ASK: "on" },
   calm: { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on", REACT_APP_FEATURE_CALM_HOME: "on" } };
 const FLAG_VARS = ["REACT_APP_FEATURE_ASK", "REACT_APP_FEATURE_ONE_ADD", "REACT_APP_FEATURE_EVENTS", "REACT_APP_FEATURE_CALM_HOME"];
