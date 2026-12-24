@@ -3,7 +3,7 @@
 // THE RUN POLICY (walkmap.json "policy"; policy.mode picks the default for a diff):
 //   FAST-DEV (policy.mode "fast-dev", SPEC_fast_dev_push, 2026-12-21; the default for a diff): the diff is read as incubate
 //     reads it (below), hunk by hunk, then split three ways:
-//       --pre-push   before a dev push: Jest in all four modes + THE SMOKE SET (walkmap smoke[build]) + the 1–3 CLOSEST
+//       --pre-push   before a dev push: Jest in all four modes and calm on + THE SMOKE SET (walkmap smoke[build]) + the 1–3 CLOSEST
 //                    mapped walks (policy.fastDev.closest: the most changed-line matches, then the shortest), on a local
 //                    build of the head that tier.js makes and serves itself (out/prepush/). It ends with a VERDICT:
 //                      PUSH       all green, no data / auth / sync hunk: push to dev without asking (exit 0)
@@ -20,8 +20,8 @@
 //     failed too, a reset / house-lock failure, no RESULT line; or --record-machine-fail) is added to the list here.
 //     SIMULATED: a walk with "simulated" (the stand-in iOS keyboard) says so in its summary: not evidence for look and feel.
 //   INCUBATE (policy.mode "incubate", Dan 2026-12-10 → 2026-12-21; --incubate): per prompt, Jest (the
-//     build's two modes) + the walks walkmap.json maps to the diff, on policy.incubate.build (Events while it has a flag,
-//     else one-add), phone only unless the change is layout (--both-views forces both). A mapped walk not on that build
+//     build's two modes) + the walks walkmap.json maps to the diff, on policy.incubate.build (calm: the flags prod
+//     runs, Dan 2026-12-24), phone only unless the change is layout (--both-views forces both). A mapped walk not on that build
 //     is listed with the command that runs it on its own. An unmapped file or global code adds the build's smoke set and
 //     says to map it. ESCALATES to the full set, saying why, ONLY for data / RLS / grants, auth or the sync / poll /
 //     offline queues (policy.incubateEscalate: files, or a changed code line matching its lines), or anything bound for

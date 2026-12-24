@@ -153,8 +153,8 @@ dev is the test kitchen, prod is careful. Each thing is tested where the test is
 paths that must never break in the smoke set, look and feel on my phone, data in SQL proofs and read-backs,
 "did we break something else?" in the nightly full set.
 - **Before a dev push:** `node tools/harness/tier.js --pre-push --base origin/dev --run`. It runs Jest in all four
-  modes, the smoke set (`walkmap.json` `smoke.events`, ≤ 10 min) and the 1–3 closest mapped walks, on a local
-  build of the head that it makes itself. It ends with a VERDICT:
+  modes and calm on, the smoke set (`walkmap.json` `smoke.calm`, ≤ 10 min) and the 1–3 closest mapped walks, on a
+  local build of the head that it makes itself, with calm Home on as prod has it (the nightly still covers calm off). It ends with a VERDICT:
   - **PUSH:** all green and no data / auth / sync hunk. **Push to dev without asking.** The report opens with
     "Pushed to dev without asking" and lists what ran.
   - **ASK BEFORE PUSH:** a hunk of kind data, RLS, grants, auth, or the sync / poll / offline queues
