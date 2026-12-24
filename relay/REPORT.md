@@ -19,7 +19,7 @@ Why a removal is ruled out:
 **Madbury_Dev is intact** (faadd8be…): DH owner since 06-28, TD member since 08-17, Cisco Dan member since 12-07, all live. Its one ended row is an old test user, removed 2026-06-29.
 
 **DH and TD share now:** Madbury_Dev, Sacandaga_Dev, BVI - Sailing_Dev, and the event Christmas Eve 2026.
-**Last "Test House" they shared:** B2 - Test House (629ea3ef…), DH in 08-03, TD in 08-03. The place and both rows ended together at 2026-11-06 04:37:12, which is what deleting the place in the app does (only its maker, DH, can). Seven other test places DH or TD made ended within the same minute or so.
+**Last "Test House" they shared:** B2 - Test House (629ea3ef…), DH in 08-03, TD in 08-03. The place and both rows ended together at 2026-11-06 04:37:12, which is what deleting the place in the app does (only its maker, DH, can). Six other test places DH or TD made ended in the 70 seconds before it.
 
 **Every place each account is in now**
 - DH (99074ecb…, account made 06-15): Madbury_Dev, Sacandaga_Dev, BVI - Sailing_Dev (all made 06-28), Test Households (12-18); events Golf Weekend Spring 2027, Thanksgiving 2027, Christmas Eve 2026 (12-06).
