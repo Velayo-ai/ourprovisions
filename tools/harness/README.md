@@ -78,7 +78,8 @@ smoke set** (`smoke.calm`, ≤ 10 min) plus
 the **1–3 closest** mapped walks (the most changed-line matches, then the shortest). It ends with a verdict: **PUSH** (to
 dev without asking), **ASK BEFORE PUSH** (a hunk of kind data / grants / auth / sync, read hunk by hunk:
 `policy.incubateEscalate` — `always` files on any change, `files` on a code change, other `src/` by their changed
-lines), or **RED**. **After the push**, `--post-push` runs the rest of the mapped walks against dev in the background
+lines; every mapped walk on the calm build then runs before the push, the asking files' own included, 2026-12-24), or
+**RED**. **After the push**, `--post-push` runs the rest of the mapped walks against dev in the background
 (it waits until dev serves the head) and appends them to `relay/REPORT.md`. **Quarantine** (`walkmap.json` `quarantine`):
 a walk with 2 machine-reason FAILs in 7 days (`out/tier/machine-fails.json`; `--record-machine-fail` for one tier.js
 can't see) is added by tier.js, left out of smoke, closest and every verdict, and still runs post-push and nightly,

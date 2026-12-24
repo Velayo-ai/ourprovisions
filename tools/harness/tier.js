@@ -288,20 +288,22 @@ if (BASELINE) {
     if (matches(f, P.docs)) { fileNotes.push(`${f}: docs (Jest)`); continue; }
     if (matches(f, P.harness)) { fileNotes.push(`${f}: harness (Jest)`); continue; }
     app++;
+    // Fast-dev (2026-12-24): a file that makes the verdict ASK is still mapped below — ASK runs every mapped walk before the
+    // push, and until then this loop left the file here, so its walks never ran. Incubate's full set has no use for the map.
     // ESCALATION BY HUNK KIND (2026-12-21): migrations / edge functions ask on any change; a queue / auth / client file asks
     // when a hunk changes code (a comment-only change is kind "comment"); any other src/ file by its changed lines, below.
     if (matches(f, IE.always || [])) { esc.push(`${f} — kind data: migrations / edge functions (policy.incubateEscalate.always)`); continue; }
     if (matches(f, IE.files)) {
       const code = changedOf(f).split("\n").filter((l) => /^[+-](?![+-]{2} )/.test(l)).map((l) => l.slice(1)).filter((l) => l.trim() && !/^\s*(\/\/|\/\*|\*)/.test(l));
-      if (code.length) { esc.push(`${f} — kind data / auth / sync: a code change in "${code[0].trim().slice(0, 70)}" (policy.incubateEscalate.files)`); continue; }
-      fileNotes.push(`${f}: kind comment (comment lines only) — no escalation`);
+      if (code.length) { esc.push(`${f} — kind data / auth / sync: a code change in "${code[0].trim().slice(0, 70)}" (policy.incubateEscalate.files)`); if (!FASTDEV) continue; }
+      else fileNotes.push(`${f}: kind comment (comment lines only) — no escalation`);
     }
     if (matches(f, IN.layout)) layoutWhy.push(`${f} (a layout file)`);
     if (/^src\//.test(f)) {
       const changed = changedOf(f).split("\n").filter((l) => /^[+-](?![+-]{2} )/.test(l)).map((l) => l.slice(1));
       const code = changed.filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l));   // comment lines don't escalate
       const hit = code.find((l) => escRe.test(l));
-      if (hit) { esc.push(`${f} — a changed line on a data / auth / sync path: "${hit.trim().slice(0, 90)}"`); continue; }
+      if (hit) { esc.push(`${f} — a changed line on a data / auth / sync path: "${hit.trim().slice(0, 90)}"`); if (!FASTDEV) continue; }
       const lay = changed.find((l) => layRe.test(l));
       if (lay) layoutWhy.push(`${f}: "${lay.trim().slice(0, 60)}"`);
     }
