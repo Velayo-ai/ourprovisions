@@ -1,60 +1,44 @@
-Reported: 2026-12-24 12:09 ET · dev 49a692d · main 29d553b · re: f9d10cf Part 2, Step 0 · prompt f9d10cf
+Reported: 2026-12-24 13:27 ET · dev 35e0301 · main 29d553b · re: SPEC_one_wrap_up with Amendment 1 (40d2594), built locally, waiting for Dan's yes to the dev push · prompt f9d10cf
 
-# One wrap-up, Step 0: stopped. A retry can close a trip twice.
+# One wrap-up: built and tested locally, not pushed
 
-This is one of the prompt's three stop conditions, so nothing is built. It can be fixed in the app, with no migration. The other two conditions are not met.
+**Pushed to dev without asking (verdict PUSH):** `35e0301`, harness only. The walks before a dev push now run with calm Home on, as prod has it. Smoke 12 of 12 PASS and Jest green in all modes, calm on included. The nightly's four builds are unchanged and still cover calm off.
 
-## The fault (Step 0, item 5)
+**Waiting for Dan:** `7f5eb37` on local dev: the wrap-up, app only. No migration, no database change, nothing to prod. The spec (40d2594) is filed in `docs/specs/active/`.
 
-If the server closes the trip but its answer is lost, the phone tries again. The retry looks for whichever trip is open *now* and closes that one.
+## The new walk, before and after
+`tools/harness/local/one-wrap-up.js`, four sets, 49 checks, the List read on every frame. It was written before the fix; some cases and checks were added or corrected during the build, and the final version was then run on both.
 
-I tested this on the dev site with three harness houses. Each made one offline Wrap up, came back online, and had the first `close_cycle` answer dropped after the server had done the work:
+| set | dev without the fix (35e0301) | with the fix (7f5eb37, local) |
+|---|---|---|
+| taps | 11/14 | 14/14 |
+| retries | 4/9 | 9/9 |
+| places | 8/11 | 11/11 |
+| adds | 4/15 | 15/15 |
 
-| Case | One Wrap up closed | Trip records | Harm |
-|---|---|---|---|
-| Everything bought | 2 cycles | 1 | The retry opened an empty cycle and closed it. No items affected. |
-| One item carried forward | 2 cycles | 1 | The retry closed the **next** trip. The item was carried again and stayed on the list. |
-| One item carried, then bought before the retry | 2 cycles | 2 | The next trip was closed, recorded and cleared, though nobody wrapped it up. |
+Before the fix, one tap closed two trips when the close's answer was lost (both queued cases); in one of them the next trip was recorded and its item cleared. With the fix: one close, one record.
 
-Prod runs the same code. Today only a queued Wrap up can do this, which means offline or with checks still waiting. After U1, every Wrap up could.
+## Everything else
+- Jest: 2101/2101 in all five modes (Ask off, Ask on, one add, Events, calm).
+- Pre-push smoke on calm, plus events-walk: 13/13 PASS. Verdict ASK (sync queue and sign-out).
+- Calm build: trip-records, ask-offline, checkoff-jump, toast-place, swipe-undo, event-delete, meal-auto-add, landscape-tip, week-card, home-card: PASS.
+- One-add build: sync-order, undo-loop, sheet-frame, return-add: PASS.
+- calm-home: 78/79 in the full run, then 79/79 on its rerun (Harness B). The red was "14 things to get", read as 13. Cause, reproduced on both builds: when the list's answer is slow, Home shows the list saved on the phone until it arrives, then corrects itself. The walk reads once. Not from this change. The walk should wait for the count; not changed here. (A second rerun on Harness A was my setup error: that house has two members and the walk needs one.)
+- Rollback: 35e0301's own code reads a Wrap up saved by the new build. It doesn't know the new key for held adds, so an add still waiting at that moment would not be sent.
 
-**Proposed fix, app only**
-1. Before its first write, the wrap-up saves which cycle it is closing.
-2. A retry looks at that cycle only. If it's closed, the wrap-up is finished; it never opens a cycle just to close it.
-3. If `close_cycle` returns an error, the phone re-reads that cycle before showing "Could not wrap up trip".
-4. The same applies to each event's list.
+## Found while building
+- A finished item could flash back for up to a second after the tap (3 of 20 runs of one case): a list read already in progress. Fixed; 6 of 6 clean after, and clean in the full runs.
+- The List stopped refreshing while a Wrap up was finishing, so an item added then took up to 7.5 s to show on a slow line. Fixed: 2.5 s in the same case.
 
-**What that leaves:** a request the phone has given up on could still reach the server late. A late `archive_trip_items` could clear something just checked off for the next trip. That needs a slow request and a new check-off within the same few seconds. Closing it fully takes a database change, which I'd treat as separate work.
+## Different from the spec, or worth knowing
+- On a place switch, everything queued around a waiting Wrap up is kept, not only what came before it: later checks, held adds, queued Asks, event checks. They wait only because of the Wrap up, and go to their own place.
+- A quantity change still being sent holds the close, for at most 10 s from the tap.
+- Sign-out is tested with a stand-in for Clerk's own sign-out call, so the walk stays signed in. The app's part is real: 1.4 s when the server answers, 3 s when it doesn't.
+- "Two people" is played by the server on the same account in the new walk. others.js, with a real second person, passes 20/20.
+- `tier.js` gap: a file that makes the verdict ASK is skipped when walks are mapped, so "every mapped walk" was only events-walk. I ran the others by hand. Not fixed.
 
-## The other two stop conditions
+## Correction to the Part 1 report
+`featureFlags.js` is in `walkmap.json` (global code: it runs the smoke set). I had said it wasn't.
 
-**Risk 1, changing places: the suggestion is enough.** The storage keys already carry the household id. What has to change:
-- Both the switch and the load that follows wipe other places' keys. They must spare a waiting wrap-up and everything tapped before it. That includes event checks and queued Asks, as well as home checks.
-- A check still being sent when the person switches is lost today if the send fails. It has to join its own place's queue.
-- The replay needs a version that works from a household id and leaves the open place's session, cycle and list alone.
-
-**Risk 2, adding straight after the tap: no database change needed.**
-- Add and meals: hold the add until the wrap-up lands. Held adds must be saved on the phone, or closing the app loses them. A meal waits as a whole if any of its items is in the finished trip.
-- Each held add is sent once. The server can't recognise a repeat, so a retry could add it twice. If it fails, it rolls back, as an add does today.
-- Asks already replay in tap order.
-
-## The other Step 0 questions
-
-1. **What relied on waiting for the server**
-   - `runWrapUp`, the button's busy state and the version banner are fine. The banner already hides while a wrap-up waits.
-   - The trip summary only shows with One add off.
-   - **Calm Home's "All set." needs a change.** It reads the last closed trip when the list empties, and once more 2.5 s later. On a slow wrap-up it could show "Let's build our list." or an older day. It should use the waiting wrap-up's tap time.
-2. **Events are added in time.** They join the wrap-up before the flush can use them. But if closing an event's list fails, even from a dropped connection, it's only logged and never retried. The wrap-up should stay queued until every list is closed.
-3. **Adding to a bought row** that isn't archived yet: both functions reset it to "to buy" with only the new quantity. The row is the same one, so the finished trip can lose that item from its count. Holding the add avoids that.
-4. **The indicator shows nothing** during a normal online wrap-up. It only appears after a failed request.
-
-## Two more things the build should cover
-
-- **The last check's history entry.** It's written after the check itself, so U4 must wait for both. Otherwise the entry can open a new shopping session after the Wrap up.
-- **A partner adding to an item you chose not to carry.** The replay would archive it, which breaks "B's item is never archived". Proposed: remember the quantity at the tap, and keep the item if it has changed.
-
-## Dan's decision
-
-Go ahead with the app-only fix as part of this build, plus the additions above? No migration, and still nothing to dev without asking. If yes, the failing walks come first; the lost answer becomes one of them.
-
-The three harness houses were reset. Their test cycles and trip records remain on dev.
+## Next
+Dan's yes to push 7f5eb37 to dev, then the post-push walks, then Dan's three-step phone walk.
