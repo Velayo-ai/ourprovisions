@@ -1,68 +1,45 @@
-Reported: 2026-12-24 11:12 ET · dev 93a44b2 · main 29d553b · re: Wrap up on prod: slow, then two finished items came back · prompt c383083
+Reported: 2026-12-24 11:38 ET · dev 93a44b2 · main 29d553b · re: the promotion of dev 93a44b2, all stages · prompt c383083
 
-# One trip, one record, one close. The items came back because the app clears the ticks before it reloads the list.
+# Calm Home and family news are live on prod. The promotion is complete; Dan's prod phone check is still to do.
 
-Stage 3 is live. Stage 4 is on hold until Dan says yes. Nothing is built for this yet.
+## Stage 4, about 11:37 ET, on Dan's yes
+- REACT_APP_FEATURE_CALM_HOME=on added for Production only: entry 5FT9myCtkdT8XAhM. Dev's own entry (5423qe3H…) untouched.
+- The same commit, 29d553b, built again: dpl_87VtnsgycCqBjRdUcxzv6fis7dZN READY, main.700f3bd0.js.
 
-## 1. Prod, select only: Test Households_test
-Times are UTC on 2026-12-24.
-
-| What | Time | Clock |
+| Check on the live bundle | Stage 3 | Stage 4 |
 |---|---|---|
-| Last check-off tapped (status_changed_at) | 15:54:38.344 | TD's phone |
-| Wrap up tapped (trip_records.wrapped_at) | 15:54:44.178 | TD's phone |
-| Session ended_at | 15:54:44.178 | TD's phone |
-| That check-off logged (list_item_events.created_at) | 15:54:47.477 | server |
-| Record written (trip_records.created_at) | 15:54:48.252 | server |
-| Both items archived (deleted_at) | 15:54:48.742 | server |
-| Cycle closed_at | 15:54:49.043 | server |
+| op-calm-home:on | 0 | 1 |
+| Ask, One add, Events, Where bar on | 1 each | 1 each |
+| record_trip | 4 | 4 |
+| The block of build settings | 2 copies | **gone** |
+| Commit author name, commit message | 2 each | 0 |
 
-- One record (226e1aea: 2 items, 2 priced, total 6, no store), one close (cycle ddfa9aca), no new cycle. Nothing was pending, so none is expected. The second tap did nothing on the server.
-- Tap to close: about 4.9 s. About 4.1 s of it came before the record was written, and the only request in that stretch ends the shopping session. From record to archive 0.49 s, archive to close 0.30 s.
-- The check-off was slow as well: about 9 s from tap to log. So the phone's connection looks slow or stalled at that moment. That is an inference: phone and server clocks can differ, and prod's request log was not reachable (the read-only connector would not connect).
-- The new trip record is not the main delay. It adds one round trip, at most 0.49 s here, and is capped at 3 s.
-- Another member's session in that house (dd0987b0, from 15:49:58) is still open. Wrap up ends only the tapper's own session.
+One "REACT_APP_" string is left: a comment in the stylesheet, in the previous prod bundle (e5a98c8) too, not a setting.
+Signed-out load clean at 390 and 1280 px: no errors, no failed requests, no sideways scroll. No signed-in check on prod by me.
 
-## 2. In the code
-**It took the online path.** wrapUpTrip queues only when the phone is offline or a check-off is already in the queue. A check-off enters the queue only after its send FAILS. One still being sent is not counted. TD's check-off was logged with the server's time; a queued one is logged with its tap time. So it was never queued.
+## Roll back Stage 4
+Instant Rollback to dpl_4t3rC2SJHYiY4K9iW4Un5DT2oKrU AND delete the Production entry 5FT9myCtkdT8XAhM. That bundle has the settings block (public values only).
 
-**The step that brings items back** (src/hooks/useProvisions.js, wrapUpTrip): after close_cycle it calls setChecked({}) and setQuantities({}), then awaits loadListItems. The finished rows are still in listRows, now with no tick, so they show as items to buy until the reload answers.
-- These lines date from 2026-06-06 (c3e5a581) and are the same in the previous prod, e5a98c8. Stage 3 did not cause this, and rolling back would not fix it.
-- replayQueuedWrap does not do this. The queued path takes the finished rows off the screen at the tap and hides them from every read until the server has closed the trip.
+## The whole promotion
+| Stage | State | Rollback |
+|---|---|---|
+| 0 Privacy wording | live, velayo-web b52c237, dates December 24, 2026 | revert in velayo-web |
+| 1 Read-only checks | pass | n/a |
+| 2 Migration 102 | on prod, read back: record_trip 0c876fef0e2118c8f8cfa1e3b6e39bf8 = file = dev; authenticated SELECT only; anon nothing; RLS on | leave in place; older builds ignore it |
+| 3 main 29d553b | dpl_4t3rC2SJHYiY4K9iW4Un5DT2oKrU, main.77f454aa.js | dpl_BM8z5tgNthj18BsiDWvTrJHzVHqM |
+| 4 Calm Home on | dpl_87VtnsgycCqBjRdUcxzv6fis7dZN, main.700f3bd0.js | above |
 
-**Feedback:** the button changes to "Wrapping up…" and is disabled at once, but keeps its colour, and nothing else on the screen moves. That fits "nothing seemed to happen". The second tap landed on a disabled button.
+Gate on 93a44b2: calm 8/8, Events 20/20, One add 51/51, flag-off 30/30, live dev 19/19, after one rerun of five walks. The 02:30 nightly passed Events, One add and flag-off on the same commit. household-events-walk is quarantined. The full gate report is relay b1d7ff4.
 
-## 3. Reproduced on dev, 3 of 3
-Dev site, 93a44b2, phone view, two items, Wrap up tapped as soon as All done showed, second tap 2.6 s later. Seconds after the first tap:
+Dan's answers: no separate notice about the privacy change; phone walk on dev passed, all four steps; calm Home looks right at desktop size on dev; Stage 4 yes.
 
-| Connection | Items back, unticked | Gone again, "Trip wrapped" | Visible for | Records |
-|---|---|---|---|---|
-| Normal | 0.44 s | 0.49 s | 0.05 s | 1 |
-| Slow (1.5 s added per request) | 6.18 s | 7.70 s | 1.52 s | 1 |
-| Last check-off held 9 s, others +0.6 s | 2.53 s | 3.15 s | 0.62 s | 1, but it counted 1 item of 2 |
+## Prod phone check, for Dan
+1. Close and reopen: calm Home, with the right number of things to get.
+2. "Open list →" shows the same list. Check one off, then undo it.
+3. Scroll the List: two anchors, the name centred between them.
+4. After the next real trip: someone else in the house sees "{Name} went shopping at {store}." Then Claude Code reads back that trip's record.
 
-- It happens on every online Wrap up in these runs. On a fast connection it is a flicker.
-- **A second fault, from the third run:** when Wrap up overtakes a check-off still being sent, the trip record is wrong (1 item, not 2), and the item is archived as not bought. TD's record is right: that check-off landed first.
-
-## 4. Proposed fix: the smallest one, not built
-Send every Wrap up through the queued path that offline already uses.
-1. wrapUpTrip always calls queueWrapUp. At the tap the finished items leave the screen and "Trip wrapped" shows. The server work follows in the background, and it survives a closed app.
-2. The flush waits for any check-off still being sent before it replays the Wrap up. Without this, step 1 would keep the wrong-count fault.
-3. The old online path goes, and with it the two lines that clear the ticks.
-
-What changes for people:
-- "Trip wrapped" shows before the server confirms. With no signal it waits and retries, as offline does today.
-- If the server refuses the Wrap up, the list comes back with "Could not wrap up trip". That is the one case where finished items return, because the trip did not close.
-
-Tests to add: a walk on normal, slow and held connections (no finished item ever reappears, one record, the right count, a second tap changes nothing); the same with items rolled forward and with an event's list; Jest for the wait.
-No migration. It touches the sync queue, so the dev push asks Dan first.
-
-Smaller alternative: keep the online path, hide the finished rows at the tap and remove the two clearing lines. That fixes the reappearing, but not the wrong count, and leaves two Wrap up paths to keep in step.
-
-## Stage 3, live since about 10:45 ET
-main 29d553b (tree = dev 93a44b2), dpl_4t3rC2SJHYiY4K9iW4Un5DT2oKrU READY, main.77f454aa.js. Ask, One add, Events, Where bar on; calm Home off; record_trip in the bundle; signed-out load clean at 390 and 1280 px. Rollback: dpl_BM8z5tgNthj18BsiDWvTrJHzVHqM.
-The first prod trip record is the one above.
-The bundle also carries the block of public build settings (35 entries, no secret keys), because calm Home's flag is not set for Production. Setting it in Stage 4 should remove the block; to be checked.
-Dan: calm Home looks right at desktop size on dev.
-
-Left behind by the test: three trip records on dev, one each in Harness B, C and D. Prod: selects only.
+## Open
+- **Wrap up: finished items flash back before the list clears.** Known, live on prod, older than this promotion. Fix proposed in relay 9124e20; NOT built, on Dan's word.
+- Nightly: restart itself when its script changed, and make calm the fourth build GATE-ELIGIBLE needs. Not started.
+- Not in this promotion: 104 and delete-account.
