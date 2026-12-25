@@ -69,7 +69,8 @@ const cents = (n) => Math.round(n * 100);
     if (!h || h.children.length < 3) return null;
     if (h.classList.contains("calm") && !h.querySelector(".calm-list .calm-title")) return null;   // calm: wait for the list's line
     return { strip: [".home-budget", ".home-budget-bar", ".home-budget-label", '[aria-label="Budget"]'].filter((q) => h.querySelector(q)),
-      text: h.textContent.replace(/\s+/g, " ").trim(),
+      // less the empty box's own "$" (the question about the last trip, SPEC_trip_total): a sign to type after, not a figure
+      text: (() => { const c = h.cloneNode(true); c.querySelectorAll(".calm-total .tt-field").forEach((e) => e.remove()); return c.textContent.replace(/\s+/g, " ").trim(); })(), asked: !!h.querySelector(".calm-total"),
       // calm Home (SPEC_home_calm Amendment 2 A): the budget in words on the list's one line, never a figure
       calm: h.classList.contains("calm"), line: (h.querySelector(".calm-list .calm-title")?.textContent || "").replace(/\s+/g, " ").trim() };
   });
@@ -114,7 +115,7 @@ const cents = (n) => Math.round(n * 100);
     check(`${tag}: Home shows no budget strip (no bar, no "${ofWant}", no divider for it)`, !!hb && hb.strip.length === 0
       && !hb.text.includes(ofWant), JSON.stringify(hb));
     if (hb && hb.calm) check(`${tag}, calm Home: the budget in words on the list's line ("${hb.line}"), no "$" anywhere on Home`,
-      /(all in budget|slightly over budget|over budget)\.$/.test(hb.line) && !hb.text.includes("$"), JSON.stringify({ line: hb.line }));
+      /(all in budget|slightly over budget|over budget)\.$/.test(hb.line) && !hb.text.includes("$"), JSON.stringify({ line: hb.line, asked: hb.asked }));
     await shop();
   };
   try {
