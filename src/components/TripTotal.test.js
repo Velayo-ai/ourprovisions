@@ -92,10 +92,26 @@ describe("All done", () => {
     expect(container.querySelectorAll(".tt-in, .tt-draw").length).toBe(0);
     expect(container.querySelector("[role=status]").textContent).toBe("");
   });
-  test.each([[23100, "Life happens."], [2400, "Quick trip."]])("%p cents: \"%s\" goes under All done.", (c, line) => {
+  test.each([[23100, "Life happens."], [2400, "Quick trip."], [20800, "Good trip."]])("%p cents: \"%s\" takes the place of All done.", (c, line) => {
     const { container } = render(<AllDone ask={ask({ cents: c, words: words(c) })} onWrapUp={() => {}} />);
-    expect(container.querySelector("h2").textContent).toBe("All done.");
-    expect(shown(container)[0]).toBe(line);
+    expect(container.querySelector("h2").textContent).toBe(line);
+    expect(container.textContent).not.toContain("All done.");
+    expect(shown(container)).not.toContain(line);
+  });
+  test("no goal: Good to know. takes the heading's place", () => {
+    const { container } = render(<AllDone ask={ask({ cents: 18500, scored: false, question: "What did it come to?", words: words(18500, { goalC: null }) })} onWrapUp={() => {}} />);
+    expect(container.querySelector("h2").textContent).toBe("Good to know.");
+  });
+  test("top to bottom: the arc, the heading, the question, the amount, the result and its held room, the button (Dan's mockup)", () => {
+    const order = (c) => [...c.querySelectorAll(".all-done-arc, h2, .tt-q, .tt-field, .tt-result, .all-done-btn")].map((x) => x.classList[0] || x.tagName);
+    const want = ["all-done-arc", "H2", "tt-q", "tt-field", "tt-result", "all-done-btn"];
+    const { container, rerender } = render(<AllDone ask={ask()} onWrapUp={() => {}} />);
+    expect(order(container)).toEqual(want);
+    expect(container.querySelectorAll(".tt-result .tt-hold").length).toBe(2);
+    rerender(<AllDone ask={ask({ cents: 18500, words: words(18500) })} onWrapUp={() => {}} />);
+    expect(order(container)).toEqual(want);
+    const sheet = render(<SheetTotal ask={ask()}><button className="all-done-btn">x</button></SheetTotal>).container;
+    expect(order(sheet)).toEqual(want.slice(2));
   });
   test("the held room carries no real figure", () => {
     const { container } = render(<AllDone ask={ask()} onWrapUp={() => {}} />);

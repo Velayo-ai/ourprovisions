@@ -96,9 +96,6 @@ describe("the list's guess", () => {
   });
   test("one sentence for a screen reader; where line 1 goes", () => {
     expect(w(185, { plannedC: 19000 }).sentence).toBe("Great trip. $15 under our goal. Our list guessed about $190.");
-    expect([24, 231].map((p) => w(p).leads)).toEqual([false, false]);
-    expect([208, 185].map((p) => w(p).leads)).toEqual([true, true]);
-    expect(w(185, { goalC: null }).leads).toBe(false);
   });
 });
 

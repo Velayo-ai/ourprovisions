@@ -79,8 +79,8 @@ const LINE1 = { nogoal: "Good to know.", quick: "Quick trip.", life: "Life happe
 //   earlier   earlierTrips(…), or null when they couldn't be read ("Great trip.", never "Magnificent.")
 //   plannedC  the cart's total by the List's prices, or null unless EVERY item in the cart had a price
 //   our       the earned-Our rule
-// → { kind, line1, line2, guess, amount, leads, sentence }
-//   leads     line 1 takes the place of "All done."; false: it goes under it
+// → { kind, line1, line2, guess, amount, sentence }
+//   line1     takes the place of "All done." on All done, whichever it is
 //   amount    "$185", for the List afterwards ("$185. Great trip.")
 //   sentence  the whole result, once, for a screen reader
 export function tripWords({ paidC = null, goalC = null, combined = false, earlier = null, plannedC = null, our = false } = {}) {
@@ -108,7 +108,6 @@ export function tripWords({ paidC = null, goalC = null, combined = false, earlie
   const line1 = LINE1[kind];
   return {
     kind, line1, line2, guess, amount: `$${f.total}`,
-    leads: kind === "good" || kind === "great" || kind === "magnificent",
     sentence: [line1, line2, guess].filter(Boolean).join(" "),
   };
 }

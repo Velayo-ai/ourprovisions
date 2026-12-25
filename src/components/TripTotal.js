@@ -102,29 +102,31 @@ const Arc = ({ play }) => (
   <svg className={`all-done-arc${play ? " tt-draw" : ""}`} viewBox="0 0 150 12" aria-hidden="true"><path pathLength="1" d="M4 10 Q75 -6 146 10" /></svg>
 );
 
-// THE RESULT under the heading. The room for the longest answer is held from the start by unseen copies of it (fixed words,
-// no amounts), so the question and the button never move. play: a token while a result is being revealed, else 0.
+// THE RESULT UNDER THE AMOUNT, above the button (Dan's approved mockup, spec cf672bb): line 2, then the guess. The room for the
+// longest answer is held there from the start by unseen copies of it (fixed words, no amounts), so nothing moves and there is
+// no gap above the question. play: a token while a result is being revealed, else 0.
+//   line1Here   the Wrap up sheet, which has no "All done." for line 1 to replace: it leads here instead
 function Result({ words, play, our, scored, guess, line1Here }) {
   const goal = our ? "our goal" : "your goal";
-  const line1 = words && (line1Here || !words.leads) ? words.line1 : null;
   const cls = (step) => `tt-line${play ? ` tt-in tt-in-${step}` : ""}`;
   return (
     <div className="tt-result">
-      <div className="tt-hold" aria-hidden="true">
-        <span>Good to know.</span>
-        {scored && <span>$000.00 over {goal}. Let’s work on it together.</span>}
-        {guess && !scored && <span className="tt-guess">Our list guessed about $000.</span>}
-      </div>
       {scored && (
         <div className="tt-hold" aria-hidden="true">
-          {line1Here && <span>Magnificent.</span>}
-          <span>$000 under {goal}. That makes up for last time.</span>
+          {line1Here && <span className="tt-one">Life happens.</span>}
+          <span>$000.00 over {goal}. Let’s work on it together.</span>
+        </div>
+      )}
+      {(line1Here || scored || guess) && (
+        <div className="tt-hold" aria-hidden="true">
+          {line1Here && <span className="tt-one">Magnificent.</span>}
+          {scored && <span>$000 under {goal}. That makes up for last time.</span>}
           {guess && <span className="tt-guess">Our list guessed about $000.</span>}
         </div>
       )}
       {words && (
         <div className="tt-shown" key={play || "still"} aria-hidden="true">
-          {line1 && <span className={`${cls(1)} tt-one`}>{line1}</span>}
+          {line1Here && <span className={`${cls(1)} tt-one`}>{words.line1}</span>}
           {words.line2 && <span className={cls(2)}>{words.line2}</span>}
           {words.guess && <span className={`${cls(3)} tt-guess`}>{words.guess}</span>}
         </div>
@@ -141,13 +143,13 @@ export const AllDone = forwardRef(function AllDone({ ask = null, busy, onWrapUp 
   return (
     <div className="all-done" ref={block}>
       <Arc key={`arc-${play}`} play={play} />
-      <h2 key={`head-${play}`} className={words && words.leads && play ? "tt-in tt-in-1" : undefined}>{words && words.leads ? words.line1 : "All done."}</h2>
+      <h2 key={`head-${play}`} className={words && play ? "tt-in tt-in-1" : undefined}>{words ? words.line1 : "All done."}</h2>
       {ask && (
         <>
-          <Result {...ask} />
-          <Spoken words={words} play={play} />
           <p className="tt-q">{ask.question}</p>
           <AmountField ref={ref} key={ask.place} id="trip-total-input" blockRef={block} cents={ask.cents} draft={ask.draft} onKeep={ask.onKeep} onDraft={ask.onDraft} />
+          <Result {...ask} />
+          <Spoken words={words} play={play} />
         </>
       )}
       <div data-tt-end><button type="button" className="all-done-btn" onClick={onWrapUp} disabled={busy}>{busy ? "Wrapping up…" : "Wrap up trip →"}</button></div>
@@ -162,10 +164,10 @@ export const SheetTotal = forwardRef(function SheetTotal({ ask, children }, ref)
     <div className="tt-sheet" ref={block}>
       {ask && (
         <>
-          <Result {...ask} line1Here />
-          <Spoken words={ask.words} play={ask.play} />
           <p className="tt-q">{ask.question}</p>
           <AmountField ref={ref} key={ask.place} id="trip-total-input" blockRef={block} cents={ask.cents} draft={ask.draft} onKeep={ask.onKeep} onDraft={ask.onDraft} />
+          <Result {...ask} line1Here />
+          <Spoken words={ask.words} play={ask.play} />
         </>
       )}
       <div data-tt-end>{children}</div>
@@ -205,7 +207,7 @@ export function ListAllSet({ shoppedAt, result = null, onAdd }) {
       <p className="list-set-when">{`Shopped ${shoppedWhen(shoppedAt)}.`}</p>
       {result && (editing || words) && (
         <div className="list-set-result" key={play || "still"}>
-          {play ? <Arc play={play} /> : null}
+          <Arc play={play} />
           {editing ? (
             <AmountField ref={field} key={result.place} id="trip-total-list" blockRef={block} cents={result.cents} onDraft={() => {}} onKeep={(c, changed) => { if (changed) result.onKeep(c); }} />
           ) : (
@@ -245,7 +247,7 @@ export function HomeTotal({ ask }) {
 }
 
 export const TRIP_TOTAL_CSS = `
-  .tt-q { margin: 14px 0 0; font-family: 'Playfair Display', serif; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.6)); line-height: 1.3; color: #2C1A0E; }
+  .tt-q { margin: 0; font-family: 'Playfair Display', serif; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.6)); line-height: 1.3; color: #2C1A0E; }
   /* The amount on a simple underline (P1c), 3:1 or more on the page (#8A5F3A on cream 4.9:1); turquoise while it's typed in.
      The whole line is the tap area. 16 px or more, or iOS zooms. */
   .tt-field { display: inline-flex; align-items: baseline; justify-content: center; gap: 4px; min-height: 48px; margin: 4px auto 0; padding: 4px 6px 2px; box-sizing: border-box; cursor: text;
@@ -254,10 +256,10 @@ export const TRIP_TOTAL_CSS = `
   .tt-field input { width: 5.2ch; min-width: 0; padding: 0; margin: 0; border: none; outline: none; background: transparent; border-radius: 0; -webkit-appearance: none; appearance: none;
                     font: inherit; color: inherit; font-variant-numeric: inherit; text-align: left; }
   /* The result, over the room held for it: unseen copies of the longest answers and the answer share one grid cell. */
-  .tt-result { display: grid; justify-items: center; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.4; color: #5E4636; }
+  .tt-result { display: grid; justify-items: center; margin-top: 10px; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.4; color: #5E4636; }
   .tt-hold, .tt-shown { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .tt-hold { visibility: hidden; }
-  .tt-one { font-family: 'Playfair Display', serif; font-size: calc(19px * (1 + (var(--op-text-scale) - 1) * 0.6)); line-height: 1.3; color: #2C1A0E; }
+  .tt-one { font-variant-numeric: lining-nums; font-family: 'Playfair Display', serif; font-size: calc(19px * (1 + (var(--op-text-scale) - 1) * 0.6)); line-height: 1.3; color: #2C1A0E; }
   .tt-guess { font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; }
   /* THE REVEAL (P11, approved by Dan): the arc by its stroke, then each line fading in as it rises 8 px. 1.4 s in all. */
   .tt-draw path { stroke-dasharray: 1; animation: tt-draw 0.9s ease-out both; }
@@ -268,8 +270,7 @@ export const TRIP_TOTAL_CSS = `
   @keyframes tt-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { .tt-draw path, .tt-in { animation: none; } }
   .tt-sheet { text-align: center; }
-  .tt-sheet .tt-field { margin-bottom: 16px; }
-  .tt-sheet .tt-q { margin-top: 6px; }
+  .tt-sheet .tt-result { margin-bottom: 16px; }
   .list-set { text-align: center; padding: 34px 12px 26px; }
   .list-set h3 { margin: 0; font-family: 'Playfair Display', serif; font-weight: 400; font-size: calc(30px * (1 + (var(--op-text-scale) - 1) * 0.4)); letter-spacing: -0.01em; color: #2C1A0E; }
   .list-set p { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.4; color: #5E4636; }
