@@ -292,7 +292,7 @@ describe("the feeders' progress: Done plain, the subtitle counts, the toasts", (
     expect(progressText(2, "item")).toBe("2 items added");
     expect(progressText(1, "meal")).toBe("1 meal added");
     expect(progressText(2, "meal")).toBe("2 meals added");
-    expect(APP).toContain('subtitle={feeder ? <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" /> : null}');
+    expect(APP).toContain('subtitle={!feeder ? null : money ? <SheetMoney text={money} /> : <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" />}');
     expect(APP).toContain('subtitle={<FeederProgress n={feeder.added || 0} noun="meal" arrival="What sounds good?" />}');
     expect(APP).not.toContain("doneLabel={");
   });
@@ -606,7 +606,7 @@ describe("R5 — one add control, one ✓ mark (this build's flag)", () => {
     expect(APP).toContain('.pick-frow.on .pick-sub { color: #0A776D; font-weight: 700; }');
     const rowSrc = APP.slice(APP.indexOf("const feederRow = (item) => {"), APP.indexOf("  const row = (item) => {"));
     expect(rowSrc).not.toContain('pick-mark on');
-    expect(APP).toContain('subtitle={feeder ? <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" /> : null}');
+    expect(APP).toContain('subtitle={!feeder ? null : money ? <SheetMoney text={money} /> : <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" />}');
     // The stepper is + Add's QtyPicker (components/QtyPicker, shared with the item details since prompt c52f7c3).
     expect(rowSrc).toContain('{on && <QtyPicker value={feeder.qtyOf(item)} onMouseDown={keepFocus} onMinus={() => step(item, -1)} onPlus={() => step(item, 1)} />}');
     const PICKER = fs.readFileSync(path.join(__dirname, "..", "components", "QtyPicker.js"), "utf8");

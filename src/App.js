@@ -95,8 +95,8 @@ import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMat
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
-import { budgetLine, countPriced, coverageLine, cartSplit, moneyWords, rowCost } from './lib/budgetLine';
-import { BudgetLine, ListMoney } from './components/BudgetLine';
+import { budgetLine, countPriced, coverageLine, cartSplit, moneyWords, rowCost, liveRows } from './lib/budgetLine';
+import { BudgetLine, ListMoney, SheetMoney } from './components/BudgetLine';
 import { tripWords, tripQuestion, lastTripQuestion, atOrUnderGoal, groupTrips, earlierTrips } from './lib/tripScore';
 import { lastOwnTrip, asksOnHome, speaksToday, daysSince } from './lib/tripTotal';
 import { AllDone, SheetTotal, ListAllSet, HomeTotal, REVEAL_MS, TRIP_TOTAL_CSS } from './components/TripTotal';
@@ -1081,7 +1081,7 @@ function AisleHead({ name, glyph = null, long, short: shortLabel, empty = false,
     </div>
   );
 }
-export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed, feeder = null, toastHost = null }) {
+export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed, feeder = null, money = null, toastHost = null }) {
   const [pickedAisle, setPickedAisle] = useState(null);   // one add: the aisle chosen over the guess, for this name
   const [aislePick, setAislePick] = useState(false);      // one add: every aisle shown, to change the guess
   const [query, setQuery] = useState("");
@@ -1294,7 +1294,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
   );
   return (
     <ItemSearchView search={search} onClose={close} query={query} onQuery={setQuery} label="Add to our list" title="Add to our list"
-      subtitle={feeder ? <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" /> : null}
+      subtitle={!feeder ? null : money ? <SheetMoney text={money} /> : <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" />}
       onSubmit={feeder ? submit : null}
       input={{ className: "modal-input", placeholder: feeder ? "Type anything to add" : "Type, or scroll and tap", name: "list-pick-search", ariaLabel: "Type to find an item" }}
       listTestId="list-picker" className={`item-picker${feeder ? " feeder" : ""}`}
@@ -11828,20 +11828,28 @@ function ProvisionsApp({ scrollRootRef }) {
   // CALM HOME's figures (prompt cd20625): always the List's All view — the home rows and every hosted live event's, the
   // same item drawn once — whichever pill the List was left on, so an event's own total is never read against the home
   // goal. The prices are the List's own (a home row's as shoppingList prices it, an event row's pricePerUnit).
-  const calmFigures = useMemo(() => {
-    if (!CALM_HOME_ENABLED) return null;
-    const homePrice = (name) => (prices[name] && supabasePrices[name] ? prices[name] : (localPrices[name] || 0));
-    return allViewFigures({
-      homeRows: (listRows || []).map((r) => ({ ...r, price: homePrice(r.name) })),
-      // One item, one price (SPEC_trip_records Step 0): an event row with no price of its own takes the catalog's hint.
-      eventRows: (eventRows || []).map((r) => {
-        const hint = catalogMap?.[r.name]?.price_hint;
-        return { ...r, price: r.pricePerUnit != null ? r.pricePerUnit : (hint != null ? parseFloat(hint) : (localPrices[r.name] || 0)) };
-      }),
-      hostedIds: hostedEvents.map((e) => e.id),
-      checkedHome,
+  const homePriced = useCallback((rows) => (rows || []).map((r) => ({ ...r,
+    price: prices[r.name] && supabasePrices[r.name] ? prices[r.name] : (localPrices[r.name] || 0) })), [prices, supabasePrices, localPrices]);
+  // One item, one price (SPEC_trip_records Step 0): an event row with no price of its own takes the catalog's hint.
+  const eventPriced = useMemo(() => (eventRows || []).map((r) => {
+    const hint = catalogMap?.[r.name]?.price_hint;
+    return { ...r, price: r.pricePerUnit != null ? r.pricePerUnit : (hint != null ? parseFloat(hint) : (localPrices[r.name] || 0)) };
+  }), [eventRows, catalogMap, localPrices]);
+  const calmFigures = useMemo(() => (CALM_HOME_ENABLED ? allViewFigures({
+    homeRows: homePriced(listRows), eventRows: eventPriced, hostedIds: hostedEvents.map((e) => e.id), checkedHome,
+  }) : null), [listRows, homePriced, eventPriced, hostedEvents, checkedHome]);
+  // THE ADD SHEET'S LINE (SPEC_calm_list section 3): the same words for the list being added to, moving with every tap
+  // (liveRows: the numbers the steppers show, not the server's a moment later). The List's own rule for All (the hosted
+  // events' rows count, the same item once); with an event's pill picked it is the home's list alone, because that is
+  // where + adds. null (prices off, nothing priced): the sheet's subtitle as it was.
+  const sheetMoney = useMemo(() => {
+    if (!picker.open || !showPrices) return null;
+    const f = allViewFigures({
+      homeRows: homePriced(liveRows(listRows, quantities, pickerList)), eventRows: eventPriced,
+      hostedIds: EVENTS_ENABLED && listFilter === "all" ? hostedEvents.map((e) => e.id) : [],
     });
-  }, [listRows, eventRows, hostedEvents, checkedHome, prices, supabasePrices, localPrices, catalogMap]);
+    return moneyWords({ total: f.cost, priced: f.priced, items: f.total, goal: budgetNum, sheet: true });
+  }, [picker.open, showPrices, listRows, quantities, pickerList, homePriced, eventPriced, listFilter, hostedEvents, budgetNum]);
   // Its one line (SPEC_home_calm Amendment 2 A, prompt ad59504): what's left to get, and the budget in words — never a
   // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first, exactly as the List
   // shows them (Dan 2026-12-24).
@@ -16883,7 +16891,7 @@ function ProvisionsApp({ scrollRootRef }) {
       )}
       <ListPicker search={picker} items={pickerList} statusOf={pickerStatus} hiddenFor={pickerHidden}
         onAdd={pickerAdd} onCreate={pickerCreate} onReveal={pickerReveal} onUndo={pickerUndo} onTapListed={pickerTapListed} onClosed={onPickerClosed}
-        feeder={feeder} toastHost={toastSlot} />
+        feeder={feeder} money={sheetMoney} toastHost={toastSlot} />
       {EVENTS_ENABLED && createEventOpen && (
         <CreateEventSheet
           homes={placesSplit ? placesSplit.places : []}

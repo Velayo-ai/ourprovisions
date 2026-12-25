@@ -1,7 +1,9 @@
-// The two places the list's money is drawn. Both draw lib/budgetLine's answer and nothing else: no arithmetic here.
+import { useEffect, useState } from "react";
+
+// The places the list's money is drawn. All draw lib/budgetLine's answer and nothing else: no arithmetic here.
 //
 // Replay copies attributes verbatim, so NO amount sits in one: ListMoney is named by aria-labelledby, a fixed
-// "Shopping budget" (.sr-only) plus its own visible text, as WrapUpBar is. The bar is aria-hidden. Neither is on
+// "Shopping budget" (.sr-only) plus its own visible text, as WrapUpBar is. The bar is aria-hidden. None is on
 // CHROME_ALLOW_LIST: the figures stay masked in click text.
 
 // ListMoney: the one quiet line under "Our list" (SPEC_calm_list, Dan 2026-12-25), in the status line's spot, size and
@@ -17,6 +19,25 @@ export function ListMoney({ text, onOpen = null }) {
       <span id="list-money-name" className="sr-only">Shopping budget</span>
       <span id="list-money-text">{text}</span>
     </button>
+  );
+}
+
+// SheetMoney: the same words on the add sheet, in place of its subtitle (SPEC_calm_list L3). What shows changes at once;
+// what a screen reader hears is a polite copy that catches up after SAY_AFTER_MS of no change, so quick taps on + don't
+// talk over each other.
+export const SAY_AFTER_MS = 1000;
+export function SheetMoney({ text }) {
+  const [said, setSaid] = useState(text);
+  useEffect(() => {
+    if (said === text) return undefined;
+    const t = setTimeout(() => setSaid(text), SAY_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [text, said]);
+  return (
+    <>
+      <span className="sheet-money" aria-hidden="true">{text}</span>
+      <span className="sr-only" role="status">{said}</span>
+    </>
   );
 }
 
