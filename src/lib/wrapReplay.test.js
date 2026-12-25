@@ -2,7 +2,7 @@
 // an answer after doing the work.
 // Run: CI=true npx react-scripts test --watchAll=false src/lib/wrapReplay
 import { closeList, finishWrap, replayPlace, atMost, isGone, isTransient } from "./wrapReplay";
-import { readWrap, writeWrap, readQueue, writeQueue, waitingPlaces } from "./checkQueue";
+import { readWrap, writeWrap, readQueue, writeQueue, waitingPlaces, makeQueuedWrap, makeEventsWrap, takeWaitingEvents, wrapOver } from "./checkQueue";
 import { readHeldAdds, writeHeldAdds } from "./heldAdds";
 
 const T = (s) => `2026-12-24T10:00:${String(s).padStart(2, "0")}.000Z`;
@@ -110,6 +110,45 @@ describe("closeList: one trip, the one it named (U7, U9)", () => {
     const db = server({ provision_cycles: [cyc("c1")], list_items: [item("a", "bought"), item("b", "pending", { quantity: 2 }), item("d", "pending")] });
     await untilDone(db, { drop: ["b", "d"], dropQty: { b: 1, d: 1 } });
     expect(db.t.list_items.filter((r) => !r.deleted_at).map((r) => r.id)).toEqual(["b"]);
+  });
+});
+
+describe("from an event's own pill: the home's list is left alone (Dan 2026-12-25)", () => {
+  const both = () => server({ provision_cycles: [cyc("c1"), cyc("e1", "E")], shopping_sessions: [{ id: "S", household_id: "H", user_id: "me", started_at: T(3), ended_at: null }],
+    list_items: [item("a", "bought"), item("b", "pending"), item("x", "bought", { household_id: "E" }), item("y", "pending", { household_id: "E" })] });
+  const evWrap = (more = {}) => ({ ...makeEventsWrap({ tapAt: T(20), sessionId: "S" }), eventIds: ["E"], eventHideIds: ["x"], ...more });
+  test("the event's trip closes; the home's rows, bought or not, and its trip don't change", async () => {
+    const db = both();
+    const out = await finishWrap(db, { householdId: "H", me: "me", wrap: evWrap(), save: () => {} });
+    expect(out.newCycleId).toBeUndefined();
+    expect(db.t.provision_cycles.find((c) => c.id === "c1").closed_at).toBeNull();
+    expect(db.t.provision_cycles.find((c) => c.id === "e1").closed_at).toBe("x");
+    expect(db.t.list_items.filter((r) => !r.deleted_at).map((r) => r.id)).toEqual(["a", "b", "y"]);
+    expect(db.t.shopping_sessions[0].ended_at).toBe(T(20));
+  });
+  test("closing the app and coming back keeps it an event's Wrap up, and it covers no home row", async () => {
+    const store = mem(), db = both();
+    writeWrap("clerk", "H", evWrap(), store);
+    const back = readWrap("clerk", "H", store);
+    expect(back).toMatchObject({ eventsOnly: true, dropIds: [], hideIds: [], eventIds: ["E"] });
+    expect(wrapOver("clerk", "H", back, store)).toMatchObject({ hideIds: [] });
+    await finishWrap(db, { householdId: "H", me: "me", wrap: back, save: () => {} });
+    expect(db.t.list_items.filter((r) => r.household_id === "H" && r.deleted_at)).toEqual([]);
+  });
+  test("the home's own Wrap up while the event's still waits: both close, once each, at the later tap", async () => {
+    const db = both(), rows = [{ id: "a", quantity: 1, catalogItemId: "c-a" }, { id: "b", quantity: 1, catalogItemId: "c-b" }];
+    const wrap = takeWaitingEvents(makeQueuedWrap({ tapAt: T(30), rows, checked: { a: true }, rollIds: ["b"] }), evWrap());
+    expect(wrap).toMatchObject({ tapAt: T(30), eventIds: ["E"], eventHideIds: ["x"], sessionId: "S" });
+    expect(wrap.eventsOnly).toBeUndefined();
+    await finishWrap(db, { householdId: "H", me: "me", wrap, save: () => {} });
+    expect(db.times("close_cycle")).toBe(2);
+    expect(db.calls.filter((c) => c[1] === "record_trip").map((c) => c[2].p_wrapped_at)).toEqual([T(30), T(30)]);
+  });
+  test("an event already closed isn't taken along; one half done keeps its place", () => {
+    const wrap = takeWaitingEvents(makeEventsWrap({ tapAt: T(30) }), evWrap({ eventIds: ["E", "F"], progress: { E: { cycleId: "e1", done: true }, F: { cycleId: "f1", archiving: true } } }));
+    expect(wrap.eventIds).toEqual(["F"]);
+    expect(wrap.progress).toEqual({ F: { cycleId: "f1", archiving: true } });
+    expect(takeWaitingEvents(wrap, null)).toBe(wrap);
   });
 });
 

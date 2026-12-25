@@ -75,7 +75,7 @@ describe("recordTrip: best effort", () => {
 describe("every Wrap up goes through the queue", () => {
   test("wrapUpTrip only queues: no archive, no close, no record of its own", () => {
     const f = body("const wrapUpTrip = useCallback(async");
-    expect(f).toContain("return queueWrapUp(rollItemNames);");
+    expect(f).toContain("return queueWrapUp(rollItemNames, eventsOnly);");
     expect(f).not.toContain("db.rpc(");
   });
   test("the hook archives and closes nowhere itself", () => {
@@ -84,7 +84,7 @@ describe("every Wrap up goes through the queue", () => {
     expect(HOOK).not.toContain("recordTrip(");
   });
   test("the replay hands the queued Wrap up to finishWrap and saves its progress on its own place", () => {
-    expect(body("async function replayQueuedWrap(wrap)")).toContain("finishWrap(db, { householdId: hh.id, me: internalUserIdRef.current, wrap, save: (w) => saveWrapOf(hh.id, w) })");
+    expect(body("async function replayQueuedWrap(wrap)")).toContain("finishWrap(db, { householdId: hh.id, me: internalUserIdRef.current, wrap, save: (w) => { if (!replaced()) saveWrapOf(hh.id, w); } })");
   });
   test("a refusal says so; no signal keeps it queued", () => {
     const f = body("async function replayQueuedWrap(wrap)");
@@ -105,7 +105,7 @@ describe("an offline Wrap up keeps its tap and its session", () => {
     expect(makeQueuedWrap({ tapAt: "2026-12-23T09:30:00.000Z", rows: [], checked: {}, rollIds: [] })).toEqual({ tapAt: "2026-12-23T09:30:00.000Z", dropIds: [], hideIds: [] });
   });
   test("queueWrapUp hands the open session to the queued Wrap up", () => {
-    expect(body("function queueWrapUp(rollItemNames)")).toContain("sessionId: activeSessionRef.current?.id || null");
+    expect(body("function queueWrapUp(rollItemNames, eventsOnly = false)")).toContain("sessionId: activeSessionRef.current?.id || null");
   });
 });
 

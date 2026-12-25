@@ -8,7 +8,7 @@ import { reportAuthRejected, reportToken, isPollingOpen, requestPresenceCheck, i
 import { scheduleHoldRetry } from "../lib/holdRetry";
 import { makeListPoll, readsOpen, subscribeRefresh, setTokenRenewal } from "../lib/pollPace";
 import { createRowWriteChain, mergePolledById } from "../lib/checkWrites";
-import { readQueue, writeQueue, putEntry, settleEntry, earliestCheckTap, discardForeign, readListCache, writeListCache, listCacheSignature, cachedHouseholdFor, OFFLINE_SKIP, isOfflineSkip, makeQueuedWrap, readWrap, writeWrap, hideForWrap, splitAtTaps, wrapOver, waitingPlaces, readEventQueue, writeEventQueue, putEventEntry, readRemoveQueue, writeRemoveQueue } from "../lib/checkQueue";
+import { readQueue, writeQueue, putEntry, settleEntry, earliestCheckTap, discardForeign, readListCache, writeListCache, listCacheSignature, cachedHouseholdFor, OFFLINE_SKIP, isOfflineSkip, makeQueuedWrap, makeEventsWrap, takeWaitingEvents, readWrap, writeWrap, hideForWrap, splitAtTaps, wrapOver, waitingPlaces, readEventQueue, writeEventQueue, putEventEntry, readRemoveQueue, writeRemoveQueue } from "../lib/checkQueue";
 import { readAskQueue, writeAskQueue, makeAskLanding, isSynthKey, rekeySynth, synthKeysOf, askSendIsTransient, heldByLanding, planFlushStep, shownListState, ASK_LAND_TIMEOUT_MS } from "../lib/askQueue";
 import { activeKeyFor } from "../lib/rememberedHousehold";
 import { createQtyQueue, adoptQtyResult, seedRowKey, isListEntry, guessChange, adoptCheckedResult } from "../lib/qtyWrites";
@@ -349,7 +349,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const wrapOverHere = (householdId) => wrapOver(clerkIdLiveRef.current, householdId, currentWrap(householdId));
   const [wrappedAt, setWrappedAt] = useState({});
   const noteWrapped = (ids, tapAt) => setWrappedAt((prev) => { const n = { ...prev }; ids.forEach((id) => { if (tapAt) n[id] = tapAt; else delete n[id]; }); return n; });
-  const wrapPlaces = (householdId, wrap) => [householdId, ...(wrap.eventIds || [])];
+  const wrapPlaces = (householdId, wrap) => [...(wrap.eventsOnly ? [] : [householdId]), ...(wrap.eventIds || [])];
   const saveWrapOf = (householdId, wrap) => writeWrap(clerkIdLiveRef.current, householdId, wrap);
   const clearWrapOf = (householdId) => { if (wrapQueueRef.current?.householdId === householdId) setWrapQueue(null); else saveWrapOf(householdId, null); };
   // What a Wrap up waits for (U4, U11). Checks still being sent: list-item id → { hhId, want, tapAt, cid } (home) and
@@ -3505,19 +3505,22 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
 
   // Queue a Wrap up (C6). The roll-forward set is named by the rows on screen (ids, not names: the replay
   // can't ask the server which rows were pending at the tap). Resolves true: the trip is over here.
-  function queueWrapUp(rollItemNames) {
+  // eventsOnly: from an event's own pill; the home's list isn't on that screen, so it is left alone (Dan 2026-12-25).
+  function queueWrapUp(rollItemNames, eventsOnly = false) {
     const hh = householdRef.current;
     const clerk = clerkIdLiveRef.current;
-    if (currentWrap(hh.id)) return true;   // already queued; a second tap changes nothing
+    const waiting = currentWrap(hh.id);
+    if (waiting && !waiting.eventsOnly) return true;   // already queued; a second tap changes nothing
     const rows = listRowsRef.current;
     const names = new Set(rollItemNames);
     // Refs, not state: wrapUpTrip is memoized once, so state read here would be the first render's.
     const shown = checkedLiveRef.current;
     const contributors = contributorsLiveRef.current;
     const rollIds = rows.filter((r) => names.has(r.name) && !shown[r.id]).map((r) => r.id);
-    const wrap = makeQueuedWrap({ tapAt: new Date().toISOString(), rows, checked: shown, rollIds, sessionId: activeSessionRef.current?.id || null, quantities: quantitiesLiveRef.current });
+    const tap = { tapAt: new Date().toISOString(), sessionId: activeSessionRef.current?.id || null };
+    const wrap = takeWaitingEvents(eventsOnly ? makeEventsWrap(tap) : makeQueuedWrap({ ...tap, rows, checked: shown, rollIds, quantities: quantitiesLiveRef.current }), waiting);
     setWrapQueue({ clerkId: clerk, householdId: hh.id, wrap });
-    noteWrapped([hh.id], wrap.tapAt);
+    if (!eventsOnly) noteWrapped([hh.id], wrap.tapAt);
     // U4: a check still being sent joins the queue now, with its own tap, so the Wrap up waits for it even if the app is
     // closed meanwhile. Its answer takes it out again; sent twice, the second changes nothing (088).
     const cq = checkQueueRef.current;
@@ -3526,6 +3529,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const eq = eventQueueRef.current;
     eventChecksInFlightRef.current.forEach((c, id) => { if (eq.householdId === hh.id && !eq.entries[id]) eq.entries = putEventEntry(eq.entries, id, c.want, c.tapAt, null, { hh: c.hh, cid: c.cid, sess: c.sess }); });
     persistEventQueue();
+    setActiveSession(null);
+    // Online: go now rather than at the next tick.
+    flushSoon();
+    if (eventsOnly) return true;   // the home's list stays as it is; wrapUpEvents takes the event's finished rows off
     // The finished trip leaves the screen now (and the cached list, so a reload agrees).
     const kept = hideForWrap(rows, wrap);
     listRowsRef.current = kept;
@@ -3536,9 +3543,6 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       listCacheSigRef.current = listCacheSignature(hh.id, kept, contributors);
       writeListCache(clerk, hh.id, { household: householdRef.current, rows: kept, contributors });
     }
-    setActiveSession(null);
-    // Online: go now rather than at the next tick.
-    flushSoon();
     return true;
   }
 
@@ -3554,13 +3558,15 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     if (!(await readyToClose(hh.id, wrap))) return false;
     if (currentWrap(hh.id) !== wrap) return false;   // switched away meanwhile: it finishes from storage (U5)
     const here = () => householdRef.current?.id === hh.id;
+    // Another Wrap up was tapped while this one (an event's) was finishing: storage is the newer one's now.
+    const replaced = () => { const w = currentWrap(hh.id); return !!w && w !== wrap; };
     wrappingUpRef.current = hh.id;
     let closed = false;
     try {
-      const out = await finishWrap(db, { householdId: hh.id, me: internalUserIdRef.current, wrap, save: (w) => saveWrapOf(hh.id, w) });
+      const out = await finishWrap(db, { householdId: hh.id, me: internalUserIdRef.current, wrap, save: (w) => { if (!replaced()) saveWrapOf(hh.id, w); } });
       closed = true;
       landedHideRef.current = { hhId: hh.id, ids: new Set([...(wrap.hideIds || []), ...(wrap.eventHideIds || [])]), after: listReadSeqRef.current };
-      clearWrapOf(hh.id);
+      if (!replaced()) clearWrapOf(hh.id);
       out.refused.filter((x) => !isGone(x.err)).forEach((x) => {
         noteWrapped([x.householdId], null);
         setError(`Could not wrap up the trip at ${myHouseholdsRef.current.find((h) => h.id === x.householdId)?.name || "your event"}`);
@@ -3577,7 +3583,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         console.error("wrapUpTrip error:", err?.message || err);
         if (isTransient(err)) { reportTransientFailure(); }
         else {
-          clearWrapOf(hh.id);
+          if (!replaced()) clearWrapOf(hh.id);
           noteWrapped(wrapPlaces(hh.id, wrap), null);
           if (here()) setError(`Could not wrap up trip: ${err?.message || err}`);
           else if (!isGone(err)) setError(`Could not wrap up the trip at ${hh.name}`);
@@ -3595,9 +3601,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // THE ONE WRAP UP (SPEC_one_wrap_up U1, U2): the trip ends at the tap, online or not. The finished rows leave the
   // screen and the caller says "Trip wrapped" now; the server's half follows on the flush, after every check tapped
   // before it. Resolves true: the trip is over here.
-  const wrapUpTrip = useCallback(async (rollItemNames = []) => {
+  const wrapUpTrip = useCallback(async (rollItemNames = [], eventsOnly = false) => {
     if (!householdRef.current || !supabaseRef.current) return false;
-    return queueWrapUp(rollItemNames);
+    return queueWrapUp(rollItemNames, eventsOnly);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
