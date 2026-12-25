@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useAuthHealth } from "../lib/authHealth";
-import { nextOffline, canActNow } from "../lib/offlineMode";
+import { nextOffline, canActNow, OFFLINE_HOLD_MS, RETURN_GRACE_MS } from "../lib/offlineMode";
+import { isPageHidden } from "../lib/pollPace";
 
 // Offline is a mode, not a problem (SPEC_offline_calm_2026-11-23). This provider answers ONE question for
 // the whole app, `offline`, and the header's small icon is its only standing sign (C2). The old three-state
@@ -34,9 +35,22 @@ export function ConnectivityProvider({ children }) {
     return () => resultListeners.current.delete(fn);
   }, []);
 
+  // COMING BACK (2026-12-25): with no reads while hidden, a signal lost and found again meanwhile has had no answer to clear
+  // it, and a read cut off by the hiding fails as the app returns. So nothing changes on screen while hidden, and for
+  // RETURN_GRACE_MS after it a failure doesn't turn Off grid on by itself: the refresh answers first. The device's own
+  // "offline" still shows at once. An icon already up clears on the first answer, if the last failure is OFFLINE_HOLD_MS old.
+  const returnedAt = useRef(-Infinity);
+  const clearOnAnswer = useRef(false);
   evaluateRef.current = () => {
+    if (isPageHidden()) return;
     const now = Date.now();
     const raw = !onlineRef.current || lastFailAt.current > lastOkAt.current;
+    const graceLeft = returnedAt.current + RETURN_GRACE_MS - now;
+    if (raw && onlineRef.current && !modeRef.current.shown && graceLeft > 0) {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => evaluateRef.current(), graceLeft + 25);
+      return;
+    }
     const n = nextOffline(modeRef.current, raw, now);
     modeRef.current = { shown: n.shown, raw: n.raw, steadySince: n.steadySince };
     if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
@@ -44,7 +58,17 @@ export function ConnectivityProvider({ children }) {
     setOffline(n.shown);
   };
 
-  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+  useEffect(() => {
+    const onVisibility = () => {
+      if (isPageHidden()) return;
+      onlineRef.current = navigator.onLine !== false;
+      returnedAt.current = Date.now();
+      clearOnAnswer.current = modeRef.current.shown;
+      evaluateRef.current();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => { document.removeEventListener("visibilitychange", onVisibility); if (timerRef.current) clearTimeout(timerRef.current); };
+  }, []);
 
   useEffect(() => {
     if (!online) lastFailAt.current = Date.now();
@@ -53,6 +77,7 @@ export function ConnectivityProvider({ children }) {
 
   const reportTransientFailure = useCallback(() => {
     lastFailAt.current = Date.now();
+    clearOnAnswer.current = false;
     evaluateRef.current();
     emitResult(false);
   }, []);
@@ -62,6 +87,8 @@ export function ConnectivityProvider({ children }) {
     // Same millisecond as a failure: the failure stands (no answer is not an answer).
     if (now <= lastFailAt.current) return;
     lastOkAt.current = now;
+    if (clearOnAnswer.current && now - lastFailAt.current >= OFFLINE_HOLD_MS) modeRef.current = { shown: true, raw: false, steadySince: lastFailAt.current };
+    clearOnAnswer.current = false;
     if (modeRef.current.shown) evaluateRef.current();   // the 2 s poll's successes cost nothing while online
     if (resultListeners.current.size) emitResult(true);
   }, []);

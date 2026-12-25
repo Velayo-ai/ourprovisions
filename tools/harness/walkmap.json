@@ -29,6 +29,7 @@
         "src/lib/supabaseClient.js",
         "src/lib/supabaseAnon.js",
         "src/lib/authHealth.js",
+        "src/lib/pollPace.js",
         "src/lib/wrapReplay.js",
         "src/lib/heldAdds.js",
         "src/lib/checkQueue.js",
@@ -43,7 +44,7 @@
         "src/lib/placementsRead.js",
         "src/lib/readCap.js"
       ],
-      "lines": "\\.rpc\\(\\s*['\"`](?!get_|preview_|search_|list_)|\\.(?:insert|upsert)\\(|\\.update\\(\\s*\\{|\\.delete\\(\\s*\\)|\\.channel\\(|getToken|useAuth\\b|useUser\\b|useSession\\b|@clerk|\\bClerk|\\bsignOut\\b|createClient\\(|setInterval\\(|clearInterval\\(|\\bpoll\\(|\\b(?:poll(?:Interval|er|ers|ActiveCycle)|\\w+PollInterval|isPollingOpen|mergePolled\\w*|cyclePollBusyRef|mealsPoll)\\b|[a-z]Queue\\b|\\benqueue|navigator\\.onLine|localStorage\\.(?:setItem|removeItem|clear)",
+      "lines": "\\.rpc\\(\\s*['\"`](?!get_|preview_|search_|list_)|\\.(?:insert|upsert)\\(|\\.update\\(\\s*\\{|\\.delete\\(\\s*\\)|\\.channel\\(|getToken|useAuth\\b|useUser\\b|useSession\\b|@clerk|\\bClerk|\\bsignOut\\b|createClient\\(|setInterval\\(|clearInterval\\(|\\bpoll\\(|\\b(?:poll(?:Interval|er|ers|ActiveCycle)|\\w+PollInterval|isPollingOpen|readsOpen|pollPace|subscribeRefresh|mergePolled\\w*|cyclePollBusyRef|mealsPoll)\\b|[a-z]Queue\\b|\\benqueue|navigator\\.onLine|localStorage\\.(?:setItem|removeItem|clear)",
       "always": [
         "migrations/**",
         "supabase/**"
@@ -91,6 +92,7 @@
       "src/contexts/ConnectivityContext.js",
       "src/lib/offlineMode.js",
       "src/lib/authHealth.js",
+      "src/lib/pollPace.js",
       "src/lib/classifyFetchError.js",
       "src/lib/placementsRead.js",
       "src/lib/readCap.js",
@@ -954,6 +956,18 @@
       "mins": 1,
       "note": "2026-12-24 (Dan; lib/editPlace editEventDates): Edit event's two days, read at save and checked together. One person's new start and another's new end both stay; a pair that would end before it starts shows the usual message and saves nothing; a rename alone sends no days. Creates and deletes its own event"
     },
+    "poll-pace": {
+      "cmd": "local/poll-pace.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "timeout": 600,
+      "tee": true,
+      "mins": 7,
+      "needsPair": true,
+      "note": "2026-12-25 (Dan; lib/pollPace): no reads while hidden (a real hidden tab, 2 minutes), one refresh on return with no flash, a check made with no signal sent while hidden, quick hides don't stack, one list check a minute after 30 untouched minutes (the page's clock moved on). Two people on Harness A. `measure` prints requests a minute instead. Puts the name back; reset-state.js does it after a killed run."
+    },
     "event-pill-grace": {
       "cmd": "walks/event-pill-grace-walk.js",
       "builds": [
@@ -1149,7 +1163,8 @@
       "place-rename",
       "help-links",
       "event-dates",
-      "event-pill-grace"
+      "event-pill-grace",
+      "poll-pace"
     ],
     "calm": [
       "calm-home",
@@ -1167,7 +1182,8 @@
       "place-rename",
       "help-links",
       "event-dates",
-      "event-pill-grace"
+      "event-pill-grace",
+      "poll-pace"
     ]
   },
   "groups": {
@@ -1747,6 +1763,19 @@
       "files": [
         "src/lib/editPlace.js",
         "tools/harness/walks/event-dates-walk.js"
+      ]
+    },
+    {
+      "why": "how often the app reads: hidden, untouched, coming back (lib/pollPace, 2026-12-25)",
+      "walks": [
+        "poll-pace"
+      ],
+      "files": [
+        "src/lib/pollPace.js",
+        "src/lib/authHealth.js",
+        "src/lib/offlineMode.js",
+        "src/contexts/ConnectivityContext.js",
+        "tools/harness/local/poll-pace.js"
       ]
     },
     {

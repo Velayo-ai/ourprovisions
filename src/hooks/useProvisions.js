@@ -4,8 +4,9 @@ import { classifyFetchFailure } from "../lib/importErrors";
 import { isMalformedGalleyDraft, measureSteps } from "../lib/galleyDraft";
 import { createSupabaseClient } from "../lib/supabaseClient";
 import { classifyFetchError, classifyAuthFailure } from "../lib/classifyFetchError";
-import { reportAuthRejected, isPollingOpen, requestPresenceCheck, isMembershipRefusal } from "../lib/authHealth";
+import { reportAuthRejected, reportToken, isPollingOpen, requestPresenceCheck, isMembershipRefusal } from "../lib/authHealth";
 import { scheduleHoldRetry } from "../lib/holdRetry";
+import { makeListPoll, readsOpen, subscribeRefresh, setTokenRenewal } from "../lib/pollPace";
 import { createRowWriteChain, mergePolledById } from "../lib/checkWrites";
 import { readQueue, writeQueue, putEntry, settleEntry, earliestCheckTap, discardForeign, readListCache, writeListCache, listCacheSignature, cachedHouseholdFor, OFFLINE_SKIP, isOfflineSkip, makeQueuedWrap, readWrap, writeWrap, hideForWrap, splitAtTaps, wrapOver, waitingPlaces, readEventQueue, writeEventQueue, putEventEntry, readRemoveQueue, writeRemoveQueue } from "../lib/checkQueue";
 import { readAskQueue, writeAskQueue, makeAskLanding, isSynthKey, rekeySynth, synthKeysOf, askSendIsTransient, heldByLanding, planFlushStep, shownListState, ASK_LAND_TIMEOUT_MS } from "../lib/askQueue";
@@ -236,6 +237,11 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const clerkIdRef = useRef(null);
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
+  // Back from hidden or untouched, lib/pollPace renews the token before the first read. A failure is left to the read's own
+  // wrapper, which reports it; a success also ends a streak of misses made while hidden.
+  useEffect(() => setTokenRenewal(async () => {
+    if (getTokenRef.current && (await getTokenRef.current({ template: "supabase" }))) reportToken(true);
+  }), []);
   // The place whose Wrap up is being finished on the server right now (its cycle poll waits), or null.
   const wrappingUpRef = useRef(null);
   // Quantity display keys (row id or pre:<catalog id>) with a change in flight or queued, and
@@ -1374,6 +1380,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     let pollInterval;
     let catalogPollInterval;
     let onlineTick;
+    let stopRefresh;
     let cancelHold = null;
     let cancelled = false;
 
@@ -1605,8 +1612,11 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         // reach the wrapper for Clerk to be asked again.
         // Queued checks go out on every open tick (iOS rarely delivers `online` to a resumed PWA). The
         // order against the poll doesn't matter: a queued row is held from the poll until it settles.
-        const listTick = () => { if (!isPollingOpen()) return; flushQueuedChecksRef.current(); loadListItems(db, hh.id); pollActiveCycle(db, hh.id); };
-        const catalogTick = () => { if (!isPollingOpen()) return; refreshCatalogRef.current(); refreshAsksRef.current(); };
+        // The flush runs whatever the pace; the reads stop while hidden and slow down while untouched (lib/pollPace).
+        const listPoll = makeListPoll({ flush: () => flushQueuedChecksRef.current(), readList: () => loadListItems(db, hh.id), readCycle: () => pollActiveCycle(db, hh.id) });
+        const listTick = listPoll.tick;
+        const catalogTick = () => { if (!readsOpen()) return; refreshCatalogRef.current(); refreshAsksRef.current(); };
+        stopRefresh = subscribeRefresh(() => Promise.all([listPoll.refresh(), refreshCatalogRef.current(), refreshAsksRef.current()]));
         pollInterval = setInterval(listTick, 2000);
         catalogPollInterval = setInterval(catalogTick, 20000);
         onlineTick = () => { listTick(); catalogTick(); };
@@ -1631,6 +1641,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if (pollInterval) clearInterval(pollInterval);
       if (catalogPollInterval) clearInterval(catalogPollInterval);
       if (onlineTick) window.removeEventListener("online", onlineTick);
+      if (stopRefresh) stopRefresh();
       if (realtimeChannelRef.current) {
         try { supabaseRef.current?.removeChannel(realtimeChannelRef.current); } catch (e) {}
         realtimeChannelRef.current = null;
@@ -2280,7 +2291,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // ─────────────────────────────────────────────────────────────
   // EVERY PHONE CATCHES UP (SPEC_ask_shelf_sync Part A). Another member's shelf edit reaches this
   // device through refreshAsks: the asks and the item photos, read again together. It runs on the
-  // catalog tick (20 s, behind isPollingOpen), on coming back to the foreground, and before the Edit
+  // catalog tick (20 s, at lib/pollPace's pace), on coming back to the foreground (its one refresh), and before the Edit
   // sheet or a run opens (App awaits it, briefly). One refresh at a time: a call while one is in
   // flight shares it. Polling, not realtime (A4): the Ask tables are not in supabase_realtime.
   // ─────────────────────────────────────────────────────────────
@@ -2295,13 +2306,6 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     return p;
   }, [fetchAsks, fetchItemPhotos]);
   refreshAsksRef.current = refreshAsks;
-
-  useEffect(() => {
-    if (!ASK_ENABLED) return undefined;
-    const onVisible = () => { if (document.visibilityState === "visible" && isPollingOpen()) refreshAsks(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [refreshAsks]);
 
   const setItemPhoto = useCallback(async (catalogItemId, file) => {
     if (!ASK_ENABLED) return { ok: false, reason: "save" };   // Ask off (featureFlags): no request to an Ask table or RPC

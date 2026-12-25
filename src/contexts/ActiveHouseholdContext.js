@@ -6,6 +6,7 @@ import { setHousehold } from "../rum";
 import { isPollingOpen, subscribePresenceRequests } from "../lib/authHealth";
 import { classifyFetchError, classifyAuthFailure } from "../lib/classifyFetchError";
 import { scheduleHoldRetry } from "../lib/holdRetry";
+import { readsOpen, subscribeRefresh } from "../lib/pollPace";
 // A6 (Amendment 2026-09-27): the remembered active place is PER USER
 // (`activeHouseholdId:<clerkId>`), legacy per-browser key adopted once — see
 // src/lib/rememberedHousehold.js.
@@ -444,7 +445,8 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
       }
     };
 
-    const intervalId = setInterval(() => checkPresence("poll"), 30000);
+    const intervalId = setInterval(() => { if (readsOpen()) checkPresence("poll"); }, 30000);
+    const stopRefresh = subscribeRefresh(() => checkPresence("return"));
     // A polled read refused with 42501 (removed from the open place): check now, not at the next 30 s tick. The list
     // tick refuses every 2 s until the switch, so a check runs at most once per 5 s.
     let lastAsked = 0;
@@ -454,7 +456,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
       lastAsked = now;
       checkPresence(reason);
     });
-    return () => { clearInterval(intervalId); unsubscribe(); };
+    return () => { clearInterval(intervalId); stopRefresh(); unsubscribe(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clerkId, sessionId]);
 

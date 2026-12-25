@@ -40,7 +40,8 @@ import { GiftCard } from './components/GiftCard';
 import { GIFT_KEY, GIFT_MAX_AGE_MS, readHeld, clearHeld, heldStore, takeInviteHeld, heldInviteIsEvent, entryWasLink } from './lib/preRum';
 import { inviteCodeFromInput, inviteShareText } from './lib/inviteLink';
 import { useConnectivity } from './contexts/ConnectivityContext';
-import { useAuthHealth, useSessionLive, resetAuthHealth, markDeliberateSignOut, consumeDeliberateSignOut, isPollingOpen, requestPresenceCheck, REJECTED_HOLD_MS } from './lib/authHealth';
+import { useAuthHealth, useSessionLive, resetAuthHealth, markDeliberateSignOut, consumeDeliberateSignOut, requestPresenceCheck, REJECTED_HOLD_MS } from './lib/authHealth';
+import { readsOpen, subscribeRefresh } from './lib/pollPace';
 import { parseSteps } from './lib/parseSteps';
 import { downscaleToJpeg } from './lib/image';
 import { filesFromPicker, stagePhotos, PHOTO_CAP, HINT_UNREADABLE } from './lib/stagePhotos';
@@ -7715,14 +7716,15 @@ function ProvisionsApp({ scrollRootRef }) {
     // carry it; the fingerprint drops an unchanged read without a render.
     let n = 0;
     const tick = () => {
-      if (!isPollingOpen()) return;
+      if (!readsOpen()) return;   // isPollingOpen, and not hidden or untouched (lib/pollPace)
       refreshMeals();
       n += 1;
       if (n % 5 === 0) loadMealPhotosRef.current();
     };
     const mealsPoll = setInterval(tick, 2000);
     window.addEventListener("online", tick);
-    return () => { clearInterval(mealsPoll); window.removeEventListener("online", tick); };
+    const stopRefresh = subscribeRefresh(() => Promise.all([refreshMeals(), loadMealPhotosRef.current()]));
+    return () => { clearInterval(mealsPoll); window.removeEventListener("online", tick); stopRefresh(); };
   }, [view, household?.id, refreshMeals, authPhase]);
 
   // Load provenance when a surface that shows the badge is visible: SHOP renders the
@@ -11860,7 +11862,8 @@ function ProvisionsApp({ scrollRootRef }) {
       });
     read();
     const again = setTimeout(read, 2500);
-    return () => { live = false; clearTimeout(again); };
+    const stopRefresh = subscribeRefresh(read);   // a trip wrapped up elsewhere while this phone was away
+    return () => { live = false; clearTimeout(again); stopRefresh(); };
   }, [homeShoppedKey, supabase]);
   // A Wrap up made on this phone counts from its tap, before the server has the trip (SPEC_one_wrap_up U12).
   const homeShoppedAt = laterTrip(homeShopped.id && homeShopped.id === household?.id ? homeShopped.at : undefined, wrappedAt[household?.id]);
@@ -11884,8 +11887,9 @@ function ProvisionsApp({ scrollRootRef }) {
         setNewsRead({ key: newsPlaces, rows: data.map(newsRowFromRead) });
       });
     read();
-    const t = setInterval(read, FAMILY_NEWS_POLL_MS);
-    return () => { live = false; clearInterval(t); };
+    const t = setInterval(() => { if (readsOpen()) read(); }, FAMILY_NEWS_POLL_MS);
+    const stopRefresh = subscribeRefresh(read);
+    return () => { live = false; clearInterval(t); stopRefresh(); };
   }, [newsPlaces, supabase]);
   const [newsCleared, setNewsCleared] = useState(() => readCleared(typeof window !== "undefined" ? window.localStorage : null));
   const familyNews = newsPlaces && newsRead.key === newsPlaces ? pickFamilyNews({
