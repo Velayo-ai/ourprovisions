@@ -62,7 +62,19 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
   const b = await connect(); const p = await firstPage(b);
   const VP = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
   await p.setViewport(VP);
-  const home = async () => { await p.goto(`${BASE}?calm=${Date.now()}#/home`, { waitUntil: "networkidle2" }); await sleep(3500); };
+  const home = async () => { await p.goto(`${BASE}?calm=${Date.now()}#/home`, { waitUntil: "networkidle2" }); await filled(); };
+  // Home's sections, not a fixed 3.5 s (a slow night read an empty Home, 2026-12-25): up to 15 s for the list and the
+  // deck, the time logged, then the rest of the old 3.5 s (at least 1 s) to settle. A Home that never fills in is a FAIL.
+  const filled = async () => {
+    const t0 = Date.now();
+    const there = () => p.evaluate(() => { const l = document.querySelector(".home.calm .calm-list"); return !!l && l.dataset.state !== "unknown" && !!document.querySelector(".home.calm .deck"); }).catch(() => false);
+    let ok = await there();
+    while (!ok && Date.now() - t0 < 15000) { await sleep(100); ok = await there(); }
+    const ms = Date.now() - t0;
+    if (ok) log(`NOTE  Home's sections were there ${ms} ms after the load`);
+    else check("Home's sections fill in within 15 s", false, `still missing after ${ms} ms`);
+    await sleep(Math.max(1000, 3500 - ms));
+  };
   const mask = () => p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const tag = n.parentElement?.tagName; if (tag === "STYLE" || tag === "SCRIPT") continue; if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(n.nodeValue.trim())) n.nodeValue = "harness user"; } });
   // the whole page in one picture, the nav at its foot where a person sees it: the viewport made as tall as the page
   const shot1 = async (name) => {
