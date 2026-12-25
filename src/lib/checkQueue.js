@@ -294,7 +294,8 @@ export function takeWaitingEvents(wrap, waiting) {
   if (!waiting) return wrap;
   const ids = (waiting.eventIds || []).filter((id) => !waiting.progress?.[id]?.done);
   const progress = Object.fromEntries(ids.filter((id) => waiting.progress?.[id]).map((id) => [id, waiting.progress[id]]));
-  return { ...wrap, ...(wrap.sessionId || !waiting.sessionId ? {} : { sessionId: waiting.sessionId }),
+  // earlierTaps: the taps it stands for besides its own, so what each of those trips came to still finds its record.
+  return { ...wrap, earlierTaps: [...(waiting.earlierTaps || []), waiting.tapAt], ...(wrap.sessionId || !waiting.sessionId ? {} : { sessionId: waiting.sessionId }),
     ...(ids.length ? { eventIds: ids, eventHideIds: [...(waiting.eventHideIds || [])], eventHideCids: { ...(waiting.eventHideCids || {}) } } : {}),
     ...(Object.keys(progress).length ? { progress } : {}) };
 }
@@ -309,6 +310,7 @@ export function readWrap(clerkId, householdId, store = defaultStorage()) {
     const out = { tapAt: w.tapAt, dropIds: idList(w.dropIds), hideIds: idList(w.hideIds) };
     if (typeof w.sessionId === "string" && w.sessionId) out.sessionId = w.sessionId;
     if (w.eventsOnly === true) out.eventsOnly = true;
+    if (Array.isArray(w.earlierTaps) && w.earlierTaps.length) out.earlierTaps = idList(w.earlierTaps);
     // A Wrap up from All also closes each shown event's own list (E5): their ids, and the event rows it took off screen.
     if (Array.isArray(w.eventIds) && w.eventIds.length) { out.eventIds = idList(w.eventIds); out.eventHideIds = idList(w.eventHideIds); }
     if (w.dropQty && typeof w.dropQty === "object") {

@@ -89,7 +89,7 @@ describe("every Wrap up goes through the queue", () => {
   test("a refusal says so; no signal keeps it queued", () => {
     const f = body("async function replayQueuedWrap(wrap)");
     expect(f).toContain("Could not wrap up trip");
-    expect(before(f, "if (isTransient(err)) { reportTransientFailure(); }", "clearWrapOf(hh.id);\n          tripTotals.unwrap")).toBe(true);
+    expect(before(f, "if (isTransient(err)) { reportTransientFailure(); }", "clearWrapOf(hh.id);\n          noteWrapped")).toBe(true);
   });
 });
 

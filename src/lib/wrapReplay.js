@@ -83,6 +83,9 @@ export async function closeList(db, { householdId, me, trip, progress = {}, save
 // The trips a landed Wrap up closed: { place id → cycle id }.
 export const closedCycles = (wrap) => Object.fromEntries(Object.entries(wrap?.progress || {}).filter(([, p]) => p?.cycleId).map(([id, p]) => [id, p.cycleId]));
 
+// The taps it stands for: its own, and those of the events' Wrap ups it took along (takeWaitingEvents).
+export const tapsOf = (wrap) => [...(wrap?.earlierTaps || []), wrap.tapAt];
+
 // The whole Wrap up: the session ends at the tap, the home's list closes, then each event's own (U10). wrap.progress
 // is changed in place and saved at every step. A transient failure throws and the Wrap up stays queued; a refused event
 // is dropped alone, and named in `refused`.

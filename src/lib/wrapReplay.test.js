@@ -1,7 +1,7 @@
 // Finishing a Wrap up on the server (SPEC_one_wrap_up + Amendment 1, U4–U13), on a small in-memory server that can lose
 // an answer after doing the work.
 // Run: CI=true npx react-scripts test --watchAll=false src/lib/wrapReplay
-import { closeList, finishWrap, replayPlace, atMost, isGone, isTransient } from "./wrapReplay";
+import { closeList, finishWrap, tapsOf, closedCycles, replayPlace, atMost, isGone, isTransient } from "./wrapReplay";
 import { readWrap, writeWrap, readQueue, writeQueue, waitingPlaces, makeQueuedWrap, makeEventsWrap, takeWaitingEvents, wrapOver } from "./checkQueue";
 import { readHeldAdds, writeHeldAdds } from "./heldAdds";
 
@@ -142,6 +142,10 @@ describe("from an event's own pill: the home's list is left alone (Dan 2026-12-2
     expect(wrap.eventsOnly).toBeUndefined();
     await finishWrap(db, { householdId: "H", me: "me", wrap, save: () => {} });
     expect(db.times("close_cycle")).toBe(2);
+    // what each trip came to finds its own: the event's by its own tap, the home's by the later one
+    const store = mem(); writeWrap("clerk", "H", wrap, store);
+    expect(tapsOf(readWrap("clerk", "H", store))).toEqual([T(20), T(30)]);
+    expect(closedCycles(wrap)).toEqual({ H: "c1", E: "e1" });
     expect(db.calls.filter((c) => c[1] === "record_trip").map((c) => c[2].p_wrapped_at)).toEqual([T(30), T(30)]);
   });
   test("an event already closed isn't taken along; one half done keeps its place", () => {

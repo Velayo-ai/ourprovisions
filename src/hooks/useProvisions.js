@@ -41,7 +41,7 @@ import { ensureTripSession } from "../lib/tripSession";
 import { readPlacements } from "../lib/placementsRead";
 import { assertNotTruncated, ROW_CAP } from "../lib/readCap";
 import { useTripTotals } from "./useTripTotals";
-import { finishWrap, closedCycles, replayPlace, logPlaceEvent, atMost, isTransient, isGone, HISTORY_WAIT_MS } from "../lib/wrapReplay";
+import { finishWrap, closedCycles, tapsOf, replayPlace, logPlaceEvent, atMost, isTransient, isGone, HISTORY_WAIT_MS } from "../lib/wrapReplay";
 import { readHeldAdds, writeHeldAdds, holdsAdd, putHeldAdd, cleanHeld, mealItems, heldName, sendHeld, restampAfter } from "../lib/heldAdds";
 
 // RUM custom events ride the provider SplunkOtelWeb.init() registers in src/rum.js
@@ -2630,9 +2630,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           if (!error && !timedOut) return { ok: true };
           return askSendIsTransient(error, { timedOut, offline: offlineRef.current }) ? { transient: true } : { refused: error };
         },
-        onLanded: (wrap, out) => tripTotals.land(householdId, wrap.tapAt, closedCycles(wrap), out.newCycleId),
+        onLanded: (wrap, out) => tapsOf(wrap).forEach((at) => tripTotals.land(householdId, at, closedCycles(wrap), out.newCycleId)),
         onRefused: (err, wrap) => {
-          tripTotals.unwrap(householdId, wrap.tapAt);
+          tapsOf(wrap).forEach((at) => tripTotals.unwrap(householdId, at));
           noteWrapped(tapPlaces, null);
           console.error("wrap up refused (another place):", err?.message || err);
           if (!isGone(err)) setError(`Could not wrap up the trip at ${nameOf(householdId)}`);
@@ -3580,7 +3580,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const out = await finishWrap(db, { householdId: hh.id, me: internalUserIdRef.current, wrap, save: (w) => { if (!replaced()) saveWrapOf(hh.id, w); } });
       closed = true;
       landedHideRef.current = { hhId: hh.id, ids: new Set([...(wrap.hideIds || []), ...(wrap.eventHideIds || [])]), after: listReadSeqRef.current };
-      tripTotals.land(hh.id, wrap.tapAt, closedCycles(wrap), out.newCycleId);
+      tapsOf(wrap).forEach((at) => tripTotals.land(hh.id, at, closedCycles(wrap), out.newCycleId));
       if (!replaced()) clearWrapOf(hh.id);
       out.refused.filter((x) => !isGone(x.err)).forEach((x) => {
         noteWrapped([x.householdId], null);
@@ -3598,8 +3598,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         console.error("wrapUpTrip error:", err?.message || err);
         if (isTransient(err)) { reportTransientFailure(); }
         else {
+          tapsOf(wrap).forEach((at) => tripTotals.unwrap(hh.id, at));
           if (!replaced()) clearWrapOf(hh.id);
-          tripTotals.unwrap(hh.id, wrap.tapAt);
           noteWrapped(wrapPlaces(hh.id, wrap), null);
           if (here()) setError(`Could not wrap up trip: ${err?.message || err}`);
           else if (!isGone(err)) setError(`Could not wrap up the trip at ${hh.name}`);

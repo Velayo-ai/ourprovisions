@@ -11937,7 +11937,8 @@ function ProvisionsApp({ scrollRootRef }) {
   // words: what it says back, settled for this trip as it is wrapped up.
   const tripNow = (words = null) => {
     const places = [
-      ...((listRows || []).some((x) => checkedHome[x.id] && (x.quantity || 0) > 0) ? [household?.id] : []),
+      // from an event's own pill the home's trip isn't the one being wrapped up, whatever is in its cart
+      ...((listFilter === "home" || listFilter === "all") && (listRows || []).some((x) => checkedHome[x.id] && (x.quantity || 0) > 0) ? [household?.id] : []),
       ...eventsToClose().filter(boughtAt),
     ];
     if (!household?.id || !places.length) return null;
