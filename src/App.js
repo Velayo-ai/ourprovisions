@@ -95,8 +95,8 @@ import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMat
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
-import { budgetLine, countPriced, coverageLine, cartSplit } from './lib/budgetLine';
-import BudgetLine from './components/BudgetLine';
+import { budgetLine, countPriced, coverageLine, cartSplit, moneyWords, rowCost } from './lib/budgetLine';
+import { BudgetLine, ListMoney } from './components/BudgetLine';
 import { tripWords, tripQuestion, lastTripQuestion, atOrUnderGoal, groupTrips, earlierTrips } from './lib/tripScore';
 import { lastOwnTrip, asksOnHome, speaksToday, daysSince } from './lib/tripTotal';
 import { AllDone, SheetTotal, ListAllSet, HomeTotal, REVEAL_MS, TRIP_TOTAL_CSS } from './components/TripTotal';
@@ -322,9 +322,7 @@ const ts = (px, k = 1) =>
 // A touch screen (a phone, a tablet): matchMedia "(pointer: coarse)", false where it can't be read. The staples hint
 // names a swipe there and a mouse drag elsewhere (prompt 81d72ec).
 const coarsePointer = () => { try { return !!window.matchMedia && window.matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } };
-// panelColor: the swipe-to-remove panel behind the row (default the rows' #8A7968; the budget line's is brown #6F5A45,
-// SPEC_budget_line B10 — nothing is lost). swallowClick: a released swipe, finished or not, never reaches the child as a
-// click (the budget line is a button: a mouse drag ends in a click on it). Keyboard clicks (detail 0) always pass.
+// panelColor: the swipe-to-remove panel behind the row (default the rows' #8A7968; Family news's is sand, NEWS_PANEL).
 // The "where am I" bar's anchor (the header's, at the bar's 0.6); the right-hand one mirrored, as the header's.
 function WhereAnchor({ mirror = false }) {
   return (
@@ -342,7 +340,7 @@ const NEWS_PANEL = { bg: "#F1E7D8", ink: "#6F5A45" };
 const NEWS_SQUARE = { borderRadius: 0 };
 const NEWS_SQUARE_PANEL = { borderRadius: 0, paddingRight: "22px" };
 const NEWS_LABEL = { color: NEWS_PANEL.ink };
-function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", panelColor = "#8A7968", panelStyle, labelStyle, swallowClick = false, style: outerStyle, children }) {
+function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", panelColor = "#8A7968", panelStyle, labelStyle, style: outerStyle, children }) {
   // Reveal width scales with the number of actions the caller actually wired,
   // at a constant 80px per action. Counting HANDLERS (not rendered buttons) is
   // deliberate: `canEdit` hides the Edit button on non-editable catalog rows,
@@ -358,7 +356,6 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
   const startX = useRef(null);
   const startY = useRef(null);
   const isHoriz = useRef(false);
-  const swiped = useRef(false);   // this gesture went sideways: its click (if any) is not a tap
   const baseOffset = useRef(0);
   // Live mirror of offsetX. The gesture logic MUST NOT read the state value:
   // `mousemove`/`touchmove` are continuous-priority events in React 18, so
@@ -378,7 +375,6 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
     startX.current = clientX;
     startY.current = clientY;
     isHoriz.current = false;
-    swiped.current = false;
     baseOffset.current = offsetXRef.current;
     setSwiping(true);
   };
@@ -390,7 +386,6 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
     if (!isHoriz.current) {
       if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
       isHoriz.current = Math.abs(dx) > Math.abs(dy);
-      if (isHoriz.current) swiped.current = true;
     }
     if (!isHoriz.current) return;
     if (onEdit) {
@@ -403,9 +398,6 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
   const handleEnd = () => {
     startX.current = null;
     setSwiping(false);
-    // The click a mouse-up makes arrives in the same task; clear the mark after it, so a later keyboard or tap click
-    // is never mistaken for this swipe's.
-    if (swiped.current) setTimeout(() => { swiped.current = false; }, 350);
     if (onEdit) {
       // The flat 60px SWIPE_THRESHOLD was tuned when REVEAL_WIDTH was always
       // 240 — a quarter of the travel. On a 1-action row (80px) it becomes
@@ -518,7 +510,6 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
         onMouseMove={(e) => { if (e.buttons === 1) handleMove(e.clientX, e.clientY); }}
         onMouseUp={handleEnd}
         onMouseLeave={() => { if (swiping) handleEnd(); }}
-        onClickCapture={swallowClick ? (e) => { if (swiped.current && e.detail !== 0) { e.preventDefault(); e.stopPropagation(); } } : undefined}
       >
         {children}
       </div>
@@ -10429,7 +10420,7 @@ function ProvisionsApp({ scrollRootRef }) {
     setShowBudgetModal(false);
   };
 
-  // B10: the line's swipe and the sheet's "Hide prices & budget" — the existing Show prices & budget setting off
+  // The Budget sheet's "Hide prices & budget" (SPEC_budget_line B10): the existing Show prices & budget setting off
   // (op_showPrices, this device only). One switch: the line, the row prices and the trip total go together; the
   // goal and every price stay saved. Undo turns it back on; later, Preferences › Show prices & budget.
   const hidePrices = () => {
@@ -11822,14 +11813,18 @@ function ProvisionsApp({ scrollRootRef }) {
   // The Budget sheet's "In the cart" (B6.4): the checked rows' subtotals, from the same rows as totalCost.
   const checkedCost = shoppingList.reduce((acc, c) =>
     acc + c.items.reduce((a, i) => a + (checked[i.listItemId] ? i.subtotal : 0), 0), 0);
-  // The List's budget line (SPEC_budget_line B2): the same rows as totalItems; "priced" = a price above 0, a merged
-  // row only when every part is. On an event's own pill the home's goal doesn't apply (B5): no goal, no "Set a goal".
-  // When the open place IS an event, budgetNum is already that place's own goal.
+  // The List's budget (SPEC_budget_line B2): the same rows as totalItems; "priced" = a price above 0, a merged row only
+  // when every part is. On an event's own pill the home's goal doesn't apply (B5): no goal, no "Set a goal". When the
+  // open place IS an event, budgetNum is already that place's own goal. Two readers: the Budget sheet draws listBudget;
+  // the line under "Our list" says listMoney (SPEC_calm_list), null when the counts line stands (prices off, or nothing
+  // priced on an event's pill).
   const onEventPill = EVENTS_ENABLED && listFilter !== "home" && listFilter !== "all";
-  const listBudget = budgetLine({
+  const listFigures = {
     total: totalCost, priced: countPriced(shoppingList.flatMap((c) => c.items)), items: totalItems,
     goal: budgetNum, offerGoal: !onEventPill,
-  });
+  };
+  const listBudget = budgetLine(listFigures);
+  const listMoney = showPrices ? moneyWords(listFigures) : null;
   // CALM HOME's figures (prompt cd20625): always the List's All view — the home rows and every hosted live event's, the
   // same item drawn once — whichever pill the List was left on, so an event's own total is never read against the home
   // goal. The prices are the List's own (a home row's as shoppingList prices it, an event row's pricePerUnit).
@@ -12425,6 +12420,14 @@ function ProvisionsApp({ scrollRootRef }) {
         /* One add: List's status line. */
         .list-title-wrap { min-width: 0; }
         .list-status { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; margin-top: 4px; }
+        /* The money line in that spot (SPEC_calm_list; components/BudgetLine ListMoney): the status line's own size and
+           colour, no bold, no teal, no red. The button is as tall as its text; its 44px tap area is an unseen box
+           around it, so the header keeps its height. With it the title block may be as narrow as "Our list", so a long
+           line wraps under itself beside the list tools instead of pushing them down. */
+        .list-title-wrap:has(.list-money) { flex: 1 1 0; min-width: min-content; }
+        .list-money { display: block; position: relative; box-sizing: border-box; padding: 0; border: 0; background: none; text-align: left; font-weight: 400; line-height: 1.25; overflow-wrap: break-word; -webkit-tap-highlight-color: transparent; }
+        button.list-money { cursor: pointer; }
+        button.list-money::after { content: ""; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; min-height: 100%; transform: translateY(-50%); }
         /* "add to the list →" — the subtitle's tap target at N ≥ 2. Prose-sized, underlined, espresso. 15px vertical padding gives a ≥44px
            hit box; the matching negative margins keep the line box exactly where it was. Not a bar, not teal. */
         .plan-addall { display: inline-block; vertical-align: baseline; border: none; background: none; color: #6f5a45; cursor: pointer;
@@ -13339,34 +13342,23 @@ function ProvisionsApp({ scrollRootRef }) {
            the arrival sheet's Open it sat under the pill. The same six surfaces as the Wrap Up bar's rule below. */
         .container { max-width: 680px; margin: 0 auto; padding: 24px 16px; }
 
-        /* The List's budget line (SPEC_budget_line B1 / B4, components/BudgetLine). No card, no background: one line
-           under the List's header that scrolls away with the list. Left and right share one baseline row that wraps
-           (at XXL the right side drops below). The bar is clay (#A0724A), never teal: teal is the Wrap up bar's trip
-           progress. Over is #A3452C (no ⚠). Every text colour measures ≥ 4.5:1 on the cream page. */
-        .budget-line { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 10px 0 12px; min-height: 44px; background: none; border: 0; border-radius: 0; text-align: left; font-family: 'Lato', sans-serif; color: #6E5A4A; -webkit-tap-highlight-color: transparent; }
-        button.budget-line { cursor: pointer; }
+        /* The Budget sheet (SPEC_budget_line B6): the list's state at its top (components/BudgetLine: total 28, side text
+           16, a 6px bar), then coverage, the cart split, a hairline, the goal field (48px, #D8BF94 border, #FFFDF9 fill,
+           text 18), Save (48px pill, espresso) and Remove goal (a 44px text button). Left and right share one baseline
+           row that wraps (at XXL the right side drops below). The bar is clay (#A0724A), never teal: teal is the Wrap up
+           bar's trip progress. Over is #A3452C (no ⚠). Every text colour measures ≥ 4.5:1 on the sheet. */
+        .budget-line { display: block; width: 100%; box-sizing: border-box; margin: 2px 0 0; padding: 4px 0 2px; text-align: left; font-family: 'Lato', sans-serif; color: #6E5A4A; }
         .budget-line .bl-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; row-gap: 2px; }
-        .budget-line .bl-left { font-size: calc(15px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; min-width: 0; overflow-wrap: anywhere; }
-        .budget-line .bl-total { font-size: calc(19px * var(--op-text-scale)); font-weight: 700; color: #2C1A0E; }
-        .budget-line .bl-right { font-size: calc(15px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; overflow-wrap: anywhere; }
+        .budget-line .bl-left { font-size: calc(16px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; min-width: 0; overflow-wrap: anywhere; }
+        .budget-line .bl-total { font-size: calc(28px * var(--op-text-scale)); font-weight: 700; color: #2C1A0E; }
+        .budget-line .bl-right { font-size: calc(16px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; overflow-wrap: anywhere; }
         .budget-line .bl-right.spare { color: #0A776D; }
         .budget-line .bl-right.over { color: #A3452C; font-weight: 700; }
         .budget-line .bl-right.link { color: #0A776D; font-weight: 700; }
-        .budget-line .bl-bar { display: block; height: 4px; border-radius: 2px; margin-top: 9px; background: #E8DDCE; overflow: hidden; }
-        .budget-line .bl-fill { display: block; height: 100%; border-radius: 2px; background: #A0724A; transition: width 0.4s ease; }
+        .budget-line .bl-bar { display: block; height: 6px; border-radius: 3px; margin-top: 10px; background: #E8DDCE; overflow: hidden; }
+        .budget-line .bl-fill { display: block; height: 100%; border-radius: 3px; background: #A0724A; transition: width 0.4s ease; }
         .budget-line .bl-bar.over .bl-fill { background: #A3452C; }
         @media (prefers-reduced-motion: reduce) { .budget-line .bl-fill { transition: none; } }
-        /* The Budget sheet (B6): the line's state larger (total 28, side text 16, bar 6px), then coverage, the cart
-           split, a hairline, the goal field (48px, #D8BF94 border, #FFFDF9 fill, text 18), Save (48px pill, espresso)
-           and Remove goal (a 44px text button). */
-        .budget-line.sheet { margin-top: 2px; padding: 4px 0 2px; min-height: 0; }
-        /* The line slides over its brown Hide panel (B10): it carries the page's own cream, so the panel shows only
-           where the line has moved away, never through the figures. */
-        .budget-line:not(.sheet) { background: #FAF4EC; }
-        .budget-line.sheet .bl-total { font-size: calc(28px * var(--op-text-scale)); }
-        .budget-line.sheet .bl-left, .budget-line.sheet .bl-right { font-size: calc(16px * var(--op-text-scale)); }
-        .budget-line.sheet .bl-bar { height: 6px; border-radius: 3px; margin-top: 10px; }
-        .budget-line.sheet .bl-fill { border-radius: 3px; }
         .budget-sheet .bs-coverage { margin: 10px 0 0; font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #6E5A4A; }
         .budget-sheet .bs-split { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
         .budget-sheet .bs-split-row { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); color: #6E5A4A; }
@@ -14046,10 +14038,10 @@ function ProvisionsApp({ scrollRootRef }) {
         .checkbox.checked { background: #c8973a; border-color: #c8973a; }
         .checkmark { color: white; font-size: 0.7rem; font-weight: bold; }
         .li-name { font-family: 'Lato', sans-serif; font-size: calc(0.95rem * var(--op-text-scale)); flex: 1; cursor: pointer; }
-        .li-qty { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #8a7a60; }
-        /* Row prices go quiet (SPEC_budget_line B7): Lato 400 14, #6E5A4A, right-aligned — money is never gold. */
-        .li-subtotal { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #6E5A4A; font-weight: 400; text-align: right; flex-shrink: 0; }
-        .li-subtotal.done { color: #a89878; }
+        /* The ×3 and the row's cost read as one: the same size and the same brown (SPEC_calm_list L4). #7A6650 is 5.0:1 on
+           the page; the ×3's old #8a7a60 was 3.8:1, under the 4.5:1 a row's cost needs. */
+        .li-qty, .li-subtotal { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #7A6650; font-weight: 400; }
+        .li-subtotal { text-align: right; flex-shrink: 0; }
         .clear-btn { font-family: 'Lato', sans-serif; font-size: 0.75rem; letter-spacing: 1px; text-transform: uppercase; padding: 8px 16px; border: 1.5px solid #c8b89a; background: transparent; color: #8a7a60; cursor: pointer; border-radius: 4px; transition: all 0.2s; }
         .clear-btn:hover { border-color: #e05c5c; color: #e05c5c; }
         /* All done card (mockup_shop_all_done.html) — the arc is the ONLY ornament: one 1.6px teal stroke. */
@@ -15885,29 +15877,23 @@ function ProvisionsApp({ scrollRootRef }) {
                     /* One add (R1): the results title gets a status line under it. Counts only (draft copy, flagged). */
                     <div className="list-title-wrap">
                       <h2 className="list-title results-title">Our list</h2>
-                      {/* Not on All done (SPEC_trip_total P12): the In cart row has the count. */}
-                      {!shopAllDone && <div className="list-status results-status">{listStatusLine({ open: totalItems - checkedCount, cart: checkedCount, aisles: shopAisles.length })}</div>}
+                      {/* Not on All done (SPEC_trip_total P12): the In cart row has the count. Prices on: the one quiet
+                          line about money (SPEC_calm_list L1); a tap opens the Budget sheet, plain text on an event's pill. */}
+                      {!shopAllDone && (listMoney
+                        ? <ListMoney text={listMoney} onOpen={onEventPill ? null : openBudgetModal} />
+                        : <div className="list-status results-status">{listStatusLine({ open: totalItems - checkedCount, cart: checkedCount, aisles: shopAisles.length })}</div>)}
                     </div>
                   ) : (
-                    <h2 className="list-title">Our list</h2>
+                    <div className="list-title-wrap">
+                      <h2 className="list-title">Our list</h2>
+                      {!shopAllDone && listMoney && <ListMoney text={listMoney} onOpen={onEventPill ? null : openBudgetModal} />}
+                    </div>
                   )}
                   <div className="list-controls">
                     <ShopLensSegment lens={shopLens} onChange={setShopLens} />
                     <HeaderAction verb="add" label="Add something" onClick={() => openPicker("list_add")} />
                   </div>
                 </div>
-                {/* THE BUDGET LINE (SPEC_budget_line B1): the List's one budget surface, between the header and what
-                    follows (event pills, notes, aisles). Prices on and a non-empty list only; Aisles and A–Z alike;
-                    gone while the All done card shows. Tap → the Budget sheet; on an
-                    event's own pill it is plain text with no goal (B5). */}
-                {/* B10: swipe the line left to hide prices & budget (this device's Show prices & budget setting); the
-                    panel is brown, not a delete colour: the goal and every price stay saved. Undo in the toast. */}
-                {showPrices && !shopAllDone && listBudget.state !== "none" && (
-                  <SwipeToRemove onRemove={hidePrices} removeLabel="Hide" panelColor="#6F5A45" swallowClick
-                    style={{ borderRadius: 0, background: "transparent", marginTop: "14px" }}>
-                    <BudgetLine line={listBudget} onOpen={onEventPill ? null : openBudgetModal} />
-                  </SwipeToRemove>
-                )}
                 {hostedEvents.length > 0 && <ListFilterPills events={hostedEvents} value={listFilter} onChange={setListFilter} />}
                 {ONE_ADD_ENABLED && removedNoteText && (
                   <div className="op-since" role="status">
@@ -15921,7 +15907,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 )}
                 {/* ALL DONE (SPEC_trip_total P11, P12): "All done.", one question for whoever shopped, one button. At 100% there is
                     nothing to roll forward, so Wrap up goes straight through with no sheet (openWrapUp). Offline or not, the same
-                    card and the same Wrap up. The List's budget line is gone while it shows. */}
+                    card and the same Wrap up. The line about money is gone while it shows. */}
                 {shopAllDone && <AllDone ref={totalFieldRef} ask={tripAsk} busy={wrappingUp} onWrapUp={openWrapUp} />}
                 {shopLens === "aisles" ? (
                   /* ── AISLES — today's grouped render, minus the phase machinery. Checked rows are in the tray. ── */
@@ -15948,8 +15934,8 @@ function ProvisionsApp({ scrollRootRef }) {
                             {item.qty > 1 && (
                               <span className="li-qty">×{item.qty}</span>
                             )}
-                            {/* B7 (SPEC_budget_line): one figure, the row's subtotal, beside the ×3; the "@ $1.50" line went. */}
-                            {showPrices && item.price > 0 && <span className="li-subtotal">${item.subtotal.toFixed(2)}</span>}
+                            {/* The row's cost, quantity × price, as quiet as the ×3 beside it: "$15", "$4.99" (SPEC_calm_list L4). */}
+                            {showPrices && item.price > 0 && <span className="li-subtotal">{rowCost(item.subtotal)}</span>}
                           </div>
                         </SwipeToRemove>
                       ))}
@@ -16602,7 +16588,7 @@ function ProvisionsApp({ scrollRootRef }) {
           <div className="modal budget-sheet" role="dialog" aria-modal="true" aria-label="Shopping budget" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
             <SheetClose onClose={() => setShowBudgetModal(false)} />
             <h2>Shopping budget</h2>
-            <BudgetLine line={listBudget} size="sheet" idBase="budget-sheet-line" />
+            <BudgetLine line={listBudget} />
             <p className="bs-coverage">{coverageLine(listBudget.priced, listBudget.items)}</p>
             {checkedCost > 0 && (() => {
               const split = cartSplit({ total: totalCost, checked: checkedCost, whole: listBudget.whole, left: totalItems - checkedCount });
