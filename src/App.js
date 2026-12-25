@@ -8840,12 +8840,14 @@ function ProvisionsApp({ scrollRootRef }) {
   };
 
   const provenanceLines = useCallback((item, extra = null) => {
-    // Facet 1 — who put it on the list directly: the members who added it, and anyone who picked
-    // it through an Ask, on ONE line — "Added by you · Picked by Easton" (SPEC_ask_slice2 C4; the
-    // 11-04 ruling puts "Picked by" on the "Added by" line). The whole line wears .op-name below.
+    // Facet 1 — who else put it on the list directly: the other members who added it, and anyone who picked
+    // it through an Ask, on ONE line — "Added by Helen · Picked by Easton" (SPEC_ask_slice2 C4; the
+    // 11-04 ruling puts "Picked by" on the "Added by" line). Never "you": you know what you added
+    // (SPEC_calm_list L6, Dan 2026-12-25); a row's details still say it. The whole line wears .op-name below.
     // E25 (SPEC_events rev 10): on an event's own list every adder is a first name (095), for host members and guests alike.
     const contributorNames = (item.contributors || [])
-      .map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : openEvent ? firstName(c.fullName) : c.fullName))
+      .filter((c) => !(c.clerkId && c.clerkId === user?.id))
+      .map((c) => (openEvent ? firstName(c.fullName) : c.fullName))
       .filter(Boolean);
     const catalogLine = provenanceClayLine(contributorNames, item.pickedByLabels);
 
@@ -8874,6 +8876,7 @@ function ProvisionsApp({ scrollRootRef }) {
       <>
         {/* .op-name on the WHOLE clay line (Dan, 2026-11-07): it names members and pickers. */}
         {catalogLine && <div className="op-name" style={{ ...base, color: "#8A5F3A" }}>{catalogLine}{extra}</div>}
+        {!catalogLine && extra}
         {mealLine && <div style={{ ...base, color: "#0A776D" }}>{mealLine}</div>}
       </>
     );
@@ -14048,6 +14051,10 @@ function ProvisionsApp({ scrollRootRef }) {
         .li-name { font-family: 'Lato', sans-serif; font-size: calc(0.95rem * var(--op-text-scale)); flex: 1; cursor: pointer; }
         /* The ×3 and the row's cost read as one: the same size and the same brown (SPEC_calm_list L4). #7A6650 is 5.0:1 on
            the page; the ×3's old #8a7a60 was 3.8:1, under the 4.5:1 a row's cost needs. */
+        .li-main { flex: 1; min-width: 0; }
+        /* The name's line, the 3px and the "Added by" line under it (provenanceLines), at Lato's own 1.2. */
+        .li-two { display: flex; flex-direction: column; justify-content: center; min-height: calc((0.95rem + 14px) * 1.2 * var(--op-text-scale) + 3px); }
+        .li-two > .li-name { flex: none; }
         .li-qty, .li-subtotal { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #7A6650; font-weight: 400; }
         .li-subtotal { text-align: right; flex-shrink: 0; }
         .clear-btn { font-family: 'Lato', sans-serif; font-size: 0.75rem; letter-spacing: 1px; text-transform: uppercase; padding: 8px 16px; border: 1.5px solid #c8b89a; background: transparent; color: #8a7a60; cursor: pointer; border-radius: 4px; transition: all 0.2s; }
@@ -15926,7 +15933,8 @@ function ProvisionsApp({ scrollRootRef }) {
                         <SwipeToRemove key={item.rowKey || item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
                           <div className={`list-item shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}${arrive.ids.has(item.catalogItemId) ? " op-arrive" : ""}`}>
                             <ShopCheckbox checked={!!checked[item.listItemId]} unsynced={!checked[item.listItemId] && unsynced(item.listItemId)} name={item.name} onToggle={() => handleShopToggle(item)} />
-                            <div style={{ flex: 1 }} {...rowDetailsProps(item)}>
+                            {/* li-two: a home row keeps the height of its two lines when it has only the name (nobody else added it), centred. */}
+                            <div className={`li-main${item.eventHouseholdId ? "" : " li-two"}`} {...rowDetailsProps(item)}>
                               <div className="li-name">
                                 {item.name}
                                 <EventTags item={item} />

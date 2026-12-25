@@ -35,7 +35,7 @@ export function joinPickLabels(labels) {
 }
 
 // Shop's provenance line (SPEC_ask_slice2 C4; the 11-04 ruling: "Picked by" sits on the "Added by"
-// line). One clay line: "Added by you", "Picked by Easton & Everett", or both joined by " · ",
+// line). One clay line: "Added by Helen", "Picked by Easton & Everett", or both joined by " · ",
 // "Added by" first; null when neither applies. The caller wraps the WHOLE line in .op-name (Dan,
 // 2026-11-07): it carries member names and picker names alike.
 export function provenanceClayLine(contributorNames, pickedByLabels) {
