@@ -11948,7 +11948,9 @@ function ProvisionsApp({ scrollRootRef }) {
   const currentTrip = tripNow();
   // P13: asked with prices on, when this person has a trip of their own open here or checked off something now in the cart.
   const boughtIds = boughtItems.map((x) => x.listItemId);
-  const askTotal = showPrices && !!currentTrip && (!!activeSession || boughtIds.some((id) => !!me && checkedByMap[id] === me) || checkedHere(boughtIds));
+  // On THIS trip: a session stays open when someone else wraps up, and it doesn't make its owner the next trip's shopper.
+  const sessionIsThisTrip = !!activeSession && !(activeSession.cycle_id && activeCycle?.id && activeSession.cycle_id !== activeCycle.id);
+  const askTotal = showPrices && !!currentTrip && (sessionIsThisTrip || boughtIds.some((id) => !!me && checkedByMap[id] === me) || checkedHere(boughtIds));
   const openTotal = tripTotals.openFor(activeCycle);
   const myTrip = tripTotals.totals.trips[0] || null;
 
