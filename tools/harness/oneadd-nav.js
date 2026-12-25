@@ -14,9 +14,9 @@ async function openFeeder(p, BASE) {
   await closeFeeder(p);
   // the new member welcome is retired (2026-12-07): if it ever shows, the walk fails here
   if (await p.$(".list-welcome")) throw new Error("the retired list welcome card showed (2026-12-07: it never should)");
-  await p.waitForSelector(".list-header .hdr-action, .list-guide-row.teal", { timeout: 15000 });
+  await p.waitForSelector(".list-header .hdr-action, .list-guide-row.teal, .list-set-add", { timeout: 15000 });
   // DOM clicks, as the walks' other taps: a CDP mouse click after a hold gesture can go missing on this tab.
-  await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal")).click());
+  await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal, .list-set-add")).click());
   await lib.waitSel(p, ".item-picker.open", { visible: true }); await sleep(500);
 }
 async function closeFeeder(p) {

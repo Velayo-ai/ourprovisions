@@ -206,18 +206,13 @@ const cents = (n) => Math.round(n * 100);
       && (await p.evaluate(() => localStorage.getItem("op_showPrices"))) === "false");
     await p.evaluate(() => localStorage.setItem("op_showPrices", "true"));
 
-    // ── h: All done says the money once (B11), and the line at the top goes ──
+    // ── h: All done has no money line (SPEC_trip_total), and the line at the top goes ──
     await shop();
     await p.evaluate(() => document.querySelector(".list-item .shop-check")?.click());
     const done = await waitFor(() => p.$(".all-done"), 12000);
-    const money1 = await p.evaluate(() => (document.querySelector(".all-done-money")?.textContent || "").replace(/\s+/g, " ").trim());
-    check(`h: All done under the goal reads "About $4.50 · $146.00 under our/your goal"`, !!done && /^About \$4\.50 · \$146\.00 under (our|your) goal$/.test(money1), money1);
+    const card = await p.evaluate(() => (document.querySelector(".all-done")?.innerText || "").replace(/\s+/g, " ").trim());
+    check("h: All done shows no estimate, no goal and no count (SPEC_trip_total P12)", !!done && /^All done\./.test(card) && !/About|\$\d|goal|item|minute|in the cart|learning/i.test(card), card);
     check("h: the line at the top is gone while All done shows", !(await line()));
-    await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 0.86 });
-    await p.goto(`${BASE}?bg=${Date.now()}#/shop`, { waitUntil: "networkidle2" }); await waitFor(() => p.$(".all-done"), 12000);
-    const money2 = await waitFor(async () => { const t = await p.evaluate(() => (document.querySelector(".all-done-money")?.textContent || "").replace(/\s+/g, " ").trim()); return t === "About $4.50" ? t : null; }, 6000)
-      || await p.evaluate(() => document.querySelector(".all-done-money")?.textContent);
-    check("h: All done over the goal reads the amount only, \"About $4.50\"", money2 === "About $4.50", String(money2));
 
     // ── f: Plan has no budget figure ──
     await p.goto(`${BASE}?bg=${Date.now()}#/plan`, { waitUntil: "networkidle2" }); await sleep(1500);

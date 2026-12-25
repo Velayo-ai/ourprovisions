@@ -61,13 +61,13 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   const go = async (hash = "#/shop") => {
     await p.goto(`${BASE}?sp=${Date.now()}${hash}`, { waitUntil: "networkidle2" });
     await p.waitForFunction(() => !document.querySelector("[class*=splash]"), { timeout: 30000 });
-    await p.waitForFunction(() => document.querySelector(".list-header .hdr-action, .list-guide-row.teal, .helm-door"), { timeout: 30000 }).catch(() => {});
+    await p.waitForFunction(() => document.querySelector(".list-header .hdr-action, .list-guide-row.teal, .list-set-add, .helm-door"), { timeout: 30000 }).catch(() => {});
     await sleep(900);
   };
   const openPicker = async () => {
     const t0 = Date.now();
     while (Date.now() - t0 < 30000) {
-      const clicked = await p.evaluate(() => { const o = document.querySelector(".list-header .hdr-action:not(:disabled)") || document.querySelector(".list-guide-row.teal"); if (o) o.click(); return !!o; });
+      const clicked = await p.evaluate(() => { const o = document.querySelector(".list-header .hdr-action:not(:disabled)") || document.querySelector(".list-guide-row.teal, .list-set-add"); if (o) o.click(); return !!o; });
       if (clicked && await p.waitForSelector(".item-picker.open", { visible: true, timeout: 5000 }).then(() => true, () => false)) { await sleep(500); return; }
       if (!clicked) await sleep(500);
     }

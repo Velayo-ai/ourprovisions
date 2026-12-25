@@ -884,6 +884,60 @@
       "mins": 2.5,
       "note": "2026-12-24 (SPEC_one_wrap_up + Amendment 1, prompt f9d10cf), set adds: add a finished item back at once, add something new and check it off, a held add that fails, a meal with a finished ingredient, From All with an event whose close fails once, calm Home's All set. line during a slow Wrap up. The List is read on every frame: no finished item may come back. Each trip: one record, one close, at the tap. Faults by CDP Fetch; partners over REST."
     },
+    "trip-total-enter": {
+      "cmd": "local/trip-total.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "enter"
+      },
+      "timeout": 600,
+      "tee": true,
+      "mins": 3,
+      "note": "2026-12-25 (SPEC_trip_total, prompt 46a5f93), set enter: arriving, typing, every row of the table, it holds up (earlier trips stood in at the browser), kept through a restart, one tap with the pad open. Goal $200, a list worth $190. Needs migration 105. Outside a calm build it is not run."
+    },
+    "trip-total-after": {
+      "cmd": "local/trip-total.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "after"
+      },
+      "timeout": 600,
+      "tee": true,
+      "mins": 3,
+      "note": "2026-12-25 (SPEC_trip_total, prompt 46a5f93), set after: prices off, Home's question answered / swiped / ended by the next trip, the List's correction, one item carried (the Wrap up sheet), no prices, no goal, one receipt over a home and an event. Goal $200, a list worth $190. Needs migration 105. Outside a calm build it is not run."
+    },
+    "trip-total-faults": {
+      "cmd": "local/trip-total.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "faults"
+      },
+      "timeout": 600,
+      "tee": true,
+      "mins": 3,
+      "simulated": "keyboard",
+      "note": "2026-12-25 (SPEC_trip_total, prompt 46a5f93), set faults: offline and restarted, switch place at once, no record (P14), the send retried, no open session (P13), sign out, Reduce Motion, the keyboard and the largest text (simulated). Goal $200, a list worth $190. Needs migration 105. Outside a calm build it is not run."
+    },
+    "trip-total-people": {
+      "cmd": "local/trip-total.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "people"
+      },
+      "timeout": 600,
+      "tee": true,
+      "mins": 1.5,
+      "needsPair": true,
+      "note": "2026-12-25 (SPEC_trip_total, prompt 46a5f93), set people: with the pair: only the shopper is asked, the family's \"under budget\", both type a total. Goal $200, a list worth $190. Needs migration 105. Outside a calm build it is not run."
+    },
     "toast-place": {
       "cmd": "local/toast-place.js",
       "builds": [
@@ -1172,6 +1226,10 @@
       "one-wrap-up-retries",
       "one-wrap-up-places",
       "one-wrap-up-adds",
+      "trip-total-enter",
+      "trip-total-after",
+      "trip-total-faults",
+      "trip-total-people",
       "calm-front-door",
       "home-card",
       "week-card",
@@ -1301,6 +1359,23 @@
         "package-lock.json",
         "public/**",
         "vercel.json"
+      ]
+    },
+    {
+      "why": "what the trip came to (SPEC_trip_total): the words, the saved entry and its send, the question and the result on screen",
+      "walks": [
+        "trip-total-enter",
+        "trip-total-after",
+        "trip-total-faults",
+        "trip-total-people",
+        "one-wrap-up-taps",
+        "trip-records"
+      ],
+      "files": [
+        "src/lib/tripScore.js",
+        "src/lib/tripTotal.js",
+        "src/hooks/useTripTotals.js",
+        "src/components/TripTotal.js"
       ]
     },
     {
@@ -1796,6 +1871,16 @@
       "src/hooks/useProvisions.js"
     ],
     "rules": [
+      {
+        "why": "what the trip came to (SPEC_trip_total): its wiring in App.js and useProvisions.js",
+        "walks": [
+          "trip-total-enter",
+          "trip-total-after",
+          "trip-total-faults",
+          "trip-total-people"
+        ],
+        "lines": "tripTotals|tripAsk|totalFieldRef|lastTrip|homeTripTotal|listTripResult|underBudget|emptyListState|EmptyList|ListAllSet|SheetTotal|AllDone|checkedHere|tripNow|playReveal|TRIP_TOTAL_CSS"
+      },
       {
         "why": "the where-am-I bar (prompt 6c07180 §3; both anchors, Dan 2026-12-23): its markup, its anchor and its CSS",
         "walks": [

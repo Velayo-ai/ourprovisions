@@ -112,7 +112,7 @@ const startsWithIcon = (t) => /^[^\p{L}\p{N}\s]/u.test((t || "").trim());
             return r.height > 0 && r.bottom > 0 && r.top < innerHeight && cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) > 0.05;
           });
           if (d) rec.dialog.push(`${d.getAttribute("aria-label")}@${now}`);
-          const guide = document.querySelector(".list-guide");
+          const guide = document.querySelector(".list-guide, .list-set");
           if (guide && rec.guideAt == null) rec.guideAt = now;
           const t = document.querySelector(".op-toast");
           if (t && !rec.toast) rec.toast = { at: now, text: t.textContent.replace(/\s+/g, " ").trim(), tone: [...t.classList].find((c) => c.startsWith("tone-")) || null, bg: getComputedStyle(t).backgroundColor };
@@ -124,7 +124,7 @@ const startsWithIcon = (t) => /^[^\p{L}\p{N}\s]/u.test((t || "").trim());
       await sleep(8500);
       const w = await p.evaluate(() => window.__wrap);
       check("wrap: tapping Wrap up shows no modal — no card, no Done", w.dialog.length === 0 && !(await p.$(".trip-summary-done")), JSON.stringify(w.dialog.slice(0, 3)));
-      check("wrap: the List resets in place to its empty state", w.guideAt != null && (await p.evaluate(() => !!document.querySelector(".list-guide"))), `empty List at ${w.guideAt} ms`);
+      check("wrap: the List resets in place to its empty state", w.guideAt != null && (await p.evaluate(() => !!document.querySelector(".list-guide, .list-set"))), `empty List at ${w.guideAt} ms`);
       check("wrap: a light toast \"Trip wrapped\" (the confirm tone)", !!w.toast && /Trip wrapped/.test(w.toast.text) && w.toast.tone === "tone-confirm", JSON.stringify(w.toast));
       check("wrap: … and it dismisses itself", !(await p.$(".op-toast")));
     }

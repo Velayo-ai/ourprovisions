@@ -486,7 +486,7 @@ async function sheetAdd(name) {
   await tapGuide(2); await sleep(1500);
   check("V9 Plan a meal opens Plan on the meal library", (await A.evaluate(() => location.hash)) === "#/plan" && (await A.evaluate(() => document.querySelector(".plan-view.on")?.innerText.trim())) === "Meals", await A.evaluate(() => document.querySelector(".plan-view.on")?.innerText.trim()));
   await go(A, "#/shop"); await sleep(1500);
-  await A.click(".list-guide-row.teal"); await sleep(400);
+  await A.click(".list-guide-row.teal, .list-set-add"); await sleep(400);
   ps = await pickerState();
   check("V9 Add items opens the picker, focus in its field (in the tap)", ps.open && ps.focused, JSON.stringify({ open: ps.open, focused: ps.focused }));
   await pickerType(P1); await pickerTap(P1);

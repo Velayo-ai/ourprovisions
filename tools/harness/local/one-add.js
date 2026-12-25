@@ -52,7 +52,9 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
 
   // ── R1 Our list: status line, or the two entry cards when empty ──
   const empty = await p.evaluate(() => !!document.querySelector(".list-guide"));
-  if (empty) {
+  const set = await p.evaluate(() => document.querySelector(".list-set")?.innerText.replace(/\s+/g, " ").trim() || null);
+  if (set) check("R1 empty List after a trip this week: \"All set.\" and Add items (SPEC_trip_total)", /^All set\. Shopped .+\. .*Add items/.test(set), set);
+  else if (empty) {
     const rows = await p.evaluate(() => [...document.querySelectorAll(".list-guide-label")].map((e) => e.innerText.trim()));
     check("R1 empty List: Add items, Plan a meal (no Browse our staples)", JSON.stringify(rows) === JSON.stringify(["Add items", "Plan a meal"]), JSON.stringify(rows));
   } else {
@@ -82,7 +84,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
 
   // ── V3 List → + Add → the feeder ──
   await p.evaluate(() => [...document.querySelectorAll(".helm .helm-door")].find((e) => /list/i.test(e.innerText))?.click()); await sleep(1500);
-  const opener = (await p.$('.list-header .hdr-action')) ? ".list-header .hdr-action" : ".list-guide-row.teal";
+  const opener = (await p.$('.list-header .hdr-action')) ? ".list-header .hdr-action" : ".list-guide-row.teal, .list-set-add";
   await p.click(opener); await sleep(900);
   check("V3 + Add opens the feeder", await pickerOpen());
   const focus = await p.evaluate(() => document.activeElement?.name || null);
@@ -115,7 +117,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     await p.evaluate(() => document.querySelector(".ask-top .ask-done")?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }))); await sleep(1200);
     const back = await p.evaluate(() => ({ run: !!document.querySelector(".ask-run"), hash: location.hash }));
     check("V5 … Close (held) ends it, back on List", !back.run && back.hash === "#/shop", JSON.stringify(back));
-    await p.click((await p.$(".list-header .hdr-action")) ? ".list-header .hdr-action" : ".list-guide-row.teal"); await sleep(900);
+    await p.click((await p.$(".list-header .hdr-action")) ? ".list-header .hdr-action" : ".list-guide-row.teal, .list-set-add"); await sleep(900);
   } else {
     check(`R3 ${asks.length} ask(s): ${asks.length ? "one pill by name" : "no Ask pill"}`, asks.length === 0 || /^Ask \S/.test(asks[0]), JSON.stringify(asks));
   }

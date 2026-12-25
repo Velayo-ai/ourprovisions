@@ -784,7 +784,7 @@ const a2Places = async (p) => {
       check("E23: back on the List, the merged row reads ×4", !!afterSteps && afterSteps.qty === "×4", JSON.stringify(afterSteps));
       // the picker IS + Add's: the same component (data-op-qty-picker), the same shape, on an on-list row of + Add
       const sheetShape = d0 && ev0 ? ev0.shape : null;
-      const opener = (await A.$(".list-header .hdr-action")) ? ".list-header .hdr-action" : ".list-guide-row.teal";
+      const opener = (await A.$(".list-header .hdr-action")) ? ".list-header .hdr-action" : ".list-guide-row.teal, .list-set-add";
       await A.click(opener).catch(() => {}); await sleep(1200);
       let addShape = await A.evaluate(() => { const k = document.querySelector(".item-picker.open [data-op-qty-picker]"); return k ? [k.className, ...[...k.children].map((c) => `${c.tagName}.${c.className}${c.getAttribute("aria-label") ? "[" + c.getAttribute("aria-label") + "]" : ""}`)].join(" ") : null; });
       if (!addShape) {

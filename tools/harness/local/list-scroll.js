@@ -98,7 +98,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     await p.waitForFunction(() => !document.querySelector("[class*=splash]"), { timeout: 30000 });
     // the List itself, not just the splash gone: on a slower machine (the Windows nightly, 4 workers) the header or the
     // empty guide can land well after the splash, and a click before it opened nothing (12-07 nightly: 0/10)
-    await p.waitForFunction(() => document.querySelector(".list-header .hdr-action, .list-guide-row.teal"), { timeout: 30000 }).catch(() => {});
+    await p.waitForFunction(() => document.querySelector(".list-header .hdr-action, .list-guide-row.teal, .list-set-add"), { timeout: 30000 }).catch(() => {});
     await sleep(800);
     // the new member welcome is retired (2026-12-07): if it ever shows, the walk fails here
     if (await p.$(".list-welcome")) throw new Error("the retired list welcome card showed (2026-12-07: it never should)");
@@ -109,14 +109,14 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     const t0 = Date.now();
     for (let i = 0; Date.now() - t0 < 30000; i++) {
       const clicked = await p.evaluate(() => {
-        const o = document.querySelector(".list-header .hdr-action:not(:disabled)") || document.querySelector(".list-guide-row.teal");
+        const o = document.querySelector(".list-header .hdr-action:not(:disabled)") || document.querySelector(".list-guide-row.teal, .list-set-add");
         if (o) o.click(); return !!o;
       });
       if (clicked && await p.waitForSelector(".item-picker.open", { visible: true, timeout: 5000 }).then(() => true, () => false)) { await sleep(500); return; }
       if (!clicked) await sleep(500);
     }
     const seen = await p.evaluate(() => ({ hash: location.hash, splash: !!document.querySelector("[class*=splash]"), header: !!document.querySelector(".list-header"),
-      add: !!document.querySelector(".list-header .hdr-action"), guide: !!document.querySelector(".list-guide-row.teal"), picker: !!document.querySelector(".item-picker"),
+      add: !!document.querySelector(".list-header .hdr-action"), guide: !!document.querySelector(".list-guide-row.teal, .list-set-add"), picker: !!document.querySelector(".item-picker"),
       dialogs: [...document.querySelectorAll("[role=dialog]")].map((d) => d.getAttribute("aria-label") || d.className).slice(0, 4), text: document.body.innerText.replace(/\s+/g, " ").slice(0, 200) }));
     throw new Error(`+ Add: the picker never opened in 30 s — on screen: ${JSON.stringify(seen)}`);
   };

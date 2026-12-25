@@ -32,7 +32,7 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
 (async () => {
   const b = await connect(); const p = await firstPage(b);
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-  const go = async (hash = "shop") => { await p.goto(`${BASE}?ow=${Date.now()}#/${hash}`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(hash === "shop" ? ".list-item, .list-guide, .empty-state, .all-done" : ".app-root", { timeout: 30000 }).catch(() => {}); await sleep(900); };
+  const go = async (hash = "shop") => { await p.goto(`${BASE}?ow=${Date.now()}#/${hash}`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(hash === "shop" ? ".list-item, .list-guide, .list-set, .empty-state, .all-done" : ".app-root", { timeout: 30000 }).catch(() => {}); await sleep(900); };
   await go();
   const { rest, rpc } = restFor(p);
   const HH = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`))[0]?.id;
