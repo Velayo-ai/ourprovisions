@@ -212,7 +212,7 @@ async function run(label, names, how) {
   watchResponses(A);
   await A.goto(BASE + "#/browse", { waitUntil: "networkidle2" });
   await A.waitForFunction(() => window.Clerk && window.Clerk.user, { timeout: 30000 });
-  B = await browser.newPage(); await lib.applyView(B);
+  B = await browser.newPage(); await lib.onScreen(B); await lib.applyView(B);
   await B.goto(BASE + "#/home", { waitUntil: "networkidle2" });
   await B.waitForFunction(() => window.Clerk && window.Clerk.session, { timeout: 30000 });
   await A.bringToFront();
