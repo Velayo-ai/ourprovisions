@@ -80,7 +80,9 @@ function useAboveKeyboard(focused, input, blockRef) {
       if (!kb.up || !input.current) return;
       if (!sheet) block.style.paddingBottom = `${kb.inset + 16}px`;
       const last = block.querySelector("[data-tt-end]") || block;
-      const down = last.getBoundingClientRect().bottom + 12 - (kb.top + kb.height);
+      // the lowest point that shows: the keyboard, or a sheet's own edge, which ends a little above it
+      const floor = Math.min(kb.top + kb.height, sheet ? sheet.getBoundingClientRect().bottom : Infinity);
+      const down = last.getBoundingClientRect().bottom + 12 - floor;
       const up = input.current.getBoundingClientRect().top - 40 - kb.top;   // never past the field itself
       const by = Math.min(down, up);
       if (by > 0) (sheet || window).scrollBy(0, by);
