@@ -926,7 +926,7 @@
       "tee": true,
       "mins": 2,
       "needsPair": true,
-      "note": "2026-12-24 (Dan; lib/placeNames): a renamed place on every open phone. Two people on Harness A: the pair's rename reaches the header with the 30 s presence check, opening Places brings it at once, and a check sent before one's own rename can't bring the old name back. Puts the name back at the end; reset-state.js does it after a killed run."
+      "note": "2026-12-24 (Dan; lib/placeNames): a renamed place on every open phone. Two people on Harness A: the pair's rename reaches the header with the 30 s presence check, opening Places brings it at once, and a check sent before one's own rename can't bring the old name back. A photo saved from an Edit place that was open during someone else's rename leaves the new name. Puts the name back, the photo off, at the end; reset-state.js does it after a killed run."
     },
     "help-links": {
       "cmd": "local/help-links.js",
@@ -1685,12 +1685,14 @@
       ]
     },
     {
-      "why": "a renamed place reaches every open phone (lib/placeNames, Dan 2026-12-24)",
+      "why": "a renamed place reaches every open phone (lib/placeNames, Dan 2026-12-24); Edit place saves only what the person changed (lib/editPlace)",
       "walks": [
-        "place-rename"
+        "place-rename",
+        "sheet-frame"
       ],
       "files": [
         "src/lib/placeNames.js",
+        "src/lib/editPlace.js",
         "tools/harness/local/place-rename.js"
       ]
     },
@@ -1936,7 +1938,7 @@
         "walks": [
           "place-rename"
         ],
-        "lines": "placeNames|openPlaceRenamed|renamedHere|requestPresenceCheck\\(\"places\""
+        "lines": "placeNames|openPlaceRenamed|renamedHere|requestPresenceCheck\\(\"places\"|editPlace|editEventDates|edOpened|saveEditHousehold|updateHouseholdBanner"
       },
       {
         "why": "help and legal links in App.js (SPEC_account_deletion A14)",

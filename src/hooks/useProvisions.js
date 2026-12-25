@@ -4469,7 +4469,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         .from("households").update(update).eq("id", hh.id);
       if (updErr) throw updErr;
       if (update.name) placeNames.renamedHere(hh.id, update.name);
-      const updated = { ...hh, ...update };
+      // onto the place as it is now: a rename that arrived while this was saving stays
+      const updated = { ...(householdRef.current?.id === hh.id ? householdRef.current : hh), ...update };
       // Re-resolve the signed URL when the photo path changed.
       if ("photo_path" in update) {
         if (update.photo_path) {

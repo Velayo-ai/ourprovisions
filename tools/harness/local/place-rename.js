@@ -5,10 +5,13 @@
 //   2  the pair renames it again: this phone opens Places → the row and the header both have it at once
 //   3  a presence check sent before this phone's own rename, answered after it: its answer (the old name) is held on
 //      this phone until the rename has saved, then let through → the header and Places keep the new name
-// The name is put back at the end, whatever happened (and at the start, if a killed run left one).
+//   4  this phone has Edit place open, the pair renames the place, this phone picks a photo and saves: what is sent has
+//      no name in it, and the pair's name stays on the server, in the header and in Places
+// The name is put back at the end, the photo taken off, whatever happened (and at the start, if a killed run left one).
 // Run it after a reset, under the lock, with a pair: OP_LOCAL_PORT=3010 OP_HOUSE="Harness A" OP_PAIR_PORT=… \
 //   OP_PAIR_PROFILE=… OP_PAIR_USER=harness-a2 node local/place-rename.js
 const path = require("path");
+const fs = require("fs");
 const { spawnSync } = require("child_process");
 const lib = require("../lib.js");
 const houses = require("../houses.js");
@@ -69,7 +72,12 @@ async function openPair() {
       return res;
     };
   });
-  const { rest } = restFor(p);
+  const { rest, storage } = restFor(p);
+  const photoOff = async () => {
+    await rest("PATCH", `households?id=eq.${HH}`, { photo_path: null, photo_position_x: 50, photo_position_y: 50, photo_zoom: 100 });
+    await storage("DELETE", `household-photos/${HH}/header.jpg`).catch((e) => log(`NOTE  photo delete: ${e.message}`));
+  };
+  const photoNow = async () => (await rest("GET", `households?select=photo_path&id=eq.${HH}`))[0]?.photo_path || null;
   const rename = (r, name) => r("PATCH", `households?id=eq.${HH}`, { name });
   const nameNow = async () => (await rest("GET", `households?select=name&id=eq.${HH}`))[0]?.name;
   const header = () => p.evaluate(() => (document.querySelector('button[aria-label="Manage place"]')?.textContent || "").trim());
@@ -81,6 +89,7 @@ async function openPair() {
   let pair = null;
   try {
     if ((await nameNow()) !== HOUSE) { log(`the place was left as "${await nameNow()}": put back`); await rename(rest, HOUSE); }
+    if (await photoNow()) { log("a header photo was left by a killed run: taken off"); await photoOff(); }
     pair = await openPair();
     const { rest: qrest } = restFor(pair.q);
     await p.evaluate((hh) => localStorage.setItem(`activeHouseholdId:${window.Clerk.user.id}`, hh), HH);
@@ -136,7 +145,41 @@ async function openPair() {
     if (!(await placesRow())) { await tapHeader(); await sleep(600); }
     check("3: the old answer arrives and the header keeps the new name", (await p.evaluate(() => window.__held.delivered)) && seen.size === 1 && seen.has(three), [...seen].join(" / "));
     check("3: Places keeps it too, the same place open", (await placesRow()) === three && (await openPlace()) === HH, String(await placesRow()));
+
+    // 4. Edit place open here, renamed there, a photo saved here
+    if (!(await placesRow())) { await tapHeader(); await sleep(600); }
+    await p.evaluate(() => document.querySelector('button[aria-labelledby^="hh-verb-edit"]').click());
+    const nameField = (v) => p.evaluate((x) => [...document.querySelectorAll("input")].some((i) => i.value === x && i.offsetParent), v);
+    const editOpen = await waitFor(() => nameField(three), 6000);
+    const four = `Rename four ${stamp}`;
+    await rename(qrest, four);
+    const jpg = path.join(__dirname, "..", "out", "place-rename.jpg"); fs.mkdirSync(path.dirname(jpg), { recursive: true });
+    fs.writeFileSync(jpg, Buffer.from(await p.evaluate(() => {
+      const c = document.createElement("canvas"); c.width = 900; c.height = 500; const x = c.getContext("2d");
+      x.fillStyle = "#2F7D7A"; x.fillRect(0, 0, 900, 500); x.fillStyle = "#C9A97A"; x.fillRect(100, 100, 300, 200);
+      return c.toDataURL("image/jpeg", 0.85).split(",")[1];
+    }), "base64"));
+    const input = await p.evaluateHandle(() => {
+      const save = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Save" && x.offsetParent);
+      let n = save; while (n && !n.querySelector('input[type="file"]')) n = n.parentElement;
+      return n && n.querySelector('input[type="file"]');
+    });
+    await input.asElement().uploadFile(jpg); await sleep(800);
+    const stillOld = await nameField(three);
+    const sent = [];
+    const onReq = (r) => { if (r.method() === "PATCH" && /\/rest\/v1\/households\?/.test(r.url())) sent.push(JSON.parse(r.postData() || "{}")); };
+    p.on("request", onReq);
+    await p.evaluate(() => [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Save" && x.offsetParent)?.click());
+    const saved = await waitFor(photoNow, 20000, 500);
+    await waitFor(async () => !(await nameField(three)) && (await header()) === four, 8000);
+    p.off("request", onReq);
+    check("4: Edit place was open with the old name in its field when the place was renamed elsewhere", !!editOpen && stillOld);
+    check("4: a photo saved from it sends the photo and no name", !!saved && sent.length === 1 && !!sent[0].photo_path && !("name" in sent[0]), JSON.stringify(sent));
+    check("4: the other member's name stays: on the server, in the header and in Places", (await nameNow()) === four && (await header()) === four && (await placesRow()) === four,
+      `server "${await nameNow()}", header "${await header()}", row "${await placesRow()}"`);
   } finally {
+    await photoOff().catch((e) => log(`could not take the photo off: ${e.message}`));
+    check("tidy: no header photo", (await photoNow().catch(() => "?")) === null);
     await rename(rest, HOUSE).catch((e) => log(`could not put the name back: ${e.message}`));
     check("tidy: the place has its own name again", (await nameNow().catch(() => null)) === HOUSE);
     await p.goto("about:blank").catch(() => {});

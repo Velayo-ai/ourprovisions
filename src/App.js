@@ -10,6 +10,7 @@ import { NAV_DOORS, COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH, useScrollCompact, WRAP_U
 import { ActiveHouseholdProvider, useActiveHousehold } from './contexts/ActiveHouseholdContext';
 import { ConnectivityProvider } from './contexts/ConnectivityContext';
 import { HarborLight, OfflineLines, OfflineNote } from './components/OfflineMode';
+import { editPlaceOpened, editPlacePatch, editEventDates } from './lib/editPlace';
 import { HelpGroup, WelcomeLinks } from './components/HelpLinks';
 import { NOTE_MS, noteDue, readNoteShownAt, writeNoteShownAt, clearNoteShownAt, APP_ROW_STATUS, needsSignalLine } from './lib/offlineMode';
 import { HeaderAction } from './components/HeaderAction';
@@ -8903,6 +8904,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // The id the sheet opened for (Dan 2026-12-16). The sheet is bound to it, never to the active household: if the
   // lens moves off it (the place deleted, or access lost, while the sheet is open) the sheet closes and the draft goes.
   const [edTargetId, setEdTargetId] = useState(null);
+  const edOpenedRef = useRef(null);   // the fields as the sheet opened: Save sends only what differs (lib/editPlace)
   const [edName, setEdName] = useState("");
   const [edNameErr, setEdNameErr] = useState(false);   // one add: "Place needs a name." under the field, not a toast
   const [edPhotoPath, setEdPhotoPath] = useState(null); // existing stored path; null = none/removed
@@ -11129,16 +11131,15 @@ function ProvisionsApp({ scrollRootRef }) {
   const openEditHousehold = () => {
     // Seed drafts from the active household. banner_wordmark is read raw (not the
     // photo-gated header value) so the segment reflects the persisted choice.
-    setEdName(household?.name || ""); setEdNameErr(false);
-    setEdPhotoPath(household?.photo_path || null);
+    const o = edOpenedRef.current = editPlaceOpened(household, openEvent);
+    setEdName(o.name); setEdNameErr(false);
+    setEdPhotoPath(o.photoPath);
     setEdFile(null); setEdLocalUrl(null);
-    setEdX(household?.photo_position_x ?? 50);
-    setEdY(household?.photo_position_y ?? 50);
-    setEdZoom(household?.photo_zoom ?? 100);
-    setEdWordmark(household?.banner_wordmark || "large");
+    setEdX(o.x); setEdY(o.y); setEdZoom(o.zoom);
+    setEdWordmark(o.wordmark);
     setEdDeleteConfirm(false);
     // Events (openEvent is null with the flag off and on a home): seed the dates
-    setEdStartsOn(openEvent?.startsOn || ""); setEdEndsOn(openEvent?.endsOn || ""); setEdDatesErr("");
+    setEdStartsOn(o.startsOn); setEdEndsOn(o.endsOn); setEdDatesErr("");
     setEdHostPending(null);
     setEdTargetId(household?.id || null);
     setShowEditHousehold(true);
@@ -11258,41 +11259,34 @@ function ProvisionsApp({ scrollRootRef }) {
     if (!editTargetIsOpen(target, household?.id, activeHouseholdId)) { closeEditHousehold(); return; }
     if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast(openEvent ? "Event needs a name" : "Place needs a name"); return; }
     // Edit event: both days, the end on or after the start (update_event_dates repeats the check)
-    const datesProblem = openEvent ? createEventProblem(edName, edStartsOn, edEndsOn) : null;
+    const dates = openEvent ? editEventDates(edOpenedRef.current, { startsOn: edStartsOn, endsOn: edEndsOn }, openEvent) : null;
+    const datesProblem = dates ? createEventProblem(edName, dates.startsOn, dates.endsOn) : null;
     if (datesProblem) { setEdDatesErr(datesProblem); return; }
     setEdSaving(true);
     try {
       // Edit event: the dates first, through update_event_dates (the column lock refuses a direct PATCH); the server
       // moves any open invite's expiry to the new end.
-      if (openEvent && (edStartsOn !== openEvent.startsOn || edEndsOn !== openEvent.endsOn)) {
-        const { error: datesErr } = await supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: edStartsOn, p_ends_on: edEndsOn });
+      if (dates && dates.changed) {
+        const { error: datesErr } = await supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: dates.startsOn, p_ends_on: dates.endsOn });
         if (datesErr) {
           console.error("update_event_dates failed:", datesErr.message);
           showToast("Couldn't save the dates. Try again.", null, PROBLEM);
           setEdSaving(false); return;
         }
       }
-      const patch = { name: edName, banner_wordmark: edWordmark };
-      let removedPath = null;
+      let newPath = null;
       if (edFile) {
         // New/replacement photo: normalize + upload, then commit path + framing.
-        const path = await uploadHouseholdPhoto(edFile, target);
-        if (!path) {
+        newPath = await uploadHouseholdPhoto(edFile, target);
+        if (!newPath) {
           // The hook already logged the exact failing stage; make it visible.
           showToast("Couldn't save the photo. Please try again.", null, PROBLEM);
           setEdSaving(false); return;
         }
-        patch.photo_path = path;
-        patch.photo_position_x = edX; patch.photo_position_y = edY; patch.photo_zoom = edZoom;
-      } else if (!edPhotoPath && household?.photo_path) {
-        // Photo removed in this session: null the row + reset framing, delete object.
-        patch.photo_path = null;
-        patch.photo_position_x = 50; patch.photo_position_y = 50; patch.photo_zoom = 100;
-        removedPath = household.photo_path;
-      } else if (edPhotoPath) {
-        // Existing photo kept: persist any reframing.
-        patch.photo_position_x = edX; patch.photo_position_y = edY; patch.photo_zoom = edZoom;
       }
+      // Only what changed since the sheet opened: someone else's rename meanwhile stays (Dan 2026-12-24).
+      const patch = editPlacePatch(edOpenedRef.current, { name: edName, photoPath: edPhotoPath, x: edX, y: edY, zoom: edZoom, wordmark: edWordmark }, newPath);
+      const removedPath = patch.photo_path === null ? edOpenedRef.current.photoPath : null;   // removed in this session: its object goes too
       const ok = await updateHouseholdBanner(patch, target);
       if (!ok) { setEdSaving(false); return; }
       if (removedPath) {
