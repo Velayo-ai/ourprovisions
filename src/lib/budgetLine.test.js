@@ -1,4 +1,4 @@
-import { budgetLine, countPriced, isPriced, coverageLine, cartSplit, allDoneLine } from "./budgetLine";
+import { budgetLine, countPriced, isPriced, coverageLine, cartSplit } from "./budgetLine";
 
 // The line as a person reads it: "<left> · <right>".
 const read = (l) => {
@@ -167,20 +167,5 @@ describe("the sheet", () => {
   test("some of the items left priced: their amount, as before", () => {
     expect(cartSplit({ total: 34.85, checked: 30.6, whole: false, left: 3 })).toEqual({ cart: "30.60", still: "4.25" });
     expect(cartSplit({ total: 112.4, checked: 30.6, whole: true, left: 5 })).toEqual({ cart: "31", still: "81" });
-  });
-});
-
-describe("allDoneLine (B11)", () => {
-  test.each([
-    ["under the goal", { total: 112, priced: 13, items: 13, goal: 150 }, { amount: "112", under: "38" }],
-    ["over the goal", { total: 163, priced: 13, items: 13, goal: 150 }, { amount: "163", under: null }],
-    ["exactly on it", { total: 150, priced: 13, items: 13, goal: 150 }, { amount: "150.00", under: null }],
-    ["no goal", { total: 112, priced: 13, items: 13, goal: null }, { amount: "112", under: null }],
-    ["cents", { total: 0.45, priced: 1, items: 1, goal: 0.86 }, { amount: "0.45", under: "0.41" }],
-  ])("%s", (_, input, out) => expect(allDoneLine(input)).toEqual(out));
-  test("nothing with an unpriced item, prices off, or no items", () => {
-    expect(allDoneLine({ total: 112, priced: 12, items: 13, goal: 150 })).toBeNull();
-    expect(allDoneLine({ total: 112, priced: 13, items: 13, goal: 150, prices: false })).toBeNull();
-    expect(allDoneLine({ total: 0, priced: 0, items: 0 })).toBeNull();
   });
 });

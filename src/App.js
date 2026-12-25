@@ -95,9 +95,12 @@ import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMat
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
-import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
+import { budgetLine, countPriced, coverageLine, cartSplit } from './lib/budgetLine';
 import BudgetLine from './components/BudgetLine';
-import { FAMILY_NEWS_SELECT, FAMILY_NEWS_POLL_MS, newsRowFromRead, pickFamilyNews, readCleared, writeCleared, startOfToday } from './lib/familyNews';
+import { tripWords, tripQuestion, lastTripQuestion, atOrUnderGoal, groupTrips, earlierTrips } from './lib/tripScore';
+import { lastOwnTrip, asksOnHome, speaksToday, daysSince } from './lib/tripTotal';
+import { AllDone, SheetTotal, EmptyList, ListAllSet, HomeTotal, REVEAL_MS, TRIP_TOTAL_CSS } from './components/TripTotal';
+import { newestTripUnderGoal, FAMILY_NEWS_SELECT, FAMILY_NEWS_POLL_MS, newsRowFromRead, pickFamilyNews, readCleared, writeCleared, startOfToday } from './lib/familyNews';
 import { allViewFigures, calmEventDateLine, calmEventShare, calmLineShowsCount, calmListLine, calmShoppedLine, calmOpenNames, CALM_PLAN_SUB, OWN_HASH_STATE, isOwnHashState, addressNamesDoor, calmLanding, calmReturnsHome, wordmarkLook } from './lib/homeCalm';
 import { LETTERINGS, readLettering, writeLettering, applyLettering, loadLetteringPreview } from './lib/lettering';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
@@ -1924,7 +1927,10 @@ export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, 
 // invite share opens straight from here) while the place has one member. Text actions are leaf buttons with fixed copy;
 // the arrow is CSS (.calm-link::after), so the RUM unmask rule still sees one element.
 export const CALM_LIST_HOLD_MS = 4000;
-export function CalmListSection({ total, open, checked, line = null, shoppedAt, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
+// tripTotal (SPEC_trip_total P1b): this person's last trip still has no total: the question, whatever state the list is in, swiped
+// away on this phone ("Clear", as family news); answered here, the result's first line alone. underBudget: "Shopped today, under
+// budget." for anyone with prices on.
+export function CalmListSection({ tripTotal = null, underBudget = false, total, open, checked, line = null, shoppedAt, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
   // Amendment 3 D (gratitude Part A, calm Home only): lib/events listCardState — live, in the cart, shopped ("All set."),
   // build. An empty list whose last trip isn't read yet is not known: its text waits up to CALM_LIST_HOLD_MS (never
   // "Let's build our list." flashed and taken back), then shows Build with the outline button. The splash doesn't wait.
@@ -1950,7 +1956,7 @@ export function CalmListSection({ total, open, checked, line = null, shoppedAt, 
               "Add items →", styled as "Open list →" (Dan 2026-12-23, after his walk; was the outline button). calm-add marks
               an add control, calm-add-row a row of nothing else: an ended event hides both (data-op-event-ended, E11). */}
           <h3 className="calm-title calm-done">All set.</h3>
-          <p className="calm-sub calm-shopped">{`Shopped ${shoppedWhen(shoppedAt)}.`}</p>
+          <p className="calm-sub calm-shopped">{`Shopped ${shoppedWhen(shoppedAt)}${underBudget && shoppedWhen(shoppedAt) === "today" ? ", under budget" : ""}.`}</p>
           <div className="calm-actions calm-add-row"><button type="button" className="calm-link calm-add" onClick={onAdd}>Add items</button></div>
         </>
       ) : empty ? (
@@ -1975,6 +1981,13 @@ export function CalmListSection({ total, open, checked, line = null, shoppedAt, 
           <div className="calm-actions"><button type="button" className="calm-link" onClick={onOpen}>Open list</button></div>
         </>
       )}
+      {tripTotal && (tripTotal.line ? <HomeTotal ask={tripTotal} /> : (
+        <div className="calm-total-wrap" key={tripTotal.id}>
+          <SwipeToRemove onRemove={tripTotal.onClear} removeLabel="Clear" panelColor={NEWS_PANEL.bg} style={NEWS_SQUARE} panelStyle={NEWS_SQUARE_PANEL} labelStyle={NEWS_LABEL}>
+            <HomeTotal ask={tripTotal} />
+          </SwipeToRemove>
+        </div>
+      ))}
     </section>
   );
 }
@@ -6933,7 +6946,7 @@ function ProvisionsApp({ scrollRootRef }) {
     setSessionStore,
     recordListEvent,
     eventRows, eventRowsReadFor, toggleEventChecked, wrapUpEvents, adjustEventQty, removeListRows, undoListRemoval,
-    wrapUpTrip,
+    wrapUpTrip, tripTotals, checkedHere, activeCycle,
     fetchTripReality, answerTripReality,
     createHousehold,
     refreshMembers,
@@ -10417,7 +10430,7 @@ function ProvisionsApp({ scrollRootRef }) {
   };
 
   // B10: the line's swipe and the sheet's "Hide prices & budget" — the existing Show prices & budget setting off
-  // (op_showPrices, this device only). One switch: the line, the row prices and All done's money line go together; the
+  // (op_showPrices, this device only). One switch: the line, the row prices and the trip total go together; the
   // goal and every price stay saved. Undo turns it back on; later, Preferences › Show prices & budget.
   const hidePrices = () => {
     setShowBudgetModal(false);
@@ -10435,16 +10448,24 @@ function ProvisionsApp({ scrollRootRef }) {
   // roll-forward set (empty on the direct path, where nothing is pending), and
   // `snapshot` is passed in rather than read from state so the direct path —
   // which captures and wraps up in one tick — cannot race a pending setState.
+  // The event lists a Wrap up closes with the home's (E5): from All, only the ones shopped on this trip; from an event's own
+  // pill, that event. From Home's pill, none.
+  const boughtAt = (id) => (eventRows || []).some((r) => r.householdId === id && r.status === "bought" && (r.quantity || 0) > 0);
+  const eventsToClose = () => {
+    if (listFilter === "home") return [];
+    return listFilter === "all" ? hostedEvents.map((e) => e.id).filter((id) => (eventRows || []).some((r) => r.householdId === id && r.status === "bought")) : [listFilter];
+  };
   const runWrapUp = async (rollNames, snapshot) => {
     setWrappingUp(true);
-    const closed = await wrapUpTrip(rollNames);
+    // The total in the field is kept in this same tap, pad open or not; the trip takes it with it (SPEC_trip_total §2).
+    const justKept = commitTotal();
+    const closed = await wrapUpTrip(rollNames, tripNow(justKept || (tripAsk ? tripAsk.words : null)));
     // E5: from All (or an event's pill), Wrap up closes each shown event's own cycle too. From All, only the events
     // shopped on this trip (Dan 2026-12-07): a list with no check-off on it is left exactly as it was — a weekly shop
     // on All never closes Christmas Eve's list. An event's pill is unchanged (it closes that event). Offline follows:
     // the queued Wrap up carries only these ids (a check made offline is already "bought" on the phone).
     if (closed && listFilter !== "home") {
-      const shopped = (id) => (eventRows || []).some((r) => r.householdId === id && r.status === "bought");
-      const ids = listFilter === "all" ? hostedEvents.map((e) => e.id).filter(shopped) : [listFilter];
+      const ids = eventsToClose();
       if (ids.length) await wrapUpEvents(ids);
     }
     setWrappingUp(false);
@@ -10459,7 +10480,11 @@ function ProvisionsApp({ scrollRootRef }) {
     // ONE ADD (Dan, 2026-12-01: wrap-up is two motions, not three): All done → "Wrap up trip" → the List resets in
     // place to its empty state with a light, self-dismissing "Trip wrapped" toast. No card, no Done, no modal — the
     // card only repeated All done's summary. Flag off keeps the card until one add is promoted.
-    if (ONE_ADD_ENABLED) { if (closed) showToast("Trip wrapped", null, CONFIRM); }
+    // Kept in the Wrap up's own tap: the reveal plays on the empty List instead (P11); with things carried forward there is no
+    // empty List, so the toast says the result's first line.
+    if (closed && justKept) playReveal();
+    const line = closed && justKept && rollNames.length ? justKept.line1 : null;
+    if (ONE_ADD_ENABLED) { if (closed) showToast(line ? `Trip wrapped. ${line}` : "Trip wrapped", null, CONFIRM); }
     else setTripSummary(closed && snapshot && snapshot.itemCount > 0 ? { ...snapshot, carriedCount: rollNames.length } : null);
     // The trip is over: the tray, the "added here" tags and the prompt state
     // were all scoped to it.
@@ -11845,11 +11870,11 @@ function ProvisionsApp({ scrollRootRef }) {
   });
 
   // Amendment 3 D: this place's latest closed trip (provision_cycles.closed_at), for calm Home's "All set.". Read while
-  // Home shows an empty list — so again when the list empties under it (a Wrap up on another phone, via the 2 s poll) —
+  // Home or the List shows an empty list — so again when the list empties under it (a Wrap up on another phone, via the 2 s poll) —
   // and once more 2.5 s later, in case the poll saw the rows archived before the trip closed. undefined until read
   // (the section holds its text), null never shopped. An event opened as its own place reads its own trips.
   const [homeShopped, setHomeShopped] = useState({ id: null, at: undefined });
-  const homeShoppedKey = CALM_HOME_ENABLED && view === "home" && calmFigures && calmFigures.total === 0 && household?.id ? household.id : "";
+  const homeShoppedKey = CALM_HOME_ENABLED && (view === "home" || view === "list") && calmFigures && calmFigures.total === 0 && household?.id ? household.id : "";
   useEffect(() => {
     if (!homeShoppedKey || !supabase) return undefined;
     let live = true;
@@ -11871,7 +11896,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // FAMILY NEWS (SPEC_trip_records §4, calm Home only): "Dan went shopping at Market Basket." — the newest trip someone
   // else in the place wrapped up today (trip_records, 102), for the open place: an event its own rows, a home its own
   // and the live events it hosts. Read when Home shows and on the slow poll's pace while it stays (FAMILY_NEWS_POLL_MS);
-  // never the money columns (lib/familyNews FAMILY_NEWS_SELECT). Cleared per record on this phone (a swipe, no Undo).
+  // whether a trip came in at or under its goal, never a figure (lib/familyNews). Cleared per record on this phone (a swipe, no Undo).
   const newsPlaces = CALM_HOME_ENABLED && view === "home" && household?.id
     ? (openEvent ? [household.id] : [household.id, ...hostedEvents.map((e) => e.id)]).join(",") : "";
   const [newsRead, setNewsRead] = useState({ key: "", rows: [] });
@@ -11896,6 +11921,111 @@ function ProvisionsApp({ scrollRootRef }) {
     rows: newsRead.rows, me: _internalUserId?.current || null, firstOf: firstNameOf, cleared: newsCleared,
     places: newsPlaces.split(","),
   }) : null;
+  // ── WHAT THE TRIP CAME TO (SPEC_trip_total) ──
+  // Judged by lib/tripScore, kept by hooks/useTripTotals, shown by components/TripTotal.
+  const me = _internalUserId?.current || null;
+  const totalFieldRef = useRef(null);
+  // The reveal in progress: a new token each time a total is kept, over after REVEAL_MS; anything drawn later is still.
+  const [reveal, setReveal] = useState({ n: 0, until: 0 });
+  const playReveal = () => setReveal((p) => ({ n: p.n + 1, until: Date.now() + REVEAL_MS + 200 }));
+  const revealing = reveal.until > Date.now() ? reveal.n : 0;
+  // The trip in the cart now. The total goes on the home's record, or on the event's when only it had something in the cart;
+  // one receipt over more than one list is a combined trip, and isn't measured against a goal (§5).
+  // words: what it says back, settled for this trip as it is wrapped up.
+  const tripNow = (words = null) => {
+    const places = [
+      ...((listRows || []).some((x) => checkedHome[x.id] && (x.quantity || 0) > 0) ? [household?.id] : []),
+      ...eventsToClose().filter(boughtAt),
+    ];
+    if (!household?.id || !places.length) return null;
+    const combined = places.length > 1;
+    return {
+      place: places[0], combined, goalC: !combined && places[0] === household.id && budgetNum ? Math.round(budgetNum * 100) : null,
+      plannedC: !combined && boughtItems.length > 0 && countPriced(boughtItems) === boughtItems.length ? Math.round(boughtItems.reduce((a, x) => a + x.subtotal, 0) * 100) : null,
+      store: activeSession?.store_name_raw || null, words,
+    };
+  };
+  const currentTrip = tripNow();
+  // P13: asked with prices on, when this person has a trip of their own open here or checked off something now in the cart.
+  const boughtIds = boughtItems.map((x) => x.listItemId);
+  const askTotal = showPrices && !!currentTrip && (!!activeSession || boughtIds.some((id) => !!me && checkedByMap[id] === me) || checkedHere(boughtIds));
+  const openTotal = tripTotals.openFor(activeCycle);
+  const myTrip = tripTotals.totals.trips[0] || null;
+
+  // The last 30 days' trips here and at the events this home hosts, for "it holds up", Home's question and combined trips.
+  // Read once each time a screen that needs them opens and when a trip of mine lands; never polled.
+  const emptyState = CALM_HOME_ENABLED && calmFigures ? listCardState(calmFigures.total, calmFigures.open, homeShoppedAt) : "build";
+  const tripsOn = showPrices && !!household?.id && ((CALM_HOME_ENABLED && view === "home") || (view === "list" && (shopAllDone || showWrapUpModal || totalItems === 0)));
+  const tripPlaces = household?.id ? (openEvent ? [household.id] : [household.id, ...(myHouseholds || []).filter((h) => h.hostHouseholdId === household.id).map((h) => h.id)]).join(",") : "";
+  const tripsKey = tripPlaces ? `${tripPlaces}|${myTrip ? `${myTrip.at}:${myTrip.landed}:${myTrip.send}` : ""}` : "";
+  const [tripsRead, setTripsRead] = useState({ places: "", key: "", at: 0, rows: null });
+  const readTrips = tripTotals.readTrips;
+  useEffect(() => {
+    if (!tripsOn || !tripsKey) return undefined;
+    let live = true;
+    const places = tripsKey.split("|")[0];
+    const read = () => { const at = Date.now(); readTrips(places.split(",")).then((rows) => { if (live && rows) setTripsRead({ places, key: tripsKey, at, rows }); }); };
+    read();
+    const stopRefresh = subscribeRefresh(read);
+    return () => { live = false; stopRefresh(); };
+  }, [tripsOn, tripsKey, readTrips]);
+  const tripRows = tripsRead.places === tripPlaces ? tripsRead.rows : null;
+  const wordsFor = (cents, trip, { before = new Date().toISOString(), skipCycle = activeCycle?.id || null } = {}) => tripWords({
+    paidC: cents, goalC: trip.goalC, combined: trip.combined, plannedC: trip.plannedC, our: hasEarnedOur,
+    earlier: tripRows ? earlierTrips(tripRows, { place: trip.place, before, skipCycle }) : null,
+  });
+
+  // All done and the Wrap up sheet: kept on this phone, for the open trip; the words are settled now and never change (§3).
+  // Only a change to the trip itself (another list's item checked, a new goal) is worded again: basis.
+  const keptNowRef = useRef(null);
+  const basis = currentTrip ? `${currentTrip.goalC}|${currentTrip.combined}|${currentTrip.plannedC}` : "";
+  const openWords = (cents) => ({ ...wordsFor(cents, currentTrip || { place: household.id, goalC: null }), basis });
+  const settledWords = !openTotal?.cents ? null : openTotal.words?.basis === basis ? openTotal.words : openWords(openTotal.cents);
+  const keepOpenTotal = (cents, changed) => {
+    const words = !cents ? null : changed || !settledWords ? openWords(cents) : settledWords;
+    tripTotals.keep(household.id, { cents, words, cycleId: activeCycle?.id || null });
+    keptNowRef.current = words;
+    if (words && changed) playReveal();
+  };
+  // Wrap up reads the field itself. → the words when they were kept in this tap or their reveal was still playing, else null.
+  const commitTotal = () => {
+    const el = totalFieldRef.current;
+    if (!el) return null;
+    keptNowRef.current = null;
+    const now = el.commit();
+    el.blur();
+    if (now && keptNowRef.current) return keptNowRef.current;
+    return revealing ? settledWords : null;
+  };
+  const tripAsk = askTotal ? {
+    place: household.id, question: tripQuestion({ scored: !!currentTrip.goalC, our: hasEarnedOur }), scored: !!currentTrip.goalC, our: hasEarnedOur,
+    guess: currentTrip.plannedC !== null, cents: openTotal ? openTotal.cents : null, draft: openTotal ? openTotal.draft : undefined,
+    words: settledWords, play: revealing, onKeep: keepOpenTotal,
+    onDraft: (cents) => tripTotals.draft(household.id, { cents, cycleId: activeCycle?.id || null }),
+  } : null;
+
+  // After the Wrap up: this person's last trip here, from this phone or from its record.
+  const tripGroups = useMemo(() => (tripRows ? groupTrips(tripRows) : null), [tripRows]);
+  const lastTripRead = household?.id && showPrices ? lastOwnTrip({ totals: tripTotals.totals, groups: tripGroups, me, place: household.id, readAt: tripsRead.key === tripsKey ? tripsRead.at : 0 }) : null;
+  const lastTrip = lastTripRead && lastTripRead.recordOnly && activeSession && Date.parse(activeSession.started_at) > Date.parse(lastTripRead.at) ? { ...lastTripRead, over: true } : lastTripRead;
+  const lastWords = lastTrip && lastTrip.paidC ? lastTrip.words || wordsFor(lastTrip.paidC, lastTrip, { before: lastTrip.at, skipCycle: lastTrip.cycleId }) : null;
+  const enterLastTotal = (cents, home) => {
+    tripTotals.enter(household.id, lastTrip, { cents, home, words: cents ? wordsFor(cents, lastTrip, { before: lastTrip.at, skipCycle: lastTrip.cycleId }) : null });
+    if (cents) playReveal();
+    tripTotals.flush();
+  };
+  const emptyListState = totalItems === 0 && emptyState === "shopped" ? "shopped" : totalItems === 0 && emptyState === null && !(typeof navigator !== "undefined" && navigator.onLine === false) ? null : "build";
+  const listTripResult = lastTrip && speaksToday(lastTrip) ? { place: household.id, words: lastWords, cents: lastTrip.paidC, play: revealing, onKeep: (c) => enterLastTotal(c, false) } : null;
+  const homeTripTotal = !lastTrip ? null
+    : asksOnHome(lastTrip) ? {
+      id: lastTrip.at, place: household.id, question: lastTripQuestion({ scored: !!lastTrip.goalC && !lastTrip.combined, our: hasEarnedOur, store: lastTrip.store }),
+      onKeep: (c) => enterLastTotal(c, true), onClear: () => tripTotals.clearQuestion(household.id, lastTrip),
+    }
+      : lastTrip.home && speaksToday(lastTrip) && lastWords ? { id: lastTrip.at, line: lastWords.line1, play: revealing } : null;
+  // "Shopped today, under budget." (§3, never a figure): the family's read, or my own trip before the read has it.
+  const mineIsNewest = lastTrip && lastTrip.paidC && daysSince(lastTrip.at) <= 0 && !(newsRead.key === newsPlaces && newsRead.rows.some((x) => x.closed && Date.parse(x.wrappedAt) > Date.parse(lastTrip.at) + 1000));
+  const underBudget = showPrices && (mineIsNewest ? lastTrip.place === household.id && atOrUnderGoal(lastTrip) : newsRead.key === newsPlaces && newestTripUnderGoal(newsRead.rows, household?.id));
+
   const clearFamilyNews = (ids) => setNewsCleared((prev) => writeCleared(window.localStorage, prev, ids));
 
   // ── OurBanner header state (migration 024) ──
@@ -13073,6 +13203,7 @@ function ProvisionsApp({ scrollRootRef }) {
            text's; a link stacked under another link (Review → over the actions) reaches up instead — no tap area overlaps. */
         .home.calm .calm-sec, .home.calm .deck.calm-sec { margin: 0; padding: 0 0 20px; background: none; border: none; border-radius: 0; outline: none; }
         .home.calm .calm-sec:first-of-type { margin-top: 28px; }
+        ${TRIP_TOTAL_CSS}
         /* Family news (SPEC_trip_records §4): Newsreader 18 (the headlines' growth), normal ink, up to two lines; 20 px
            under the date, 24 px above "Shopping list". The cream ground covers the swipe's Clear panel until it moves.
            The swipe band (Dan 2026-12-23) is 44 px for one line, edge to edge: --news-pad above and below the line comes
@@ -13919,10 +14050,6 @@ function ProvisionsApp({ scrollRootRef }) {
         .all-done-sub { font-family: 'Playfair Display', serif; font-style: italic; font-size: calc(16px * var(--op-text-scale)); color: #8A5F3A; margin: 0 0 16px; }
         .all-done-meta { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; letter-spacing: 0.5px; }
         .all-done-meta b { color: #2C1A0E; font-weight: 700; }
-        .all-done-money { margin: 8px auto 0; font-family: 'Lato', sans-serif; font-weight: 400; font-size: calc(15px * var(--op-text-scale)); color: #6E5A4A; text-align: center; overflow-wrap: anywhere; }
-        .all-done-money b { color: #2C1A0E; font-weight: 700; }
-        .all-done-money .under { color: #0A776D; }
-        .all-done-learn { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; margin-top: 6px; }
         .all-done-btn { display: inline-block; margin-top: 20px; background: #0D9488; color: #fff; border: none; cursor: pointer;
                         font-family: 'Lato', sans-serif; font-size: calc(12.5px * (1 + (var(--op-text-scale) - 1) * 0.8)); letter-spacing: 1.6px; text-transform: uppercase; font-weight: 900;
                         padding: 13px 26px; border-radius: 24px; box-shadow: 0 6px 16px rgba(13,148,136,0.28); }
@@ -15209,7 +15336,7 @@ function ProvisionsApp({ scrollRootRef }) {
             calm={calmFigures ? {
               list: {
                 total: calmFigures.total, open: calmFigures.open, checked: calmFigures.checked, line: calmLine,
-                shoppedAt: homeShoppedAt, tipEligible, isEvent: !!openEvent,
+                shoppedAt: homeShoppedAt, tipEligible, isEvent: !!openEvent, tripTotal: homeTripTotal, underBudget,
                 onAdd: () => { goToDoor("list"); openPicker("home"); },
                 onOpen: () => goToDoor("list"),
                 // Q5: today's invite share opens straight from Home; offered while the place has one member.
@@ -15729,7 +15856,9 @@ function ProvisionsApp({ scrollRootRef }) {
                 {hostedEvents.length > 0 && <ListFilterPills events={hostedEvents} value={listFilter} onChange={setListFilter} />}
                 {/* THE GUIDE (R10): the empty list's three ways in. It goes with the first item and returns
                     whenever the list is empty again. */}
-                <ListGuide hasStaples={hasStaples} onAdd={guideAdd} onBrowse={guideBrowse} onPlan={guidePlan} {...(ONE_ADD_ENABLED ? { tip: <ListLandscapeTip eligible={tipEligible} /> } : {})} />
+                <EmptyList state={emptyListState} holdMs={CALM_LIST_HOLD_MS}
+                  allSet={<ListAllSet shoppedAt={homeShoppedAt} result={listTripResult} onAdd={guideAdd} />}
+                  guide={<ListGuide hasStaples={hasStaples} onAdd={guideAdd} onBrowse={guideBrowse} onPlan={guidePlan} {...(ONE_ADD_ENABLED ? { tip: <ListLandscapeTip eligible={tipEligible} /> } : {})} />} />
               </>
             ) : (
               <>
@@ -15756,7 +15885,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 </div>
                 {/* THE BUDGET LINE (SPEC_budget_line B1): the List's one budget surface, between the header and what
                     follows (event pills, notes, aisles). Prices on and a non-empty list only; Aisles and A–Z alike;
-                    gone while the All done card shows (B11 says it there, once). Tap → the Budget sheet; on an
+                    gone while the All done card shows. Tap → the Budget sheet; on an
                     event's own pill it is plain text with no goal (B5). */}
                 {/* B10: swipe the line left to hide prices & budget (this device's Show prices & budget setting); the
                     panel is brown, not a delete colour: the goal and every price stay saved. Undo in the toast. */}
@@ -15777,57 +15906,10 @@ function ProvisionsApp({ scrollRootRef }) {
                     {removedNote.open && <ul className="op-since-details op-name">{removedNoteText.details.map((d) => <li key={d}>{d}</li>)}</ul>}
                   </div>
                 )}
-                {shopAllDone && (() => {
-                  /* All done (mockup_shop_all_done.html) — the one earned moment on
-                     Shop; typography does the celebrating. States 1 and 2 built:
-                     minutes = now − session.started_at (rounded), omitted with no
-                     open session (a delivery-style check-off reads "N items" alone);
-                     the learning line only when the session has store_name_raw —
-                     omitted otherwise, never reworded. State 3 (learned order in
-                     use, teal) is the same slot later, once the Phase 2 query
-                     applies for this (household, store) — reserved, not built. */
-                  const startedAt = activeSession?.started_at ? new Date(activeSession.started_at).getTime() : null;
-                  // Under a minute reads as words, never "0 minutes" (mockup_shop_wrapup_bar.html, state 4).
-                  const minutes = startedAt ? Math.max(0, Math.round((Date.now() - startedAt) / 60000)) : null;
-                  const learning = !!activeSession?.store_name_raw;
-                  // Offline or not, this is the same card with the same Wrap up (SPEC_offline_calm C6): an
-                  // offline Wrap up is queued behind the checks and finishes the trip when signal returns.
-                  return (
-                    <div className="all-done">
-                      <svg className="all-done-arc" viewBox="0 0 150 12" aria-hidden="true"><path d="M4 10 Q75 -6 146 10" /></svg>
-                      <h2>All done.</h2>
-                      <p className="all-done-sub">Everything on your list is in the cart.</p>
-                      <div className="all-done-meta">
-                        <b>{totalItems}</b> {totalItems === 1 ? "item" : "items"}
-                        {minutes !== null && (minutes < 1
-                          ? <>&nbsp;&nbsp;·&nbsp;&nbsp;<b>under a minute</b></>
-                          : <>&nbsp;&nbsp;·&nbsp;&nbsp;<b>{minutes}</b> {minutes === 1 ? "minute" : "minutes"}</>)}
-                      </div>
-                      {/* B11 (SPEC_budget_line): one money line, under the count and above the learning line. Every
-                          item priced and prices on, or nothing. Under the goal: "About $112 · $38 under our goal";
-                          over, exactly on it, no goal, or an event's own pill: the amount only (this is the
-                          celebration — the List already said "over" while there was time to act). Status text. */}
-                      {(() => {
-                        const m = allDoneLine({ total: totalCost, priced: listBudget.priced, items: totalItems, goal: onEventPill ? null : budgetNum, prices: showPrices });
-                        if (!m) return null;
-                        return (
-                          <p className="all-done-money">
-                            About <b>${m.amount}</b>
-                            {m.under && <> · <span className="under">${m.under} under {hasEarnedOur ? "our" : "your"} goal</span></>}
-                          </p>
-                        );
-                      })()}
-                      {learning && <div className="all-done-learn">We're learning how you shop this store.</div>}
-                      {/* At 100% there is nothing to roll forward, so this goes
-                          straight to the wrap-up with no modal (openWrapUp) —
-                          which also means this button carries the in-flight
-                          state the modal's confirm used to show. */}
-                      <button type="button" className="all-done-btn" onClick={openWrapUp} disabled={wrappingUp}>
-                        {wrappingUp ? "Wrapping up…" : "Wrap up trip →"}
-                      </button>
-                    </div>
-                  );
-                })()}
+                {/* ALL DONE (SPEC_trip_total P11, P12): "All done.", one question for whoever shopped, one button. At 100% there is
+                    nothing to roll forward, so Wrap up goes straight through with no sheet (openWrapUp). Offline or not, the same
+                    card and the same Wrap up. The List's budget line is gone while it shows. */}
+                {shopAllDone && <AllDone ref={totalFieldRef} ask={tripAsk} busy={wrappingUp} onWrapUp={openWrapUp} />}
                 {shopLens === "aisles" ? (
                   /* ── AISLES — today's grouped render, minus the phase machinery. Checked rows are in the tray. ── */
                   shopAisles.map((cat) => (
@@ -16967,7 +17049,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
       {showWrapUpModal && (
         <div className="modal-overlay" onClick={() => !wrappingUp && closeWrapUp()}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Wrap up this trip" onClick={e => e.stopPropagation()} style={{ maxWidth: "360px" }}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Wrap up this trip" onClick={e => e.stopPropagation()} style={{ ...KB_MODAL_STYLE, maxWidth: "360px" }}>
             <SheetClose onClose={closeWrapUp} disabled={wrappingUp} />
 
             {/* Header */}
@@ -17055,6 +17137,7 @@ function ProvisionsApp({ scrollRootRef }) {
               </div>
             )}
 
+            {/* The trip's total (SPEC_trip_total §1): All done never shows with things still on the list, so the same box is here. */}
             {/* Action buttons — deliberately NOT .modal-actions (ruling 2026-10-06): the sheet is
                 short enough not to need a sticky footer. A wrapping flex row on the Hold-a-night
                 pattern, with an auto basis rather than min-content: the confirm's label is three
@@ -17062,6 +17145,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 every width (harnessed 2026-10-06). With basis auto and no-wrap labels, Cancel and
                 the confirm share a row when both fit and the confirm drops to a full-width line of
                 its own at XXL on a narrow phone instead of overrunning the sheet. */}
+            <SheetTotal ref={totalFieldRef} ask={tripAsk}>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", justifyContent: "flex-end" }}>
               <button
                 className="modal-cancel"
@@ -17085,6 +17169,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 }
               </button>
             </div>
+            </SheetTotal>
           </div>
         </div>
       )}

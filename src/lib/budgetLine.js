@@ -113,15 +113,3 @@ export function cartSplit({ total = 0, checked = 0, whole = false, left = 0 } = 
   }
   return { cart: (cartC / 100).toFixed(2), still: unpriced ? null : ((totalC - cartC) / 100).toFixed(2) };
 }
-
-// The All done card's money line (B11). null when any row is unpriced, prices are off, or the list is empty.
-// Under the goal: { amount: "112", under: "38" }; over, exactly on it, no goal, or an event's own pill (goal null):
-// { amount: "163", under: null }. The card writes "About $112 · $38 under our goal".
-export function allDoneLine({ total = 0, priced = 0, items = 0, goal = null, prices = true } = {}) {
-  const n = Math.max(0, Math.floor(Number(items) || 0));
-  if (!prices || n === 0 || (Number(priced) || 0) < n) return null;
-  const totalC = toCents(total);
-  const goalC = goalCentsOf(goal);
-  const f = figures(totalC, goalC);
-  return { amount: f.total, under: goalC !== null && totalC < goalC ? f.diff : null };
-}
