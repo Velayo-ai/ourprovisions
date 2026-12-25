@@ -11805,14 +11805,13 @@ function ProvisionsApp({ scrollRootRef }) {
     });
   }, [listRows, eventRows, hostedEvents, checkedHome, prices, supabasePrices, localPrices, catalogMap]);
   // Its one line (SPEC_home_calm Amendment 2 A, prompt ad59504): what's left to get, and the budget in words — never a
-  // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first; a catalog name goes lower case
-  // after the first word, an item someone typed (a household's own catalog row) keeps its casing.
+  // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first, exactly as the List
+  // shows them (Dan 2026-12-24).
   // count: the number the line leads with, or null when it shows names (or no line) — Coming up's "3 of those 17" reads it.
   const calmLineInfo = useMemo(() => {
     if (!calmFigures) return null;
     const names = calmFigures.open > 0 && calmFigures.open <= 3 ? calmOpenNames({
       homeRows: listRows || [], eventRows: eventRows || [], hostedIds: hostedEvents.map((e) => e.id), checkedHome,
-      isTyped: (name) => catalogMap?.[name]?.is_global === false,
     }) : [];
     return {
       line: calmListLine({
@@ -11821,7 +11820,7 @@ function ProvisionsApp({ scrollRootRef }) {
       }),
       count: calmLineShowsCount(calmFigures.open, names) ? calmFigures.open : null,
     };
-  }, [calmFigures, listRows, eventRows, hostedEvents, checkedHome, catalogMap, budgetNum, showPrices]);
+  }, [calmFigures, listRows, eventRows, hostedEvents, checkedHome, budgetNum, showPrices]);
   const calmLine = calmLineInfo ? calmLineInfo.line : null;
   // Coming up's share of that number (Dan 2026-12-23): only for an event the All view takes in (hosted here).
   const calmShareFor = (evId) => calmEventShare({

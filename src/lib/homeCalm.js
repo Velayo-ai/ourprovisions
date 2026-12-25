@@ -49,7 +49,7 @@ export function allViewFigures({ homeRows = [], eventRows = [], hostedIds = [], 
 //   every item priced, total at or under the goal        "17 things to get, all in budget."
 //   anything else (some items unpriced, not over)        "17 things to get."
 // The count is what's still to get (open); the budget words judge the whole list (cost / priced / items: the All-view
-// figures, as the List's line). 1 to 3 open: the names in place of the count, the same endings ("Apples and carrots, all
+// figures, as the List's line). 1 to 3 open: the names in place of the count, the same endings ("Apples and Carrots, all
 // in budget."). Never a dollar figure. Pure.
 //   open        open items (allViewFigures().open);   names  the open items' names, newest first (calmOpenNames)
 //   cost, priced, items   the whole list (allViewFigures().cost / .priced / .total);   goal  budget_goal or null
@@ -65,7 +65,7 @@ export function calmListLine({ open = 0, names = [], cost = 0, priced = 0, items
     else if (totalC > goalC) ending = ", slightly over budget";             // over, up to and including 10 %
     else if (items > 0 && priced >= items) ending = ", all in budget";       // every item priced, at or under
   }
-  return sentence(`${head}${ending}.`);
+  return `${head}${ending}.`;
 }
 // Whether the list's line leads with the number ("17 things to get") rather than the 1 to 3 names. No line, no number.
 export function calmLineShowsCount(open, names = []) {
@@ -83,16 +83,9 @@ export function calmEventShare({ eventOpen = 0, listCount = null, counted = fals
   return eventOpen === listCount ? `All ${eventOpen} are for this` : `${eventOpen} of those ${listCount}`;
 }
 // The open items' names for the 1-to-3 line, newest added first (a home row's newest add; an event's rows carry none and
-// follow), a shared item once (as allViewFigures). A catalog item's ordinary words go lower case, but for the first name's
-// first word ("Bell peppers", "BBQ sauce": calmCatalogName); an item someone typed keeps its casing (isTyped(name) → true for a household's own item).
-const WORD = /[\p{L}\p{N}]+(?:['\u2019][\p{L}\p{N}]+)*/gu;
-const ORDINARY = /^\p{Lu}\p{Ll}+(?:['\u2019]\p{Ll}+)*$/u;
-// A catalog name inside the sentence (Dan 2026-12-24): only ordinary words, one capital then small letters, go lower
-// case; "BBQ", "7UP" and "McIntosh" stay as they are. first: the name opens the sentence, so its first word is kept.
-export function calmCatalogName(name, first = false) {
-  return (name || "").replace(WORD, (w, at) => ((first && at === 0) || !ORDINARY.test(w) ? w : w.toLowerCase()));
-}
-export function calmOpenNames({ homeRows = [], eventRows = [], hostedIds = [], checkedHome = {}, isTyped = () => false } = {}) {
+// follow), a shared item once (as allViewFigures). Every name exactly as the List shows it, a catalog item's and the
+// household's own alike: no case changes, first in the sentence or not (Dan 2026-12-24).
+export function calmOpenNames({ homeRows = [], eventRows = [], hostedIds = [], checkedHome = {} } = {}) {
   const hosted = new Set(hostedIds);
   const home = (homeRows || []).filter((r) => (r.quantity || 0) > 0)
     .map((r) => ({ list: "home", id: r.id, catalogItemId: r.catalogItemId, name: r.name, addedAt: r.addedAt || null, done: !!checkedHome[r.id], ev: false }));
@@ -109,15 +102,13 @@ export function calmOpenNames({ homeRows = [], eventRows = [], hostedIds = [], c
     .map((parts) => { const own = parts.find((p) => !p.ev) || parts[0]; return { name: own.name || "", addedAt: own.ev ? null : own.addedAt }; });
   const at = (u) => (u.addedAt ? Date.parse(u.addedAt) || 0 : 0);
   return [...units].sort((a, b) => at(b) - at(a))
-    .map((u, i) => (isTyped(u.name) ? u.name : calmCatalogName(u.name, i === 0)));
+    .map((u) => u.name);
 }
 // "A", "A and B", "A, B and C" (no Oxford comma).
 function listJoin(xs) {
   if (xs.length <= 1) return xs[0] || "";
   return `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 }
-// The sentence's first letter capitalised — unless it starts with an item someone typed ("iPhone cable"), kept as typed.
-function sentence(s) { return s && /^[a-z]/.test(s) && !/^[a-z]+[A-Z]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 
 // "IN 5 DAYS · THURSDAY, DEC 24" (C6.3): the countdown and the event's first day, in Lato caps. The countdown is
 // lib/events eventCountdown's ("In 5 days", "Tomorrow", "Today", "Day 2 of 3"); the date its start, weekday spelled

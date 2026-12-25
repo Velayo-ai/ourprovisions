@@ -247,8 +247,8 @@ describe("calm Home, Amendment 1 D and the Helm", () => {
     expect(APP).toContain('{tip && <p className="home-list-tip calm-tip" role="note"><RotatePhoneIcon /><span>{LANDSCAPE_TIP_HOME}</span></p>}');
   });
   test("1 to 3 items: the line names them, no count line; All in the cart keeps its words", () => {
-    const { container: c } = render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, total: 2, open: 2, line: "Apples and carrots, all in budget." } }} />);
-    expect(text(c.querySelector(".calm-list .calm-title"))).toBe("Apples and carrots, all in budget.");
+    const { container: c } = render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, total: 2, open: 2, line: "Apples and Carrots, all in budget." } }} />);
+    expect(text(c.querySelector(".calm-list .calm-title"))).toBe("Apples and Carrots, all in budget.");
     expect(c.querySelector(".calm-list .calm-sub")).toBeNull();
     const { container: d } = render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, total: 17, open: 0, checked: 17, line: null } }} />);
     expect(text(d.querySelector(".calm-list .calm-title"))).toBe("All 17 in the cart");

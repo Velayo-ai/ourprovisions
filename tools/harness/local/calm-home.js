@@ -25,7 +25,7 @@
 //   over       goal $25: "11 things to get, over budget."; one item unpriced, goal $150: "11 things to get."
 //   meal only  the event deleted: "8 things to get, all in budget.", no Coming up                → calm-meal-only
 //   14 items   the meal skipped, 14 home items: "14 things to get, all in budget."               → calm-14-items
-//   2 items    "Apples and carrots, all in budget." (newest first, a catalog name lower case)  → calm-2-items
+//   2 items    "Apples and Carrots, all in budget." (newest first, each name as the List shows it)  → calm-2-items
 //   share      (Dan 2026-12-23) a hosted event's 3 + the home's 2: Coming up "3 of those 5"            → calm-share
 //              the home's 2 removed (the line names the 3): Coming up keeps "3 things to get"
 //              a 4th on the event: Coming up "All 4 are for this"                                    → calm-share-all
@@ -486,9 +486,9 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     // ── 2 items ──
     for (const n of [...ITEMS.slice(2).map((i) => i[0]), ...MEAL_ITEMS, ...extra]) await rpc("remove_list_item", { p_household_id: HH, p_catalog_item_id: cids[n] });
     await home();
-    r = await readList("Apples and carrots, all in budget.");
+    r = await readList("Apples and Carrots, all in budget.");
     const L5 = sec(r, "Shopping list");
-    check("2 items (A): \"Apples and carrots, all in budget.\" (newest first, the catalog name lower case), no count line", L5?.title === "Apples and carrots, all in budget." && L5?.subs.length === 0, JSON.stringify(L5));
+    check("2 items (A): \"Apples and Carrots, all in budget.\" (newest first, each name as the List shows it), no count line", L5?.title === "Apples and Carrots, all in budget." && L5?.subs.length === 0, JSON.stringify(L5));
     const fits = await p.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
     if (fits <= 8) check("E: a Home that doesn't scroll keeps the Helm full", !(await p.evaluate(() => document.querySelector("nav.helm").classList.contains("compact"))), `overflow ${fits} px`);
     else log(`NOTE  2 items: Home still scrolls (${fits} px), so the "doesn't scroll" case isn't reached here`);
