@@ -1,4 +1,64 @@
-import { budgetLine, countPriced, isPriced, coverageLine, cartSplit } from "./budgetLine";
+import { budgetLine, countPriced, isPriced, coverageLine, cartSplit, moneyWords, rowCost, liveRows } from "./budgetLine";
+
+describe("moneyWords: the table in SPEC_calm_list, the List and the add sheet", () => {
+  test.each([
+    ["nothing on the list", { items: 0, goal: 200 }, null, null],
+    ["nothing priced, a goal", { items: 3, goal: 200 }, "3 items · $200 goal", null],
+    ["nothing priced, no goal", { items: 3 }, "3 items · Set a goal", null],
+    ["one item, nothing priced", { items: 1, goal: 200 }, "1 item · $200 goal", null],
+    ["one item, no goal", { items: 1 }, "1 item · Set a goal", null],
+    ["over, priced in full", { total: 213, priced: 4, items: 4, goal: 200 }, "About $213 · $13 over", "About $213 · $13 over"],
+    ["over, some not priced", { total: 213, priced: 2, items: 4, goal: 200 }, "About $213 · $13 over", "About $213 · $13 over"],
+    ["some not priced", { total: 15, priced: 3, items: 4, goal: 200 }, "About $15 so far", "About $15 so far"],
+    ["some not priced, no goal", { total: 15, priced: 3, items: 4 }, "About $15 so far", "About $15 so far"],
+    ["one of many priced (it was 'Getting to know your prices')", { total: 15, priced: 1, items: 13, goal: 200 }, "About $15 so far", "About $15 so far"],
+    ["all priced, a goal", { total: 15, priced: 3, items: 3, goal: 200 }, "About $15 · $185 left", "About $15 · $185 left"],
+    ["exactly on the goal", { total: 200, priced: 3, items: 3, goal: 200 }, "About $200 · $0 left", "About $200 · $0 left"],
+    ["exactly on a goal with cents", { total: 150.5, priced: 3, items: 3, goal: 150.5 }, "About $150.50 · $0 left", "About $150.50 · $0 left"],
+    ["all priced, no goal", { total: 15, priced: 3, items: 3 }, "About $15 · Set a goal", "About $15"],
+    ["an event's pill, all priced", { total: 15, priced: 3, items: 3, goal: 10, offerGoal: false }, "About $15", "About $15"],
+    ["an event's pill, some not", { total: 15, priced: 2, items: 3, goal: 10, offerGoal: false }, "About $15 so far", "About $15 so far"],
+    ["an event's pill, nothing priced", { items: 3, goal: 200, offerGoal: false }, null, null],
+  ])("%s", (_, input, list, sheet) => {
+    expect(moneyWords(input)).toBe(list);
+    expect(moneyWords({ ...input, sheet: true })).toBe(sheet);
+  });
+
+  test("the cent edges of over", () => {
+    const at = (total) => moneyWords({ total, priced: 1, items: 1, goal: 200 });
+    expect(at(199.99)).toBe("About $199.99 · $0.01 left");
+    expect(at(200.004)).toBe("About $200 · $0 left");
+    expect(at(200.01)).toBe("About $200.01 · $0.01 over");
+    expect(at(200.99)).toBe("About $200.99 · $0.99 over");
+    expect(at(201)).toBe("About $201 · $1 over");
+    expect(moneyWords({ total: 0.1 + 0.2 + 199.7, priced: 3, items: 3, goal: 200 })).toBe("About $200 · $0 left");
+  });
+
+  test("never 'left' while an item has no price, whatever the total", () => {
+    for (const total of [0, 5, 199, 200]) expect(moneyWords({ total, priced: 2, items: 3, goal: 200 })).not.toMatch(/left/);
+  });
+
+  test("a merged row with one of its two prices: its known money counts, so 'so far'", () => {
+    expect(moneyWords({ total: 5, priced: 0, items: 1, goal: 200 })).toBe("About $5.00 so far");
+  });
+});
+
+test("rowCost: whole dollars bare, cents only when there are any, nothing with no price", () => {
+  expect([15, 4.99, 4.5, 0.1 + 0.2, 15.000001].map(rowCost)).toEqual(["$15", "$4.99", "$4.50", "$0.30", "$15"]);
+  expect([0, null, undefined, NaN].map(rowCost)).toEqual([null, null, null, null]);
+});
+
+describe("liveRows: the add sheet's rows move with each tap", () => {
+  const row = { id: "r1", catalogItemId: "c1", name: "Eggs", quantity: 1 };
+  const catalog = [{ id: "c1", name: "Eggs" }, { id: "c2", name: "Steak" }];
+  const read = (q, rows = [row]) => liveRows(rows, q, catalog).map((r) => [r.name, r.quantity]);
+  test("the number on screen wins over the server's", () => expect(read({ r1: 3 })).toEqual([["Eggs", 3]]));
+  test("no number on screen yet: the server's", () => expect(read({})).toEqual([["Eggs", 1]]));
+  test("a first + still on its way counts", () => expect(read({ r1: 1, "pre:c2": 2 })).toEqual([["Eggs", 1], ["Steak", 2]]));
+  test("never twice, once its row is here", () => expect(read({ r1: 1, "pre:c1": 1 })).toEqual([["Eggs", 1]]));
+  test("a − to nothing leaves at once", () => expect(read({ r1: 0, "pre:c2": 0 })).toEqual([]));
+  test("nothing yet", () => expect(liveRows(null, null, null)).toEqual([]));
+});
 
 // The line as a person reads it: "<left> · <right>".
 const read = (l) => {

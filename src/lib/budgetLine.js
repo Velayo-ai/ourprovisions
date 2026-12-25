@@ -113,3 +113,51 @@ export function cartSplit({ total = 0, checked = 0, whole = false, left = 0 } = 
   }
   return { cart: (cartC / 100).toFixed(2), still: unpriced ? null : ((totalC - cartC) / 100).toFixed(2) };
 }
+
+// CALM LIST (SPEC_calm_list, Dan 2026-12-25): the same figures in one quiet line of words, on the List under "Our list"
+// and on the add sheet under its title. First match wins:
+//   nothing on the list         null
+//   no item has a price         the List "3 items · $200 goal" / "3 items · Set a goal"; the add sheet null
+//   over the goal               "About $213 · $13 over", however many rows are priced
+//   some row has no price       "About $15 so far" (never "left": the missing one could be the $40 roast)
+//   every row priced, a goal    "About $15 · $185 left" (exactly on it: "$0 left")
+//   every row priced, no goal   the List "About $15 · Set a goal"; the add sheet "About $15"
+// offerGoal false (an event's own pill): the home's goal doesn't apply, so no goal and never "Set a goal".
+// null: the caller's own words stand (the counts line on the List, "What do we need?" on the add sheet).
+export function moneyWords({ total = 0, priced = 0, items = 0, goal = null, offerGoal = true, sheet = false } = {}) {
+  const n = Math.max(0, Math.floor(Number(items) || 0));
+  if (n === 0) return null;
+  const totalC = toCents(total);
+  const goalC = offerGoal ? goalCentsOf(goal) : null;
+  // On the total, not on "priced": a merged row with one of its two prices counts as unpriced, but its money is known.
+  if (totalC <= 0) {
+    if (sheet || !offerGoal) return null;
+    return `${n} ${itemsWord(n)} · ${goalC === null ? "Set a goal" : `$${goalAmount(goalC / 100)} goal`}`;
+  }
+  const f = figures(totalC, goalC);
+  const about = `About $${f.total}`;
+  if (goalC !== null && totalC > goalC) return `${about} · $${f.diff} over`;
+  if ((Number(priced) || 0) < n) return `${about} so far`;
+  if (goalC === totalC) return `About $${goalAmount(goalC / 100)} · $0 left`;
+  if (goalC !== null) return `${about} · $${f.diff} left`;
+  return offerGoal && !sheet ? `${about} · Set a goal` : about;
+}
+
+// A row's cost on the List (SPEC_calm_list L4): "$15", cents only when there are any ("$4.99"). null with no price.
+export function rowCost(subtotal) {
+  const c = toCents(subtotal);
+  return c > 0 ? `$${goalAmount(c / 100)}` : null;
+}
+
+// The add sheet's line moves with every tap, before the server answers (SPEC_calm_list section 3): the list's rows at
+// the quantities this phone is showing, plus the items whose first + is still on its way (the "pre:<catalog id>" keys).
+// They are read as lib/listPicker itemStatus reads them, so the line and a row's stepper never disagree.
+//   catalog  [{ id, name }];  returns rows shaped like listRows, quantity above 0 only
+export function liveRows(listRows, quantities, catalog) {
+  const q = quantities || {};
+  const rows = (listRows || []).map((r) => (r.id in q ? { ...r, quantity: q[r.id] } : r));
+  const have = new Set(rows.map((r) => r.catalogItemId));
+  const coming = (catalog || []).filter((c) => c && !have.has(c.id) && q[`pre:${c.id}`] > 0)
+    .map((c) => ({ id: `pre:${c.id}`, catalogItemId: c.id, name: c.name, quantity: q[`pre:${c.id}`] }));
+  return [...rows, ...coming].filter((r) => (r.quantity || 0) > 0);
+}
