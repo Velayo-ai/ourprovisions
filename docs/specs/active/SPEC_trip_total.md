@@ -34,9 +34,10 @@ One tap now ends a trip, and Dan likes having fewer steps. Two things are missin
 | P9 | **A quick trip is 30% of the goal or less** (Dan), judged to the cent; exactly 30% is quick. It says "Quick trip." and isn't measured against the goal anywhere: one shared rule for the shopper's words and Home. **Between 30% and half** it can be great, never magnificent, and doesn't count as an earlier trip in "it holds up". | A $24 milk run isn't "under budget", and saying why it isn't scored stops people guessing. An $80 trip could be a lean shop or a top-up; it mustn't hide two trips that ran over. |
 | P10 | **One score: the actual against the goal** (Dan). The estimate is never scored against the actual. It may appear once, last and quietly, as the list's guess (P11). | Actual against goal is how the family did. Actual against estimate is how well OurProvisions estimated, which is our job. |
 | P11 | **Invite, then reveal** (Dan). Before a total: one question, no figures. After: the result, then the detail. | Entering the total should feel like fun, not accounting. |
-| P12 | **All done says only what earns its place** (Dan asked about the item count). The item count, the minutes, "Everything on your list is in the cart." and "We're learning how you shop this store." all go, for everyone. | The shopper just put every item in the cart. None of these can be acted on. |
+| P12 | **All done says only what earns its place** (Dan asked about the item count). The item count, the minutes, "Everything on your list is in the cart." and "We're learning how you shop this store." all go, for everyone. So does "9 items in the cart" under "Our list" while All done shows: the In cart row below still has the count. | The shopper just put every item in the cart. None of these can be acted on. |
 | P13 | **Who is asked on All done:** anyone with an open session of their own on this trip, **or** who checked off something now in the cart (Dan, after Step 0). Whoever taps Wrap up owns the record; anyone else's typed total is refused (`42501`) and dropped quietly. | With no signal, after 8 hours, or if starting it failed, the shopper has no open session and would never be asked. |
-| P14 | **A total whose trip has no record is dropped,** once the wrap-up has landed and `set_trip_paid` still answers false (Dan, after Step 0). A failed or unanswered call isn't "false": that one is retried. What the shopper already sees stays for the day. | `record_trip` gets 3 seconds and no retry, so the record can be missing for good. Finishing a trip in one database step fixes the cause and comes next, before this goes to prod. |
+| P14 | **A total whose trip has no record is dropped,** once the wrap-up has landed and `set_trip_paid` still answers false (Dan, after Step 0). A failed or unanswered call isn't "false": that one is retried. What the shopper already sees stays on screen (P15). | `record_trip` gets 3 seconds and no retry, so the record can be missing for good. Finishing a trip in one database step fixes the cause and comes next, before this goes to prod. |
+| P15 | **"All set." on the empty List is a one-time ending** (Dan, on dev, 2026-12-25): only for the shopper, only with a total entered, and only until they leave the List. After that, and for everyone else, the start-a-list guide. | It ends the trip for someone who took part. Seen again later, it stands in the way of starting the next list. |
 
 ## 1. Where the box is
 
@@ -53,6 +54,7 @@ One tap now ends a trip, and Dan likes having fewer steps. Two things are missin
 - Shown to whoever P13 names, with prices on (P3). Anyone else sees "All done." and the button.
 - **The keyboard never opens by itself.** The box waits; focusing it on arrival would cover "Wrap up trip".
 - The question stays visible once a number is in.
+- **The amount is centred on its underline,** "$" and digits together, as they're typed. Money's "$" beside a Playfair number is set in Lato: Playfair's has hairlines that break into coloured lines on some screens.
 - The underline is at least 3:1 against the page, turquoise when focused, and the whole line is a 44 px tap area. At large text sizes the amount drops under the question.
 - **B11's money line ("About $190 · $10 under our goal") goes from All done.** The estimate stays on the List, where there's still time to act. Remove `allDoneLine` if nothing else uses it.
 
@@ -61,14 +63,20 @@ One tap now ends a trip, and Dan likes having fewer steps. Two things are missin
 **On the shopper's own Home,** when no total was entered: the same invitation, "How did we do on the last trip?" or, with a store, "How did we do at Market Basket?". With no goal: "What did the last trip come to?" or "What did Market Basket come to?". It sits in the Shopping list section, whatever state that's in.
 - It goes away when it's answered, when it's cleared by a swipe (on this phone, as family news), when that person checks off the first item of their next trip, or at the end of the following day. It never comes back for that trip.
 
-**The List after a wrap-up,** when it's empty: in place of the start-a-list guide, while Home would say "All set." (`listCardState` = Shopped):
+**The List after a wrap-up,** when it's empty (P15):
+
+- **Straight after wrapping up with a total,** section 3's words sit between "All set." and "Add items", in place of the guide.
 
 > **All set.**
 > Shopped today.
+> $185. Great trip.
 > Add items →
 
-- If a total was entered, section 3's words show between the two, for the shopper only, until the end of the day.
-- A family that has never shopped, or last shopped over 7 days ago, still gets the guide.
+- **It stays until they leave the List:** another tab, another place, or the app closed and opened again. Coming back shows the guide. Going to another app for a moment and coming back doesn't count as leaving.
+- The total can be corrected there while it shows (tap the amount). Not afterwards, in 1.0.
+- **Anyone else gets the guide straight away,** as before this spec: a skipped total, prices off, the rest of the household. Nothing blank first.
+- A total answered from Home shows its result on Home only.
+- Home doesn't change: it still says "All set." and still asks a shopper who skipped.
 
 ## 2. Entering it
 
@@ -115,7 +123,7 @@ When an earlier trip ran over and this one brings the total back to or under the
 - "our" or "your" follows the earned-*Our* rule. Figures follow the budget line's rounding (`lib/budgetLine` B3), so they always add up.
 - **On All done, line 1 always takes the place of "All done.",** whichever it is, as in the approved mockup (corrected 2026-12-25: this spec had some going under it). The box already shows the number. On the List afterwards the number leads: "$185. Great trip."
 - No confetti, streaks or sound.
-- It shows on All done as soon as the number is kept, then on the empty List until the end of the day or the shopper's next trip. On Home, after answering there, it's line 1 alone, with no figure.
+- It shows on All done as soon as the number is kept, then on the empty List until they leave it (P15). On Home, after answering there, it's line 1 alone, with no figure.
 
 **For the rest of the household:** Home's "Shopped today." becomes **"Shopped today, under budget."** once a total is in, at or under the goal, for anyone with prices on. Over the goal, or after a quick trip (P9), Home just says "Shopped today." Family news doesn't change.
 
@@ -178,13 +186,19 @@ One receipt can cover the home list and an event's list, and those are two recor
 | Wrap up tapped with the pad open | The trip ends in one tap; the reveal plays on the List |
 | Reduce Motion on | The whole result at once |
 | Goal 200, A enters 24 | B's Home says "Shopped today.", not "under budget" |
-| Prices off | "All set." with no money and no question |
+| Prices off, wrap up | The List shows the guide; no money and no question anywhere |
+| Skip the total, wrap up | The List shows the guide at once. Home asks |
+| Then answer it from Home | Home shows the result's first line. The List still shows the guide |
+| Enter 185, wrap up, go to Plan, come back to the List | The guide |
+| The same, but answer a text and come back | "All set." with the result is still there |
+| Enter 185, wrap up, close the app, reopen it | The guide |
+| A enters a total; B opens the empty List | B sees the guide |
 | Two items carried forward | They stay; the box is on the Wrap up sheet |
 | No signal: wrap up, enter a total, close the app, reopen, signal back | One record, with the total |
 | Enter a total, then switch place at once | It lands on the right trip |
 | No signal and no open session; you checked the items off | You're asked |
 | Two people checked items off; both type a total; A wraps up | A's total is kept. B's is dropped, with no error shown |
-| The record never saved (`record_trip` timed out); a total was typed | The reveal stays for the day; the total is dropped, with no endless retry |
+| The record never saved (`record_trip` timed out); a total was typed | The result stays on screen until they leave the List; the total is dropped, with no endless retry |
 | `set_trip_paid` fails on a bad connection | Retried until it answers |
 | Largest text size | Nothing clips; the box and Wrap up trip both stay above the keyboard |
 

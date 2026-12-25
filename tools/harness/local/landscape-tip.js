@@ -44,7 +44,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     emptyList: !!document.querySelector(".list-guide"), emptyHome: (document.querySelector(".home-list-card .deck-title") || document.querySelector(".home.calm .calm-list .calm-title"))?.textContent.trim() === "Let's build our list.",
     screen: Math.min(screen.width, screen.height), coarse: matchMedia("(pointer: coarse)").matches,
   }));
-  // Shopped in the last 7 days, an empty list says "All set." (Home, and the List since SPEC_trip_total), with no guide and no tip.
+  // Shopped in the last 7 days, Home's empty list says "All set.", with no tip.
   const agePast = async () => {
     if (await p.evaluate(() => document.querySelector("[data-op-calm-home]")?.getAttribute("data-op-calm-home") === "op-calm-home:on")) {
       const { rest } = require("./rest.js").restFor(p);

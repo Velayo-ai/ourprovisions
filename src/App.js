@@ -99,7 +99,7 @@ import { budgetLine, countPriced, coverageLine, cartSplit } from './lib/budgetLi
 import BudgetLine from './components/BudgetLine';
 import { tripWords, tripQuestion, lastTripQuestion, atOrUnderGoal, groupTrips, earlierTrips } from './lib/tripScore';
 import { lastOwnTrip, asksOnHome, speaksToday, daysSince } from './lib/tripTotal';
-import { AllDone, SheetTotal, EmptyList, ListAllSet, HomeTotal, REVEAL_MS, TRIP_TOTAL_CSS } from './components/TripTotal';
+import { AllDone, SheetTotal, ListAllSet, HomeTotal, REVEAL_MS, TRIP_TOTAL_CSS } from './components/TripTotal';
 import { newestTripUnderGoal, FAMILY_NEWS_SELECT, FAMILY_NEWS_POLL_MS, newsRowFromRead, pickFamilyNews, readCleared, writeCleared, startOfToday } from './lib/familyNews';
 import { allViewFigures, calmEventDateLine, calmEventShare, calmLineShowsCount, calmListLine, calmShoppedLine, calmOpenNames, CALM_PLAN_SUB, OWN_HASH_STATE, isOwnHashState, addressNamesDoor, calmLanding, calmReturnsHome, wordmarkLook } from './lib/homeCalm';
 import { LETTERINGS, readLettering, writeLettering, applyLettering, loadLetteringPreview } from './lib/lettering';
@@ -11873,11 +11873,11 @@ function ProvisionsApp({ scrollRootRef }) {
   });
 
   // Amendment 3 D: this place's latest closed trip (provision_cycles.closed_at), for calm Home's "All set.". Read while
-  // Home or the List shows an empty list — so again when the list empties under it (a Wrap up on another phone, via the 2 s poll) —
+  // Home shows an empty list — so again when the list empties under it (a Wrap up on another phone, via the 2 s poll) —
   // and once more 2.5 s later, in case the poll saw the rows archived before the trip closed. undefined until read
   // (the section holds its text), null never shopped. An event opened as its own place reads its own trips.
   const [homeShopped, setHomeShopped] = useState({ id: null, at: undefined });
-  const homeShoppedKey = CALM_HOME_ENABLED && (view === "home" || view === "list") && calmFigures && calmFigures.total === 0 && household?.id ? household.id : "";
+  const homeShoppedKey = CALM_HOME_ENABLED && view === "home" && calmFigures && calmFigures.total === 0 && household?.id ? household.id : "";
   useEffect(() => {
     if (!homeShoppedKey || !supabase) return undefined;
     let live = true;
@@ -11957,10 +11957,10 @@ function ProvisionsApp({ scrollRootRef }) {
   const askTotal = showPrices && !!currentTrip && (sessionIsThisTrip || boughtIds.some((id) => !!me && checkedByMap[id] === me) || checkedHere(boughtIds));
   const openTotal = tripTotals.openFor(activeCycle);
   const myTrip = tripTotals.totals.trips[0] || null;
+  const listStayRef = useRef({ place: null, since: 0 });
 
   // The last 30 days' trips here and at the events this home hosts, for "it holds up", Home's question and combined trips.
   // Read once each time a screen that needs them opens and when a trip of mine lands; never polled.
-  const emptyState = CALM_HOME_ENABLED && calmFigures ? listCardState(calmFigures.total, calmFigures.open, homeShoppedAt) : "build";
   const tripsOn = showPrices && !!household?.id && ((CALM_HOME_ENABLED && view === "home") || (view === "list" && (shopAllDone || showWrapUpModal || totalItems === 0)));
   const tripPlaces = household?.id ? (openEvent ? [household.id] : [household.id, ...(myHouseholds || []).filter((h) => h.hostHouseholdId === household.id).map((h) => h.id)]).join(",") : "";
   const tripsKey = tripPlaces ? `${tripPlaces}|${myTrip ? `${myTrip.at}:${myTrip.landed}:${myTrip.send}` : ""}` : "";
@@ -12014,18 +12014,25 @@ function ProvisionsApp({ scrollRootRef }) {
   const tripGroups = useMemo(() => (tripRows ? groupTrips(tripRows) : null), [tripRows]);
   const lastTripRead = household?.id && showPrices ? lastOwnTrip({ totals: tripTotals.totals, groups: tripGroups, me, place: household.id, readAt: tripsRead.key === tripsKey ? tripsRead.at : 0 }) : null;
   const lastTrip = lastTripRead && lastTripRead.recordOnly && activeSession && Date.parse(activeSession.started_at) > Date.parse(lastTripRead.at) ? { ...lastTripRead, over: true } : lastTripRead;
-  const lastWords = lastTrip && lastTrip.paidC ? lastTrip.words || wordsFor(lastTrip.paidC, lastTrip, { before: lastTrip.at, skipCycle: lastTrip.cycleId }) : null;
-  const enterLastTotal = (cents, home) => {
-    tripTotals.enter(household.id, lastTrip, { cents, home, words: cents ? wordsFor(cents, lastTrip, { before: lastTrip.at, skipCycle: lastTrip.cycleId }) : null });
+  const wordsOf = (trip, cents) => (cents ? wordsFor(cents, trip, { before: trip.at, skipCycle: trip.cycleId }) : null);
+  const lastWords = lastTrip ? lastTrip.words || wordsOf(lastTrip, lastTrip.paidC) : null;
+  const enterTotalOf = (trip, cents, home) => {
+    tripTotals.enter(household.id, trip, { cents, home, words: wordsOf(trip, cents) });
     if (cents) playReveal();
     tripTotals.flush();
   };
-  const emptyListState = totalItems === 0 && emptyState === "shopped" ? "shopped" : totalItems === 0 && emptyState === null && !(typeof navigator !== "undefined" && navigator.onLine === false) ? null : "build";
-  const listTripResult = lastTrip && speaksToday(lastTrip) ? { place: household.id, words: lastWords, cents: lastTrip.paidC, play: revealing, onKeep: (c) => enterLastTotal(c, false) } : null;
+  // "All set." on the empty List is a one-time ending (P15): only over a trip wrapped up on this phone, with a total, during this
+  // stay on the List, on a pill that trip was for. Another tab, another place or a reopened app starts a new stay, so the guide
+  // shows; another app for a moment doesn't (the page is still here). Known at once: nothing is held back for anyone.
+  if (view !== "list") listStayRef.current = { place: null, since: 0 };
+  else if (household?.id && listStayRef.current.place !== household.id) listStayRef.current = { place: household.id, since: Date.now() };
+  const endingTrip = myTrip && speaksToday(myTrip) && showPrices && listStayRef.current.since && Date.parse(myTrip.at) >= listStayRef.current.since
+    && (listFilter === "all" || myTrip.combined || myTrip.place === (listFilter === "home" ? household.id : listFilter)) ? myTrip : null;
+  const listTripResult = endingTrip ? { place: household.id, words: endingTrip.words || wordsOf(endingTrip, endingTrip.paidC), cents: endingTrip.paidC, play: revealing, onKeep: (c) => enterTotalOf(endingTrip, c, false) } : null;
   const homeTripTotal = !lastTrip ? null
     : asksOnHome(lastTrip) ? {
       id: lastTrip.at, place: household.id, question: lastTripQuestion({ scored: !!lastTrip.goalC && !lastTrip.combined, our: hasEarnedOur, store: lastTrip.store }),
-      onKeep: (c) => enterLastTotal(c, true), onClear: () => tripTotals.clearQuestion(household.id, lastTrip),
+      onKeep: (c) => enterTotalOf(lastTrip, c, true), onClear: () => tripTotals.clearQuestion(household.id, lastTrip),
     }
       : lastTrip.home && speaksToday(lastTrip) && lastWords ? { id: lastTrip.at, line: lastWords.line1, play: revealing } : null;
   // "Shopped today, under budget." (§3, never a figure): the family's read, or my own trip before the read has it.
@@ -15861,10 +15868,9 @@ function ProvisionsApp({ scrollRootRef }) {
                     stays, so an event with items is one tap away. */}
                 {hostedEvents.length > 0 && <ListFilterPills events={hostedEvents} value={listFilter} onChange={setListFilter} />}
                 {/* THE GUIDE (R10): the empty list's three ways in. It goes with the first item and returns
-                    whenever the list is empty again. */}
-                <EmptyList state={emptyListState} holdMs={CALM_LIST_HOLD_MS}
-                  allSet={<ListAllSet shoppedAt={homeShoppedAt} result={listTripResult} onAdd={guideAdd} />}
-                  guide={<ListGuide hasStaples={hasStaples} onAdd={guideAdd} onBrowse={guideBrowse} onPlan={guidePlan} {...(ONE_ADD_ENABLED ? { tip: <ListLandscapeTip eligible={tipEligible} /> } : {})} />} />
+                    whenever the list is empty again. In its place, straight after a wrap-up with a total: "All set." (P15). */}
+                {listTripResult ? <ListAllSet result={listTripResult} onAdd={guideAdd} />
+                  : <ListGuide hasStaples={hasStaples} onAdd={guideAdd} onBrowse={guideBrowse} onPlan={guidePlan} {...(ONE_ADD_ENABLED ? { tip: <ListLandscapeTip eligible={tipEligible} /> } : {})} />}
               </>
             ) : (
               <>
@@ -15879,7 +15885,8 @@ function ProvisionsApp({ scrollRootRef }) {
                     /* One add (R1): the results title gets a status line under it. Counts only (draft copy, flagged). */
                     <div className="list-title-wrap">
                       <h2 className="list-title results-title">Our list</h2>
-                      <div className="list-status results-status">{listStatusLine({ open: totalItems - checkedCount, cart: checkedCount, aisles: shopAisles.length })}</div>
+                      {/* Not on All done (SPEC_trip_total P12): the In cart row has the count. */}
+                      {!shopAllDone && <div className="list-status results-status">{listStatusLine({ open: totalItems - checkedCount, cart: checkedCount, aisles: shopAisles.length })}</div>}
                     </div>
                   ) : (
                     <h2 className="list-title">Our list</h2>

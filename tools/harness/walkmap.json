@@ -1895,7 +1895,7 @@
           "trip-total-faults",
           "trip-total-people"
         ],
-        "lines": "tripTotals|tripAsk|totalFieldRef|lastTrip|homeTripTotal|listTripResult|underBudget|emptyListState|EmptyList|ListAllSet|SheetTotal|AllDone|checkedHere|tripNow|playReveal|TRIP_TOTAL_CSS"
+        "lines": "tripTotals|tripAsk|totalFieldRef|lastTrip|homeTripTotal|listTripResult|underBudget|ListAllSet|SheetTotal|AllDone|checkedHere|tripNow|playReveal|TRIP_TOTAL_CSS"
       },
       {
         "why": "the where-am-I bar (prompt 6c07180 §3; both anchors, Dan 2026-12-23): its markup, its anchor and its CSS",

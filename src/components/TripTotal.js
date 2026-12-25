@@ -1,7 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { amountCents, amountText, cleanAmount } from "../lib/tripScore";
 import { keyboardBox } from "../hooks/useKeyboardLift";
-import { shoppedWhen } from "../lib/events";
 
 // WHAT THE TRIP CAME TO, on screen (SPEC_trip_total §1–§3). One amount field and one result, used on All done, the Wrap up
 // sheet, the empty List and calm Home. The words are lib/tripScore's; App keeps the total (hooks/useTripTotals).
@@ -16,7 +15,10 @@ export const REVEAL_MS = 1400;
 // onKeep is the tap away, the pad's Done, a Return, leaving the screen, or Wrap up (ref.commit). Each kept once.
 //   cents / draft   what the phone has; a draft found on arrival (the app was closed on it) is kept now
 export const AmountField = forwardRef(function AmountField({ id, cents = null, draft, onKeep, onDraft, blockRef = null }, ref) {
-  const input = useRef(null);
+  const input = useRef(null), sizer = useRef(null);
+  // The box is as wide as what's in it, so "$" and the digits stay centred together: an unseen copy sizes it. (Text, masked in a
+  // replay like every price; never an attribute.) The scroll goes back to the start: the box grew after the digit went in.
+  const fit = () => { if (sizer.current && input.current) { sizer.current.textContent = input.current.value; input.current.scrollLeft = 0; } };
   const kept = useRef(cents);
   const fns = useRef({ onKeep, onDraft });
   fns.current = { onKeep, onDraft };
@@ -28,14 +30,14 @@ export const AmountField = forwardRef(function AmountField({ id, cents = null, d
     const now = amountCents(el.value);
     const changed = now !== kept.current;
     kept.current = now;
-    el.value = amountText(now);
+    el.value = amountText(now); fit();
     fns.current.onKeep(now, changed);
     return changed && now !== null;
   };
   useImperativeHandle(ref, () => ({ commit, blur: () => input.current && input.current.blur() }));
   useLayoutEffect(() => {
     const el = input.current;
-    el.value = amountText(draft !== undefined ? draft : cents);
+    el.value = amountText(draft !== undefined ? draft : cents); fit();
     if (draft !== undefined) { dirty.current = true; commit(); }
     return () => { input.current = el; commit(); };   // the screen left with the number typed: it is kept
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -43,23 +45,27 @@ export const AmountField = forwardRef(function AmountField({ id, cents = null, d
   useEffect(() => {
     if (dirty.current || cents === kept.current) return;
     kept.current = cents;
-    if (input.current) input.current.value = amountText(cents);
+    if (input.current) { input.current.value = amountText(cents); fit(); }
   }, [cents]);
   const [focused, setFocused] = useState(false);
   useAboveKeyboard(focused, input, blockRef);
   return (
     <label className="tt-field" htmlFor={id}>
-      <span aria-hidden="true">$</span>
-      <input id={id} ref={input} type="text" inputMode="decimal" autoComplete="off" autoCorrect="off" enterKeyHint="done" aria-label="Trip total, in dollars"
-        onFocus={() => setFocused(true)}
-        onInput={(e) => {
-          const el = e.currentTarget, clean = cleanAmount(el.value);
-          if (clean !== el.value) el.value = clean;
-          dirty.current = true;
-          fns.current.onDraft(amountCents(clean));
-        }}
-        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-        onBlur={() => { setFocused(false); commit(); }} />
+      <span className="tt-cur" aria-hidden="true">$</span>
+      <span className="tt-box">
+        <span className="tt-size" ref={sizer} aria-hidden="true" />
+        <input id={id} ref={input} type="text" inputMode="decimal" autoComplete="off" autoCorrect="off" enterKeyHint="done" aria-label="Trip total, in dollars"
+          onFocus={() => setFocused(true)}
+          onInput={(e) => {
+            const el = e.currentTarget, clean = cleanAmount(el.value);
+            if (clean !== el.value) el.value = clean;
+            fit();
+            dirty.current = true;
+            fns.current.onDraft(amountCents(clean));
+          }}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+          onBlur={() => { setFocused(false); commit(); }} />
+      </span>
     </label>
   );
 });
@@ -178,23 +184,10 @@ export const SheetTotal = forwardRef(function SheetTotal({ ask, children }, ref)
   );
 });
 
-// THE EMPTY LIST (SPEC_trip_total §1): "All set." while Home would say it (lib/events listCardState: shopped in the last 7
-// days), else the guide. Not known yet: held blank, at most holdMs, never the guide flashed and taken back.
-export function EmptyList({ state, allSet, guide, holdMs = 4000 }) {
-  const [held, setHeld] = useState(false);
-  useEffect(() => {
-    if (state !== null) { setHeld(false); return undefined; }
-    const t = setTimeout(() => setHeld(true), holdMs);
-    return () => clearTimeout(t);
-  }, [state, holdMs]);
-  if (state === "shopped") return allSet;
-  return state === null && !held ? null : guide;
-}
-
-// THE LIST AFTER A WRAP UP, while Home would say "All set." (§1). result: { words, play, cents, place, onKeep, onDraft } for the
-// shopper with a total, else null. The amount is the way to correct it (§2): a tap opens the field; clearing it removes the
-// total.
-export function ListAllSet({ shoppedAt, result = null, onAdd }) {
+// THE EMPTY LIST STRAIGHT AFTER A WRAP UP WITH A TOTAL, until they leave the List (P15; otherwise App shows the guide).
+// result: { words, play, cents, place, onKeep }. The amount is the way to correct it (§2): a tap opens the field; clearing it
+// removes the total, and brings the guide back.
+export function ListAllSet({ result, onAdd }) {
   const [editing, setEditing] = useState(false);
   const block = useRef(null), field = useRef(null);
   useEffect(() => {
@@ -202,20 +195,20 @@ export function ListAllSet({ shoppedAt, result = null, onAdd }) {
     const el = document.getElementById("trip-total-list");
     if (el) { el.focus(); el.select(); }
   }, [editing]);
-  const words = result && result.words, play = result ? result.play : 0;
+  const { words, play } = result;
   const cls = (step) => (play ? `tt-in tt-in-${step}` : undefined);
   return (
     <div className="list-set" ref={block}>
       <h3>All set.</h3>
-      <p className="list-set-when">{`Shopped ${shoppedWhen(shoppedAt)}.`}</p>
-      {result && (editing || words) && (
+      <p className="list-set-when">Shopped today.</p>
+      {(editing || words) && (
         <div className="list-set-result">
           {/* only the arc starts afresh: rebuilding the rest as the reveal ends would lose a tap on the number, or close its field */}
           <Arc key={`arc-${play}`} play={play} />
           {editing ? (
             <AmountField ref={field} key={result.place} id="trip-total-list" blockRef={block} cents={result.cents} onDraft={() => {}} onKeep={(c, changed) => { if (changed) result.onKeep(c); }} />
           ) : (
-            <p className={`tt-one${play ? " tt-in tt-in-1" : ""}`}><button type="button" className="tt-amount" aria-label="Change the trip total" onClick={() => setEditing(true)}>{words.amount}</button>. {words.line1}</p>
+            <p className={`tt-one${play ? " tt-in tt-in-1" : ""}`}><button type="button" className="tt-amount" aria-label="Change the trip total" onClick={() => setEditing(true)}><span className="tt-cur">{words.amount.slice(0, 1)}</span>{words.amount.slice(1)}</button>. {words.line1}</p>
           )}
           {!editing && words.line2 && <p className={cls(2)}>{words.line2}</p>}
           {!editing && words.guess && <p className={`tt-guess${play ? " tt-in tt-in-3" : ""}`}>{words.guess}</p>}
@@ -254,10 +247,16 @@ export const TRIP_TOTAL_CSS = `
   .tt-q { margin: 0; font-family: 'Playfair Display', serif; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.6)); line-height: 1.3; color: #2C1A0E; }
   /* The amount on a simple underline (P1c), 3:1 or more on the page (#8A5F3A on cream 4.9:1); turquoise while it's typed in.
      The whole line is the tap area. 16 px or more, or iOS zooms. */
-  .tt-field { display: inline-flex; align-items: baseline; justify-content: center; gap: 4px; min-height: 48px; margin: 4px auto 0; padding: 4px 6px 2px; box-sizing: border-box; cursor: text;
+  .tt-field { display: inline-flex; align-items: baseline; justify-content: center; gap: 3px; min-width: 7ch; max-width: 100%; min-height: 48px; margin: 4px auto 0; padding: 4px 6px 2px; box-sizing: border-box; cursor: text;
               border-bottom: 1.5px solid #8A5F3A; font-family: 'Playfair Display', serif; font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4)); line-height: 1.3; color: #2C1A0E; font-variant-numeric: lining-nums; }
   .tt-field:focus-within { border-bottom-color: #0D9488; box-shadow: 0 1px 0 #0D9488; }
-  .tt-field input { width: 5.2ch; min-width: 0; padding: 0; margin: 0; border: none; outline: none; background: transparent; border-radius: 0; -webkit-appearance: none; appearance: none;
+  /* Playfair's "$" has hairlines that break up on some screens */
+  .tt-cur { font-family: 'Lato', sans-serif; }
+  .tt-box { display: inline-grid; min-width: 3px; }
+  .tt-size, .tt-field input { grid-area: 1 / 1; }
+  .tt-size { visibility: hidden; white-space: pre; padding-right: 3px; }
+  .tt-size::before { content: "\\200b"; }   /* an empty box stands as tall as a filled one: nothing under it moves at the first digit */
+  .tt-field input { width: 0; min-width: 100%; padding: 0; margin: 0; border: none; outline: none; background: transparent; border-radius: 0; -webkit-appearance: none; appearance: none;
                     font: inherit; color: inherit; font-variant-numeric: inherit; text-align: left; }
   /* The result, over the room held for it: unseen copies of the longest answers and the answer share one grid cell. */
   .tt-result { display: grid; justify-items: center; margin-top: 10px; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.4; color: #5E4636; }

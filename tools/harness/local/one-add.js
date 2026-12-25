@@ -53,13 +53,13 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   // ── R1 Our list: status line, or the two entry cards when empty ──
   const empty = await p.evaluate(() => !!document.querySelector(".list-guide"));
   const set = await p.evaluate(() => document.querySelector(".list-set")?.innerText.replace(/\s+/g, " ").trim() || null);
-  if (set) check("R1 empty List after a trip this week: \"All set.\" and Add items (SPEC_trip_total)", /^All set\. Shopped .+\. .*Add items/.test(set), set);
-  else if (empty) {
+  check("R1 no \"All set.\" on the List: the List was just opened (SPEC_trip_total P15)", !set, set || "");
+  if (empty) {
     const rows = await p.evaluate(() => [...document.querySelectorAll(".list-guide-label")].map((e) => e.innerText.trim()));
     check("R1 empty List: Add items, Plan a meal (no Browse our staples)", JSON.stringify(rows) === JSON.stringify(["Add items", "Plan a meal"]), JSON.stringify(rows));
   } else {
     const st = await txt(".list-status");
-    check("R1 Our list has its status line", /^\d+ (items?|to get) · \d+ /.test(st) || /in the cart$/.test(st), st);
+    check("R1 Our list has its status line", /^\d+ (items?|to get) · \d+ /.test(st) || /in the cart$/.test(st) || !!(await p.$(".all-done")), st);
   }
 
   // ── V4 Plan: This Week only; + Add opens the Meals feeder; Done comes back ──

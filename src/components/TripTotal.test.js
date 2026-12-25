@@ -1,7 +1,7 @@
 /* eslint-disable testing-library/no-node-access, testing-library/no-container */
 import { render, fireEvent, act } from "@testing-library/react";
 import { createRef } from "react";
-import { AmountField, AllDone, SheetTotal, ListAllSet, HomeTotal, EmptyList, TRIP_TOTAL_CSS } from "./TripTotal";
+import { AmountField, AllDone, SheetTotal, ListAllSet, HomeTotal, TRIP_TOTAL_CSS } from "./TripTotal";
 import { tripWords } from "../lib/tripScore";
 
 const type = (el, v) => { fireEvent.focus(el); fireEvent.input(el, { target: { value: v } }); };
@@ -125,12 +125,9 @@ describe("All done", () => {
 });
 
 describe("the empty List and Home", () => {
-  const at = new Date().toISOString();
   test("All set., when, and Add items; the shopper's result between them, the number first", () => {
     const r = { place: "home", words: words(18500), cents: 18500, play: 0, onKeep: jest.fn() };
-    const a = render(<ListAllSet shoppedAt={at} onAdd={() => {}} />).container;
-    expect(a.textContent).toBe("All set.Shopped today.Add items");
-    const { container } = render(<ListAllSet shoppedAt={at} result={r} onAdd={() => {}} />);
+    const { container } = render(<ListAllSet result={r} onAdd={() => {}} />);
     expect(container.querySelector(".tt-one").textContent).toBe("$185. Great trip.");
     fireEvent.click(container.querySelector(".tt-amount"));
     const el = container.querySelector("input");
@@ -140,15 +137,15 @@ describe("the empty List and Home", () => {
     expect(container.querySelector("input")).toBeNull();
   });
   test("the reveal ending never takes the number, or its open field, out from under a tap", () => {
-    const r = { place: "home", words: words(18500), cents: 18500, onKeep: jest.fn() }, at = new Date().toISOString();
-    const { container, rerender } = render(<ListAllSet shoppedAt={at} result={{ ...r, play: 3 }} onAdd={() => {}} />);
+    const r = { place: "home", words: words(18500), cents: 18500, onKeep: jest.fn() };
+    const { container, rerender } = render(<ListAllSet result={{ ...r, play: 3 }} onAdd={() => {}} />);
     const button = container.querySelector(".tt-amount");
-    rerender(<ListAllSet shoppedAt={at} result={{ ...r, play: 0 }} onAdd={() => {}} />);
+    rerender(<ListAllSet result={{ ...r, play: 0 }} onAdd={() => {}} />);
     expect(container.querySelector(".tt-amount")).toBe(button);
-    rerender(<ListAllSet shoppedAt={at} result={{ ...r, play: 4 }} onAdd={() => {}} />);
+    rerender(<ListAllSet result={{ ...r, play: 4 }} onAdd={() => {}} />);
     fireEvent.click(button);
     const field = container.querySelector("input");
-    rerender(<ListAllSet shoppedAt={at} result={{ ...r, play: 0 }} onAdd={() => {}} />);
+    rerender(<ListAllSet result={{ ...r, play: 0 }} onAdd={() => {}} />);
     expect(container.querySelector("input")).toBe(field);
   });
   test("Home: the question, then line 1 alone with no figure", () => {
@@ -156,18 +153,6 @@ describe("the empty List and Home", () => {
     expect(container.textContent).toMatch(/^How did we do at Market Basket\?/);
     rerender(<HomeTotal ask={{ line: "Great trip.", play: 0 }} />);
     expect(container.textContent).toBe("Great trip.");
-  });
-  test("the guide is held while the last trip isn't known, at most 4 s, and never shows over All set.", () => {
-    jest.useFakeTimers();
-    const L = (state) => <EmptyList state={state} allSet={<i>set</i>} guide={<i>guide</i>} />;
-    const { container, rerender } = render(L(null));
-    expect(container.textContent).toBe("");
-    rerender(L("shopped")); expect(container.textContent).toBe("set");
-    rerender(L("build")); expect(container.textContent).toBe("guide");
-    rerender(L(null)); expect(container.textContent).toBe("");
-    act(() => { jest.advanceTimersByTime(4100); });
-    expect(container.textContent).toBe("guide");
-    jest.useRealTimers();
   });
   test("Reduce Motion: nothing moves", () => expect(TRIP_TOTAL_CSS).toMatch(/prefers-reduced-motion: reduce\) \{ \.tt-draw path, \.tt-in \{ animation: none; \} \}/));
 });
