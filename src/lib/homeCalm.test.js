@@ -149,11 +149,22 @@ describe("calmOpenNames — 1 to 3 names, newest first", () => {
     expect(calmOpenNames({ homeRows: [row("Carrots"), row("Apples")] })).toEqual(["Apples", "carrots"]);
     expect(calmOpenNames({ homeRows: [row("Milk"), row("Carrots"), row("Apples")] })).toEqual(["Apples", "carrots", "milk"]);
   });
+  test("a catalog item that comes first keeps only its first letter capital", () => {
+    expect(calmOpenNames({ homeRows: [row("Bell Peppers")] })).toEqual(["Bell peppers"]);
+    expect(calmOpenNames({ homeRows: [row("Olive Oil"), row("Half-and-Half")] })).toEqual(["Half-and-half", "olive oil"]);
+    expect(calmListLine({ open: 1, names: calmOpenNames({ homeRows: [row("Bell Peppers")] }) })).toMatch(/^Bell peppers\b/);
+  });
+  test("words in all capitals, or mixing capitals and digits, are left alone wherever they fall", () => {
+    expect(calmOpenNames({ homeRows: [row("BBQ Sauce")] })).toEqual(["BBQ sauce"]);
+    expect(calmOpenNames({ homeRows: [row("7UP Zero"), row("BBQ Sauce"), row("Bell Peppers")] })).toEqual(["Bell peppers", "BBQ sauce", "7UP zero"]);
+    expect(calmOpenNames({ homeRows: [row("V8 Juice"), row("Baker's Yeast"), row("M&M's")] })).toEqual(["M&M's", "baker's yeast", "V8 juice"]);
+  });
   test("an item someone typed keeps its casing wherever it falls", () => {
     const typed = new Set(["iPhone cable", "Grandma's Jam"]);
     const isTyped = (n) => typed.has(n);
     expect(calmOpenNames({ homeRows: [row("Grandma's Jam"), row("Apples")], isTyped })).toEqual(["Apples", "Grandma's Jam"]);
     expect(calmOpenNames({ homeRows: [row("Apples"), row("iPhone cable")], isTyped })).toEqual(["iPhone cable", "apples"]);
+    expect(calmOpenNames({ homeRows: [row("Sour Gummy Bears"), row("Aunt Jo's BBQ Rub")], isTyped: () => true })).toEqual(["Aunt Jo's BBQ Rub", "Sour Gummy Bears"]);
   });
   test("checked and zero rows are left out", () => {
     const r = [row("Milk"), row("Eggs"), row("Salt", { quantity: 0 })];
