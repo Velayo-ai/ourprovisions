@@ -103,7 +103,8 @@ When an earlier trip ran over and this one brings the total back to or under the
 - Read once from `trip_records`, which members can already select. No answer, or no signal: "Great trip." It never changes afterwards while it's on screen.
 - "Over" and the 10% are judged to the cent, as `lib/homeCalm` `calmListLine` does.
 
-- **The reveal** (P11), once the total is kept, in this order: the teal arc draws itself and line 1 replaces or joins "All done."; then line 2; then, quietest, "Our list guessed about $190." **Approved by Dan in the mockup, 2026-12-25;** his phone is the final check.
+- **The reveal** (P11), once the total is kept, in this order: the teal arc draws itself and line 1 replaces "All done."; then line 2; then, quietest, "Our list guessed about $190." **Approved by Dan in the mockup, 2026-12-25;** his phone is the final check.
+  - **Where it goes, top to bottom, as in the approved mockup:** the arc, the heading, the question, the amount, line 2, the guess, "Wrap up trip". The room held for line 2 and the guess is **under the amount**, so before a total there's no gap between "All done." and the question.
   - The arc: drawn left to right by its stroke, 0.9 s, ease-out. Same arc, same teal.
   - Lines 1, 2 and the guess: each fades in while rising 8 px, 0.5 s, ease-out, starting at 0, 0.45 and 0.9 s. The whole reveal ends at 1.4 s.
   - Space for the lines is held from the start, so the question and "Wrap up trip" never move. Wrap up works throughout.
@@ -112,7 +113,7 @@ When an earlier trip ran over and this one brings the total back to or under the
   - It plays once per kept total; coming back to the screen shows it still. A corrected total plays it again.
   - If Wrap up is tapped with the pad open, the trip ends in that one tap and the reveal plays on the List instead.
 - "our" or "your" follows the earned-*Our* rule. Figures follow the budget line's rounding (`lib/budgetLine` B3), so they always add up.
-- **On All done the box already shows the number,** so line 1 stands alone. "Good trip.", "Great trip." and "Magnificent." take the place of "All done." "Life happens.", "Quick trip." and "Good to know." go under it. On the List afterwards the number leads: "$185. Great trip."
+- **On All done, line 1 always takes the place of "All done.",** whichever it is, as in the approved mockup (corrected 2026-12-25: this spec had some going under it). The box already shows the number. On the List afterwards the number leads: "$185. Great trip."
 - No confetti, streaks or sound.
 - It shows on All done as soon as the number is kept, then on the empty List until the end of the day or the shopper's next trip. On Home, after answering there, it's line 1 alone, with no figure.
 
