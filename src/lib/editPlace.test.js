@@ -1,4 +1,4 @@
-import { editPlaceOpened, editPlacePatch, editEventDates } from "./editPlace";
+import { editPlaceOpened, editPlacePatch, editedDays, editEventDates } from "./editPlace";
 
 const place = { id: "a", name: "Home", photo_path: "a/header.jpg", photo_position_x: 40, photo_position_y: 60, photo_zoom: 120, banner_wordmark: "small" };
 const opened = editPlaceOpened(place);
@@ -37,6 +37,20 @@ describe("editEventDates: a day left alone goes as it is now", () => {
     expect(editEventDates(was, same, { startsOn: "2027-02-01", endsOn: "2027-02-03" }).changed).toBe(false);
   });
   test("one day changed: that one, with the other as it is now", () => {
-    expect(editEventDates(was, { ...same, endsOn: "2027-01-05" }, { startsOn: "2027-01-02", endsOn: "2027-01-03" })).toEqual({ startsOn: "2027-01-02", endsOn: "2027-01-05", changed: true });
+    expect(editEventDates(was, { ...same, endsOn: "2027-01-05" }, { startsOn: "2027-01-02", endsOn: "2027-01-03" })).toEqual({ startsOn: "2027-01-02", endsOn: "2027-01-05", changed: true, problem: null });
+  });
+  test("one person moves the start, another the end: the two together would end before it starts, so the usual message and no save", () => {
+    const mine = { ...same, startsOn: "2027-01-03" };                       // fine against the end I saw (Jan 3)
+    const now = { startsOn: "2027-01-01", endsOn: "2027-01-02" };           // meanwhile someone moved the end to Jan 2
+    expect(editEventDates(was, mine, same).problem).toBeNull();
+    expect(editEventDates(was, mine, now)).toEqual({ startsOn: "2027-01-03", endsOn: "2027-01-02", changed: true, problem: "It ends on or after the day it starts." });
+    // the other way round: my earlier end, their later start
+    expect(editEventDates(was, { ...same, endsOn: "2027-01-01" }, { startsOn: "2027-01-02", endsOn: "2027-01-03" }).problem).toBe("It ends on or after the day it starts.");
+    // the same day is fine
+    expect(editEventDates(was, mine, { startsOn: "2027-01-01", endsOn: "2027-01-03" }).problem).toBeNull();
+  });
+  test("editedDays: only when this person changed a day", () => {
+    expect(editedDays(was, same)).toBe(false);
+    expect(editedDays(was, { ...same, endsOn: "2027-01-05" })).toBe(true);
   });
 });

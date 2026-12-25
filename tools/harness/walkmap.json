@@ -938,6 +938,20 @@
       "tee": true,
       "mins": 1,
       "note": "2026-12-24 (SPEC_account_deletion A14): the Profile sheet's Help group and the signed-out line, phone 390×844 and 320×568 at the largest text; a tap opens the page in a new tab, and off grid says \"Needs signal for now\" and opens nothing. Shots to out/help/"
+    },
+    "event-dates": {
+      "cmd": "walks/event-dates-walk.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_VIEW": "phone"
+      },
+      "timeout": 240,
+      "tee": true,
+      "mins": 1,
+      "note": "2026-12-24 (Dan; lib/editPlace editEventDates): Edit event's two days, read at save and checked together. One person's new start and another's new end both stay; a pair that would end before it starts shows the usual message and saves nothing; a rename alone sends no days. Creates and deletes its own event"
     }
   },
   "smoke": {
@@ -1118,7 +1132,8 @@
       "budget-goal",
       "trip-records",
       "place-rename",
-      "help-links"
+      "help-links",
+      "event-dates"
     ],
     "calm": [
       "calm-home",
@@ -1134,7 +1149,8 @@
       "meal-auto-add",
       "events-walk:phone",
       "place-rename",
-      "help-links"
+      "help-links",
+      "event-dates"
     ]
   },
   "groups": {
@@ -1705,6 +1721,16 @@
         "src/components/HelpLinks.js",
         "tools/harness/local/help-links.js"
       ]
+    },
+    {
+      "why": "Edit event's two days saved together (lib/editPlace, Dan 2026-12-24)",
+      "walks": [
+        "event-dates"
+      ],
+      "files": [
+        "src/lib/editPlace.js",
+        "tools/harness/walks/event-dates-walk.js"
+      ]
     }
   ],
   "lineRules": {
@@ -1946,6 +1972,13 @@
           "help-links"
         ],
         "lines": "HelpGroup|WelcomeLinks|HomeWelcome|linkNeedsSignal|op-help|home-welcome"
+      },
+      {
+        "why": "Edit event's days (lib/editPlace)",
+        "walks": [
+          "event-dates"
+        ],
+        "lines": "editedDays|editEventDates|update_event_dates|edStartsOn|edEndsOn|edDatesErr"
       }
     ]
   }

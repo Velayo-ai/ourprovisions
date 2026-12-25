@@ -1,3 +1,5 @@
+import { createEventProblem } from "./events";
+
 // EDIT PLACE SAVES ONLY WHAT THE PERSON CHANGED (Dan 2026-12-24). Save used to send the name with everything else, so a
 // photo saved from a sheet opened before someone else's rename put the old name back. Each field is compared with what
 // it was when the sheet opened (never with the place now: that has moved on, and it isn't this person's change).
@@ -35,10 +37,17 @@ export function editPlacePatch(opened, draft, newPhotoPath = null) {
   return patch;
 }
 
-// Edit event's two days go to the server together (update_event_dates): a day this person left alone is sent as it is
-// now, not as it was when the sheet opened. changed: false = nothing to send.
-export function editEventDates(opened, draft, event) {
-  const startsOn = draft.startsOn !== opened.startsOn ? draft.startsOn : event?.startsOn || "";
-  const endsOn = draft.endsOn !== opened.endsOn ? draft.endsOn : event?.endsOn || "";
-  return { startsOn, endsOn, changed: startsOn !== (event?.startsOn || "") || endsOn !== (event?.endsOn || "") };
+// Edit event's two days go to the server together (update_event_dates). now: the event's days as the server has them at
+// save, read then, since this phone can be 30 s behind. A day this person left alone goes as it is now, never as it was
+// when the sheet opened; and the two are checked together, because one person's new start and another's new end can each
+// be fine alone and end before it starts (Dan 2026-12-24). The database refuses such a pair too (093).
+//   changed  something to send;  problem  the sheet's usual message instead of saving, or null
+export function editedDays(opened, draft) {
+  return draft.startsOn !== opened.startsOn || draft.endsOn !== opened.endsOn;
+}
+export function editEventDates(opened, draft, now) {
+  const startsOn = draft.startsOn !== opened.startsOn ? draft.startsOn : now?.startsOn || "";
+  const endsOn = draft.endsOn !== opened.endsOn ? draft.endsOn : now?.endsOn || "";
+  const changed = startsOn !== (now?.startsOn || "") || endsOn !== (now?.endsOn || "");
+  return { startsOn, endsOn, changed, problem: changed ? createEventProblem("event", startsOn, endsOn) : null };
 }

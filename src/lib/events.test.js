@@ -249,10 +249,15 @@ describe("Edit event (the Edit place sheet on an event; flag off and homes uncha
   });
   test("Starts / Ends only on an event; seeded from it; Save checks them and calls update_event_dates only when they changed", () => {
     expect(APP).toContain('{openEvent && (\n                <div className="op-edit-event-dates op-date-pair"');
-    expect(APP).toContain('setEdStartsOn(openEvent?.startsOn || ""); setEdEndsOn(openEvent?.endsOn || ""); setEdDatesErr("");');
-    expect(APP).toContain("const datesProblem = openEvent ? createEventProblem(edName, edStartsOn, edEndsOn) : null;");
-    expect(APP).toContain("if (openEvent && (edStartsOn !== openEvent.startsOn || edEndsOn !== openEvent.endsOn)) {");
-    expect(APP).toContain('supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: edStartsOn, p_ends_on: edEndsOn })');
+    expect(APP).toContain("editPlaceOpened(household, openEvent)");   // seeded from the event (lib/editPlace)
+    expect(APP).toContain('setEdStartsOn(o.startsOn); setEdEndsOn(o.endsOn); setEdDatesErr("");');
+    expect(APP).toContain("const daysEdited = !!openEvent && editedDays(edOpenedRef.current, days);");
+    expect(APP).toContain("const datesProblem = daysEdited ? createEventProblem(edName, edStartsOn, edEndsOn) : null;");
+    // the event's days as they are now, the pair checked, and only then the write (Dan 2026-12-24)
+    const save = APP.slice(APP.indexOf("const saveEditHousehold = async"), APP.indexOf("const ok = await updateHouseholdBanner(patch, target);"));
+    const at = ["if (daysEdited) {", 'select("starts_on, ends_on").eq("id", target)', "if (dates && dates.problem) {", "setEdSaving(false); return;", "!dates.changed ? { error: null }",
+      'supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: dates.startsOn, p_ends_on: dates.endsOn })'].reduce((acc, x) => [...acc, save.indexOf(x, acc.length ? acc[acc.length - 1] : 0)], []);
+    expect(at.every((x, n) => x >= 0 && (n === 0 || x > at[n - 1]))).toBe(true);
   });
 });
 

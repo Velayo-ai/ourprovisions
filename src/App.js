@@ -10,7 +10,7 @@ import { NAV_DOORS, COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH, useScrollCompact, WRAP_U
 import { ActiveHouseholdProvider, useActiveHousehold } from './contexts/ActiveHouseholdContext';
 import { ConnectivityProvider } from './contexts/ConnectivityContext';
 import { HarborLight, OfflineLines, OfflineNote } from './components/OfflineMode';
-import { editPlaceOpened, editPlacePatch, editEventDates } from './lib/editPlace';
+import { editPlaceOpened, editPlacePatch, editedDays, editEventDates } from './lib/editPlace';
 import { HelpGroup, WelcomeLinks } from './components/HelpLinks';
 import { NOTE_MS, noteDue, readNoteShownAt, writeNoteShownAt, clearNoteShownAt, APP_ROW_STATUS, needsSignalLine } from './lib/offlineMode';
 import { HeaderAction } from './components/HeaderAction';
@@ -11259,15 +11259,28 @@ function ProvisionsApp({ scrollRootRef }) {
     if (!editTargetIsOpen(target, household?.id, activeHouseholdId)) { closeEditHousehold(); return; }
     if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast(openEvent ? "Event needs a name" : "Place needs a name"); return; }
     // Edit event: both days, the end on or after the start (update_event_dates repeats the check)
-    const dates = openEvent ? editEventDates(edOpenedRef.current, { startsOn: edStartsOn, endsOn: edEndsOn }, openEvent) : null;
-    const datesProblem = dates ? createEventProblem(edName, dates.startsOn, dates.endsOn) : null;
+    const days = { startsOn: edStartsOn, endsOn: edEndsOn };
+    const daysEdited = !!openEvent && editedDays(edOpenedRef.current, days);
+    const datesProblem = daysEdited ? createEventProblem(edName, edStartsOn, edEndsOn) : null;
     if (datesProblem) { setEdDatesErr(datesProblem); return; }
     setEdSaving(true);
     try {
       // Edit event: the dates first, through update_event_dates (the column lock refuses a direct PATCH); the server
-      // moves any open invite's expiry to the new end.
-      if (dates && dates.changed) {
-        const { error: datesErr } = await supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: dates.startsOn, p_ends_on: dates.endsOn });
+      // moves any open invite's expiry to the new end. Someone else may have moved the other day: read them now, and
+      // check the pair (lib/editPlace).
+      if (daysEdited) {
+        const { data: now, error: nowErr } = await supabase.from("households").select("starts_on, ends_on").eq("id", target).maybeSingle();
+        const dates = now ? editEventDates(edOpenedRef.current, days, { startsOn: now.starts_on, endsOn: now.ends_on }) : null;
+        if (dates && dates.problem) {
+          // the sheet shows the two days as they'd be, so the message makes sense; the other person's day is theirs, not a change here
+          edOpenedRef.current = { ...edOpenedRef.current,
+            startsOn: days.startsOn === edOpenedRef.current.startsOn ? dates.startsOn : edOpenedRef.current.startsOn,
+            endsOn: days.endsOn === edOpenedRef.current.endsOn ? dates.endsOn : edOpenedRef.current.endsOn };
+          setEdStartsOn(dates.startsOn); setEdEndsOn(dates.endsOn); setEdDatesErr(dates.problem);
+          setEdSaving(false); return;
+        }
+        const { error: datesErr } = !dates ? { error: nowErr || { message: "the event's days couldn't be read" } } : !dates.changed ? { error: null }
+          : await supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: dates.startsOn, p_ends_on: dates.endsOn });
         if (datesErr) {
           console.error("update_event_dates failed:", datesErr.message);
           showToast("Couldn't save the dates. Try again.", null, PROBLEM);
