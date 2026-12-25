@@ -85,8 +85,9 @@ function useAboveKeyboard(focused, input, blockRef) {
       const by = Math.min(down, up);
       if (by > 0) (sheet || window).scrollBy(0, by);
     };
-    // two frames: useKeyboardLift fits the sheet in the first
-    const schedule = () => { if (frame === null) frame = requestAnimationFrame(() => { frame = requestAnimationFrame(place); }); };
+    // Two frames after the LAST change: useKeyboardLift fits the sheet in the first, and until then it has nothing to scroll
+    // (a wait begun at the focus would end a frame too early).
+    const schedule = () => { if (frame !== null) cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { frame = requestAnimationFrame(place); }); };
     schedule();
     vv.addEventListener("resize", schedule);
     return () => {
@@ -206,8 +207,9 @@ export function ListAllSet({ shoppedAt, result = null, onAdd }) {
       <h3>All set.</h3>
       <p className="list-set-when">{`Shopped ${shoppedWhen(shoppedAt)}.`}</p>
       {result && (editing || words) && (
-        <div className="list-set-result" key={play || "still"}>
-          <Arc play={play} />
+        <div className="list-set-result">
+          {/* only the arc starts afresh: rebuilding the rest as the reveal ends would lose a tap on the number, or close its field */}
+          <Arc key={`arc-${play}`} play={play} />
           {editing ? (
             <AmountField ref={field} key={result.place} id="trip-total-list" blockRef={block} cents={result.cents} onDraft={() => {}} onKeep={(c, changed) => { if (changed) result.onKeep(c); }} />
           ) : (

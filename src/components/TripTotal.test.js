@@ -139,6 +139,18 @@ describe("the empty List and Home", () => {
     expect(r.onKeep.mock.calls).toEqual([[20800]]);
     expect(container.querySelector("input")).toBeNull();
   });
+  test("the reveal ending never takes the number, or its open field, out from under a tap", () => {
+    const r = { place: "home", words: words(18500), cents: 18500, onKeep: jest.fn() }, at = new Date().toISOString();
+    const { container, rerender } = render(<ListAllSet shoppedAt={at} result={{ ...r, play: 3 }} onAdd={() => {}} />);
+    const button = container.querySelector(".tt-amount");
+    rerender(<ListAllSet shoppedAt={at} result={{ ...r, play: 0 }} onAdd={() => {}} />);
+    expect(container.querySelector(".tt-amount")).toBe(button);
+    rerender(<ListAllSet shoppedAt={at} result={{ ...r, play: 4 }} onAdd={() => {}} />);
+    fireEvent.click(button);
+    const field = container.querySelector("input");
+    rerender(<ListAllSet shoppedAt={at} result={{ ...r, play: 0 }} onAdd={() => {}} />);
+    expect(container.querySelector("input")).toBe(field);
+  });
   test("Home: the question, then line 1 alone with no figure", () => {
     const { container, rerender } = render(<HomeTotal ask={{ place: "home", question: "How did we do at Market Basket?", onKeep: () => {} }} />);
     expect(container.textContent).toMatch(/^How did we do at Market Basket\?/);
