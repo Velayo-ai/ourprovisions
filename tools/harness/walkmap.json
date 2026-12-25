@@ -915,6 +915,18 @@
       "mins": 5,
       "needsPair": true,
       "note": "2026-12-23 (SPEC_home_calm Amendment 3 A, B, D; handoff 56283a2): where the app opens (a new open → Home, a door link, a manual reload, a restored tab, a shared recipe link, my trip → List, the pair’s trip → Home), the 60-minute return (59 / 61 / under a sheet), the tappable list line, \"All set.\" with two people (the pair’s Home turns without a reload; an add and its removal on both). Needs the pair (Harness A + harness-a2); ages the house’s trips of the last 7 days by 8 days first"
+    },
+    "place-rename": {
+      "cmd": "local/place-rename.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "timeout": 420,
+      "tee": true,
+      "mins": 2,
+      "needsPair": true,
+      "note": "2026-12-24 (Dan; lib/placeNames): a renamed place on every open phone. Two people on Harness A: the pair's rename reaches the header with the 30 s presence check, opening Places brings it at once, and a check sent before one's own rename can't bring the old name back. Puts the name back at the end; reset-state.js does it after a killed run."
     }
   },
   "smoke": {
@@ -1093,7 +1105,8 @@
       "categories-persist",
       "toast-place",
       "budget-goal",
-      "trip-records"
+      "trip-records",
+      "place-rename"
     ],
     "calm": [
       "calm-home",
@@ -1107,7 +1120,8 @@
       "landscape-tip:phone",
       "budget-goal",
       "meal-auto-add",
-      "events-walk:phone"
+      "events-walk:phone",
+      "place-rename"
     ]
   },
   "groups": {
@@ -1656,6 +1670,16 @@
         "tools/harness/local/calm-home.js",
         "tools/harness/local/calm-front-door.js"
       ]
+    },
+    {
+      "why": "a renamed place reaches every open phone (lib/placeNames, Dan 2026-12-24)",
+      "walks": [
+        "place-rename"
+      ],
+      "files": [
+        "src/lib/placeNames.js",
+        "tools/harness/local/place-rename.js"
+      ]
     }
   ],
   "lineRules": {
@@ -1883,6 +1907,13 @@
           "calm-front-door"
         ],
         "lines": "calm|Calm|CALM_|entryDoorView|ownHashState|OWN_HASH_STATE|wordmarkLook|bannerLook|listCardState|homeShopped|sessionsReadFor|fieldsHoldText"
+      },
+      {
+        "why": "a renamed place reaches every open phone (lib/placeNames, 2026-12-24)",
+        "walks": [
+          "place-rename"
+        ],
+        "lines": "placeNames|openPlaceRenamed|renamedHere|requestPresenceCheck\\(\"places\""
       }
     ]
   }

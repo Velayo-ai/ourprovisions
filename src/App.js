@@ -38,7 +38,7 @@ import { GiftCard } from './components/GiftCard';
 import { GIFT_KEY, GIFT_MAX_AGE_MS, readHeld, clearHeld, heldStore, takeInviteHeld, heldInviteIsEvent, entryWasLink } from './lib/preRum';
 import { inviteCodeFromInput, inviteShareText } from './lib/inviteLink';
 import { useConnectivity } from './contexts/ConnectivityContext';
-import { useAuthHealth, useSessionLive, resetAuthHealth, markDeliberateSignOut, consumeDeliberateSignOut, isPollingOpen, REJECTED_HOLD_MS } from './lib/authHealth';
+import { useAuthHealth, useSessionLive, resetAuthHealth, markDeliberateSignOut, consumeDeliberateSignOut, isPollingOpen, requestPresenceCheck, REJECTED_HOLD_MS } from './lib/authHealth';
 import { parseSteps } from './lib/parseSteps';
 import { downscaleToJpeg } from './lib/image';
 import { filesFromPicker, stagePhotos, PHOTO_CAP, HINT_UNREADABLE } from './lib/stagePhotos';
@@ -9407,10 +9407,12 @@ function ProvisionsApp({ scrollRootRef }) {
   }, [textSizeIdx]);
 
   // Re-fetch the member roster each time the manage-households sheet opens,
-  // so name changes by other members appear without a full page reload.
+  // so name changes by other members appear without a full page reload. The places too, through the presence check
+  // itself, so a rename reaches the list and the header at once (lib/placeNames) and a removal is handled as ever.
   useEffect(() => {
     if (showHouseholdModal) {
       refreshMembers();
+      requestPresenceCheck("places");
     }
   }, [showHouseholdModal, refreshMembers]);
 

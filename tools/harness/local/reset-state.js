@@ -55,6 +55,10 @@ const { sleep, log, connect, firstPage } = lib;
   if (!(await p.evaluate(() => !!window.Clerk.user))) { log("reset: FAIL  SIGNED OUT — the harness browser has no Clerk session at this origin (node signin.js)"); await leave(3); return; }
   const clerkId = await p.evaluate(() => window.Clerk.user.id);
   const { rest, rpc } = restFor(p);
+  // place-rename.js renames the house while it runs: a killed run leaves its name ("Rename two 12345"). That name on
+  // houses.json's own id, and nothing else, is put back here.
+  const left = (await rest("GET", `households?select=name&id=eq.${ALLOWED.id}&deleted_at=is.null`))[0];
+  if (left && /^Rename (one|two|three) \d{5}$/.test(left.name)) { await rest("PATCH", `households?id=eq.${ALLOWED.id}`, { name: HOUSE }); log(`reset: "${left.name}" (a killed place-rename walk) is ${HOUSE} again`); }
   const found = await rest("GET", `households?select=id&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`);
   const HH = found.length === 1 ? found[0].id : null;
   if (HH !== ALLOWED.id) { log(`reset: REFUSED  "${HOUSE}" as this account sees it is ${found.map((x) => x.id.slice(0, 8)).join(",") || "nothing"}, not houses.json's ${ALLOWED.id.slice(0, 8)}… — nothing touched`); await leave(4); return; }
