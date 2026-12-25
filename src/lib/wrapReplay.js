@@ -98,7 +98,8 @@ export async function finishWrap(db, { householdId, me, wrap, save }) {
   }
   const trip = { sessionId: wrap.sessionId || null, tapAt: wrap.tapAt };
   const drop = new Set(wrap.dropIds || []);
-  const home = await closeList(db, {
+  // From an event's own pill: the home's list and its trip are left as they are.
+  const home = wrap.eventsOnly ? { newCycleId: undefined } : await closeList(db, {
     householdId, me, trip, progress: wrap.progress?.[householdId], save: step(householdId),
     finished: (wrap.hideIds || []).filter((id) => !drop.has(id)), drop: wrap.dropIds, dropQty: wrap.dropQty,
   });

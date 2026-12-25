@@ -284,6 +284,21 @@ export function makeQueuedWrap({ tapAt, rows, checked, rollIds, sessionId = null
   return wrap;
 }
 
+// A Wrap up from an event's own pill (Dan 2026-12-25): it closes that event's trip only. The home's list isn't on that screen,
+// so nothing on it is dropped, finished or carried, and its trip stays open. The events join it as they join any other.
+export const makeEventsWrap = ({ tapAt, sessionId = null }) => ({ tapAt, dropIds: [], hideIds: [], eventsOnly: true, ...(typeof sessionId === "string" && sessionId ? { sessionId } : {}) });
+
+// The next Wrap up while an events-only one still waits (no signal): it takes those events with it, at its own tap, so the
+// checks made in between count. An event already closed isn't closed again.
+export function takeWaitingEvents(wrap, waiting) {
+  if (!waiting) return wrap;
+  const ids = (waiting.eventIds || []).filter((id) => !waiting.progress?.[id]?.done);
+  const progress = Object.fromEntries(ids.filter((id) => waiting.progress?.[id]).map((id) => [id, waiting.progress[id]]));
+  return { ...wrap, ...(wrap.sessionId || !waiting.sessionId ? {} : { sessionId: waiting.sessionId }),
+    ...(ids.length ? { eventIds: ids, eventHideIds: [...(waiting.eventHideIds || [])], eventHideCids: { ...(waiting.eventHideCids || {}) } } : {}),
+    ...(Object.keys(progress).length ? { progress } : {}) };
+}
+
 export function readWrap(clerkId, householdId, store = defaultStorage()) {
   if (!store || !clerkId || !householdId) return null;
   try {
@@ -293,6 +308,7 @@ export function readWrap(clerkId, householdId, store = defaultStorage()) {
     if (!w || typeof w.tapAt !== "string" || Number.isNaN(Date.parse(w.tapAt))) return null;
     const out = { tapAt: w.tapAt, dropIds: idList(w.dropIds), hideIds: idList(w.hideIds) };
     if (typeof w.sessionId === "string" && w.sessionId) out.sessionId = w.sessionId;
+    if (w.eventsOnly === true) out.eventsOnly = true;
     // A Wrap up from All also closes each shown event's own list (E5): their ids, and the event rows it took off screen.
     if (Array.isArray(w.eventIds) && w.eventIds.length) { out.eventIds = idList(w.eventIds); out.eventHideIds = idList(w.eventHideIds); }
     if (w.dropQty && typeof w.dropQty === "object") {

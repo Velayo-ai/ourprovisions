@@ -870,6 +870,20 @@
       "mins": 2,
       "note": "2026-12-24 (SPEC_one_wrap_up + Amendment 1, prompt f9d10cf), set places: switch place at once and stay, leave the app and reopen it, offline with a partner wrapping up first, not carried but a partner added one more, sign out at once (Clerk's signOut is a stand-in). The List is read on every frame: no finished item may come back. Each trip: one record, one close, at the tap. Faults by CDP Fetch; partners over REST."
     },
+    "one-wrap-up-pill": {
+      "cmd": "local/one-wrap-up.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "pill"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 2,
+      "note": "2026-12-25 (Dan): a Wrap up from an event's own pill closes that event's trip and leaves the home's list as it was (one item to get, one in the cart): all in the cart, one carried forward, offline with the home's own Wrap up before the signal is back; and Home's pill leaves the event alone. The old code emptied the home's list."
+    },
     "one-wrap-up-adds": {
       "cmd": "local/one-wrap-up.js",
       "builds": [
@@ -1226,6 +1240,7 @@
       "one-wrap-up-retries",
       "one-wrap-up-places",
       "one-wrap-up-adds",
+      "one-wrap-up-pill",
       "trip-total-enter",
       "trip-total-after",
       "trip-total-faults",
@@ -1594,6 +1609,7 @@
         "one-wrap-up-retries",
         "one-wrap-up-places",
         "one-wrap-up-adds",
+        "one-wrap-up-pill",
         "trip-records",
         "shop-burst:phone",
         "others",
