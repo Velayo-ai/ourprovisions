@@ -953,6 +953,20 @@
       "tee": true,
       "mins": 1,
       "note": "2026-12-24 (Dan; lib/editPlace editEventDates): Edit event's two days, read at save and checked together. One person's new start and another's new end both stay; a pair that would end before it starts shows the usual message and saves nothing; a rename alone sends no days. Creates and deletes its own event"
+    },
+    "event-pill-grace": {
+      "cmd": "walks/event-pill-grace-walk.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_VIEW": "phone"
+      },
+      "timeout": 300,
+      "tee": true,
+      "mins": 2,
+      "note": "2026-12-25 (Dan; E22 amended): a household event in its 2 grace days shows on the host's List only while its own list has something on it. has_items read in every state (empty, to buy, in the cart, removed, wrapped up); the last item in the cart, a real 30 s presence read, and Wrap up on All still closes the event's trip; the pill then goes; a picked pill that goes away leaves the home's items. Creates and deletes its own event"
     }
   },
   "smoke": {
@@ -1134,7 +1148,8 @@
       "trip-records",
       "place-rename",
       "help-links",
-      "event-dates"
+      "event-dates",
+      "event-pill-grace"
     ],
     "calm": [
       "calm-home",
@@ -1151,7 +1166,8 @@
       "events-walk:phone",
       "place-rename",
       "help-links",
-      "event-dates"
+      "event-dates",
+      "event-pill-grace"
     ]
   },
   "groups": {
@@ -1731,6 +1747,16 @@
       "files": [
         "src/lib/editPlace.js",
         "tools/harness/walks/event-dates-walk.js"
+      ]
+    },
+    {
+      "why": "the event's window on its host's List (E22, lib/events inCombinedWindow)",
+      "walks": [
+        "event-pill-grace"
+      ],
+      "files": [
+        "src/lib/events.js",
+        "tools/harness/walks/event-pill-grace-walk.js"
       ]
     }
   ],

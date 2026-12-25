@@ -409,12 +409,42 @@ describe("slice 2: household events (E5, E14, E17, E19, E20)", () => {
   test("E5: the combined window opens 14 days before the start and closes when the event has ended", () => {
     expect(ev.inCombinedWindow(tg, "2027-11-10")).toBe(false);
     expect(ev.inCombinedWindow(tg, "2027-11-11")).toBe(true);
-    expect(ev.inCombinedWindow(tg, "2027-11-28")).toBe(true);
-    expect(ev.inCombinedWindow(tg, "2027-11-29")).toBe(false);
+    expect(ev.inCombinedWindow(tg, "2027-11-26")).toBe(true);    // its last day
+    expect(ev.inCombinedWindow(tg, "2027-11-28")).toBe(false);   // the grace, nothing on its list (Dan 2026-12-25)
+    expect(ev.inCombinedWindow({ ...tg, hasItems: true }, "2027-11-28")).toBe(true);
+    expect(ev.inCombinedWindow({ ...tg, hasItems: true }, "2027-11-29")).toBe(false);
     expect(ev.inCombinedWindow(solo, "2027-11-20")).toBe(false);
     expect(ev.hostedLiveEvents([home, tg, solo], "h1", "2027-11-20", true).map((e) => e.id)).toEqual(["e1"]);
     expect(ev.hostedLiveEvents([home, tg], "h1", "2027-11-20", false)).toEqual([]);
     expect(ev.hostedLiveEvents([home, tg], "h2", "2027-11-20", true)).toEqual([]);
+  });
+
+  describe("E22 past the last day (Dan 2026-12-25): a one-day Dec 24 event stays only while its list has something on it", () => {
+    const eve = (combinedView, hasItems) => ({ ...tg, startsOn: "2026-12-24", endsOn: "2026-12-24", combinedView, hasItems });
+    test.each(["auto", "always"])("%s", (mode) => {
+      const shows = (day) => [false, true].map((items) => ev.inCombinedWindow(eve(mode, items), day));   // [empty, with items]
+      expect(shows("2026-12-24")).toEqual([true, true]);
+      expect(shows("2026-12-25")).toEqual([false, true]);
+      expect(shows("2026-12-26")).toEqual([false, true]);
+      expect(shows("2026-12-27")).toEqual([false, false]);
+    });
+    test("never: hidden throughout", () => {
+      ["2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"].forEach((day) => [false, true].forEach((items) => expect(ev.inCombinedWindow(eve("never", items), day)).toBe(false)));
+    });
+    test("the event itself, its grace and its place in Places don't change", () => {
+      expect(ev.isEventEnded(eve("auto", false), "2026-12-26")).toBe(false);
+      expect(ev.isEventEnded(eve("auto", false), "2026-12-27")).toBe(true);
+      expect(ev.splitPlaces([eve("auto", false)], "2026-12-26").events).toHaveLength(1);
+    });
+    test("the last item in the cart, the next presence read in: Wrap up on All still has the event to close", () => {
+      // has_items counts a row in the cart (walk: event-pill-grace), so the read 30 s later still says true
+      const row = { household_id: "e1", name: "Christmas Eve", role: "via_host", kind: "event", starts_on: "2026-12-24", ends_on: "2026-12-24", host_household_id: "h1", combined_view: "auto", has_items: true };
+      expect(ev.hostedLiveEvents([ev.householdFromRow(row, true)], "h1", "2026-12-25", true).map((x) => x.id)).toEqual(["e1"]);
+      expect(ev.hostedLiveEvents([ev.householdFromRow({ ...row, has_items: false }, true)], "h1", "2026-12-25", true)).toEqual([]);   // wrapped up
+    });
+    test("a picked pill that goes away: the List shows All", () => {
+      expect(APP).toContain('const listFilter = !hostedEvents.length ? "home"\n    : combinedPick.for === household?.id && (combinedPick.filter === "home" || hostedEvents.some((e) => e.id === combinedPick.filter)) ? combinedPick.filter : "all";');
+    });
   });
 
   test("E22 (096): the window is the event's setting — auto (items, or 14 days out), always, never; all end with the event", () => {
