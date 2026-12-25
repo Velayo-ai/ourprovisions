@@ -10,9 +10,10 @@
       "smokeTargetMins": 10,
       "simulatedNote": "simulated keyboard: a stand-in visualViewport, not iOS — layout and keyboard behaviour need Dan's phone",
       "nightlySkipExp": [
-        "exp/one-add"
+        "exp/one-add",
+        "exp/calm-home"
       ],
-      "nightlySkipExpWhy": "exp/one-add is abandoned (Dan 2026-12-21, prompt 0ef24fa): out of the nightly; the branch itself is left alone."
+      "nightlySkipExpWhy": "exp/one-add is abandoned (Dan 2026-12-21, prompt 0ef24fa) and exp/calm-home is on dev and prod (Dan 2026-12-25, prompt 62045f5): out of the nightly; the branches themselves are left alone."
     },
     "incubate": {
       "about": "Incubate mode (prompt b4b0b5d). build: the build that matters — prod's own flags, calm Home on (Dan 2026-12-24; was events); a pre-push therefore walks the Home prod shows, and the nightly's events, one-add and flag-off builds cover calm off; a mapped walk not on it is listed with the command that runs it on its own build. Views: phone only, unless the change is layout (a layout file, or a changed line matching layoutLines; --both-views forces both). A file the rules don't map, a lineRules hunk no rule matches, or a rule's \"FULL\" (global code) runs the build's smoke set and says so (map it this round); it never escalates by itself.",

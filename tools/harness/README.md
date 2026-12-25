@@ -165,7 +165,7 @@ session. Each night `nightly/nightly.sh` fetches, holds the house lock as "night
 min, `houselock.js renew`), and runs (1) every `exp/*` preview's full one-add set (it says when the preview isn't on the
 branch head) and (2) dev's code built locally three times on localhost, each with its full set, both views, and Jest:
 Events, One add, then flag-off. When all three are green on one dev head the report starts with `GATE-ELIGIBLE <sha>`,
-which a promotion starts from (`PROMOTION_TEMPLATE.md`); `exp/one-add` is out (`policy.fastDev.nightlySkipExp`, 2026-12-21). A dev build is green only when its walks
+which a promotion starts from (`PROMOTION_TEMPLATE.md`); `exp/one-add` and `exp/calm-home` are out (`policy.fastDev.nightlySkipExp`, 2026-12-21 and 12-25). A dev build is green only when its walks
 and its Jest pass. A target whose head was green on its last nightly is skipped, but each runs at least weekly. Dev DB only. It
 reports to `relay/NIGHTLY.md` (heads, the per-walk tables, SLOW notes, a "Last run" line — stale means the desktop was
 off) through `relay-put.sh`. Register (once): `powershell -NoProfile -File tools\harness\nightly\register-task.ps1`;
