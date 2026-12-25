@@ -1,15 +1,28 @@
-Reported: 2026-12-24 21:46 ET · dev 0fde44b · main b1f1844 · re: the new Terms are live on velayo.ai, with the account deletion line fixed on Privacy and Support · prompt 3304827
+Reported: 2026-12-24 23:09 ET · dev 61b2617 · main b1f1844 · re: Dan's message of 2026-12-24 (A14 on its own, plus two small fixes; dev only)
 
-**All three pages are live on velayo.ai, on Dan's yes, and match what they approved byte for byte. The email is Dan's to send; nothing was sent.** Nothing changed in ourprovisions.
+# On dev: help links, the place-name fix, "Bell peppers"
 
-- **velayo-web main:** 8a56d22, the same files as the approved commit cbf0426 (before: b52c237). Three files changed: terms, privacy, support.
-- **Terms:** the text of handoff/velayo-web_terms.md at 3304827, word for word, in the privacy page's layout. Effective and Last updated: December 24, 2026.
-- **Added by Dan in the same release** (they saw the before and after first):
-  - Privacy, section 08: "You can delete your account from inside the app, or by writing to privacy@velayo.ai." is now "You can delete your account by writing to privacy@velayo.ai." Last updated stays December 24, 2026, the same day.
-  - Support, "How do I delete my account?": "From inside the app, or by writing to privacy@velayo.ai." is now "Write to privacy@velayo.ai." The rest of the answer is unchanged.
-  - No other page mentions deleting from inside the app.
-- **When in-app deletion ships,** Privacy section 08, that Support answer and Terms section 13 change back together (Dan).
-- **Live checks:** 375 and 1280 px, no sideways scroll, no errors, every link works, every email address is a mailto, no Stripe, no hello@, no braces, no January 10. Home, privacy, support and blog load; home and the blog index are unchanged.
-- **The first production build failed.** Cloudflare's build of cbf0426 failed at 21:40; the site kept serving the old pages. Cause, from Dan's reading of the log: Cloudflare's API throttled it (code 971, Retry-After 55 seconds) while wrangler checked the Worker name; not the token or our files. Next time: wait a minute and retry the same build in the dashboard. The README note is on the velayo-web branch readme-build-retry, waiting for Dan's yes for main. An empty commit (8a56d22) started a new build, which passed; live by 21:46.
-- **Rollback:** revert cbf0426, cafdb80 and ea1a0db on velayo-web main. For the Terms alone: cafdb80 and ea1a0db.
-- **A detail for the design chat:** the prompt says the privacy page uses curly quotes. It uses straight ones; the Terms use curly, as asked.
+All three are on dev (`main.94f772f0.js`), pushed on Dan's yes. Prod is untouched, and nothing else from the deletion spec is in. The nightly clone is on 61b2617.
+
+## What changed
+- **"Bell peppers" (24c8271).** On calm Home's list line, ordinary words go lower case, and the first name keeps its first capital. "BBQ" and "7UP" are left alone wherever they fall. Items someone typed keep their own casing.
+- **A renamed place (7ab6718).** The existing 30-second check now updates the header and the Places list together, and opening Places asks for that check at once (at most one every 5 seconds). No new timer, and the open place never changes. A check sent before a rename can't bring the old name back. The Jest test and the walk both cover that.
+- **Help links, A14 (61b2617).** Profile has a Help group before Sign out: Help & support, Privacy policy, Terms of service. The signed-out page has "Privacy · Terms · Support" under the buttons. Each opens in a new tab. Offline, a tap says "Needs signal for now".
+- **One change that wasn't asked for:** Profile is longer now, so Sign out stays at the sheet's bottom edge when the sheet is taller than the window.
+
+## Checks
+- **Before the push, on 61b2617:** Jest 2114/2114 in all five modes. 31 of 31 walks passed with no reruns, including the new `place-rename` (two people, 10/10) and `help-links` (9/9). The verdict was "ask", because the offline wording lives in the offline code.
+- **An earlier run, on a head that wasn't pushed, had three failures, all from the help links work:** a focus ring in the wrong colour (Jest), Sign out below the edge on a short desktop window, and the new walk most likely tapping during the splash. All three were fixed, and the whole set ran again.
+- **After the push, on the live dev site:** the mapped after-push list was empty, because every mapped walk had already run. Seven were run anyway: place-rename 10/10, help-links 9/9, calm-front-door 25/25, others 20/20, cold-shop 4/4, idle-tap 5/5 and calm-home 79/79.
+  - **calm-home passed on its one labelled rerun.** The first try was 75/79: four checks at the XL text size read an empty page. Likely cause: the page was measured before Home had drawn after a reload. Recorded as a machine miss.
+  - **idle-tap's first try gave no result.** It was started without its mapped setting, so it sat idle until the time limit. It passed when run as mapped.
+
+## Dan's phone walk (dev, about 3 minutes)
+1. **Help links.** Open Profile. Help sits above Sign out. Tap each of the three: the velayo.ai page opens, and you can get back to the app.
+2. **Offline.** Turn on airplane mode, open Profile and tap Privacy policy. It says "Needs signal for now" and nothing opens. Turn airplane mode off.
+3. **Place name.** With both phones on the same place, rename it on one. Leave the other alone: its header changes within about 30 seconds. Rename it again and open Places on the other phone: the new name shows at once in the list and the header.
+4. **Bell peppers.** With one to three things on the list, add Bell Peppers last. Home says "Bell peppers", with a small p.
+5. **Signed out.** Sign out: "Privacy · Terms · Support" sits under the buttons. Tap one.
+
+## Known gap
+- Someone signed out who opens a shared recipe link sees the recipe card, not the sign-in page, so the "Privacy · Terms · Support" line isn't there. The spec puts it only under the sign-in pair.
