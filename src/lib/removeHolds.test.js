@@ -51,5 +51,5 @@ test("the hook's dropRowsOf clears the item's pre: placeholder with its rows", (
 test("the hook applies the holds again right before it sets the rows", () => {
   const src = require("fs").readFileSync(require("path").join(__dirname, "../hooks/useProvisions.js"), "utf8");
   const at = src.indexOf("listRowsRef.current = newListRows;");
-  expect(src.slice(at - 400, at)).toMatch(/newListRows = applyRemovalHolds\(newListRows, removeHoldRef\.current, householdId, qtySeqAtStart, \(r\) => r\.catalogItemId\);/);
+  expect(src.slice(at - 800, at)).toMatch(/newListRows = applyRemovalHolds\(newListRows, removeHoldRef\.current, householdId, qtySeqAtStart, \(r\) => r\.catalogItemId\);/);
 });

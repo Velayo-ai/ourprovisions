@@ -4,18 +4,22 @@
 # clone (setup-clone.sh: C:\Users\mr_dh\op-nightly), never a working copy anyone edits. Each night:
 #   1. every exp/* branch's Vercel preview: the full one-add set, both views (tier.js --full --build one-add) — except
 #      walkmap policy.fastDev.nightlySkipExp (exp/one-add, abandoned: Dan 2026-12-21);
-#   2. dev's code built locally three times, each served on localhost with its full set, both views, and Jest (its two
-#      modes): Events (Preview's flags + Events), One add (Ask + one add on), and flag-off (one add OFF, Ask on).
+#   2. dev's code built locally four times, each served on localhost with its full set and Jest (its two modes): Events
+#      (Ask + one add + Events), One add (Ask + one add on), flag-off (one add OFF, Ask on), and calm (Events + calm Home
+#      on: prod's own flags since 2026-12-24; its set is phone view only).
 #      (2026-12-11: Incubate mode leans on the nightly for dev's full set, which had run flag-off only.)
 # A target whose head hasn't changed since its last GREEN nightly is skipped — but each runs at least weekly.
-# GATE-ELIGIBLE (SPEC_fast_dev_push, 2026-12-21): when all three dev builds are green on one dev head (tonight, or skipped
+# GATE-ELIGIBLE (SPEC_fast_dev_push, 2026-12-21): when all four dev builds are green on one dev head (tonight, or skipped
 # as green on that same head), the report's first lines carry "GATE-ELIGIBLE <full sha>" — the promotion prompt starts from
 # it (tools/harness/PROMOTION_TEMPLATE.md). Otherwise the report names the latest gate-eligible head and why tonight's isn't.
 # Quarantined walks (walkmap quarantine) still run, marked "(quarantined)", and count in no green; a walk tier.js
 # quarantines tonight, or one with 3 clean nightlies in quarantine, is listed for Claude Code to commit.
 # Dev DB only, never prod (the harness refuses anything else). Credentials: the clone's gitignored .env.test.local.
+# A CHANGE TO THIS SCRIPT RUNS THE SAME NIGHT (2026-12-24): it runs from a copy made before the checkout, so on 12-24 the
+# calm build pushed that day was skipped. After the checkout, if the file differs from the running copy, it starts again
+# from the new one, once.
 # Holds the house lock (runner "nightly") for the whole run, renewing its 90-min lease every 20 min while it runs (a night
-# of all three dev sets runs past one lease); a crashed night still frees the houses within 90 min. Reports to relay/NIGHTLY.md (relay-put.sh): heads tested,
+# of all four dev sets runs past one lease); a crashed night still frees the houses within 90 min. Reports to relay/NIGHTLY.md (relay-put.sh): heads tested,
 # the per-walk tables, SLOW notes, and a "Last run" line — a missing or stale "Last run" means the desktop was off.
 #   bash tools/harness/nightly/nightly.sh            what the task runs
 #   OP_NIGHTLY_FORCE=1 bash …/nightly.sh             ignore the skip rule (a manual proof run)
@@ -39,6 +43,7 @@ nw() { cygpath -m "$1" 2>/dev/null || echo "$1"; }   # any path handed to node
 STATE_N="$(nw "$STATE")"
 STAMP=$(date -u +%Y%m%d-%H%M)
 LOG="$OUT/run-$STAMP.log"
+exec 3>&1 4>&2   # the caller's own output, for the one restart below
 exec > >(tee -a "$LOG") 2>&1
 cd "$CLONE" || exit 1
 say() { echo "[$(date -u +%H:%M:%S)Z] $*"; }
@@ -50,6 +55,13 @@ say "nightly in $CLONE on $(hostname) ($ET ET)"
 [ -f "$CLONE/.op-nightly-clone" ] || { say "REFUSED: $CLONE is not the dedicated nightly clone (no .op-nightly-clone)"; exit 2; }
 git fetch -q --prune origin || { say "git fetch failed"; exit 1; }
 git checkout -q -f --detach origin/dev || exit 1
+# This run is a copy of the script as it was BEFORE that checkout: when dev has a newer one, start again from it, once.
+SELF="$CLONE/tools/harness/nightly/nightly.sh"
+if [ -z "${OP_NIGHTLY_RESTARTED:-}" ] && ! cmp -s "$0" "$SELF"; then
+  say "nightly.sh changed on dev: starting again from the new copy"
+  t="$(mktemp -t op-nightly.XXXXXX)" && cp "$SELF" "$t" || { say "couldn't copy the new nightly.sh"; exit 1; }
+  OP_NIGHTLY_RESTARTED=1 OP_NIGHTLY_COPY=1 OP_NIGHTLY_CLONE="$CLONE" exec bash "$t" "$@" >&3 2>&4
+fi
 DEV=$(git rev-parse origin/dev); MAIN=$(git rev-parse origin/main)
 # dependencies follow the lockfiles
 LOCKS=$(cat package-lock.json tools/harness/package-lock.json | git hash-object --stdin)
@@ -148,10 +160,10 @@ if [ -n "$TOKEN" ]; then
   dev_build events "Events (Ask + one add + Events on), both views" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on REACT_APP_FEATURE_EVENTS=on
   dev_build one-add "One add (Ask + one add on), both views" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on
   dev_build flag-off "one add OFF" REACT_APP_FEATURE_ASK=on
-  # calm Home (SPEC_home_calm, "Before calm Home reaches dev"): the events build with calm Home on — dev's own flags once it merges
+  # calm Home: the events build with calm Home on — the flags dev's preview and prod both run (prod since 2026-12-24)
   dev_build calm "Calm Home (Events + calm Home on)" REACT_APP_FEATURE_ASK=on REACT_APP_FEATURE_ONE_ADD=on REACT_APP_FEATURE_EVENTS=on REACT_APP_FEATURE_CALM_HOME=on
-  # GATE-ELIGIBLE: all three dev builds green on this dev head
-  if [ "$(state_get dev:events greenHead)" = "$DEV" ] && [ "$(state_get dev:one-add greenHead)" = "$DEV" ] && [ "$(state_get dev:flag-off greenHead)" = "$DEV" ]; then
+  # GATE-ELIGIBLE: all four dev builds green on this dev head
+  if [ "$(state_get dev:events greenHead)" = "$DEV" ] && [ "$(state_get dev:one-add greenHead)" = "$DEV" ] && [ "$(state_get dev:flag-off greenHead)" = "$DEV" ] && [ "$(state_get dev:calm greenHead)" = "$DEV" ]; then
     node -e "const f='$STATE_N',s=require(f);s.gateEligible={sha:'$DEV',at:'$ET'};require('fs').writeFileSync(f,JSON.stringify(s,null,1))"
   fi
   # what tier.js quarantined tonight, and release candidates (Claude Code commits walkmap.json)
@@ -174,9 +186,9 @@ R="$OUT/NIGHTLY-$STAMP.md"
   if [ -n "$GSHA" ] && [ "$GSHA" = "$DEV" ]; then
     echo "GATE-ELIGIBLE $DEV"
     echo
-    echo "(the full set — Events, One add, flag-off, both views, Jest — green on dev ${DEV:0:7}; first green $GAT ET)"
+    echo "(all four builds — Events, One add and flag-off in both views, calm in phone view — and Jest, green on dev ${DEV:0:7}; first green $GAT ET)"
   else
-    echo "Not gate-eligible: dev ${DEV:0:7} is not green on all three builds tonight. Latest gate-eligible: ${GSHA:-none yet}${GSHA:+ ($GAT ET)}."
+    echo "Not gate-eligible: dev ${DEV:0:7} is not green on all four builds tonight. Latest gate-eligible: ${GSHA:-none yet}${GSHA:+ ($GAT ET)}."
   fi
   echo
   Q=$(node -e "console.log((require('$(nw "$H")/walkmap.json').quarantine||[]).map(q=>q.walk+' since '+q.since).join(', '))")

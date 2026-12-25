@@ -327,6 +327,13 @@ export function eventCardState(count, shoppedAt) {
   return shoppedAt ? "shopped" : "new";
 }
 
+// The later of the last closed trip as read (undefined: not read yet) and a Wrap up tapped on this phone (or none).
+export function laterTrip(readAt, tappedAt) {
+  if (!tappedAt) return readAt;
+  if (!readAt) return tappedAt;
+  return Date.parse(tappedAt) > Date.parse(readAt) ? tappedAt : readAt;
+}
+
 // CALM HOME's own list section (SPEC_home_calm Amendment 3 D; SPEC_gratitude_moments Part A, calm Home only): beside
 // eventCardState, for the place's own list. total / open: the All view's live rows and the open ones (lib/homeCalm
 // allViewFigures); shoppedAt: the place's latest closed trip (provision_cycles.closed_at), null never, undefined reading.

@@ -131,7 +131,7 @@ describe("the callers (source)", () => {
   });
 
   test("recordListEvent hands adoptOnly to ensureSession and writes nothing when none was adopted", () => {
-    const rec = HOOK.slice(HOOK.indexOf("const recordListEvent"), HOOK.indexOf("}, [ensureSession]);"));
+    const rec = HOOK.slice(HOOK.indexOf("const writeListEvent"), HOOK.indexOf("}, [ensureSession]);"));
     expect(rec).toMatch(/ensureSession\(\{ silent: true, startedAt: tripStartedAt, adoptOnly \}\)/);
     expect(rec).toMatch(/if \(adoptOnly && !session\) return null;/);
   });

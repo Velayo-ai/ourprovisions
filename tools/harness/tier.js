@@ -3,7 +3,7 @@
 // THE RUN POLICY (walkmap.json "policy"; policy.mode picks the default for a diff):
 //   FAST-DEV (policy.mode "fast-dev", SPEC_fast_dev_push, 2026-12-21; the default for a diff): the diff is read as incubate
 //     reads it (below), hunk by hunk, then split three ways:
-//       --pre-push   before a dev push: Jest in all four modes + THE SMOKE SET (walkmap smoke[build]) + the 1–3 CLOSEST
+//       --pre-push   before a dev push: Jest in all four modes and calm on + THE SMOKE SET (walkmap smoke[build]) + the 1–3 CLOSEST
 //                    mapped walks (policy.fastDev.closest: the most changed-line matches, then the shortest), on a local
 //                    build of the head that tier.js makes and serves itself (out/prepush/). It ends with a VERDICT:
 //                      PUSH       all green, no data / auth / sync hunk: push to dev without asking (exit 0)
@@ -20,8 +20,8 @@
 //     failed too, a reset / house-lock failure, no RESULT line; or --record-machine-fail) is added to the list here.
 //     SIMULATED: a walk with "simulated" (the stand-in iOS keyboard) says so in its summary: not evidence for look and feel.
 //   INCUBATE (policy.mode "incubate", Dan 2026-12-10 → 2026-12-21; --incubate): per prompt, Jest (the
-//     build's two modes) + the walks walkmap.json maps to the diff, on policy.incubate.build (Events while it has a flag,
-//     else one-add), phone only unless the change is layout (--both-views forces both). A mapped walk not on that build
+//     build's two modes) + the walks walkmap.json maps to the diff, on policy.incubate.build (calm: the flags prod
+//     runs, Dan 2026-12-24), phone only unless the change is layout (--both-views forces both). A mapped walk not on that build
 //     is listed with the command that runs it on its own. An unmapped file or global code adds the build's smoke set and
 //     says to map it. ESCALATES to the full set, saying why, ONLY for data / RLS / grants, auth or the sync / poll /
 //     offline queues (policy.incubateEscalate: files, or a changed code line matching its lines), or anything bound for
@@ -288,20 +288,22 @@ if (BASELINE) {
     if (matches(f, P.docs)) { fileNotes.push(`${f}: docs (Jest)`); continue; }
     if (matches(f, P.harness)) { fileNotes.push(`${f}: harness (Jest)`); continue; }
     app++;
+    // Fast-dev (2026-12-24): a file that makes the verdict ASK is still mapped below — ASK runs every mapped walk before the
+    // push, and until then this loop left the file here, so its walks never ran. Incubate's full set has no use for the map.
     // ESCALATION BY HUNK KIND (2026-12-21): migrations / edge functions ask on any change; a queue / auth / client file asks
     // when a hunk changes code (a comment-only change is kind "comment"); any other src/ file by its changed lines, below.
     if (matches(f, IE.always || [])) { esc.push(`${f} — kind data: migrations / edge functions (policy.incubateEscalate.always)`); continue; }
     if (matches(f, IE.files)) {
       const code = changedOf(f).split("\n").filter((l) => /^[+-](?![+-]{2} )/.test(l)).map((l) => l.slice(1)).filter((l) => l.trim() && !/^\s*(\/\/|\/\*|\*)/.test(l));
-      if (code.length) { esc.push(`${f} — kind data / auth / sync: a code change in "${code[0].trim().slice(0, 70)}" (policy.incubateEscalate.files)`); continue; }
-      fileNotes.push(`${f}: kind comment (comment lines only) — no escalation`);
+      if (code.length) { esc.push(`${f} — kind data / auth / sync: a code change in "${code[0].trim().slice(0, 70)}" (policy.incubateEscalate.files)`); if (!FASTDEV) continue; }
+      else fileNotes.push(`${f}: kind comment (comment lines only) — no escalation`);
     }
     if (matches(f, IN.layout)) layoutWhy.push(`${f} (a layout file)`);
     if (/^src\//.test(f)) {
       const changed = changedOf(f).split("\n").filter((l) => /^[+-](?![+-]{2} )/.test(l)).map((l) => l.slice(1));
       const code = changed.filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l));   // comment lines don't escalate
       const hit = code.find((l) => escRe.test(l));
-      if (hit) { esc.push(`${f} — a changed line on a data / auth / sync path: "${hit.trim().slice(0, 90)}"`); continue; }
+      if (hit) { esc.push(`${f} — a changed line on a data / auth / sync path: "${hit.trim().slice(0, 90)}"`); if (!FASTDEV) continue; }
       const lay = changed.find((l) => layRe.test(l));
       if (lay) layoutWhy.push(`${f}: "${lay.trim().slice(0, 60)}"`);
     }
@@ -528,7 +530,7 @@ function waitForDev(sha) {
   return `dev was NOT on ${short} after ${mins} min: walked what it serves`;
 }
 // pre-push: build the head for this build and serve it (out/prepush/, reused per sha); stopped at exit
-// calm (SPEC_home_calm, "Before calm Home reaches dev"): the events build with calm Home on — the exp/calm-home preview's flags.
+// calm (SPEC_home_calm, "Before calm Home reaches dev"): the events build with calm Home on — the flags dev's preview and prod run (prod since 2026-12-24).
 const BUILD_FLAGS = { events: { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on" }, "one-add": { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on" }, "flag-off": { REACT_APP_FEATURE_ASK: "on" },
   calm: { REACT_APP_FEATURE_ASK: "on", REACT_APP_FEATURE_ONE_ADD: "on", REACT_APP_FEATURE_EVENTS: "on", REACT_APP_FEATURE_CALM_HOME: "on" } };
 const FLAG_VARS = ["REACT_APP_FEATURE_ASK", "REACT_APP_FEATURE_ONE_ADD", "REACT_APP_FEATURE_EVENTS", "REACT_APP_FEATURE_CALM_HOME"];

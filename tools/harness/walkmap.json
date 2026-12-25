@@ -15,8 +15,8 @@
       "nightlySkipExpWhy": "exp/one-add is abandoned (Dan 2026-12-21, prompt 0ef24fa): out of the nightly; the branch itself is left alone."
     },
     "incubate": {
-      "about": "Incubate mode (prompt b4b0b5d). build: the build that matters (Events while it has a flag, else one-add); a mapped walk not on it is listed with the command that runs it on its own build. Views: phone only, unless the change is layout (a layout file, or a changed line matching layoutLines; --both-views forces both). A file the rules don't map, a lineRules hunk no rule matches, or a rule's \"FULL\" (global code) runs the build's smoke set and says so (map it this round); it never escalates by itself.",
-      "build": "events",
+      "about": "Incubate mode (prompt b4b0b5d). build: the build that matters — prod's own flags, calm Home on (Dan 2026-12-24; was events); a pre-push therefore walks the Home prod shows, and the nightly's events, one-add and flag-off builds cover calm off; a mapped walk not on it is listed with the command that runs it on its own build. Views: phone only, unless the change is layout (a layout file, or a changed line matching layoutLines; --both-views forces both). A file the rules don't map, a lineRules hunk no rule matches, or a rule's \"FULL\" (global code) runs the build's smoke set and says so (map it this round); it never escalates by itself.",
+      "build": "calm",
       "layout": [
         "src/**/*.css"
       ],
@@ -28,6 +28,8 @@
         "src/lib/supabaseClient.js",
         "src/lib/supabaseAnon.js",
         "src/lib/authHealth.js",
+        "src/lib/wrapReplay.js",
+        "src/lib/heldAdds.js",
         "src/lib/checkQueue.js",
         "src/lib/checkWrites.js",
         "src/lib/askQueue.js",
@@ -79,6 +81,8 @@
       "src/lib/othersChanges.js",
       "src/lib/checkWrites.js",
       "src/lib/checkQueue.js",
+      "src/lib/wrapReplay.js",
+      "src/lib/heldAdds.js",
       "src/lib/qtyWrites.js",
       "src/lib/qtyRollback.js",
       "src/lib/removeHolds.js",
@@ -128,7 +132,8 @@
       "cmd": "local/one-add.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "mins": 0.9
     },
@@ -143,7 +148,8 @@
       "cmd": "local/toasts.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "mins": 0.9
     },
@@ -166,7 +172,8 @@
       "cmd": "local/vf-head.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "mins": 0.7
     },
@@ -174,7 +181,8 @@
       "cmd": "local/sheet-head.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "env": {
         "OP_SHEET_HEAD": "meal"
@@ -186,7 +194,8 @@
       "cmd": "local/sheet-head.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "env": {
         "OP_SHEET_HEAD": "item"
@@ -198,7 +207,8 @@
       "cmd": "local/sheet-keyboard.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "mins": 1.5,
       "timeout": 300,
@@ -241,7 +251,8 @@
       "cmd": "local/categories-persist.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 900,
       "tee": true,
@@ -253,7 +264,8 @@
       "cmd": "local/categories-persist.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "env": {
         "OP_SHORT": "1"
@@ -317,7 +329,8 @@
       "cmd": "local/meal-auto-add.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "env": {
         "OP_SHORT": "1"
@@ -360,7 +373,8 @@
       "cmd": "local/others.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 900,
       "tee": true,
@@ -372,7 +386,8 @@
       "cmd": "local/swipe-undo.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 900,
       "tee": true,
@@ -385,7 +400,8 @@
       "builds": [
         "one-add",
         "flag-off",
-        "events"
+        "events",
+        "calm"
       ],
       "views": {
         "phone": {
@@ -402,7 +418,8 @@
       "builds": [
         "one-add",
         "flag-off",
-        "events"
+        "events",
+        "calm"
       ],
       "views": {
         "phone": {
@@ -419,7 +436,8 @@
       "builds": [
         "one-add",
         "flag-off",
-        "events"
+        "events",
+        "calm"
       ],
       "tee": true,
       "views": {
@@ -486,7 +504,8 @@
       "builds": [
         "one-add",
         "flag-off",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 300,
       "views": {
@@ -504,7 +523,8 @@
       "builds": [
         "one-add",
         "flag-off",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 1500,
       "tee": true,
@@ -524,7 +544,8 @@
       "builds": [
         "one-add",
         "flag-off",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 600,
       "tee": true,
@@ -540,7 +561,8 @@
       "builds": [
         "one-add",
         "flag-off",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 400,
       "env": {
@@ -555,7 +577,8 @@
       "builds": [
         "one-add",
         "flag-off",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 300,
       "mins": 0.6
@@ -700,7 +723,8 @@
       "tee": true,
       "needsPair": true,
       "builds": [
-        "events"
+        "events",
+        "calm"
       ],
       "views": {
         "phone": {
@@ -719,7 +743,8 @@
       "tee": true,
       "needsPair": true,
       "builds": [
-        "events"
+        "events",
+        "calm"
       ],
       "views": {
         "phone": {
@@ -739,7 +764,8 @@
       "builds": [
         "one-add",
         "flag-off",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 600,
       "views": {
@@ -759,7 +785,8 @@
       "builds": [
         "one-add",
         "flag-off",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 900,
       "views": {
@@ -790,18 +817,76 @@
     "trip-records": {
       "cmd": "local/trip-records.js",
       "builds": [
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 420,
       "tee": true,
       "mins": 2.5,
       "note": "2026-12-23 (SPEC_trip_records §1–3, migration 102, prompt 17adf35): each finished list leaves one trip_records row, compared with the List's own All done figure just before the Wrap up. online (3 in the cart, 2 priced, 12.47, the house goal 120.50, my session, the store's name, the closed cycle, the tap); offline then the signal back 15 s later (nothing while offline, then one record at the TAP, not the reconnect); from All with an event in 5 days (two records sharing my session, the event's own goal, home + event = All done's figure); a session aged past 8 h (the app ends it, no record, the cycle still open). Records stay (no client can delete one)."
     },
+    "one-wrap-up-taps": {
+      "cmd": "local/one-wrap-up.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "taps"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 2,
+      "note": "2026-12-24 (SPEC_one_wrap_up + Amendment 1, prompt f9d10cf), set taps: normal, 1.5 s a request with two taps, the last check held 9 s, the last check failing once, one item carried, a history entry that never answers. The List is read on every frame: no finished item may come back. Each trip: one record, one close, at the tap. Faults by CDP Fetch; partners over REST."
+    },
+    "one-wrap-up-retries": {
+      "cmd": "local/one-wrap-up.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "retries"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 1.5,
+      "note": "2026-12-24 (SPEC_one_wrap_up + Amendment 1, prompt f9d10cf), set retries: close_cycle's answer dropped (all bought; one carried; carried, then bought before the retry), archive's answer dropped, a refusal. The List is read on every frame: no finished item may come back. Each trip: one record, one close, at the tap. Faults by CDP Fetch; partners over REST."
+    },
+    "one-wrap-up-places": {
+      "cmd": "local/one-wrap-up.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "places"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 2,
+      "note": "2026-12-24 (SPEC_one_wrap_up + Amendment 1, prompt f9d10cf), set places: switch place at once and stay, leave the app and reopen it, offline with a partner wrapping up first, not carried but a partner added one more, sign out at once (Clerk's signOut is a stand-in). The List is read on every frame: no finished item may come back. Each trip: one record, one close, at the tap. Faults by CDP Fetch; partners over REST."
+    },
+    "one-wrap-up-adds": {
+      "cmd": "local/one-wrap-up.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "adds"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 2.5,
+      "note": "2026-12-24 (SPEC_one_wrap_up + Amendment 1, prompt f9d10cf), set adds: add a finished item back at once, add something new and check it off, a held add that fails, a meal with a finished ingredient, From All with an event whose close fails once, calm Home's All set. line during a slow Wrap up. The List is read on every frame: no finished item may come back. Each trip: one record, one close, at the tap. Faults by CDP Fetch; partners over REST."
+    },
     "toast-place": {
       "cmd": "local/toast-place.js",
       "builds": [
         "one-add",
-        "events"
+        "events",
+        "calm"
       ],
       "timeout": 400,
       "tee": true,
@@ -862,9 +947,19 @@
     ],
     "events-note": "2026-12-21 (SPEC_fast_dev_push, Dan's list + budget-goal; prompt 0ef24fa): the smoke set tier.js --pre-push runs before every dev push, on the events build (policy.incubate.build). cold-shop or ask-offline, whichever is faster: cold-shop (0.7 min against ask-offline · phone 3.8 min, both on the events build, 2026-12-21). idle-tap only through smokeIf. Was the three Events walks (events-walk, household-events-walk, event-delete; phone), which stay mapped to the Events files and run as closest / post-push walks when Events code changes. one-add (incubate --build one-add) and flag-off (a hotfix on main) are unchanged.",
     "calm": [
-      "calm-home",
+      "one-add",
+      "shop-burst:phone",
+      "toasts",
+      "others",
+      "cold-shop",
+      "categories-persist-short",
+      "meal-auto-add-short",
+      "wagon:phone",
+      "picker-frame",
+      "budget-goal",
       "calm-front-door"
-    ]
+    ],
+    "calm-note": "2026-12-24 (Dan): the smoke set tier.js --pre-push runs before every dev push, on the calm build (policy.incubate.build): the events set, on the flags prod runs, plus calm-front-door. calm-home stays mapped to the calm files and in the nightly's calm set."
   },
   "smokeIf": [
     {
@@ -1002,6 +1097,10 @@
     ],
     "calm": [
       "calm-home",
+      "one-wrap-up-taps",
+      "one-wrap-up-retries",
+      "one-wrap-up-places",
+      "one-wrap-up-adds",
       "calm-front-door",
       "home-card",
       "week-card",
@@ -1340,6 +1439,10 @@
     {
       "why": "trips / Wrap up",
       "walks": [
+        "one-wrap-up-taps",
+        "one-wrap-up-retries",
+        "one-wrap-up-places",
+        "one-wrap-up-adds",
         "trip-records",
         "shop-burst:phone",
         "others",
@@ -1349,6 +1452,8 @@
       "files": [
         "src/lib/tripSession.js",
         "src/lib/tripRecord.js",
+        "src/lib/wrapReplay.js",
+        "src/lib/heldAdds.js",
         "src/components/WrapUpBar.js"
       ]
     },

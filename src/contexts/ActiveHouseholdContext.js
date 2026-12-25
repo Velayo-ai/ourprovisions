@@ -259,8 +259,9 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
   const switchHousehold = useCallback((id) => {
     if (!myHouseholdsRef.current.some((h) => h.id === id)) return;
     // Offline check-off (amendment A9): a switch to ANOTHER place clears the stored check queue and cached
-    // list — a queue never follows the person to a different household.
-    if (activeHouseholdIdRef.current && activeHouseholdIdRef.current !== id) clearCheckStorage();
+    // list — a queue never follows the person to a different household. A Wrap up still on its way stays, with what was
+    // queued around it, and finishes on its own place (SPEC_one_wrap_up U5).
+    if (activeHouseholdIdRef.current && activeHouseholdIdRef.current !== id) clearCheckStorage(undefined, { keepWaitingFor: clerkIdRef.current });
     rememberHousehold(clerkIdRef.current, id);   // A6: per user; a storage failure never blocks a switch
     setActiveHouseholdId(id);
   }, []);

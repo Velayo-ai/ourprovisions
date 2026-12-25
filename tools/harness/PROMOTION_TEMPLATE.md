@@ -4,10 +4,10 @@ For the design chat, writing a promotion prompt for Claude Code; and for Claude 
 
 ## Where the sha comes from
 
-- **Start from the latest `GATE-ELIGIBLE <sha>` line in `relay/NIGHTLY.md`** (`git show origin/relay:relay/NIGHTLY.md`). The nightly writes that line only when the full set is green on that dev head: Events, One add and flag-off, both views, Jest. Quarantined walks don't count.
+- **Start from the latest `GATE-ELIGIBLE <sha>` line in `relay/NIGHTLY.md`** (`git show origin/relay:relay/NIGHTLY.md`). The nightly writes that line only when all four builds are green on that dev head: Events, One add and flag-off (both views), calm (phone view), and Jest. Quarantined walks don't count.
 - **If dev's head is not that sha**, Claude Code asks Dan before anything else:
   - **(a) wait for tonight's nightly** (02:30), then promote its GATE-ELIGIBLE sha; or
-  - **(b) run a same-day gate** on the head: the full set on local builds (`tier.js --full --build <b> --target local --run` for events, one-add and flag-off, both views), plus **one** pass of the live dev site in **one** view. A green same-day gate counts as GATE-ELIGIBLE for this promotion only.
+  - **(b) run a same-day gate** on the head: the full set on local builds (`tier.js --full --build <b> --target local --run` for calm, events, one-add and flag-off), plus **one** pass of the live dev site in **one** view. A green same-day gate counts as GATE-ELIGIBLE for this promotion only.
 - **Freeze:** once a promotion is called, the cited sha is what ships. Work pushed to dev after it waits for the next promotion. If dev moves, the promotion still ships the cited sha (by tree identity), or waits for the next nightly. It never re-gates.
 
 ## The prompt
@@ -38,7 +38,7 @@ Written <date ET> by the design chat. Prod main <current main sha> (rollback tar
 - main = a commit of <sha>^{tree} on <current main>, pushed fast-forward. diff origin/main..<new> before the push.
 
 ## Stage 4 — Deployed checks
-- The production deployment READY on the new main; the bundle carries the markers (<list>); a signed-out headless load;
+- The production deployment READY on the new main; the bundle carries the markers (today: `op-ask:on`, `op-one-add:on`, `op-events:on`, `op-where-bar:on`, `op-calm-home:on`, once each; plus <new ones>) and no `REACT_APP_VERCEL_` text (a flag the code reads but Vercel doesn't set makes the build paste every public setting into the bundle); a signed-out headless load;
   the prod data checks (<list>). Rollback = Vercel Instant Rollback to <deployment id>, never a redeploy.
 
 ## Report and stop

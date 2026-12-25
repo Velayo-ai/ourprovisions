@@ -178,17 +178,18 @@ export function applyAskOverlay({ rows, quantities = {}, checked = {}, checkEntr
     const t = Date.parse(L.tapAt);
     L.ids.forEach((cid) => {
       const i = at.get(cid);
+      const n = L.kind ? (L.items || []).find((it) => it.id === cid)?.qty ?? 1 : 1;   // a held add's own number (lib/heldAdds)
       if (i === undefined) {
         const item = (L.items || []).find((it) => it.id === cid);
         if (!item) return;   // no name to draw it with: the server row arrives on the replay's read
         const row = {
           id: synthKey(L.runId, cid), catalogItemId: cid, name: item.name, category: item.category ?? null,
-          isStaple: false, quantity: 1, status: "pending", pricePerUnit: null, addedBy: me,
+          isStaple: false, quantity: n, status: "pending", pricePerUnit: null, addedBy: me,
           pickedByLabels: isStr(L.label) ? [L.label] : null,
         };
         at.set(cid, out.length);
         out.push(row);
-        qty[row.id] = 1;
+        qty[row.id] = n;
         touched.set(row.id, t);
         return;
       }
@@ -199,10 +200,10 @@ export function applyAskOverlay({ rows, quantities = {}, checked = {}, checkEntr
       if (e && Date.parse(e.tapAt) > prevT && Date.parse(e.tapAt) < t) pending = !e.want;
       if (pending) {
         const base = Number.isFinite(qty[r.id]) ? qty[r.id] : (r.quantity || 0);
-        r.quantity = base + 1;
+        r.quantity = base + n;
         r.pickedByLabels = withLabel(r.pickedByLabels, L.label);
       } else {
-        r.quantity = 1;
+        r.quantity = n;
         r.pickedByLabels = isStr(L.label) ? [L.label] : null;
       }
       r.status = "pending";
@@ -214,7 +215,9 @@ export function applyAskOverlay({ rows, quantities = {}, checked = {}, checkEntr
     const e = checkEntries[id];
     chk[id] = !!(e && Date.parse(e.tapAt) > t && e.want);
   });
-  return { rows: out, quantities: qty, checked: chk, addIds: [...touched.keys()] };
+  // A held meal's item stepped down to nothing (heldAdds) isn't drawn.
+  const drawn = landings.some((L) => L.kind) ? out.filter((r) => !touched.has(r.id) || (qty[r.id] || 0) > 0) : out;
+  return { rows: drawn, quantities: qty, checked: chk, addIds: [...touched.keys()] };
 }
 
 // What the hook hands the app (D3): the server state with the live landings laid over it, and the "not

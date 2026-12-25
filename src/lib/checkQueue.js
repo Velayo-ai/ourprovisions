@@ -24,7 +24,8 @@
 //
 // KEYING. All four live under `<prefix><clerkId>:<householdId>`. A key for any other person or place is
 // discarded on load, never sent or shown (a shared phone must never show the previous user's list or send
-// their queue). Sign-out and a household switch clear every key of both kinds.
+// their queue). Sign-out clears every key; a household switch clears all but a place where a Wrap up still waits
+// (waitingPlaces, SPEC_one_wrap_up U5).
 //
 // Every storage call is wrapped: private mode, a full disk or blocked storage leaves the queue in memory
 // for this session, which is what today's code did with nothing at all.
@@ -34,6 +35,7 @@ export const WRAP_PREFIX = "op_wrap_queue:";
 export const ASK_PREFIX = "op_ask_queue:";
 export const EVENT_PREFIX = "op_event_checks:";
 export const REMOVE_PREFIX = "op_list_removals:";
+export const HELD_PREFIX = "op_held_adds:";   // adds that wait for a Wrap up to land (lib/heldAdds)
 const CACHE_VERSION = 1;
 
 export const queueKey = (clerkId, householdId) => `${QUEUE_PREFIX}${clerkId}:${householdId}`;
@@ -45,6 +47,7 @@ export const askKey = (clerkId, householdId) => `${ASK_PREFIX}${clerkId}:${house
 export const eventQueueKey = (clerkId, hostId) => `${EVENT_PREFIX}${clerkId}:${hostId}`;
 // E23 / E25 (the item details on the host's list): a row removed while it can't reach the server waits here, under
 // the host, keyed by the row's id — { hh: its own household_id, cid, qty, at } — and replays once on that household.
+export const heldKey = (clerkId, householdId) => `${HELD_PREFIX}${clerkId}:${householdId}`;
 export const removeQueueKey = (clerkId, hostId) => `${REMOVE_PREFIX}${clerkId}:${hostId}`;
 
 export const defaultStorage = () => {
@@ -56,25 +59,39 @@ const ownKeys = (store) => {
   try {
     for (let i = 0; i < store.length; i++) {
       const k = store.key(i);
-      if (k && (k.startsWith(QUEUE_PREFIX) || k.startsWith(CACHE_PREFIX) || k.startsWith(WRAP_PREFIX) || k.startsWith(ASK_PREFIX) || k.startsWith(EVENT_PREFIX) || k.startsWith(REMOVE_PREFIX))) out.push(k);
+      if (k && (k.startsWith(QUEUE_PREFIX) || k.startsWith(CACHE_PREFIX) || k.startsWith(WRAP_PREFIX) || k.startsWith(ASK_PREFIX) || k.startsWith(EVENT_PREFIX) || k.startsWith(REMOVE_PREFIX) || k.startsWith(HELD_PREFIX))) out.push(k);
     }
   } catch (e) { /* storage unavailable */ }
   return out;
 };
 
-// Removes every queue and cache key that isn't this person's at this place. Returns the keys removed.
+// A WRAP UP SURVIVES A SWITCH (SPEC_one_wrap_up U5, U14): the places, of this person's, where a Wrap up or an add held
+// for one still waits. Their queues stay on the phone, and replay on their own place only (lib/wrapReplay).
+export function waitingPlaces(clerkId, store = defaultStorage()) {
+  if (!store || !clerkId) return [];
+  const out = new Set();
+  [WRAP_PREFIX, HELD_PREFIX].forEach((pre) => ownKeys(store).forEach((k) => { if (k.startsWith(`${pre}${clerkId}:`)) out.add(k.slice(pre.length + clerkId.length + 1)); }));
+  return [...out];
+}
+// What a waiting place keeps: its Wrap up and everything queued around it. Its cached list goes, as before.
+const waitingKeys = (clerkId, store) => waitingPlaces(clerkId, store).flatMap((hh) => [wrapKey(clerkId, hh), queueKey(clerkId, hh), askKey(clerkId, hh), eventQueueKey(clerkId, hh), heldKey(clerkId, hh)]);
+
+// Removes every queue and cache key that isn't this person's at this place, or a waiting place's of theirs. Returns the
+// keys removed.
 export function discardForeign(clerkId, householdId, store = defaultStorage()) {
   if (!store) return [];
-  const keep = new Set([queueKey(clerkId, householdId), cacheKey(clerkId, householdId), wrapKey(clerkId, householdId), askKey(clerkId, householdId), eventQueueKey(clerkId, householdId), removeQueueKey(clerkId, householdId)]);
+  const keep = new Set([...waitingKeys(clerkId, store), heldKey(clerkId, householdId), queueKey(clerkId, householdId), cacheKey(clerkId, householdId), wrapKey(clerkId, householdId), askKey(clerkId, householdId), eventQueueKey(clerkId, householdId), removeQueueKey(clerkId, householdId)]);
   const gone = ownKeys(store).filter((k) => !keep.has(k));
   gone.forEach((k) => { try { store.removeItem(k); } catch (e) { /* storage unavailable */ } });
   return gone;
 }
 
-// Sign-out and a household switch: every queue and cache key, whoever's.
-export function clearCheckStorage(store = defaultStorage()) {
+// Sign-out: every queue and cache key, whoever's. A household switch (A9) passes the person's clerk id: a Wrap up still
+// waiting, and what was queued around it, stays (U5); everything else goes.
+export function clearCheckStorage(store = defaultStorage(), { keepWaitingFor = null } = {}) {
   if (!store) return;
-  ownKeys(store).forEach((k) => { try { store.removeItem(k); } catch (e) { /* storage unavailable */ } });
+  const keep = new Set(keepWaitingFor ? waitingKeys(keepWaitingFor, store) : []);
+  ownKeys(store).filter((k) => !keep.has(k)).forEach((k) => { try { store.removeItem(k); } catch (e) { /* storage unavailable */ } });
 }
 
 const validEntry = (e) => !!e && typeof e.want === "boolean" && typeof e.tapAt === "string" && !Number.isNaN(Date.parse(e.tapAt));
@@ -239,7 +256,10 @@ const idList = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === "string" 
 
 // rows = the list this phone shows at the tap (listRows: { id, name }), checked = its checked map,
 // rollIds = the unchecked rows the person chose to carry forward.
-export function makeQueuedWrap({ tapAt, rows, checked, rollIds, sessionId = null }) {
+// dropQty = the quantity this phone showed at the tap for each row not carried: if the server's differs at the replay,
+// someone changed it since, and it is carried after all (U13). hideCids = the finished rows' catalog ids: an add of one
+// of them waits until the Wrap up has landed (U6 / U14).
+export function makeQueuedWrap({ tapAt, rows, checked, rollIds, sessionId = null, quantities = null }) {
   const roll = new Set(idList(rollIds));
   const ids = (rows || []).map((r) => r.id).filter(Boolean);
   const wrap = {
@@ -250,6 +270,12 @@ export function makeQueuedWrap({ tapAt, rows, checked, rollIds, sessionId = null
   // Trip records (SPEC_trip_records §3): the shopper's session at the tap, so the replay's record names it even when
   // the session has expired by the reconnect.
   if (typeof sessionId === "string" && sessionId) wrap.sessionId = sessionId;
+  const byId = new Map((rows || []).map((r) => [r.id, r]));
+  const dropQty = {};
+  wrap.dropIds.forEach((id) => { const q = quantities?.[id] ?? byId.get(id)?.quantity; if (Number.isFinite(q)) dropQty[id] = q; });
+  if (Object.keys(dropQty).length) wrap.dropQty = dropQty;
+  const hideCids = [...new Set(wrap.hideIds.map((id) => byId.get(id)?.catalogItemId).filter(Boolean))];
+  if (hideCids.length) wrap.hideCids = hideCids;
   return wrap;
 }
 
@@ -264,6 +290,17 @@ export function readWrap(clerkId, householdId, store = defaultStorage()) {
     if (typeof w.sessionId === "string" && w.sessionId) out.sessionId = w.sessionId;
     // A Wrap up from All also closes each shown event's own list (E5): their ids, and the event rows it took off screen.
     if (Array.isArray(w.eventIds) && w.eventIds.length) { out.eventIds = idList(w.eventIds); out.eventHideIds = idList(w.eventHideIds); }
+    if (w.dropQty && typeof w.dropQty === "object") {
+      const dq = Object.fromEntries(Object.entries(w.dropQty).filter(([, q]) => Number.isFinite(q)));
+      if (Object.keys(dq).length) out.dropQty = dq;
+    }
+    if (Array.isArray(w.hideCids) && w.hideCids.length) out.hideCids = idList(w.hideCids);
+    if (w.eventHideCids && typeof w.eventHideCids === "object") out.eventHideCids = Object.fromEntries(Object.entries(w.eventHideCids).map(([id, a]) => [id, idList(a)]));
+    // How far the replay got, per list (the home and each event): { cycleId, archiving, done } (U7, U10).
+    if (w.progress && typeof w.progress === "object") {
+      out.progress = Object.fromEntries(Object.entries(w.progress).filter(([, x]) => x && typeof x === "object").map(([id, x]) => [id, {
+        ...(typeof x.cycleId === "string" && x.cycleId ? { cycleId: x.cycleId } : {}), ...(x.archiving === true ? { archiving: true } : {}), ...(x.done === true ? { done: true } : {}) }]));
+    }
     return out;
   } catch (e) { return null; }
 }
@@ -277,10 +314,29 @@ export function writeWrap(clerkId, householdId, wrap, store = defaultStorage()) 
 }
 
 // What the replay carries forward: every row pending on the server now, except the ones the person chose
-// not to carry. These are both archive_trip_items' keep list and close_cycle's roll list.
-export function wrapKeepIds(serverPendingIds, dropIds) {
+// not to carry — unless someone changed that row's quantity since the tap (U13: a partner's add is never thrown away).
+// These are both archive_trip_items' keep list and close_cycle's roll list. serverPending = ids, or { id, quantity }.
+export function wrapKeepIds(serverPending, dropIds, dropQty = null) {
   const drop = new Set(idList(dropIds));
-  return idList(serverPendingIds).filter((id) => !drop.has(id));
+  return (Array.isArray(serverPending) ? serverPending : [])
+    .map((r) => (typeof r === "string" ? { id: r } : r))
+    .filter((r) => r && typeof r.id === "string" && r.id)
+    .filter((r) => !drop.has(r.id) || (Number.isFinite(dropQty?.[r.id]) && Number.isFinite(r.quantity) && r.quantity !== dropQty[r.id]))
+    .map((r) => r.id);
+}
+
+// THE WRAP UP OVER A PLACE: this place's own waiting one, or a home's Wrap up from All that still has this event's list
+// to close (the event may be open as its own place meanwhile). → { tapAt, hideIds, cids: Set } | null.
+export function wrapOver(clerkId, householdId, own = null, store = defaultStorage()) {
+  if (own) return { tapAt: own.tapAt, hideIds: own.hideIds || [], cids: new Set(own.hideCids || []), own: true };
+  for (const hh of waitingPlaces(clerkId, store)) {
+    if (hh === householdId) continue;
+    const w = readWrap(clerkId, hh, store);
+    if (w && (w.eventIds || []).includes(householdId) && !w.progress?.[householdId]?.done) {
+      return { tapAt: w.tapAt, hideIds: w.eventHideIds || [], cids: new Set(w.eventHideCids?.[householdId] || []), own: false };
+    }
+  }
+  return null;
 }
 
 // The trip a queued Wrap up finished stays off screen until the replay lands.
