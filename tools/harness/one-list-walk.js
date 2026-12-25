@@ -174,7 +174,7 @@ async function sheetAdd(name) {
   });
   await A.goto(BASE + "#/home", { waitUntil: "networkidle2" });
   await A.waitForFunction(() => window.Clerk && window.Clerk.user, { timeout: 30000 });
-  B = await browser.newPage();
+  B = await browser.newPage(); await lib.onScreen(B);   // the second phone, in someone's hand
   await B.goto(BASE + "#/home", { waitUntil: "networkidle2" });
   await B.waitForFunction(() => window.Clerk && window.Clerk.session, { timeout: 30000 });
   await A.bringToFront();

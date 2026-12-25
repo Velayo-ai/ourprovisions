@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VERSION_CHECK_INTERVAL_MS, runningMainScript, fetchLatestMain, isNewVersion } from "../lib/versionCheck";
+import { pollPace, subscribeRefresh } from "../lib/pollPace";
 
 // SPEC_app_version_check V1 + V2. Checks once at startup, on every visibilitychange → visible, and every
 // 10 minutes while the page is visible and online. { show } is true when the deployed bundle differs
@@ -16,11 +17,13 @@ export function useVersionCheck({ intervalMs = VERSION_CHECK_INTERVAL_MS, fetchI
   // leave an installed app on a "no internet" page instead of the app (found by the harness pre-walk).
   const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
   const inFlight = useRef(false);
+  const checkedAt = useRef(0);
 
   const check = useCallback(async () => {
     if (!runningRef.current || inFlight.current) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     inFlight.current = true;
+    checkedAt.current = Date.now();
     try {
       const latest = await fetchLatestMain(fetchImpl);
       // Only a real answer moves the flag: a rollback to the running bundle clears it again.
@@ -41,13 +44,15 @@ export function useVersionCheck({ intervalMs = VERSION_CHECK_INTERVAL_MS, fetchI
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
-    const id = setInterval(() => { if (document.visibilityState === "visible") check(); }, intervalMs);
+    const id = setInterval(() => { if (document.visibilityState === "visible" && pollPace() === "normal") check(); }, intervalMs);
+    const stopRefresh = subscribeRefresh(() => (Date.now() - checkedAt.current > 10000 ? check() : null));   // the first touch after 30 untouched minutes; a return has just checked (onVisible)
     check();
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       clearInterval(id);
+      stopRefresh();
     };
   }, [check, intervalMs]);
 

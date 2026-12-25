@@ -60,7 +60,7 @@ test("migrations and edge functions always ask; the queue files ask on a code ch
   expect(MAP.policy.incubateEscalate.files).not.toContain("migrations/**");
 });
 
-test("exp/one-add is out of the nightly; the keyboard-fake walks are labelled simulated", () => {
-  expect(MAP.policy.fastDev.nightlySkipExp).toEqual(["exp/one-add"]);
+test("exp/one-add and exp/calm-home are out of the nightly; the keyboard-fake walks are labelled simulated", () => {
+  expect(MAP.policy.fastDev.nightlySkipExp).toEqual(["exp/one-add", "exp/calm-home"]);
   for (const id of ["sheet-keyboard", "sheet-frame", "toast-place", "list-scroll", "aisle-sheet"]) expect(MAP.walks[id].simulated).toBe("keyboard");
 });

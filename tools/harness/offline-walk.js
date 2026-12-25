@@ -206,7 +206,7 @@ const HOLD_AND_MOVE_MS = 4000;   // the 3 s hold + beat 2
   await A.waitForFunction(() => window.Clerk && window.Clerk.user, { timeout: 30000 });
   // C3's note is once per trip: start this walk as a new one.
   await A.evaluate(() => { try { localStorage.removeItem("op_offline_note_at"); } catch (e) { /* ignore */ } });
-  B = await browser.newPage();
+  B = await browser.newPage(); await lib.onScreen(B);   // the second phone, in someone's hand
   await B.goto(BASE + "#/home", { waitUntil: "networkidle2" });
   await B.waitForFunction(() => window.Clerk && window.Clerk.session, { timeout: 30000 });
   // Tab A is the phone in the shopper's hand: in front (a background tab's timers and geolocation are held).

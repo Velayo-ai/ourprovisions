@@ -8,6 +8,8 @@
 // SHOWN offline turns on at once and turns off only after OFFLINE_HOLD_MS of steady signal since the last
 // drop, so a signal dropping in and out never flicks the icon back and forth (C5).
 export const OFFLINE_HOLD_MS = 10000;
+// After the app is shown again, how long a failed request waits for the refresh's answer before Off grid shows.
+export const RETURN_GRACE_MS = 3000;
 // THE ACT-NOW CHECK (2026-11-28, idle → first tap). The SHOWN state is a display rule: it holds OFFLINE_HOLD_MS after
 // signal returns so the icon never flickers. It must never refuse a tap. Before an action that would otherwise be
 // refused, look again: the browser says offline → refuse; the last request answered → go; the last request failed →

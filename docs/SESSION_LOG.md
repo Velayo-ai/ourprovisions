@@ -25,6 +25,117 @@ Done when: [clear success condition]
 
 ## LOG
 
+### [2026-12-25] — [Cross] — Trip records, calm Home, one wrap-up, then Help links and place names live on prod (main `a15a8b7`); new Terms live; the Christmas morning prod outage, fixed by moving to Micro (design handoff `607253d` merged, carrying `debf21b` and `cdc4f8e`; all three consumed)
+**Goal:** Get trip records, calm Home and family news to prod, then fix what the family's real use turned up. Dan lifted the Dec 24 and 25 hold himself ("lets go to prod"). Claude Code's session ran from the 12-23 SESSION END (`3b3771d`) to 12-25.
+**Completed:**
+- **Took trip records, calm Home and family news to prod in stages** (2026-12-24, same-day gate on `93a44b2`): migration 102 first, then the client with calm Home off (main `29d553b`), then calm Home on (`dpl_87VtnsgycCqBjRdUcxzv6fis7dZN`). Dan's phone checks passed.
+- **Designed, built and shipped one wrap-up** (`SPEC_one_wrap_up` + Amendment 1, U7 to U14), after Dan saw finished items flash back on the list: dev `7f5eb37`, main `b1f1844`, `dpl_Gk4NqKtwSFC3yStan9NnktaX1kW2`. Dan: "very smooth". The read-back found one record and one close per trip.
+- **Published the new Terms of Service** on velayo.ai, dated and in effect December 24, 2026 (velayo-web `8a56d22`). The privacy page now covers trip totals, prices and budgets; Privacy, Support and Terms say how to ask for deletion until it's in the app. Dan emailed the members.
+- **Built and shipped the next small release** (2026-12-25): main `a15a8b7` = dev `d66d568`'s tree, `dpl_59D3tzYWMNFVE2qnEMvqg8FRysaS` / `main.7ef627a6.js`, relays `02ba406` (gate), `86a0653` (release). **Dan's phone check on prod passed.**
+  - Help links in Profile and on the signed-out page (`SPEC_account_deletion` A14 only, `61b2617`).
+  - A renamed place reaches every open phone (`7ab6718`).
+  - Edit place and Edit event save only what the person changed, and crossed event days are refused (`51c00d9`, `d66d568`).
+  - Calm Home shows item names exactly as the List does (`8f533cd`).
+- **Diagnosed the red 12-25 nightly on `d66d568`: no app bug.** A pre-push Claude Code stopped at 23:40 left an event in Harness D; `calm-home` most likely measured Home too early (not proven). The event is deleted, and a same-day gate went green after one labelled rerun of ask-offline, which Claude Code's own recorder had broken. Relays `7c1013e`, `02ba406`.
+- **Found and ended a prod outage** (2026-12-25, 7:02 to about 10:14 ET; relay `f1e37cf`). The database stopped answering. **Not caused by the release:** failures began more than 2½ hours before the push. Dan moved prod from Nano to Micro (same price), which restarted it; the first minutes after showed no errors in 1,254 requests.
+  - Likely cause: the Nano server ran out of room to work (disk budget, memory or both) around the daily backup. The logs can't say which.
+  - Also found: one Chrome window left open had sent about 82 % of prod's requests since the evening before. The app keeps polling while its tab is hidden.
+- **Strengthened the harness:** GATE-ELIGIBLE now needs the calm build too (`49a692d`), and the walks before a dev push run with calm Home on, as prod has it (`35e0301`).
+**Unfinished:**
+- **The outage's exact cause isn't proven.** The Disk IO, memory and swap charts for Dec 25, 6:30 to 7:30 AM ET would settle it.
+- **Nothing reached Dan's phone during the outage.** Splunk caught it, but only by email while he slept.
+- **After-release work on dev, not started** (prompt `71b7259`): the harness reset clears hosted events; `calm-home` waits for Home; `exp/calm-home` out of the nightly; the event pill (`4d0fd0c`, held on local branch `exp/event-pill-grace`, never pushed); the polls stop while the app is hidden.
+- **Dev's compute size is unchecked.**
+- **Finishing a trip is still two database steps.** A small gap remains; one function should do both, before the App Store.
+- **Unset flags:** the settings block for flags that aren't set shouldn't end up in the bundle.
+- **velayo-web:** branch `readme-build-retry` (`1659516`) merges with that repo's next change to main.
+- **Carried from 12-23:** account deletion needs `CLERK_SECRET_KEY` on dev (Dan), then a real run; prod's home `58ec251c…` has no owner row; two test rows in prod `beta_signups`; `household-events-walk` in quarantine.
+**Next session:**
+SESSION START
+Goal: Take prompt `71b7259`: finish the after-release work on dev, then the trip total's Step 0.
+State:
+- **Prod:** main `a15a8b7`, `dpl_59D3tzYWMNFVE2qnEMvqg8FRysaS`; Instant Rollback to `dpl_Gk4NqKtwSFC3yStan9NnktaX1kW2` (`b1f1844`), safe at any time (no database change). Migrations through 103. On Micro since 2026-12-25.
+- **Dev:** app code at `d66d568`, the same as prod, plus this docs commit. 104 is applied on dev only.
+- **Waiting:** the event pill `4d0fd0c`, local only. `71b7259` is not taken.
+Done when:
+- the reset, `calm-home`, nightly and event pill changes are on dev and green, and the nightly clone is on that head;
+- the hidden-app polling change is proven, and pushed on Dan's yes (it touches sync);
+- the trip total's six Step 0 answers and its drafted migration are on the relay. No migration is applied before Dan's go.
+Order after that (Dan, 2026-12-25): trip total, account deletion, calm Plan, then the new sign-in and "Report this".
+**Files updated:**
+- src: App.js, components/HelpLinks.js, lib/ (wrapReplay.js, placeNames.js, editPlace.js, homeCalm.js, offlineMode.js), hooks/useProvisions.js, contexts/ActiveHouseholdContext.js, with tests.
+- tools/harness: tier.js, nightly.sh, walkmap.json, local/ (calm-home, help-links, place-rename, one-wrap-up, reset-state), walks/event-dates-walk.js.
+- docs/specs: `SPEC_trip_total`, `SPEC_plan_calm`, `SPEC_report_shared_recipe` filed in active/; `SPEC_one_wrap_up`, `SPEC_trip_records`, `SPEC_home_calm` → built/. The roadmap's old NOW blocks → docs/archive/.
+- velayo-web: Terms, Privacy, Support.
+**DB changes:**
+- **102** (`trip_records`, `record_trip`) applied on prod, 2026-12-24.
+- **Prod compute:** Nano → Micro, 2026-12-25 (Dan).
+- **Dev data:** one leftover test event deleted from Harness D.
+
+### [2026-12-24] — [OurProvisions] — "Report this" on shared recipes designed and specced; shared photos show food only
+> **Consumed 2026-12-25** (`debf21b`) through design handoff `607253d`. Its "Next session" block is superseded by the 2026-12-25 entry's.
+
+**Goal:** Give anyone who opens a shared recipe a way to report it, and give Dan a real way to take it down, before the App Store.
+
+**Completed:**
+- **Read the gift link code first.** It showed that "Stop giving" isn't a takedown, that a photo link already out works for up to an hour, that saved copies keep the photo, and that the app can't send email.
+- **Checked Apple's rule on shared content** (Guideline 1.2): reporting, blocking, filtering before posting, and published contact details.
+- **Designed nine screens** (canvas "Report this: shared recipes"): the person reporting, Dan's email and review page, and what the household that shared it sees.
+- **Set the photo rule with Dan, in two steps.** First "faces yes, no bodies", then stricter: shared recipe photos show the food, no people. Home photos keep faces.
+- **Wrote `SPEC_report_shared_recipe`** (`8637565`), updated the same night to food only.
+- **Sorted the legal steps by cost:** nothing new to pay for while members are friends and family.
+
+**Unfinished:**
+- **Not built, and there is no build prompt yet.** It was waiting for the Help links, which are now on dev (`61b2617`, relay `06b0a94`).
+- **The mockup was read through, never rendered or walked on a phone.** Dan hasn't commented on screen 6b ("It's more serious than that").
+- **Dan's setup:** a Resend account under dan@velayo.ai. DNS records and the key wait for the build.
+- **When the "no people in shared photos" line goes into the Terms** isn't decided: now (suggested) or when this ships.
+- **Retention times** (spec section 8) are this chat's proposal; Dan hasn't changed or ruled on them one by one.
+- **Two of Apple's four parts are still undesigned:** the check when someone taps Give, and "Don't show me anything else from this household". Both before submission.
+- **Events:** an event's header photo can reach guests from other homes. Whether people are allowed in it is open.
+- **From the Help links relay:** a signed-out person on a shared recipe sees no Privacy, Terms or Support links. Worth settling when the card is touched for "Report this".
+
+**Next session:**
+> SESSION START
+> **Goal:** Build "Report this" on dev, starting with the spec's Step 0. *(After tonight's prod release. Whether this or the trip total goes first is Dan's call.)*
+> **State:** Prod main `b1f1844`. Dev `61b2617`, with the Help links on it. Reporting is by email only, to support@velayo.ai. The new Terms are live.
+> **Done when:** Step 0 is reported (including whether moving a photo kills a link that's already out, and how many shared recipes carry a photo), Dan has said go on the migration, and his eight-step walk passes on dev with two phones.
+
+**Files updated:** New: `SPEC_report_shared_recipe.md` (also in the Project). Mockup canvas "Report this: shared recipes".
+
+**DB changes:** None made. The spec asks for one migration: three private tables, one column on `meal_gifts`, one storage bucket, one new RPC and changes to the gift functions.
+
+### [2026-12-24] — [OurProvisions] — Calm Plan and the trip total designed; budget coaching takes shape
+> **Consumed 2026-12-25** (`cdc4f8e`) through design handoff `607253d`. Its "Next session" block is superseded by the 2026-12-25 entry's.
+
+**Goal:** Bring some of Home's calm to Plan, so moving from Home to Plan to List feels smooth.
+
+**Completed:**
+- **Designed calm Plan and wrote its spec** (`SPEC_plan_calm`, Q1 to Q9), from two rounds of mockups and Dan's own PDF. App only, behind `REACT_APP_FEATURE_CALM_PLAN`. Mockup: the canvas "OurProvisions Plan — calm direction", third row.
+- **Designed the trip total and wrote its spec** (`SPEC_trip_total`): a proper ending on the List, a place to put what the trip really came to, and a kind word every time. One small migration.
+- **Set the good / great / magnificent scale** with Dan, including the check that other weeks aren't absorbing the saving.
+- **Named a design rule for the whole app:** a tool when you're doing, fading away as you step back.
+- **Captured budget coaching** (`IDEA_budget_coaching`, Project): a natural budget first, then help keeping it; takeout on purpose; the mixed week.
+- **Wrote the promotion prompt for one wrap-up** (`dc30545`), after Dan passed all three phone checks on dev. It's live: main `b1f1844`, phone check "very smooth", read-back clean (relay `04bb5d2`).
+
+**Unfinished:**
+- **Neither spec is built.** Dan has approved both designs and hasn't walked either in the app.
+- **`SPEC_trip_total` migration:** Dan sees it and says go before it touches dev.
+- **Trip total, to prove on a real iPhone:** whether one tap on "Wrap up trip" works with the number pad open, or the first tap only closes the pad (Step 0, item 5).
+- **Dan hasn't ruled on:** half the goal as the cutoff for a "quick trip" that isn't scored (this chat's addition).
+- **A held night never finishes.** "Eating out" stays on Plan until someone removes it. Found while writing the Plan spec; not designed.
+- **Per trip, per week or per month:** whether the budget goal should stay per trip is open (`IDEA_budget_coaching`).
+
+**Next session:**
+> SESSION START
+> **Goal:** Build the trip total on dev. *(The prod release of tonight's dev work comes first; the promotion chat's handoff leads with it.)*
+> **State:** Prod main `b1f1844` = one wrap-up, trip records, calm Home, family news. Dev was `61b2617` at 11:09 pm and Claude Code was still adding to it. `trip_records` keeps the goal and the list's total for each trip; it has nowhere for the amount paid.
+> **Done when:** Step 0 is reported, Dan has said go on the migration, and on his phone a $200 goal with a $190 list and $185 typed on All done reads "Great trip. $15 under our goal, and $5 less than planned." Then a second trip, skipped, is filled in from Home.
+
+**Files updated:** New: `SPEC_trip_total.md`, `SPEC_plan_calm.md` (also in the Project); `IDEA_budget_coaching.md` (Project only).
+
+**DB changes:** None made. `SPEC_trip_total` asks for one: two columns on `trip_records` and one function.
+
 ### [2026-12-23] — [OurProvisions] — The budget live on prod (main `e5a98c8`); calm Home, trip records (102) and the first family news on dev; an ownership hole closed on prod (103); account deletion (104 + `delete-account`) on dev, dry run only (design handoff `b9ea32c` merged, carrying `45fdf0c0`)
 **Goal:** Walk calm Home, decide whether it becomes Home, and get the budget to prod. Claude Code's session ran from the 12-21 SESSION END (`8ee7e85`) to 12-23 and carried prompts `e22ce5d`, `cd20625`, `08f41ad`, `ad59504`, `2a13191`, `17adf35` and `76dedf5`, plus Dan's direct asks.
 **Completed:**

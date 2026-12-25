@@ -170,5 +170,9 @@ async function touch(page) {
 async function touchDrag(page, x0, y0, x1, y1, steps = 8) {
   const t = await touch(page); await t.start(x0, y0); await t.move(x1, y1, steps); await t.end();
 }
-module.exports = { placeholderFit, ROOT, ENV_FILE, OUT, PROFILE, PORT, CHROME, UA, DEV_URL, VIEWPORT, DESKTOP, DESKTOP_VIEW, applyView, env, sleep, log, connect, firstPage, bodyText, clickText, shot,
+// A second tab that stands in for another phone on screen. Chrome calls a background tab hidden, and a hidden app
+// doesn't read (lib/pollPace, 2026-12-25), so the tab is told it is visible. Call it before the first goto.
+const onScreen = (page) => page.evaluateOnNewDocument(() => { Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true }); });
+
+module.exports = { onScreen, placeholderFit, ROOT, ENV_FILE, OUT, PROFILE, PORT, CHROME, UA, DEV_URL, VIEWPORT, DESKTOP, DESKTOP_VIEW, applyView, env, sleep, log, connect, firstPage, bodyText, clickText, shot,
   FUNC_MS, SLOW_FLOOR_MS, speed, site, waitSel, funcMs, touch, touchDrag };

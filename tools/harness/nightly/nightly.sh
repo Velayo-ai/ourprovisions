@@ -3,7 +3,7 @@
 # Dan's Windows desktop ONLY, from Windows Task Scheduler at 2:30 am (register-task.ps1), no Claude session, in its OWN
 # clone (setup-clone.sh: C:\Users\mr_dh\op-nightly), never a working copy anyone edits. Each night:
 #   1. every exp/* branch's Vercel preview: the full one-add set, both views (tier.js --full --build one-add) — except
-#      walkmap policy.fastDev.nightlySkipExp (exp/one-add, abandoned: Dan 2026-12-21);
+#      walkmap policy.fastDev.nightlySkipExp (exp/one-add, abandoned; exp/calm-home, shipped);
 #   2. dev's code built locally four times, each served on localhost with its full set and Jest (its two modes): Events
 #      (Ask + one add + Events), One add (Ask + one add on), flag-off (one add OFF, Ask on), and calm (Events + calm Home
 #      on: prod's own flags since 2026-12-24; its set is phone view only).
