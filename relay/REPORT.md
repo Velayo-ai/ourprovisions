@@ -1,34 +1,29 @@
-Reported: 2026-12-25 15:00 ET · dev 1105636 · main a15a8b7 · re: post-push walks for dev 1105636
+Reported: 2026-12-25 15:25 ET · dev 1105636 · main a15a8b7 · re: Dan's go on the trip total's push, and the event pill bug (after prompt 46a5f93) · prompt 46a5f93
 
-## Post-push walks — dev 1105636 · 2026-12-25 15:00 ET · 2 PASS, 0 FAIL
+**The trip total is on dev. The event pill bug is confirmed and fixed, and waits for Dan's yes to push.**
 
-**Tier: FAST-DEV POST-PUSH — the rest of the mapped walks (2), against dev, both views** · build calm · target remote · f0a38f7..1105636 · 4 workers
-Why: the change asked before push: every mapped walk ran before it (nothing left for post-push)
-Quarantined (walkmap quarantine): household-events-walk:phone (post-push, still runs), household-events-walk:desktop (post-push, still runs)
-Mapped on other builds (the nightly covers them): --build one-add: sync-order, polish:phone, polish:desktop, undo-loop:phone, undo-loop:desktop · --build flag-off: app-wide, empty-state, rotation, top-band, verify-walk
-Covers 13 commits (f0a38f7..1105636): 1105636, 9c8c283, d1c9d8b, 33f6779, 84bb33e, 012116f, 8dfc194, dce2964, 52826fa, 7c4324d, 24c09e7, 27f5639, 6b13506
-Changed files (36): docs/specs/active/SPEC_trip_total.md, migrations/105_proofs.sql, migrations/105_rollback.sql, migrations/105_trip_paid_total.sql, src/App.js, src/components/TripTotal.js, src/components/TripTotal.test.js, src/hooks/useProvisions.js, src/hooks/useTripTotals.js, src/lib/budgetLine.js, src/lib/budgetLine.test.js, src/lib/checkQueue.js, src/lib/familyNews.js, src/lib/familyNews.test.js, src/lib/tripRecord.test.js, src/lib/tripScore.js, src/lib/tripScore.test.js, src/lib/tripTotal.js, src/lib/tripTotal.test.js, src/lib/wrapReplay.js, tools/harness/local/budget-goal.js, tools/harness/local/checkoff-jump.js, tools/harness/local/header-top.js, tools/harness/local/landscape-tip.js, tools/harness/local/list-scroll.js, tools/harness/local/one-add.js, tools/harness/local/one-wrap-up.js, tools/harness/local/picker-frame.js, tools/harness/local/polish-walk.js, tools/harness/local/trip-records.js, tools/harness/local/trip-total.js, tools/harness/offline-walk.js, tools/harness/one-list-walk.js, tools/harness/oneadd-nav.js, tools/harness/walkmap.json, tools/harness/walks/household-events-walk.js
-Notes: docs/specs/active/SPEC_trip_total.md: docs (Jest); src/App.js:92 imports only; src/App.js: 20 hunk(s) by line rules; src/components/TripTotal.test.js: tests (Jest); src/hooks/useProvisions.js:37 imports only; src/hooks/useProvisions.js: 12 hunk(s) by line rules; src/lib/budgetLine.test.js: tests (Jest); src/lib/familyNews.test.js: tests (Jest); src/lib/tripRecord.test.js: tests (Jest); src/lib/tripScore.test.js: tests (Jest); src/lib/tripTotal.test.js: tests (Jest); tools/harness/local/budget-goal.js: harness (Jest); tools/harness/local/checkoff-jump.js: harness (Jest); tools/harness/local/header-top.js: harness (Jest); tools/harness/local/landscape-tip.js: harness (Jest); tools/harness/local/list-scroll.js: harness (Jest); tools/harness/local/one-add.js: harness (Jest); tools/harness/local/one-wrap-up.js: harness (Jest); tools/harness/local/picker-frame.js: harness (Jest); tools/harness/local/polish-walk.js: harness (Jest); tools/harness/local/trip-records.js: harness (Jest); tools/harness/local/trip-total.js: harness (Jest); tools/harness/offline-walk.js: harness (Jest); tools/harness/one-list-walk.js: harness (Jest); tools/harness/oneadd-nav.js: harness (Jest); tools/harness/walkmap.json: harness (Jest); tools/harness/walks/household-events-walk.js: harness (Jest)
+## The trip total on dev
+`f0a38f7..1105636`, `main.841ad556.js`. The nightly clone is on `1105636`. On the live dev site: household-events 119/119 in both views; trip-total people 9/9, enter 31/31, faults 20/20 (keyboard steps simulated). The fourth set, after, was 24/26: the two reds are the new, stricter event pill checks meeting the old code. Dan's phone walk is owed.
 
-| # | walk | view | Chrome | why chosen |
-|---|---|---|---|---|
-| 1 | household-events-walk | phone | usual | src/App.js:1924 → E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14)<br>src/App.js:1953 → E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14)<br>src/App.js:15335 → E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14)<br>src/App.js:15855 → E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14) |
-| 2 | household-events-walk | desktop | desktop | src/App.js:1924 → E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14)<br>src/App.js:1953 → E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14)<br>src/App.js:15335 → E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14)<br>src/App.js:15855 → E26 the countdown card on Home: its line, its button, its state (live, never started, shopped), its place above or below the list card (Home polish, prompt dc1e776; design review 2026-12-14) |
+## The event pill bug
+**Confirmed on the live dev site with the old code** (`f0a38f7`, before the push). With Rice to get and Milk in the cart on the home's list, wrapping up from the event's pill emptied the home's list, closed the home's trip and made a record for it.
 
-- dev serves 1105636 (static/js/main.841ad556.js)
+**The fix.** From an event's own pill, Wrap up closes that event's trip only. Nothing on the home's list changes, whether still to get or already in the cart, and the home's trip stays open. All and Home's pill work as before. With no signal, a home Wrap up tapped before the event's has gone through now takes the event's with it; the first tap alone would otherwise have blocked it.
 
-**Ran 2 walks in 15.4 min on 4 workers (their summed walk time 14.4 min) — 2 PASS, 0 FAIL.**
+**One effect:** the person's shopping session still ends at the event's Wrap up. If the home's cart had things in it, the home's own Wrap up later has no store name unless they check off something more.
 
-| walk | worker · house | Chrome | result | summary | retry | speed | time |
-|---|---|---|---|---|---|---|---|
-| household-events-walk · phone | w1 · Harness A | usual | PASS (quarantined) | 119/119 PASS |  |  | 7.2 min |
-| household-events-walk · desktop | w1 · Harness A | desktop | PASS (quarantined) | 119/119 PASS |  |  | 7.2 min |
+**Where it is**
+- For prod: branch `fix/event-pill-wrap`, one commit, `b3bd129`, on today's main (`a15a8b7`). No migration, and nothing from the trip total.
+- For dev: `0760f2e` is the same fix; `3bda02d` makes the trip total follow it (the total goes to the event, whatever is in the home's cart); `12df431` corrects a walk. Not pushed.
 
-**Final read-back (a reset per house):**
+**Checks**
+- The new walk, one-wrap-up set pill: 4 passed and 7 failed on the old code; 13/13 with the fix, twice on prod's code and once on dev's head. (The old code stopped partway through one case.)
+- Prod's code with the fix, local build: Jest 2,125 of 2,125 with calm on and with Ask off; the four existing wrap-up sets all pass.
+- Dev's head, local build: Jest 2,259 in all five runs; 24 of 25 walks. The red, budget-goal, took the "$" in the empty last-trip box on Home for a figure; walk corrected, 37/37.
 
-- w1 · 19:59:27 reset: PASS  Harness A bed555d7… at dev.ourprovisions.velayo.ai — the app shows "HARNESS A" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
-- w2 · 19:59:37 reset: PASS  Harness B c5efe7a7… at dev.ourprovisions.velayo.ai — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
-- w3 · 19:59:48 reset: PASS  Harness C 8a80f811… at dev.ourprovisions.velayo.ai — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
-- w4 · 19:59:59 reset: PASS  Harness D 83258dab… at dev.ourprovisions.velayo.ai — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
+**For the prod release:** it would go from the fix branch, not from a dev head the nightly has passed, so it needs Dan's exception to that rule. Suggested gate: the full set on this branch's own builds.
 
-In quarantine (walkmap.json): household-events-walk since 2026-12-22
+106 stays a draft on `triptotal/106-draft`. The short record is agreed.
+
+## Question for Dan
+Push the event pill fix to dev?
