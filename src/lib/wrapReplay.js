@@ -80,6 +80,9 @@ export async function closeList(db, { householdId, me, trip, progress = {}, save
   return { newCycleId: newCycleId || null };
 }
 
+// The trips a landed Wrap up closed: { place id → cycle id }.
+export const closedCycles = (wrap) => Object.fromEntries(Object.entries(wrap?.progress || {}).filter(([, p]) => p?.cycleId).map(([id, p]) => [id, p.cycleId]));
+
 // The whole Wrap up: the session ends at the tap, the home's list closes, then each event's own (U10). wrap.progress
 // is changed in place and saved at every step. A transient failure throws and the Wrap up stays queued; a refused event
 // is dropped alone, and named in `refused`.
@@ -141,9 +144,10 @@ export async function logPlaceEvent(db, { householdId, tripPlaceId = householdId
 //   settled(wrap)     what the Wrap up waits for besides the checks (history entries, quantity changes), bounded
 //   covered()         another Wrap up still has this list to close
 //   sendLanding(e)    { ok } | { transient } | { refused } for a queued Ask or a held add
-//   onRefused(err)    the Wrap up was refused
+//   onLanded(wrap, { newCycleId })  the Wrap up landed, just before it leaves storage (closedCycles names its trips)
+//   onRefused(err, wrap)  the Wrap up was refused
 // Resolves "done" | "wait" | "opened" | "refused".
-export async function replayPlace(db, { clerkId, householdId, me, store, parked, busy, settled, covered, sendLanding, onRefused, onLandingFailed = () => {} }) {
+export async function replayPlace(db, { clerkId, householdId, me, store, parked, busy, settled, covered, sendLanding, onRefused, onLanded = () => {}, onLandingFailed = () => {} }) {
   const readLandings = () => [...readAskQueue(clerkId, householdId, store), ...readHeldAdds(clerkId, householdId, store)];
   const writeLandings = (list) => { writeAskQueue(clerkId, householdId, list.filter((e) => !e.kind), store); writeHeldAdds(clerkId, householdId, list.filter((e) => e.kind), store); };
   // A check sent as a tap is sent: only if the row's check hasn't changed since (088). → status | null, or throws.
@@ -188,14 +192,16 @@ export async function replayPlace(db, { clerkId, householdId, me, store, parked,
     if (boundary.kind === "wrap") {
       if (!(await settled(boundary.wrap))) return "wait";
       if (!parked()) return "opened";
+      let out;
       try {
-        await finishWrap(db, { householdId, me, wrap: boundary.wrap, save: (w) => writeWrap(clerkId, householdId, w, store) });
+        out = await finishWrap(db, { householdId, me, wrap: boundary.wrap, save: (w) => writeWrap(clerkId, householdId, w, store) });
       } catch (err) {
         if (isTransient(err)) return "wait";
         writeWrap(clerkId, householdId, null, store);
-        onRefused(err);
+        onRefused(err, boundary.wrap);
         return "refused";
       }
+      onLanded(boundary.wrap, out);
       writeWrap(clerkId, householdId, null, store);
       continue;
     }

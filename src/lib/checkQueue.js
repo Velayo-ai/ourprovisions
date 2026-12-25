@@ -36,6 +36,7 @@ export const ASK_PREFIX = "op_ask_queue:";
 export const EVENT_PREFIX = "op_event_checks:";
 export const REMOVE_PREFIX = "op_list_removals:";
 export const HELD_PREFIX = "op_held_adds:";   // adds that wait for a Wrap up to land (lib/heldAdds)
+export const TOTAL_PREFIX = "op_trip_total:";  // what a trip came to (lib/tripTotal): kept for every place of this person's, gone at sign-out
 const CACHE_VERSION = 1;
 
 export const queueKey = (clerkId, householdId) => `${QUEUE_PREFIX}${clerkId}:${householdId}`;
@@ -48,6 +49,7 @@ export const eventQueueKey = (clerkId, hostId) => `${EVENT_PREFIX}${clerkId}:${h
 // E23 / E25 (the item details on the host's list): a row removed while it can't reach the server waits here, under
 // the host, keyed by the row's id — { hh: its own household_id, cid, qty, at } — and replays once on that household.
 export const heldKey = (clerkId, householdId) => `${HELD_PREFIX}${clerkId}:${householdId}`;
+export const totalKey = (clerkId, householdId) => `${TOTAL_PREFIX}${clerkId}:${householdId}`;
 export const removeQueueKey = (clerkId, hostId) => `${REMOVE_PREFIX}${clerkId}:${hostId}`;
 
 export const defaultStorage = () => {
@@ -59,7 +61,7 @@ const ownKeys = (store) => {
   try {
     for (let i = 0; i < store.length; i++) {
       const k = store.key(i);
-      if (k && (k.startsWith(QUEUE_PREFIX) || k.startsWith(CACHE_PREFIX) || k.startsWith(WRAP_PREFIX) || k.startsWith(ASK_PREFIX) || k.startsWith(EVENT_PREFIX) || k.startsWith(REMOVE_PREFIX) || k.startsWith(HELD_PREFIX))) out.push(k);
+      if (k && (k.startsWith(QUEUE_PREFIX) || k.startsWith(CACHE_PREFIX) || k.startsWith(WRAP_PREFIX) || k.startsWith(ASK_PREFIX) || k.startsWith(EVENT_PREFIX) || k.startsWith(REMOVE_PREFIX) || k.startsWith(HELD_PREFIX) || k.startsWith(TOTAL_PREFIX))) out.push(k);
     }
   } catch (e) { /* storage unavailable */ }
   return out;
@@ -76,12 +78,15 @@ export function waitingPlaces(clerkId, store = defaultStorage()) {
 // What a waiting place keeps: its Wrap up and everything queued around it. Its cached list goes, as before.
 const waitingKeys = (clerkId, store) => waitingPlaces(clerkId, store).flatMap((hh) => [wrapKey(clerkId, hh), queueKey(clerkId, hh), askKey(clerkId, hh), eventQueueKey(clerkId, hh), heldKey(clerkId, hh)]);
 
+// A trip's total (lib/tripTotal) belongs to the person, not to the place that is open: it stays through a switch.
+const isOwnTotal = (clerkId, k) => !!clerkId && k.startsWith(`${TOTAL_PREFIX}${clerkId}:`);
+
 // Removes every queue and cache key that isn't this person's at this place, or a waiting place's of theirs. Returns the
 // keys removed.
 export function discardForeign(clerkId, householdId, store = defaultStorage()) {
   if (!store) return [];
   const keep = new Set([...waitingKeys(clerkId, store), heldKey(clerkId, householdId), queueKey(clerkId, householdId), cacheKey(clerkId, householdId), wrapKey(clerkId, householdId), askKey(clerkId, householdId), eventQueueKey(clerkId, householdId), removeQueueKey(clerkId, householdId)]);
-  const gone = ownKeys(store).filter((k) => !keep.has(k));
+  const gone = ownKeys(store).filter((k) => !keep.has(k) && !isOwnTotal(clerkId, k));
   gone.forEach((k) => { try { store.removeItem(k); } catch (e) { /* storage unavailable */ } });
   return gone;
 }
@@ -91,7 +96,7 @@ export function discardForeign(clerkId, householdId, store = defaultStorage()) {
 export function clearCheckStorage(store = defaultStorage(), { keepWaitingFor = null } = {}) {
   if (!store) return;
   const keep = new Set(keepWaitingFor ? waitingKeys(keepWaitingFor, store) : []);
-  ownKeys(store).filter((k) => !keep.has(k)).forEach((k) => { try { store.removeItem(k); } catch (e) { /* storage unavailable */ } });
+  ownKeys(store).filter((k) => !keep.has(k) && !(keepWaitingFor && isOwnTotal(keepWaitingFor, k))).forEach((k) => { try { store.removeItem(k); } catch (e) { /* storage unavailable */ } });
 }
 
 const validEntry = (e) => !!e && typeof e.want === "boolean" && typeof e.tapAt === "string" && !Number.isNaN(Date.parse(e.tapAt));
