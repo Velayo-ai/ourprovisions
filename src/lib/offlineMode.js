@@ -105,6 +105,7 @@ const NEEDS_SIGNAL = {
   price: "Editing prices needs signal for now.",
   category: "Making categories needs signal for now.",   // SPEC_household_categories H6: not queued
   categoryRename: "Renaming categories needs signal for now.",   // the Category sheet (2026-12-20): a rename isn't queued either
+  link: "Needs signal for now",   // Help and legal links (SPEC_account_deletion A14): the page is on the website
 };
 export function needsSignalLine(kind) {
   return NEEDS_SIGNAL[kind] || null;
