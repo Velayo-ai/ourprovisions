@@ -915,6 +915,43 @@
       "mins": 5,
       "needsPair": true,
       "note": "2026-12-23 (SPEC_home_calm Amendment 3 A, B, D; handoff 56283a2): where the app opens (a new open → Home, a door link, a manual reload, a restored tab, a shared recipe link, my trip → List, the pair’s trip → Home), the 60-minute return (59 / 61 / under a sheet), the tappable list line, \"All set.\" with two people (the pair’s Home turns without a reload; an add and its removal on both). Needs the pair (Harness A + harness-a2); ages the house’s trips of the last 7 days by 8 days first"
+    },
+    "place-rename": {
+      "cmd": "local/place-rename.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "timeout": 420,
+      "tee": true,
+      "mins": 2,
+      "needsPair": true,
+      "note": "2026-12-24 (Dan; lib/placeNames): a renamed place on every open phone. Two people on Harness A: the pair's rename reaches the header with the 30 s presence check, opening Places brings it at once, and a check sent before one's own rename can't bring the old name back. A photo saved from an Edit place that was open during someone else's rename leaves the new name. Puts the name back, the photo off, at the end; reset-state.js does it after a killed run."
+    },
+    "help-links": {
+      "cmd": "local/help-links.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "timeout": 240,
+      "tee": true,
+      "mins": 1,
+      "note": "2026-12-24 (SPEC_account_deletion A14): the Profile sheet's Help group and the signed-out line, phone 390×844 and 320×568 at the largest text; a tap opens the page in a new tab, and off grid says \"Needs signal for now\" and opens nothing. Shots to out/help/"
+    },
+    "event-dates": {
+      "cmd": "walks/event-dates-walk.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_VIEW": "phone"
+      },
+      "timeout": 240,
+      "tee": true,
+      "mins": 1,
+      "note": "2026-12-24 (Dan; lib/editPlace editEventDates): Edit event's two days, read at save and checked together. One person's new start and another's new end both stay; a pair that would end before it starts shows the usual message and saves nothing; a rename alone sends no days. Creates and deletes its own event"
     }
   },
   "smoke": {
@@ -1093,7 +1130,10 @@
       "categories-persist",
       "toast-place",
       "budget-goal",
-      "trip-records"
+      "trip-records",
+      "place-rename",
+      "help-links",
+      "event-dates"
     ],
     "calm": [
       "calm-home",
@@ -1107,7 +1147,10 @@
       "landscape-tip:phone",
       "budget-goal",
       "meal-auto-add",
-      "events-walk:phone"
+      "events-walk:phone",
+      "place-rename",
+      "help-links",
+      "event-dates"
     ]
   },
   "groups": {
@@ -1656,6 +1699,38 @@
         "tools/harness/local/calm-home.js",
         "tools/harness/local/calm-front-door.js"
       ]
+    },
+    {
+      "why": "a renamed place reaches every open phone (lib/placeNames, Dan 2026-12-24); Edit place saves only what the person changed (lib/editPlace)",
+      "walks": [
+        "place-rename",
+        "sheet-frame"
+      ],
+      "files": [
+        "src/lib/placeNames.js",
+        "src/lib/editPlace.js",
+        "tools/harness/local/place-rename.js"
+      ]
+    },
+    {
+      "why": "help and legal links (SPEC_account_deletion A14)",
+      "walks": [
+        "help-links"
+      ],
+      "files": [
+        "src/components/HelpLinks.js",
+        "tools/harness/local/help-links.js"
+      ]
+    },
+    {
+      "why": "Edit event's two days saved together (lib/editPlace, Dan 2026-12-24)",
+      "walks": [
+        "event-dates"
+      ],
+      "files": [
+        "src/lib/editPlace.js",
+        "tools/harness/walks/event-dates-walk.js"
+      ]
     }
   ],
   "lineRules": {
@@ -1883,6 +1958,27 @@
           "calm-front-door"
         ],
         "lines": "calm|Calm|CALM_|entryDoorView|ownHashState|OWN_HASH_STATE|wordmarkLook|bannerLook|listCardState|homeShopped|sessionsReadFor|fieldsHoldText"
+      },
+      {
+        "why": "a renamed place reaches every open phone (lib/placeNames, 2026-12-24)",
+        "walks": [
+          "place-rename"
+        ],
+        "lines": "placeNames|openPlaceRenamed|renamedHere|requestPresenceCheck\\(\"places\"|editPlace|editEventDates|edOpened|saveEditHousehold|updateHouseholdBanner"
+      },
+      {
+        "why": "help and legal links in App.js (SPEC_account_deletion A14)",
+        "walks": [
+          "help-links"
+        ],
+        "lines": "HelpGroup|WelcomeLinks|HomeWelcome|linkNeedsSignal|op-help|home-welcome"
+      },
+      {
+        "why": "Edit event's days (lib/editPlace)",
+        "walks": [
+          "event-dates"
+        ],
+        "lines": "editedDays|editEventDates|update_event_dates|edStartsOn|edEndsOn|edDatesErr"
       }
     ]
   }

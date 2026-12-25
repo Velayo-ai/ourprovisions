@@ -97,10 +97,10 @@ describe("calmListLine — money in words, every row", () => {
   });
   test("1, 2 and 3 items: the names in place of the count, the same endings", () => {
     expect(L({ open: 1, names: ["Apples"] })).toBe("Apples, all in budget.");
-    expect(L({ open: 2, names: ["Apples", "carrots"] })).toBe("Apples and carrots, all in budget.");
-    expect(L({ open: 3, names: ["Apples", "carrots", "milk"], cost: 105 })).toBe("Apples, carrots and milk, slightly over budget.");
-    expect(L({ open: 2, names: ["Apples", "carrots"], showPrices: false })).toBe("Apples and carrots.");
-    expect(L({ open: 2, names: ["Apples", "carrots"], priced: 19 })).toBe("Apples and carrots.");
+    expect(L({ open: 2, names: ["Apples", "Carrots"] })).toBe("Apples and Carrots, all in budget.");
+    expect(L({ open: 3, names: ["Apples", "Carrots", "Milk"], cost: 105 })).toBe("Apples, Carrots and Milk, slightly over budget.");
+    expect(L({ open: 2, names: ["Apples", "Carrots"], showPrices: false })).toBe("Apples and Carrots.");
+    expect(L({ open: 2, names: ["Apples", "Carrots"], priced: 19 })).toBe("Apples and Carrots.");
   });
   test("an item someone typed keeps its casing, first word included", () => {
     expect(L({ open: 2, names: ["iPhone cable", "milk"] })).toBe("iPhone cable and milk, all in budget.");
@@ -145,15 +145,15 @@ describe("calmOpenNames — 1 to 3 names, newest first", () => {
   const at = () => new Date(Date.UTC(2026, 11, 22, 8, 0, t++)).toISOString();   // each call newer than the last
   const row = (name, over = {}) => ({ id: `h-${name}`, catalogItemId: `c-${name}`, name, quantity: 1, addedAt: at(), ...over });
   const evRow = (ev, name, over = {}) => ({ id: `e-${ev}-${name}`, householdId: ev, catalogItemId: `c-${name}`, name, quantity: 1, status: "active", ...over });
-  test("newest first; catalog names lower case after the first word", () => {
-    expect(calmOpenNames({ homeRows: [row("Carrots"), row("Apples")] })).toEqual(["Apples", "carrots"]);
-    expect(calmOpenNames({ homeRows: [row("Milk"), row("Carrots"), row("Apples")] })).toEqual(["Apples", "carrots", "milk"]);
+  test("newest first", () => {
+    expect(calmOpenNames({ homeRows: [row("Carrots"), row("Apples")] })).toEqual(["Apples", "Carrots"]);
+    expect(calmOpenNames({ homeRows: [row("Milk"), row("Carrots"), row("Apples")] })).toEqual(["Apples", "Carrots", "Milk"]);
   });
-  test("an item someone typed keeps its casing wherever it falls", () => {
-    const typed = new Set(["iPhone cable", "Grandma's Jam"]);
-    const isTyped = (n) => typed.has(n);
-    expect(calmOpenNames({ homeRows: [row("Grandma's Jam"), row("Apples")], isTyped })).toEqual(["Apples", "Grandma's Jam"]);
-    expect(calmOpenNames({ homeRows: [row("Apples"), row("iPhone cable")], isTyped })).toEqual(["iPhone cable", "apples"]);
+  test("every name exactly as the List shows it, wherever it falls: no case changes", () => {
+    expect(calmOpenNames({ homeRows: [row("BBQ Sauce"), row("Bell Peppers")] })).toEqual(["Bell Peppers", "BBQ Sauce"]);
+    expect(calmOpenNames({ homeRows: [row("oat milk"), row("iPhone cable"), row("Grandma's Jam")] })).toEqual(["Grandma's Jam", "iPhone cable", "oat milk"]);
+    expect(calmListLine({ open: 2, names: calmOpenNames({ homeRows: [row("BBQ Sauce"), row("Bell Peppers")] }) })).toBe("Bell Peppers and BBQ Sauce.");
+    expect(calmListLine({ open: 1, names: calmOpenNames({ homeRows: [row("oat milk")] }) })).toBe("oat milk.");
   });
   test("checked and zero rows are left out", () => {
     const r = [row("Milk"), row("Eggs"), row("Salt", { quantity: 0 })];
@@ -162,7 +162,7 @@ describe("calmOpenNames — 1 to 3 names, newest first", () => {
   test("a hosted event's rows count, a shared item once; other households' don't", () => {
     const home = [row("Milk")];
     const ev = [evRow("ev1", "Milk"), evRow("ev1", "Ham"), evRow("other", "Jam")];
-    expect(calmOpenNames({ homeRows: home, eventRows: ev, hostedIds: ["ev1"] })).toEqual(["Milk", "ham"]);
+    expect(calmOpenNames({ homeRows: home, eventRows: ev, hostedIds: ["ev1"] })).toEqual(["Milk", "Ham"]);
     expect(calmOpenNames({ homeRows: home, eventRows: ev.map((r) => (r.name === "Ham" ? { ...r, status: "bought" } : r)), hostedIds: ["ev1"] })).toEqual(["Milk"]);
   });
 });

@@ -34,6 +34,7 @@ import { createAskArgs, editAskArgs, shapeAsks } from "../lib/askCreate";
 import { asksAfterCatalogDelete } from "../lib/askRun";
 import { ASK_ENABLED, ONE_ADD_ENABLED, EVENTS_ENABLED } from "../lib/featureFlags";
 import { mergeHostMembers, hostedLiveEvents } from "../lib/events";
+import { placeNames, openPlaceRenamed } from "../lib/placeNames";
 import { unknownContributors, catchUpDue, contributorName, memberCountDisagrees } from "../lib/memberCatchUp";
 import { ensureTripSession } from "../lib/tripSession";
 import { readPlacements } from "../lib/placementsRead";
@@ -4263,6 +4264,13 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);  // refs-only, intentional empty deps
   refreshMembersRef.current = refreshMembers;
+  // The same read names the open place: someone else's rename reaches the header with the Places list (lib/placeNames).
+  useEffect(() => {
+    const renamed = openPlaceRenamed(householdRef.current, myHouseholds);
+    if (!renamed) return;
+    householdRef.current = renamed;
+    setHousehold(renamed);
+  }, [myHouseholds]);
   // Trigger 2: the 30 s presence read (get_my_households) counts the open place's people differently from the members
   // held here → its members again, once per new count (memberCountDisagrees).
   useEffect(() => {
@@ -4460,7 +4468,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const { error: updErr } = await db
         .from("households").update(update).eq("id", hh.id);
       if (updErr) throw updErr;
-      const updated = { ...hh, ...update };
+      if (update.name) placeNames.renamedHere(hh.id, update.name);
+      // onto the place as it is now: a rename that arrived while this was saving stays
+      const updated = { ...(householdRef.current?.id === hh.id ? householdRef.current : hh), ...update };
       // Re-resolve the signed URL when the photo path changed.
       if ("photo_path" in update) {
         if (update.photo_path) {
@@ -4922,6 +4932,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const { error: renameErr } = await db
         .from("households").update({ name: trimmed }).eq("id", hh.id);
       if (renameErr) throw renameErr;
+      placeNames.renamedHere(hh.id, trimmed);
       const updated = { ...hh, name: trimmed };
       setHousehold(updated);
       householdRef.current = updated;

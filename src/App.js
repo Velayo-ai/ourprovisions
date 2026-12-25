@@ -10,6 +10,8 @@ import { NAV_DOORS, COLUMN_MIN_WIDTH, COLUMN_MAX_WIDTH, useScrollCompact, WRAP_U
 import { ActiveHouseholdProvider, useActiveHousehold } from './contexts/ActiveHouseholdContext';
 import { ConnectivityProvider } from './contexts/ConnectivityContext';
 import { HarborLight, OfflineLines, OfflineNote } from './components/OfflineMode';
+import { editPlaceOpened, editPlacePatch, editedDays, editEventDates } from './lib/editPlace';
+import { HelpGroup, WelcomeLinks } from './components/HelpLinks';
 import { NOTE_MS, noteDue, readNoteShownAt, writeNoteShownAt, clearNoteShownAt, APP_ROW_STATUS, needsSignalLine } from './lib/offlineMode';
 import { HeaderAction } from './components/HeaderAction';
 import { WrapUpBar } from './components/WrapUpBar';
@@ -38,7 +40,7 @@ import { GiftCard } from './components/GiftCard';
 import { GIFT_KEY, GIFT_MAX_AGE_MS, readHeld, clearHeld, heldStore, takeInviteHeld, heldInviteIsEvent, entryWasLink } from './lib/preRum';
 import { inviteCodeFromInput, inviteShareText } from './lib/inviteLink';
 import { useConnectivity } from './contexts/ConnectivityContext';
-import { useAuthHealth, useSessionLive, resetAuthHealth, markDeliberateSignOut, consumeDeliberateSignOut, isPollingOpen, REJECTED_HOLD_MS } from './lib/authHealth';
+import { useAuthHealth, useSessionLive, resetAuthHealth, markDeliberateSignOut, consumeDeliberateSignOut, isPollingOpen, requestPresenceCheck, REJECTED_HOLD_MS } from './lib/authHealth';
 import { parseSteps } from './lib/parseSteps';
 import { downscaleToJpeg } from './lib/image';
 import { filesFromPicker, stagePhotos, PHOTO_CAP, HINT_UNREADABLE } from './lib/stagePhotos';
@@ -1587,7 +1589,7 @@ export function Home({ firstName, ready, deck, list, listCard = null, eventCard 
 //   splash, then hands off to the signed-in shell in ONE render (useUser flips
 //   isLoaded and isSignedIn from the same snapshot) — the buttons are never
 //   live for them, so no sign-in modal can open under a signed-in session.
-function HomeWelcome({ signUpInitialValues, ready }) {
+function HomeWelcome({ signUpInitialValues, ready, offline, onNeedsSignal }) {
   const signIn = <button type="button" className="home-welcome-btn ghost" disabled={!ready}>Sign In</button>;
   const signUp = <button type="button" className="home-welcome-btn solid" disabled={!ready}>Sign Up</button>;
   return (
@@ -1598,6 +1600,7 @@ function HomeWelcome({ signUpInitialValues, ready }) {
         {ready ? <SignInButton mode="modal">{signIn}</SignInButton> : signIn}
         {ready ? <SignUpButton mode="modal" initialValues={signUpInitialValues}>{signUp}</SignUpButton> : signUp}
       </div>
+      <WelcomeLinks offline={offline} onNeedsSignal={onNeedsSignal} />
     </div>
   );
 }
@@ -7757,6 +7760,7 @@ function ProvisionsApp({ scrollRootRef }) {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMessage(null), opts.ms || (action ? 4000 : 2500));
   }, []);
+  const linkNeedsSignal = () => showToast(needsSignalLine("link"), null, HEADSUP);
   // SPEC_list_counts D4: "{Meal} added · N to get" / "N meals added · M to get", N/M = `open`
   // AFTER the add. The number is read from the hook's row ref, not from this render's
   // `totalItems - checkedCount` (a closure over pre-add state): addMealToList awaits
@@ -8900,6 +8904,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // The id the sheet opened for (Dan 2026-12-16). The sheet is bound to it, never to the active household: if the
   // lens moves off it (the place deleted, or access lost, while the sheet is open) the sheet closes and the draft goes.
   const [edTargetId, setEdTargetId] = useState(null);
+  const edOpenedRef = useRef(null);   // the fields as the sheet opened: Save sends only what differs (lib/editPlace)
   const [edName, setEdName] = useState("");
   const [edNameErr, setEdNameErr] = useState(false);   // one add: "Place needs a name." under the field, not a toast
   const [edPhotoPath, setEdPhotoPath] = useState(null); // existing stored path; null = none/removed
@@ -9407,10 +9412,12 @@ function ProvisionsApp({ scrollRootRef }) {
   }, [textSizeIdx]);
 
   // Re-fetch the member roster each time the manage-households sheet opens,
-  // so name changes by other members appear without a full page reload.
+  // so name changes by other members appear without a full page reload. The places too, through the presence check
+  // itself, so a rename reaches the list and the header at once (lib/placeNames) and a removal is handled as ever.
   useEffect(() => {
     if (showHouseholdModal) {
       refreshMembers();
+      requestPresenceCheck("places");
     }
   }, [showHouseholdModal, refreshMembers]);
 
@@ -11124,16 +11131,15 @@ function ProvisionsApp({ scrollRootRef }) {
   const openEditHousehold = () => {
     // Seed drafts from the active household. banner_wordmark is read raw (not the
     // photo-gated header value) so the segment reflects the persisted choice.
-    setEdName(household?.name || ""); setEdNameErr(false);
-    setEdPhotoPath(household?.photo_path || null);
+    const o = edOpenedRef.current = editPlaceOpened(household, openEvent);
+    setEdName(o.name); setEdNameErr(false);
+    setEdPhotoPath(o.photoPath);
     setEdFile(null); setEdLocalUrl(null);
-    setEdX(household?.photo_position_x ?? 50);
-    setEdY(household?.photo_position_y ?? 50);
-    setEdZoom(household?.photo_zoom ?? 100);
-    setEdWordmark(household?.banner_wordmark || "large");
+    setEdX(o.x); setEdY(o.y); setEdZoom(o.zoom);
+    setEdWordmark(o.wordmark);
     setEdDeleteConfirm(false);
     // Events (openEvent is null with the flag off and on a home): seed the dates
-    setEdStartsOn(openEvent?.startsOn || ""); setEdEndsOn(openEvent?.endsOn || ""); setEdDatesErr("");
+    setEdStartsOn(o.startsOn); setEdEndsOn(o.endsOn); setEdDatesErr("");
     setEdHostPending(null);
     setEdTargetId(household?.id || null);
     setShowEditHousehold(true);
@@ -11253,41 +11259,47 @@ function ProvisionsApp({ scrollRootRef }) {
     if (!editTargetIsOpen(target, household?.id, activeHouseholdId)) { closeEditHousehold(); return; }
     if (!edName.trim()) { if (ONE_ADD_ENABLED) setEdNameErr(true); else showToast(openEvent ? "Event needs a name" : "Place needs a name"); return; }
     // Edit event: both days, the end on or after the start (update_event_dates repeats the check)
-    const datesProblem = openEvent ? createEventProblem(edName, edStartsOn, edEndsOn) : null;
+    const days = { startsOn: edStartsOn, endsOn: edEndsOn };
+    const daysEdited = !!openEvent && editedDays(edOpenedRef.current, days);
+    const datesProblem = daysEdited ? createEventProblem(edName, edStartsOn, edEndsOn) : null;
     if (datesProblem) { setEdDatesErr(datesProblem); return; }
     setEdSaving(true);
     try {
       // Edit event: the dates first, through update_event_dates (the column lock refuses a direct PATCH); the server
-      // moves any open invite's expiry to the new end.
-      if (openEvent && (edStartsOn !== openEvent.startsOn || edEndsOn !== openEvent.endsOn)) {
-        const { error: datesErr } = await supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: edStartsOn, p_ends_on: edEndsOn });
+      // moves any open invite's expiry to the new end. Someone else may have moved the other day: read them now, and
+      // check the pair (lib/editPlace).
+      if (daysEdited) {
+        const { data: now, error: nowErr } = await supabase.from("households").select("starts_on, ends_on").eq("id", target).maybeSingle();
+        const dates = now ? editEventDates(edOpenedRef.current, days, { startsOn: now.starts_on, endsOn: now.ends_on }) : null;
+        if (dates && dates.problem) {
+          // the sheet shows the two days as they'd be, so the message makes sense; the other person's day is theirs, not a change here
+          edOpenedRef.current = { ...edOpenedRef.current,
+            startsOn: days.startsOn === edOpenedRef.current.startsOn ? dates.startsOn : edOpenedRef.current.startsOn,
+            endsOn: days.endsOn === edOpenedRef.current.endsOn ? dates.endsOn : edOpenedRef.current.endsOn };
+          setEdStartsOn(dates.startsOn); setEdEndsOn(dates.endsOn); setEdDatesErr(dates.problem);
+          setEdSaving(false); return;
+        }
+        const { error: datesErr } = !dates ? { error: nowErr || { message: "the event's days couldn't be read" } } : !dates.changed ? { error: null }
+          : await supabase.rpc("update_event_dates", { p_household_id: target, p_starts_on: dates.startsOn, p_ends_on: dates.endsOn });
         if (datesErr) {
           console.error("update_event_dates failed:", datesErr.message);
           showToast("Couldn't save the dates. Try again.", null, PROBLEM);
           setEdSaving(false); return;
         }
       }
-      const patch = { name: edName, banner_wordmark: edWordmark };
-      let removedPath = null;
+      let newPath = null;
       if (edFile) {
         // New/replacement photo: normalize + upload, then commit path + framing.
-        const path = await uploadHouseholdPhoto(edFile, target);
-        if (!path) {
+        newPath = await uploadHouseholdPhoto(edFile, target);
+        if (!newPath) {
           // The hook already logged the exact failing stage; make it visible.
           showToast("Couldn't save the photo. Please try again.", null, PROBLEM);
           setEdSaving(false); return;
         }
-        patch.photo_path = path;
-        patch.photo_position_x = edX; patch.photo_position_y = edY; patch.photo_zoom = edZoom;
-      } else if (!edPhotoPath && household?.photo_path) {
-        // Photo removed in this session: null the row + reset framing, delete object.
-        patch.photo_path = null;
-        patch.photo_position_x = 50; patch.photo_position_y = 50; patch.photo_zoom = 100;
-        removedPath = household.photo_path;
-      } else if (edPhotoPath) {
-        // Existing photo kept: persist any reframing.
-        patch.photo_position_x = edX; patch.photo_position_y = edY; patch.photo_zoom = edZoom;
       }
+      // Only what changed since the sheet opened: someone else's rename meanwhile stays (Dan 2026-12-24).
+      const patch = editPlacePatch(edOpenedRef.current, { name: edName, photoPath: edPhotoPath, x: edX, y: edY, zoom: edZoom, wordmark: edWordmark }, newPath);
+      const removedPath = patch.photo_path === null ? edOpenedRef.current.photoPath : null;   // removed in this session: its object goes too
       const ok = await updateHouseholdBanner(patch, target);
       if (!ok) { setEdSaving(false); return; }
       if (removedPath) {
@@ -11806,14 +11818,13 @@ function ProvisionsApp({ scrollRootRef }) {
     });
   }, [listRows, eventRows, hostedEvents, checkedHome, prices, supabasePrices, localPrices, catalogMap]);
   // Its one line (SPEC_home_calm Amendment 2 A, prompt ad59504): what's left to get, and the budget in words — never a
-  // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first; a catalog name goes lower case
-  // after the first word, an item someone typed (a household's own catalog row) keeps its casing.
+  // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first, exactly as the List
+  // shows them (Dan 2026-12-24).
   // count: the number the line leads with, or null when it shows names (or no line) — Coming up's "3 of those 17" reads it.
   const calmLineInfo = useMemo(() => {
     if (!calmFigures) return null;
     const names = calmFigures.open > 0 && calmFigures.open <= 3 ? calmOpenNames({
       homeRows: listRows || [], eventRows: eventRows || [], hostedIds: hostedEvents.map((e) => e.id), checkedHome,
-      isTyped: (name) => catalogMap?.[name]?.is_global === false,
     }) : [];
     return {
       line: calmListLine({
@@ -11822,7 +11833,7 @@ function ProvisionsApp({ scrollRootRef }) {
       }),
       count: calmLineShowsCount(calmFigures.open, names) ? calmFigures.open : null,
     };
-  }, [calmFigures, listRows, eventRows, hostedEvents, checkedHome, catalogMap, budgetNum, showPrices]);
+  }, [calmFigures, listRows, eventRows, hostedEvents, checkedHome, budgetNum, showPrices]);
   const calmLine = calmLineInfo ? calmLineInfo.line : null;
   // Coming up's share of that number (Dan 2026-12-23): only for an event the All view takes in (hosted here).
   const calmShareFor = (evId) => calmEventShare({
@@ -12941,6 +12952,15 @@ function ProvisionsApp({ scrollRootRef }) {
         .home-welcome-btn.ghost { background: transparent; border: 1.5px solid #A0724A; color: #8A5F3A; }
         .home-welcome-btn.solid { background: #2C1A0E; border: 1.5px solid #2C1A0E; color: #FAF4EC; }
         .home-welcome-btn:disabled { opacity: 0.5; cursor: default; }
+        /* A14: Privacy · Terms · Support, quiet, each word a 44 px tall target. */
+        .home-welcome-links { display: flex; justify-content: center; margin-top: 18px; font-family: 'Lato', sans-serif; font-size: 0.82rem; color: #6E5A4A; }
+        .home-welcome-links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; color: inherit; text-decoration: none; }
+        /* The Profile sheet's Help group: the sheet's eyebrow, then three 44 px rows in its row text. */
+        .op-help { padding: 14px 20px 6px; font-family: 'Lato', sans-serif; }
+        .op-help-label { font-size: calc(12.5px * var(--op-text-scale)); letter-spacing: 2px; text-transform: uppercase; color: #8A5F3A; margin-bottom: 2px; }
+        .op-help-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: calc(14px * var(--op-text-scale)); color: #2C1A0E; text-decoration: none; }
+        .op-help-row > span:last-child { color: #8A5F3A; }
+        .home-welcome-links a:focus-visible, .op-help-row:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; border-radius: 4px; }
         /* THE PUBLIC GIFT CARD (/g/{CODE}, signed out — SPEC_meal_sharing_phase_a_client, mockup_gift_preview A1–A3).
            Paper page, one white card: a 4:3-ish photo (or the short sand band with the plate mark, C8), the title in
            Playfair, From in ink-soft, the count as a cream chip; the teal CTA; the two quiet lines; the footer sentence. */
@@ -15133,7 +15153,7 @@ function ProvisionsApp({ scrollRootRef }) {
       <div className="container">
         {signedOutWelcome && (pendingGiftCode
           ? <GiftCard code={pendingGiftCode} ready={isLoaded} onAddToMeals={() => openSignUp({ initialValues: signUpInitialValues })} onSignIn={() => openSignIn()} />
-          : <HomeWelcome signUpInitialValues={signUpInitialValues} ready={isLoaded} />)}
+          : <HomeWelcome signUpInitialValues={signUpInitialValues} ready={isLoaded} offline={!online} onNeedsSignal={linkNeedsSignal} />)}
 
         {view === "home" && !signedOutWelcome && (
           <Home
@@ -16911,7 +16931,12 @@ function ProvisionsApp({ scrollRootRef }) {
               {!CALM_HOME_ENABLED && textSizeRow}
             </div>
 
-            {/* Sign out */}
+            {/* Help (SPEC_account_deletion A14): the website's pages, a new tab each */}
+            <div style={{ height: "0.5px", background: "#e8ddd0", margin: "0 20px" }} />
+            <HelpGroup offline={offline} onNeedsSignal={linkNeedsSignal} />
+
+            {/* Sign out: always in view, held at the sheet's bottom edge when the sheet is taller than the screen (A14 made it longer) */}
+            <div style={{ position: "sticky", bottom: 0, zIndex: 1, background: "#FDF8F2" }}>
             <div style={{ height: "0.5px", background: "#e8ddd0", margin: "0 20px" }} />
             <button
               disabled={signingOut}
@@ -16926,6 +16951,7 @@ function ProvisionsApp({ scrollRootRef }) {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c0392b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
               <span style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#c0392b" }}>Sign out</span>
             </button>
+            </div>
             {/* Attribution lives here now, not in a footer on every door — the doors
                 carry no brand chrome; the mark stays on the landing page and sign-in. */}
             <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "0.5px", color: "#8a7a60", padding: "6px 20px 16px", textAlign: "center" }}>

@@ -14,6 +14,8 @@ import { clearCheckStorage } from "../lib/checkQueue";
 // Events slice 1: one row shape for all three get_my_households reads (flag off: today's { id, name, role }).
 import { householdFromRow } from "../lib/events";
 import { EVENTS_ENABLED } from "../lib/featureFlags";
+// Every read is numbered as it starts, so a late one can't bring back a name changed since (lib/placeNames).
+import { placeNames } from "../lib/placeNames";
 
 const ActiveHouseholdContext = createContext(null);
 
@@ -197,6 +199,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
       try {
         const db = getDb();
 
+        const readAt = placeNames.startRead();
         const { data, error, status } = await db.rpc("get_my_households");
 
         if (error) {
@@ -220,7 +223,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
         }
         householdsHoldRef.current.failures = 0;
 
-        const households = (data || []).map((row) => householdFromRow(row));
+        const households = placeNames.settle(readAt, (data || []).map((row) => householdFromRow(row)));
 
         if (cancelled) return;
 
@@ -270,12 +273,13 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
     if (!clerkId || !getTokenRef.current) return;
     try {
       const db = getDb();
+      const readAt = placeNames.startRead();
       const { data, error } = await db.rpc("get_my_households");
       if (error) {
         console.error("[ActiveHousehold] refreshHouseholds failed:", error);
         return;
       }
-      const households = (data || []).map((row) => householdFromRow(row));
+      const households = placeNames.settle(readAt, (data || []).map((row) => householdFromRow(row)));
       myHouseholdsRef.current = households;
       setMyHouseholds(households);
     } catch (err) {
@@ -348,13 +352,14 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
         // what it is called.
         const watchedId = activeHouseholdIdRef.current;
         const lostEntry = myHouseholdsRef.current.find((h) => h.id === watchedId) || null;
+        const readAt = placeNames.startRead();
         const { data, error } = await db.rpc("get_my_households");
         // Transient guard: only a failed fetch (error) or null data holds position.
         // A successful empty result (error=null, data=[]) is a legitimate removal signal —
         // the user was removed from their last household. Let it through.
         if (error || !data) return;
         const lostName = lostEntry?.name;
-        const households = data.map((row) => householdFromRow(row));
+        const households = placeNames.settle(readAt, data.map((row) => householdFromRow(row)));
         myHouseholdsRef.current = households;
         setMyHouseholds(households);
         // A null lens is NOT a removal (prod, 2026-09-24). A brand-new user's first
