@@ -35,7 +35,7 @@ export function countPriced(rows) {
 
 // The shared format decision (B3): { whole, total, diff } for a total and a goal (goal may be null). `total` and
 // `diff` are plain numbers-as-text, no "$"; diff is null with no goal.
-function figures(totalC, goalC) {
+export function figures(totalC, goalC) {
   const goalWhole = goalC === null || goalC % 100 === 0;
   const exactDiff = goalC === null ? null : Math.abs(goalC - totalC);
   const whole = goalWhole && totalC >= 1000 && (exactDiff === null || exactDiff >= 100);
