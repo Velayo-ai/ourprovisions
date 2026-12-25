@@ -477,7 +477,7 @@ describe("R2 — the feeder's aisle sections", () => {
   });
   test("the feeder is wired only with the flag on; the picker without it is today's", () => {
     expect(APP).toContain("const feeder = ONE_ADD_ENABLED ? {");
-    expect(APP).toContain("feeder={feeder} toastHost={toastSlot} />");
+    expect(APP).toContain("feeder={feeder} money={sheetMoney} toastHost={toastSlot} />");
     expect(APP).toContain(') : feeder ? feederBody() : letterGroups(items).map((g) => (');
   });
 });

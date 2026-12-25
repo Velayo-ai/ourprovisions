@@ -729,8 +729,8 @@ const a2Places = async (p) => {
       const L = await waitFor(async () => { const r = await rowsFull(A); return r.some((x) => x.name === apH.name && x.qty === "×3") ? r : null; }, 20000, 500);
       const all = L || await rowsFull(A);
       const mAp = all.find((x) => x.name === apH.name);
-      check(`E23/E25: All shows ONE Apples row "${apH.name}" ×3 (house 1 + the guest's 2, another catalog row, another case), flagged ${name1}, the house's own "Added by you" under it (no lists line)`,
-        !!mAp && all.filter((x) => x.name.toLowerCase() === apH.name.toLowerCase()).length === 1 && mAp.qty === "×3" && mAp.tags.join() === name1 && mAp.line === "Added by you" && !mAp.text.includes(" + ") && mAp.details === "merged",
+      check(`E23/E25: All shows ONE Apples row "${apH.name}" ×3 (house 1 + the guest's 2, another catalog row, another case), flagged ${name1}, no second line: the house's own part is A's (SPEC_calm_list L6; no lists line)`,
+        !!mAp && all.filter((x) => x.name.toLowerCase() === apH.name.toLowerCase()).length === 1 && mAp.qty === "×3" && mAp.tags.join() === name1 && !mAp.line && !/Added by/.test(mAp.text) && !mAp.text.includes(" + ") && mAp.details === "merged",
         JSON.stringify(all.map((x) => ({ n: x.name, q: x.qty, t: x.tags, l: x.line }))));
       const mG = all.find((x) => x.name === hItem.name);
       check(`E23: the same catalog item on both lists (${hItem.name}, A at the house, A2 on the event) is one row ×2`,
@@ -740,8 +740,8 @@ const a2Places = async (p) => {
         !!sAp && sAp.tags.join() === name1 && sAp.qty === "×1" && !sAp.line && !/Added by/.test(sAp.text), JSON.stringify(sAp));
       await pick(A, "Home"); await sleep(700);
       const lh = await rowsFull(A);
-      check("E23: Home keeps its own rows, unchanged (Apples ×1, no flag, its own \"Added by you\")",
-        lh.some((x) => x.name === apH.name && x.qty === "×1" && !x.tags.length && x.line === "Added by you") && !lh.some((x) => x.name === apS.name), JSON.stringify(lh.map((x) => [x.name, x.qty, x.tags, x.line])));
+      check("E23: Home keeps its own rows, unchanged (Apples ×1, no flag, no \"Added by\": A added it)",
+        lh.some((x) => x.name === apH.name && x.qty === "×1" && !x.tags.length && !x.line) && !lh.some((x) => x.name === apS.name), JSON.stringify(lh.map((x) => [x.name, x.qty, x.tags, x.line])));
       await pick(A, name1); await sleep(700);
       const le = await rowsFull(A);
       check(`E23/E25: ${name1}'s pill keeps its own rows (Apples ×2, Apple, ${hItem.name}), no teal tag and no second line on any`,
@@ -886,15 +886,15 @@ const a2Places = async (p) => {
       await go(A, "#/shop");
       const evA = await waitFor(async () => { const r = await rowsFull(A); return r.length >= 3 ? r : null; }, 12000, 500) || [];
       const byOf = (rows, n) => ((rows.find((x) => x.name === n) || {}).text || "");
-      // Apples has two adders by now (Gwen's 2, and A's + in the details): "Added by you and Gwen" — Gwen among them.
+      // Apples has two adders by now (Gwen's 2, and A's + in the details): A reads "Added by Gwen", never "you" (SPEC_calm_list L6).
       check(`E25: the event's own list, seen by a host member (A): "Added by Gwen" on the guest's rows (on Apples among its adders), "Added by ${a2First}" on A2's`,
         // A row's text runs into its "NEW" badge ("Added by GwenNEW"): a name ends at anything but a lowercase letter.
         /Added by [^·]*\bGwen(?![a-z])/.test(byOf(evA, apE.name)) && /Added by Gwen(?![a-z])/.test(byOf(evA, apS.name)) && new RegExp(`Added by ${a2First}(?![a-z0-9])`).test(byOf(evA, hItem.name)) && firstOnly(byOf(evA, hItem.name)),
         JSON.stringify({ apples: byOf(evA, apE.name), apple: byOf(evA, apS.name), a2: byOf(evA, hItem.name), rows: evA.length }));
       await go(guest.page, "#/shop");
       const evG = await waitFor(async () => { const r = await rowsFull(guest.page); return r.length >= 3 ? r : null; }, 12000, 500) || [];
-      check(`E25: the same list, seen by the guest: "Added by ${a2First}" on A2's row (first name only), "Added by you" on its own`,
-        new RegExp(`Added by ${a2First}(?![a-z0-9])`).test(byOf(evG, hItem.name)) && firstOnly(byOf(evG, hItem.name)) && /Added by [^·]*\byou(?![a-z])/.test(byOf(evG, apE.name)), JSON.stringify(evG.map((x) => x.text)));
+      check(`E25: the same list, seen by the guest: "Added by ${a2First}" on A2's row (first name only), never "you"`,
+        new RegExp(`Added by ${a2First}(?![a-z0-9])`).test(byOf(evG, hItem.name)) && firstOnly(byOf(evG, hItem.name)) && !evG.some((x) => /Added by [^·]*\byou(?![a-z])/.test(x.text)), JSON.stringify(evG.map((x) => x.text)));
       await openPlaces(A); await clickButton(A, new RegExp(`^${h.name}`, "i"));
       await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000); await closePlaces(A);
       // OFFLINE: a line's removal waits in the removal queue and replays once, on its own list (prompt c52f7c3)

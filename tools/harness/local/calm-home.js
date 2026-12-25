@@ -396,8 +396,8 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     // the figures live on the List: its budget line keeps its amount (All pill)
     await p.evaluate(() => { location.hash = "#/shop"; }); await sleep(2500);
     await p.evaluate(() => document.querySelector('.op-list-filter button[data-filter="all"]')?.click()); await sleep(800);
-    const listAmt = await p.evaluate(() => (document.querySelector(".budget-line")?.textContent || "").replace(/\s+/g, " ").trim());
-    check("both: the List keeps its figures — its budget line shows \"~$… of $150\"", /~\$[\d.]+ of \$150/.test(listAmt), listAmt);
+    const listAmt = await p.evaluate(() => (document.querySelector("#list-money-text")?.textContent || "").trim());
+    check("both: the List keeps its figures — its line says \"About $… · $… left\"", /^About \$[\d.]+ · \$[\d.]+ left$/.test(listAmt), listAmt);
     await home();
     await shotThree("calm-all-in-budget");
 

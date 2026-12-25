@@ -44,7 +44,7 @@ describe("flag off: today's Home, unchanged", () => {
   });
   test("calm Home, Lettering and its fonts are all behind the flag", () => {
     expect(APP).toContain("calm={calmFigures ? {");
-    expect(APP).toMatch(/if \(!CALM_HOME_ENABLED\) return null;\s+const homePrice/);
+    expect(APP).toContain("const calmFigures = useMemo(() => (CALM_HOME_ENABLED ? allViewFigures({");
     expect(APP).toContain("{CALM_HOME_ENABLED && (\n                <div className=\"op-lettering\"".replace(/\n/g, APP.includes("\r\n") ? "\r\n" : "\n"));
     expect(INDEX).toContain("if (CALM_HOME_ENABLED) { loadContentFont(); applyLettering(readLettering()); }");
   });

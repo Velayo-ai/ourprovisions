@@ -1928,12 +1928,12 @@
         "lines": "handleSwipeRemove|SwipeToRemove|swipeRemove|removeListRows|undoListRemoval|undo_list_removal|removeConfirm|op_list_removals|sendQueuedRemovals|persistRemoveQueue|sendRemoval"
       },
       {
-        "why": "SwipeToRemove's gesture inside the component: a sideways drag is not a tap (swiped, swallowClick) and the panel's colour (SPEC_budget_line B10, 2026-12-21, prompt e22ce5d; rows and the budget line share it)",
+        "why": "SwipeToRemove's gesture inside the component: the sideways drag and the panel's colour (rows, Family news)",
         "walks": [
           "swipe-undo",
           "budget-goal"
         ],
-        "lines": "swiped\\b|swiped\\.current|swallowClick|panelColor|isHoriz\\.current"
+        "lines": "panelColor|isHoriz\\.current"
       },
       {
         "why": "feeder / picker / item search",
@@ -2106,7 +2106,7 @@
         "walks": [
           "budget-goal"
         ],
-        "lines": "goalAmount|budgetNum|budgetRemaining|HomeBudgetLine|budgetPct|overBudget|hasEstimatedPrices|BUDGET LINE|budget=\\{|\\{budget &&|list, budget, listCard|set-budget-btn|home-budget|budget-banner|budget-goal|openBudgetModal|budgetInput|saveBudget|budgetLine|BudgetLine|listBudget|budget-line|bl-(row|left|right|total|bar|fill)|countPriced|onEventPill|list-total|li-subtotal|item-subtotal|showBudgetModal|clearBudget|budget-sheet|bs-|allDoneLine|all-done-money|hidePrices|setShowPrices"
+        "lines": "goalAmount|budgetNum|budgetRemaining|HomeBudgetLine|budgetPct|overBudget|hasEstimatedPrices|BUDGET LINE|budget=\\{|\\{budget &&|list, budget, listCard|set-budget-btn|home-budget|budget-banner|budget-goal|openBudgetModal|budgetInput|saveBudget|budgetLine|BudgetLine|listBudget|listFigures|listMoney|ListMoney|list-money|sheetMoney|SheetMoney|moneyWords|rowCost|liveRows|budget-line|bl-(row|left|right|total|bar|fill)|countPriced|onEventPill|list-total|li-subtotal|item-subtotal|showBudgetModal|clearBudget|budget-sheet|bs-|allDoneLine|all-done-money|hidePrices|setShowPrices"
       },
       {
         "why": "calm Home in App.js (SPEC_home_calm; exp/calm-home): its CSS and sections, the front door (calm landing, the hash mark, the 60-minute return), the wordmark looks, the list section’s states and last-trip read",
