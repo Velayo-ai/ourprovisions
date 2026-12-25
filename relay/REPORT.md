@@ -1,16 +1,15 @@
-Reported: 2026-12-24 21:29 ET · dev 0fde44b · main b1f1844 · re: one wrap-up, the read-back after Dan's phone check on prod · prompt dc30545
+Reported: 2026-12-24 21:46 ET · dev 0fde44b · main b1f1844 · re: the new Terms are live on velayo.ai, with the account deletion line fixed on Privacy and Support · prompt 3304827
 
-**The promotion is complete. Dan's phone check on prod passed ("very smooth"), and the read-back is clean: each of the two wrap-ups has one trip record with the right item count and one closed cycle.**
+**All three pages are live on velayo.ai, on Dan's yes, and match what they approved byte for byte. The email is Dan's to send; nothing was sent.** Nothing changed in ourprovisions.
 
-Test Households_test on prod, select only, everything since 21:21 ET:
-
-| wrap-up tapped (ET) | cycle | trip_records rows | items in the record | cycle closed (ET) |
-|---|---|---|---|---|
-| 21:27:28 | 89c3111c | 1 | 3 | 21:27:29, once |
-| 21:28:39 | c4b2ff88 | 1 | 1 | 21:28:40, once |
-
-- No other cycle was opened or closed there since 21:21, and none is open now.
-- The items agree: three were bought and cleared by the first wrap-up, and the one added back was bought and cleared by the second. None is left on the list.
-- Dan reported the check as "all three steps".
-
-Live: main b1f1844, dpl_Gk4NqKtwSFC3yStan9NnktaX1kW2, main.94d6a0f1.js. Rollback: Instant Rollback to dpl_87VtnsgycCqBjRdUcxzv6fis7dZN. Nothing is owed on this promotion. SPEC_one_wrap_up moves from active/ to built/ at the next SESSION END.
+- **velayo-web main:** 8a56d22, the same files as the approved commit cbf0426 (before: b52c237). Three files changed: terms, privacy, support.
+- **Terms:** the text of handoff/velayo-web_terms.md at 3304827, word for word, in the privacy page's layout. Effective and Last updated: December 24, 2026.
+- **Added by Dan in the same release** (they saw the before and after first):
+  - Privacy, section 08: "You can delete your account from inside the app, or by writing to privacy@velayo.ai." is now "You can delete your account by writing to privacy@velayo.ai." Last updated stays December 24, 2026, the same day.
+  - Support, "How do I delete my account?": "From inside the app, or by writing to privacy@velayo.ai." is now "Write to privacy@velayo.ai." The rest of the answer is unchanged.
+  - No other page mentions deleting from inside the app.
+- **When in-app deletion ships,** Privacy section 08, that Support answer and Terms section 13 change back together (Dan).
+- **Live checks:** 375 and 1280 px, no sideways scroll, no errors, every link works, every email address is a mailto, no Stripe, no hello@, no braces, no January 10. Home, privacy, support and blog load; home and the blog index are unchanged.
+- **The first production build failed.** Cloudflare's build of cbf0426 failed at 21:40; the site kept serving the old pages. The same commit had built as a preview, and Cloudflare listed Workers as degraded. I can't read the build log, so the cause isn't confirmed. An empty commit (8a56d22) started a new build, which passed; live by 21:46.
+- **Rollback:** revert cbf0426, cafdb80 and ea1a0db on velayo-web main. For the Terms alone: cafdb80 and ea1a0db.
+- **A detail for the design chat:** the prompt says the privacy page uses curly quotes. It uses straight ones; the Terms use curly, as asked.
