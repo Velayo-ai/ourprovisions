@@ -655,7 +655,7 @@ const a2Places = async (p) => {
     await evItem(-1);
     check("E22: auto, the event's list empty, 30 days out → no pills", !(await pillsShown()));
     await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(10), p_ends_on: plus(11) });
-    check("E22: auto, empty, 10 days out → shown", await pillsShown());
+    check("E22: auto, empty, 10 days out → no pills (Dan 2026-12-26)", !(await pillsShown()));
     await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(30), p_ends_on: plus(31) });
     // Always, set in Edit event by a host member (A): the control, its three choices, the tap
     await openPlaces(A);
@@ -666,9 +666,9 @@ const a2Places = async (p) => {
       const g = document.querySelector(".op-combined-view");
       return g ? { label: g.getAttribute("aria-label"), choices: [...g.querySelectorAll('[role="radio"]')].map((b) => ({ v: b.dataset.value, on: b.getAttribute("aria-checked") === "true", text: b.innerText.replace(/\s+/g, " ").trim() })) } : null;
     }), 8000);
-    check(`E22: Edit event (host member) shows "Show on ${h.name}'s list": Automatically (When it has items, or 2 weeks before it starts) · Always · Never, Automatically chosen`,
+    check(`E22: Edit event (host member) shows "Show on ${h.name}'s list": Automatically (When it has items) · Always · Never, Automatically chosen`,
       !!cv0 && cv0.label === `Show on ${h.name}'s list` && cv0.choices.map((c) => c.v).join() === "auto,always,never" && cv0.choices[0].on
-      && cv0.choices[0].text === "Automatically When it has items, or 2 weeks before it starts" && cv0.choices[1].text === "Always" && cv0.choices[2].text === "Never",
+      && cv0.choices[0].text === "Automatically When it has items" && cv0.choices[1].text === "Always" && cv0.choices[2].text === "Never",
       JSON.stringify(cv0));
     await A.evaluate(() => document.querySelector('.op-combined-view [data-value="always"]')?.click());
     const cvSaved = await waitFor(async () => ((await rest("GET", `households?select=combined_view&id=eq.${id1}`))[0]?.combined_view === "always") || null, 8000, 400);

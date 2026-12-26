@@ -6880,7 +6880,7 @@ function ProvisionsApp({ scrollRootRef }) {
     openSignUp({ initialValues: signUpInitialValues });
   }, [isLoaded, isSignedIn, signUpInitialValues, openSignUp]);
   const { getToken, sessionId } = useAuth();
-  const { activeHouseholdId, myHouseholds, switchHousehold, refreshHouseholds, resolveAfterHouseholdLoss, beginDeliberateLoss, endDeliberateLoss, loadingHouseholds, householdsReadFailed, householdsLoaded, retryHouseholds } = useActiveHousehold();
+  const { activeHouseholdId, myHouseholds, switchHousehold, refreshHouseholds, noteEventItems, resolveAfterHouseholdLoss, beginDeliberateLoss, endDeliberateLoss, loadingHouseholds, householdsReadFailed, householdsLoaded, retryHouseholds } = useActiveHousehold();
 
   const {
     quantities,
@@ -7001,7 +7001,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const headerEnded = isEventEnded(headerEvent);
   // Slice 2: a household event's header adds "at <host>" (from my places, or the via_host profiles for a guest).
   const headerHostName = hostNameFor(headerEvent, myHouseholds, householdMembers);
-  // E5: the host's combined view. On a home that hosts live household events (starts_on − 14 days to ended), the
+  // E5: the host's combined view. On a home that hosts live household events (lib/events inCombinedWindow), the
   // list gains All · Home · <event>; Home is today's list exactly. Event rows come on the same poll
   // (useProvisions eventRows) and keep their own household; a check-off lands on the item's own list.
   // E24 (SPEC_events rev 9, Dan's iPhone 2026-12-07; supersedes E5's "Home by default"): it opens on All, the event's
@@ -7009,6 +7009,11 @@ function ProvisionsApp({ scrollRootRef }) {
   // host, or the next open of the app, starts on All again. Not persisted.
   const hostedEvents = useMemo(() => (household?.id && !headerEvent ? hostedLiveEvents(myHouseholds, household.id) : []),
     [myHouseholds, household?.id, headerEvent]);
+  // E22 (Dan 2026-12-26): an Automatic event shows at home only while its list has something on it, so an item added here, inside
+  // it, is said at once: the 30 s places read is too late for the walk back to the home.
+  const eventHereId = openEvent && household?.id === openEvent.id ? openEvent.id : null;
+  const eventHereLive = !!eventHereId && Object.values(quantities || {}).some((q) => q > 0);
+  useEffect(() => { if (eventHereId) noteEventItems(eventHereId, eventHereLive); }, [eventHereId, eventHereLive, noteEventItems]);
   const [combinedPick, setCombinedPick] = useState({ for: null, filter: "all" });
   useEffect(() => { setCombinedPick({ for: null, filter: "all" }); }, [household?.id]);   // a place switch: All again
   const listFilter = !hostedEvents.length ? "home"
@@ -7386,7 +7391,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const [view, setView] = useState(() => routeView(entryDoorView()) || "home");
   // E26 (prompt 81d72ec): the countdown card on a place's Home — the events this place hosts, from 14 days out until
   // they end (lib/events countdownEvents; any "Show on <host>'s list" setting). "<n> on its list": an event the poll
-  // already reads (its combined window) counts from eventRows; one it doesn't ("Never") gets one plural read
+  // already reads (its combined window) counts from eventRows; one it doesn't ("Never", or nothing on its list) gets one plural read
   // (get_list_items_for_households, host members are members) each time Home opens. [] with the flag off or on an event.
   const cardEvents = useMemo(() => (EVENTS_ENABLED && household?.id && !openEvent ? countdownEvents(myHouseholds, household.id) : []),
     [myHouseholds, household?.id, openEvent]);

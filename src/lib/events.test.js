@@ -406,24 +406,27 @@ describe("slice 2: household events (E5, E14, E17, E19, E20)", () => {
     expect(ev.hostChangeLine("X", "A", "A")).toBeNull();
   });
 
-  test("E5: the combined window opens 14 days before the start and closes when the event has ended", () => {
-    expect(ev.inCombinedWindow(tg, "2027-11-10")).toBe(false);
-    expect(ev.inCombinedWindow(tg, "2027-11-11")).toBe(true);
-    expect(ev.inCombinedWindow(tg, "2027-11-26")).toBe(true);    // its last day
+  test("E5: an event shows on its host's list while its own list has something on it, until it has ended", () => {
+    const tgi = { ...tg, hasItems: true };
+    ["2027-06-01", "2027-11-10", "2027-11-11", "2027-11-26"].forEach((day) => {   // the last one is its last day
+      expect(ev.inCombinedWindow(tg, day)).toBe(false);    // no date brings it in (Dan 2026-12-26)
+      expect(ev.inCombinedWindow(tgi, day)).toBe(true);
+    });
     expect(ev.inCombinedWindow(tg, "2027-11-28")).toBe(false);   // the grace, nothing on its list (Dan 2026-12-25)
     expect(ev.inCombinedWindow({ ...tg, hasItems: true }, "2027-11-28")).toBe(true);
     expect(ev.inCombinedWindow({ ...tg, hasItems: true }, "2027-11-29")).toBe(false);
     expect(ev.inCombinedWindow(solo, "2027-11-20")).toBe(false);
-    expect(ev.hostedLiveEvents([home, tg, solo], "h1", "2027-11-20", true).map((e) => e.id)).toEqual(["e1"]);
-    expect(ev.hostedLiveEvents([home, tg], "h1", "2027-11-20", false)).toEqual([]);
-    expect(ev.hostedLiveEvents([home, tg], "h2", "2027-11-20", true)).toEqual([]);
+    expect(ev.hostedLiveEvents([home, tgi, solo], "h1", "2027-11-20", true).map((e) => e.id)).toEqual(["e1"]);
+    expect(ev.hostedLiveEvents([home, tg, solo], "h1", "2027-11-20", true)).toEqual([]);
+    expect(ev.hostedLiveEvents([home, tgi], "h1", "2027-11-20", false)).toEqual([]);
+    expect(ev.hostedLiveEvents([home, tgi], "h2", "2027-11-20", true)).toEqual([]);
   });
 
   describe("E22 past the last day (Dan 2026-12-25): a one-day Dec 24 event stays only while its list has something on it", () => {
     const eve = (combinedView, hasItems) => ({ ...tg, startsOn: "2026-12-24", endsOn: "2026-12-24", combinedView, hasItems });
     test.each(["auto", "always"])("%s", (mode) => {
       const shows = (day) => [false, true].map((items) => ev.inCombinedWindow(eve(mode, items), day));   // [empty, with items]
-      expect(shows("2026-12-24")).toEqual([true, true]);
+      expect(shows("2026-12-24")).toEqual([mode === "always", true]);
       expect(shows("2026-12-25")).toEqual([false, true]);
       expect(shows("2026-12-26")).toEqual([false, true]);
       expect(shows("2026-12-27")).toEqual([false, false]);
@@ -447,12 +450,13 @@ describe("slice 2: household events (E5, E14, E17, E19, E20)", () => {
     });
   });
 
-  test("E22 (096): the window is the event's setting — auto (items, or 14 days out), always, never; all end with the event", () => {
-    // Christmas Eve on Dec 24, seen on Dec 6 (Dan's walk): auto with items shows; auto empty waits for Dec 10
+  test("E22 (096): the event's own setting — auto (only with items), always, never; all end with the event", () => {
+    // Christmas Eve on Dec 24, seen on Dec 6 (Dan's walk): auto with items shows; auto empty never does
     const xmas = { ...tg, startsOn: "2026-12-24", endsOn: "2026-12-24" };
     expect(ev.inCombinedWindow({ ...xmas, combinedView: "auto", hasItems: true }, "2026-11-24")).toBe(true);
     expect(ev.inCombinedWindow({ ...xmas, combinedView: "auto", hasItems: false }, "2026-11-24")).toBe(false);
-    expect(ev.inCombinedWindow({ ...xmas, combinedView: "auto", hasItems: false }, "2026-12-14")).toBe(true);
+    expect(ev.inCombinedWindow({ ...xmas, combinedView: "auto", hasItems: false }, "2026-12-14")).toBe(false);   // 10 days out: the 2-week rule is gone (Dan 2026-12-26)
+    expect(ev.inCombinedWindow({ ...xmas, combinedView: "auto", hasItems: false }, "2026-12-24")).toBe(false);
     expect(ev.inCombinedWindow({ ...xmas, combinedView: "always", hasItems: false }, "2026-11-24")).toBe(true);
     expect(ev.inCombinedWindow({ ...xmas, combinedView: "never", hasItems: true }, "2026-12-24")).toBe(false);
     expect(ev.inCombinedWindow({ ...xmas, combinedView: "always", hasItems: true }, "2026-12-27")).toBe(false);   // ended (2-day grace)
@@ -460,7 +464,7 @@ describe("slice 2: household events (E5, E14, E17, E19, E20)", () => {
     // each event follows its own setting
     const a = { ...xmas, id: "ea", combinedView: "always" }, b = { ...xmas, id: "eb", combinedView: "never" };
     expect(ev.hostedLiveEvents([home, a, b], "h1", "2026-11-24", true).map((e) => e.id)).toEqual(["ea"]);
-    // rows from get_my_households: before 096 (no columns) read as auto / no items — today's 14-day window
+    // rows from get_my_households: before 096 (no columns) read as auto / no items
     expect(ev.householdFromRow({ household_id: "e9", kind: "event", host_household_id: "h1", starts_on: "2026-12-24", ends_on: "2026-12-24" }, true)).toMatchObject({ combinedView: "auto", hasItems: false });
     expect(ev.householdFromRow({ household_id: "e9", kind: "event", combined_view: "never", has_items: true }, true)).toMatchObject({ combinedView: "never", hasItems: true });
     // host members only: the host home in my places; a guest (no host row) can't set it
@@ -468,7 +472,7 @@ describe("slice 2: household events (E5, E14, E17, E19, E20)", () => {
     expect(ev.canSetCombinedView(xmas, [xmas])).toBe(false);
     expect(ev.canSetCombinedView(solo, [home, solo])).toBe(false);
     expect(ev.COMBINED_CHOICES.map((c) => c.label)).toEqual(["Automatically", "Always", "Never"]);
-    expect(ev.COMBINED_CHOICES[0].line).toBe("When it has items, or 2 weeks before it starts");
+    expect(ev.COMBINED_CHOICES[0].line).toBe("When it has items");
   });
 
   test("E14 / E17: host members join as via_host rows of their own; two groups", () => {

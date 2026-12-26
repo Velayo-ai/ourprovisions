@@ -1059,10 +1059,10 @@
       "env": {
         "OP_VIEW": "phone"
       },
-      "timeout": 300,
+      "timeout": 420,
       "tee": true,
-      "mins": 2,
-      "note": "2026-12-25 (Dan; E22 amended): a household event in its 2 grace days shows on the host's List only while its own list has something on it. has_items read in every state (empty, to buy, in the cart, removed, wrapped up); the last item in the cart, a real 30 s presence read, and Wrap up on All still closes the event's trip; the pill then goes; a picked pill that goes away leaves the home's items. Creates and deletes its own event"
+      "mins": 4,
+      "note": "2026-12-25 (Dan; E22 amended): a household event in its 2 grace days shows on the host's List only while its own list has something on it. has_items read in every state (empty, to buy, in the cart, removed, wrapped up); the last item in the cart, a real 30 s presence read, and Wrap up on All still closes the event's trip; the pill then goes; a picked pill that goes away leaves the home's items. 2026-12-26 (Automatically = only with items): 5 days out and empty, no pill but Home's card; the first item added inside the event shows the pill at home before any places read (lib/eventItems). Creates and deletes its own event"
     },
     "estimates": {
       "cmd": "local/estimates.js",
@@ -1897,6 +1897,7 @@
       ],
       "files": [
         "src/lib/placeNames.js",
+        "src/contexts/ActiveHouseholdContext.js",
         "src/lib/editPlace.js",
         "tools/harness/local/place-rename.js"
       ]
@@ -1941,6 +1942,8 @@
       ],
       "files": [
         "src/lib/events.js",
+        "src/lib/eventItems.js",
+        "src/contexts/ActiveHouseholdContext.js",
         "tools/harness/walks/event-pill-grace-walk.js"
       ]
     },
