@@ -1,6 +1,6 @@
 import { SignInButton, SignUpButton, useUser, useAuth, useClerk } from '@clerk/clerk-react';
 import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useProvisions, isPendingCatalogId, normalizeOccasion } from './hooks/useProvisions';
 import { useScrollLock, forgetHeldScroll, scrollLockCount } from './hooks/useScrollLock';
 import { keepPlaceAbove, startScrollNote } from './lib/keepPlace';
@@ -1920,8 +1920,9 @@ export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, 
 // invite share opens straight from here) while the place has one member. Text actions are leaf buttons with fixed copy;
 // the arrow is CSS (.calm-link::after), so the RUM unmask rule still sees one element.
 export const CALM_LIST_HOLD_MS = 4000;
-// tripTotal (SPEC_trip_total P1b): this person's last trip still has no total: the question, whatever state the list is in, swiped
-// away on this phone ("Clear", as family news); answered here, the result's first line alone. underBudget: "Shopped today, under
+// tripTotal (SPEC_trip_total P1b, P18): this person's last trip still has no total: one link at the end of the section's row of
+// actions, whatever state the list is in. A tap opens the question under the row, the number pad up in that same tap; left with
+// nothing typed it's the link again. Swiped away on this phone ("Clear", as family news); answered here, the result's first line alone. underBudget: "Shopped today, under
 // budget." for anyone with prices on.
 export function CalmListSection({ tripTotal = null, underBudget = false, total, open, checked, line = null, shoppedAt, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
   // Amendment 3 D (gratitude Part A, calm Home only): lib/events listCardState — live, in the cart, shopped ("All set."),
@@ -1937,30 +1938,43 @@ export function CalmListSection({ tripTotal = null, underBudget = false, total, 
   const state = known || (held ? "build" : null);
   const empty = state === "build" || state === "shopped" || state === null;
   const tip = useLandscapeTip(state === "build" && known === "build" && tipEligible);
+  // P18: the trip whose question is open (its id, so another trip or place starts as the link). flushSync + focus() inside the
+  // tap: iOS raises the pad only for a focus made there.
+  const [askOpen, setAskOpen] = useState(null);
+  const sectionRef = useRef(null);
+  const asks = !!tripTotal && !tripTotal.line;
+  const askLink = asks && askOpen !== tripTotal.id ? (
+    <button type="button" className="calm-link" onClick={() => {
+      flushSync(() => setAskOpen(tripTotal.id));
+      const field = document.getElementById("trip-total-home");
+      if (field) field.focus();
+    }}>How was the last trip?</button>
+  ) : null;
   // Amendment 2 A: the list says one thing (lib/homeCalm calmListLine): "17 things to get, all in budget." — the
   // count, or 1 to 3 names, and the budget in words; no figure, no over colour. Household text, masked in replay.
   const fallback = `${open} thing${open === 1 ? "" : "s"} to get.`;
   return (
-    <section className="calm-sec calm-list" aria-label="Our list" data-state={state || "unknown"}>
+    <section ref={sectionRef} className="calm-sec calm-list" aria-label="Our list" data-state={state || "unknown"}>
       <h2 className="calm-label">Shopping list</h2>
-      {state === null ? null : state === "shopped" ? (
+      {state === null ? (askLink && <div className="calm-actions">{askLink}</div>) : state === "shopped" ? (
         <>
           {/* "All set." — permission to be done: no filled button, no invite, no tip. Its one action is a text action,
               "Add items →", styled as "Open list →" (Dan 2026-12-23, after his walk; was the outline button). calm-add marks
               an add control, calm-add-row a row of nothing else: an ended event hides both (data-op-event-ended, E11). */}
           <h3 className="calm-title calm-done">All set.</h3>
           <p className="calm-sub calm-shopped">{`Shopped ${shoppedWhen(shoppedAt)}${underBudget && shoppedWhen(shoppedAt) === "today" ? ", under budget" : ""}.`}</p>
-          <div className="calm-actions calm-add-row"><button type="button" className="calm-link calm-add" onClick={onAdd}>Add items</button></div>
+          <div className={`calm-actions${askLink ? "" : " calm-add-row"}`}><button type="button" className="calm-link calm-add" onClick={onAdd}>Add items</button>{askLink}</div>
         </>
       ) : empty ? (
         <>
           <h3 className="calm-title">Let's build our list.</h3>
           {/* Amendment 1 D2: the line stays when the landscape tip shows; D3: the tip sits under the buttons, no "·". */}
           <p className="calm-sub">{isEvent ? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB}</p>
-          <div className={`calm-actions${known === "build" && onInvite ? "" : " calm-add-row"}`}>
+          <div className={`calm-actions${(known === "build" && onInvite) || askLink ? "" : " calm-add-row"}`}>
             {/* Not known after the hold: Build, with the outline button (Amendment 3 D). */}
             <button type="button" className={`${known === "build" ? "calm-fill" : "calm-outline"} calm-add`} onClick={onAdd}>+ Add items</button>
             {known === "build" && onInvite && <button type="button" className="calm-link" onClick={onInvite}>Invite your household</button>}
+            {askLink}
           </div>
           {tip && <p className="home-list-tip calm-tip" role="note"><RotatePhoneIcon /><span>{LANDSCAPE_TIP_HOME}</span></p>}
         </>
@@ -1971,16 +1985,17 @@ export function CalmListSection({ tripTotal = null, underBudget = false, total, 
           <div className="calm-line-tap" onClick={onOpen}>
             <h3 className="calm-title calm-headline">{open > 0 ? (line || fallback) : `All ${checked} in the cart`}</h3>
           </div>
-          <div className="calm-actions"><button type="button" className="calm-link" onClick={onOpen}>Open list</button></div>
+          <div className="calm-actions"><button type="button" className="calm-link" onClick={onOpen}>Open list</button>{askLink}</div>
         </>
       )}
-      {tripTotal && (tripTotal.line ? <HomeTotal ask={tripTotal} /> : (
+      {tripTotal && tripTotal.line && <HomeTotal ask={tripTotal} />}
+      {asks && !askLink && (
         <div className="calm-total-wrap" key={tripTotal.id}>
           <SwipeToRemove onRemove={tripTotal.onClear} removeLabel="Clear" panelColor={NEWS_PANEL.bg} style={NEWS_SQUARE} panelStyle={NEWS_SQUARE_PANEL} labelStyle={NEWS_LABEL}>
-            <HomeTotal ask={tripTotal} />
+            <HomeTotal ask={{ ...tripTotal, onKeep: (c) => { tripTotal.onKeep(c); setAskOpen(null); } }} blockRef={sectionRef} onClose={() => setAskOpen(null)} />
           </SwipeToRemove>
         </div>
-      ))}
+      )}
     </section>
   );
 }

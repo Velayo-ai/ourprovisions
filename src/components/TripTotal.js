@@ -255,14 +255,31 @@ function BlurCloser({ id, onClose }) {
   return null;
 }
 
-// CALM HOME'S INVITATION (P1b): the same question about the last trip, in the Shopping list section. Answered: line 1 alone.
-export function HomeTotal({ ask }) {
-  const block = useRef(null);
+// CALM HOME'S INVITATION (P1b, P18): the same question about the last trip, opened by a tap on the section's own link
+// (App CalmListSection). Answered: line 1 alone.
+//   blockRef  what stays on the page when this closes (the section), so the page still goes back to where it was
+//   onClose   the field was left with nothing typed: after BACK_MS, and never while a finger is down, so nothing moves
+//             under a tap, nor in the middle of a swipe
+export function HomeTotal({ ask, blockRef = null, onClose = null }) {
+  const own = useRef(null), block = blockRef || own;
+  const [left, setLeft] = useState(false);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!left) return undefined;
+    let timer = null;
+    const hold = () => clearTimeout(timer);
+    const wait = () => { hold(); timer = setTimeout(() => close.current && close.current(), BACK_MS); };
+    const on = [["pointerdown", hold], ["pointerup", wait], ["pointercancel", wait]];
+    on.forEach(([e, f]) => window.addEventListener(e, f, true));
+    wait();
+    return () => { hold(); on.forEach(([e, f]) => window.removeEventListener(e, f, true)); };
+  }, [left]);
   if (ask.line) return <p className={`calm-total-line${ask.play ? " tt-in tt-in-1" : ""}`} role="status">{ask.line}</p>;
   return (
-    <div className="calm-total" ref={block}>
+    <div className="calm-total" ref={own} data-tt-end>
       <p className="calm-total-q op-name">{ask.question}</p>
-      <AmountField key={ask.place} id="trip-total-home" blockRef={block} onDraft={() => {}} onKeep={(c) => { if (c) ask.onKeep(c); }} />
+      <AmountField key={ask.place} id="trip-total-home" blockRef={block} onDraft={() => {}} onKeep={(c) => { if (c) ask.onKeep(c); }} onEditing={(on) => setLeft(!on)} />
     </div>
   );
 }

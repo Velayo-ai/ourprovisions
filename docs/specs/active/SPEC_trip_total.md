@@ -40,6 +40,7 @@ One tap now ends a trip, and Dan likes having fewer steps. Two things are missin
 | P15 | **"All set." on the empty List is a one-time ending** (Dan, on dev, 2026-12-25): only for the shopper, only with a total entered, and only until they leave the List. After that, and for everyone else, the start-a-list guide. | It ends the trip for someone who took part. Seen again later, it stands in the way of starting the next list. |
 | P16 | **The answer takes the question's place** (Dan, on his phone, 2026-12-25). | "Great trip." followed by "How did we do?" read backwards. |
 | P17 | **All done hides Aisles / A–Z.** "+ Add" and "Shopping at" stay. | Nothing is left to sort. |
+| P18 | **Home shows a link, not a box** (Dan, on his phone, 2026-12-25; replaces the open box of P1b). One teal link in the Shopping list section's own row of actions, after "Open list →": **"How was the last trip? →"**, the same words with or without a goal or a store. **A tap opens today's question and amount line in its place,** with the number pad up in that same tap. Closed with nothing typed, it's the link again. A total shows line 1, as now. When it asks, who it asks and when it goes away don't change; swiping it away still works on the open question, and the link simply goes at the end of the following day. All done and the Wrap up sheet keep the open line: there, it's the moment to answer. | Home is for a glance. An empty form reads as a chore left undone, and it was the loudest thing on the page. |
 
 ## 1. Where the box is
 
@@ -63,7 +64,7 @@ One tap now ends a trip, and Dan likes having fewer steps. Two things are missin
 
 **Leaving with things still on the list.** All done never shows, so the same box goes on the Wrap up sheet where people choose what to carry forward.
 
-**On the shopper's own Home,** when no total was entered: the same invitation, "How did we do on the last trip?" or, with a store, "How did we do at Market Basket?". With no goal: "What did the last trip come to?" or "What did Market Basket come to?". It sits in the Shopping list section, whatever state that's in.
+**On the shopper's own Home,** when no total was entered: a link, "How was the last trip? →" (P18). A tap opens the same invitation, "How did we do on the last trip?" or, with a store, "How did we do at Market Basket?". With no goal: "What did the last trip come to?" or "What did Market Basket come to?". It sits in the Shopping list section, whatever state that's in.
 - It goes away when it's answered, when it's cleared by a swipe (on this phone, as family news), when that person checks off the first item of their next trip, or at the end of the following day. It never comes back for that trip.
 
 **The List after a wrap-up,** when it's empty (P15):
