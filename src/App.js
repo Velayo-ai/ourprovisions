@@ -95,9 +95,9 @@ import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMat
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
-import { budgetLine, countPriced, coverageLine, cartSplit, moneyWords, rowCost, liveRows } from './lib/budgetLine';
+import { goalProgress, countPriced, GUESS_LINE, cartSplit, moneyWords, rowCost, liveRows } from './lib/budgetLine';
 import { estimatePrice, ownPrice } from './lib/estimate';
-import { BudgetLine, ListMoney, SheetMoney } from './components/BudgetLine';
+import { GoalProgress, ListMoney, SheetMoney } from './components/BudgetLine';
 import { tripWords, tripQuestion, lastTripQuestion, atOrUnderGoal, groupTrips, earlierTrips } from './lib/tripScore';
 import { lastOwnTrip, asksOnHome, speaksToday, daysSince } from './lib/tripTotal';
 import { AllDone, SheetTotal, ListAllSet, HomeTotal, REVEAL_MS, TRIP_TOTAL_CSS } from './components/TripTotal';
@@ -11835,14 +11835,14 @@ function ProvisionsApp({ scrollRootRef }) {
     acc + c.items.reduce((a, i) => a + (checked[i.listItemId] ? i.subtotal : 0), 0), 0);
   // The List's budget (SPEC_budget_line B2): the same rows as totalItems; guessed = how many took a typical price. On an
   // event's own pill the home's goal doesn't apply (B5): no goal, no "Set a goal". When the open place IS an event,
-  // budgetNum is already that place's own goal. Two readers: the Budget sheet draws listBudget; the line under "Our list"
+  // budgetNum is already that place's own goal. Two readers: the goal sheet draws listGoal; the line under "Our list"
   // says listMoney (SPEC_calm_list), null when the counts line stands (prices off, or nothing on the list).
   const onEventPill = EVENTS_ENABLED && listFilter !== "home" && listFilter !== "all";
   const listFigures = {
     total: totalCost, guessed: shoppingList.flatMap((c) => c.items).filter((i) => i.guessed).length, items: totalItems,
     goal: budgetNum, offerGoal: !onEventPill,
   };
-  const listBudget = budgetLine(listFigures);
+  const listGoal = goalProgress(listFigures);
   const listMoney = showPrices ? moneyWords(listFigures) : null;
   // CALM HOME's figures (prompt cd20625): always the List's All view — the home rows and every hosted live event's, the
   // same item drawn once — whichever pill the List was left on, so an event's own total is never read against the home
@@ -12445,11 +12445,12 @@ function ProvisionsApp({ scrollRootRef }) {
         .list-title-wrap { min-width: 0; }
         .list-status { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; margin-top: 4px; }
         /* The money line in that spot (SPEC_calm_list; components/BudgetLine ListMoney), and on the add sheet (SheetMoney): the
-           status line's own size, no bold, no teal, no red, in the row cost's brown (#7A6650, 5.0:1; Dan 2026-12-25). The button is as tall
+           status line's own size, no bold, no red, in the row cost's brown (#7A6650, 5.0:1; Dan 2026-12-25); only "Set a goal" is teal (L14). The button is as tall
            as its text; its 44px tap area is an unseen box around it, so the header keeps its height. With it the title block may be as narrow as "Our list", so a long
            line wraps under itself beside the list tools instead of pushing them down. */
         .list-title-wrap:has(.list-money) { flex: 1 1 0; min-width: min-content; }
         .list-status.list-money, .item-search-sub .sheet-money { color: #7A6650; }
+        .money-set { color: #0A776D; }
         button.sheet-money { font: inherit; }
         .list-money, .sheet-money { display: block; position: relative; box-sizing: border-box; padding: 0; border: 0; background: none; text-align: left; font-weight: 400; line-height: 1.25; overflow-wrap: break-word; -webkit-tap-highlight-color: transparent; }
         button.list-money, button.sheet-money { cursor: pointer; }
@@ -13368,24 +13369,17 @@ function ProvisionsApp({ scrollRootRef }) {
            the arrival sheet's Open it sat under the pill. The same six surfaces as the Wrap Up bar's rule below. */
         .container { max-width: 680px; margin: 0 auto; padding: 24px 16px; }
 
-        /* The Budget sheet (SPEC_budget_line B6): the list's state at its top (components/BudgetLine: total 28, side text
-           16, a 6px bar), then coverage, the cart split, a hairline, the goal field (48px, #D8BF94 border, #FFFDF9 fill,
-           text 18), Save (48px pill, espresso) and Remove goal (a 44px text button). Left and right share one baseline
-           row that wraps (at XXL the right side drops below). The bar is clay (#A0724A), never teal: teal is the Wrap up
-           bar's trip progress. Over is #A3452C (no ⚠). Every text colour measures ≥ 4.5:1 on the sheet. */
+        /* The goal sheet (SPEC_calm_list L15 to L17): with a goal, the List's words (16) and a 6px bar, the cart split and a
+           hairline; then the goal field (48px, #D8BF94 border, #FFFDF9 fill, text 18), Save (48px pill, espresso), Remove
+           goal (a 44px text button) and the best-guess line. The bar is clay (#A0724A), never teal: teal is the Wrap up
+           bar's trip progress; over is #A3452C. Every text colour measures ≥ 4.5:1 on the sheet. */
         .budget-line { display: block; width: 100%; box-sizing: border-box; margin: 2px 0 0; padding: 4px 0 2px; text-align: left; font-family: 'Lato', sans-serif; color: #6E5A4A; }
-        .budget-line .bl-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; row-gap: 2px; }
-        .budget-line .bl-left { font-size: calc(16px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; min-width: 0; overflow-wrap: anywhere; }
-        .budget-line .bl-total { font-size: calc(28px * var(--op-text-scale)); font-weight: 700; color: #2C1A0E; }
-        .budget-line .bl-right { font-size: calc(16px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; overflow-wrap: anywhere; }
-        .budget-line .bl-right.spare { color: #0A776D; }
-        .budget-line .bl-right.over { color: #A3452C; font-weight: 700; }
-        .budget-line .bl-right.link { color: #0A776D; font-weight: 700; }
+        .budget-line .bl-words { display: block; font-size: calc(16px * var(--op-text-scale)); overflow-wrap: anywhere; }
         .budget-line .bl-bar { display: block; height: 6px; border-radius: 3px; margin-top: 10px; background: #E8DDCE; overflow: hidden; }
         .budget-line .bl-fill { display: block; height: 100%; border-radius: 3px; background: #A0724A; transition: width 0.4s ease; }
         .budget-line .bl-bar.over .bl-fill { background: #A3452C; }
         @media (prefers-reduced-motion: reduce) { .budget-line .bl-fill { transition: none; } }
-        .budget-sheet .bs-coverage { margin: 10px 0 0; font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #6E5A4A; }
+        .budget-sheet .bs-guess { margin: 12px 0 0; text-align: center; font-family: 'Lato', sans-serif; font-size: calc(13px * var(--op-text-scale)); color: #6E5A4A; }
         .budget-sheet .bs-split { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
         .budget-sheet .bs-split-row { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); color: #6E5A4A; }
         .budget-sheet .bs-split-row b { color: #2C1A0E; font-weight: 700; }
@@ -16607,19 +16601,18 @@ function ProvisionsApp({ scrollRootRef }) {
       })()}
 
       {/* THE BUDGET SHEET (SPEC_budget_line B6, 2026-12-21): the line's tap target, restyled from the old "Set Budget
-          Goal" modal (same state: openBudgetModal, saveBudget, clearBudget). Top to bottom: the title, the line's own
-          state larger, coverage, the cart split when anything is checked, then the goal field, who shares it, Save and
-          Remove goal. The field autofocuses only with no goal set: with one, people open this to look, and the keyboard
+          Goal" modal (same state: openBudgetModal, saveBudget, clearBudget); "Our goal" since SPEC_calm_list L15 to L17.
+          With a goal: the List's words, the bar, and the cart split when anything is checked. Always: the goal field, who
+          shares it, Save, Remove goal (with one), the best-guess line when a typical price is in it, and Hide. The field autofocuses only with no goal set: with one, people open this to look, and the keyboard
           would cover the numbers. No Cancel: the × and the backdrop close it. No amount in any attribute. */}
       {showBudgetModal && (
         <div className="modal-overlay" onClick={() => setShowBudgetModal(false)}>
-          <div className="modal budget-sheet" role="dialog" aria-modal="true" aria-label="Shopping budget" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
+          <div className="modal budget-sheet" role="dialog" aria-modal="true" aria-label="Our goal" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
             <SheetClose onClose={() => setShowBudgetModal(false)} />
-            <h2>Shopping budget</h2>
-            <BudgetLine line={listBudget} />
-            <p className="bs-coverage">{coverageLine(listBudget.guessed, listBudget.items)}</p>
-            {checkedCost > 0 && (() => {
-              const split = cartSplit({ total: totalCost, checked: checkedCost, whole: listBudget.whole });
+            <h2>Our goal</h2>
+            <GoalProgress progress={listGoal} />
+            {listGoal && checkedCost > 0 && (() => {
+              const split = cartSplit({ total: totalCost, checked: checkedCost, whole: listGoal.whole });
               return (
                 <div className="bs-split">
                   <div className="bs-split-row"><span>In the cart</span><b>${split.cart}</b></div>
@@ -16627,8 +16620,8 @@ function ProvisionsApp({ scrollRootRef }) {
                 </div>
               );
             })()}
-            <div className="bs-rule" aria-hidden="true" />
-            <label className="bs-label" htmlFor="budget-goal-input">{hasEarnedOur ? "Our goal for a trip" : "Your goal for a trip"}</label>
+            {listGoal && <div className="bs-rule" aria-hidden="true" />}
+            <label className="bs-label" htmlFor="budget-goal-input">For each shopping trip</label>
             <div className="bs-field">
               <span className="bs-dollar" aria-hidden="true">$</span>
               {/* type text + inputMode decimal (2026-12-21, prompt 23093b7): type="number" brought up iOS's full keyboard
@@ -16636,7 +16629,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   parseFloat reads the text as before (min / step were only type="number"'s spinner and went with it). */}
               <input
                 id="budget-goal-input" className="modal-input-inner" autoComplete="off"
-                type="text" inputMode="decimal" placeholder="e.g. 150.00"
+                type="text" inputMode="decimal" placeholder="150"
                 value={budgetInput}
                 onChange={(e) => setBudgetInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") saveBudget(); if (e.key === "Escape") setShowBudgetModal(false); }}
@@ -16645,6 +16638,7 @@ function ProvisionsApp({ scrollRootRef }) {
             {hasEarnedOur && <p className="bs-shared">Everyone in <span className="op-name">{household?.name || "this place"}</span> shares this goal.</p>}
             <button type="button" className="bs-save" onClick={saveBudget}>Save</button>
             {budgetNum !== null && <button type="button" className="bs-remove" onClick={clearBudget}>Remove goal</button>}
+            {listFigures.guessed > 0 && <p className="bs-guess">{GUESS_LINE}</p>}
             <button type="button" className="bs-hide" onClick={hidePrices}>Hide prices &amp; budget</button>
           </div>
         </div>

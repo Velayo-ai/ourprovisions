@@ -1,10 +1,7 @@
-// The Budget sheet's line (SPEC_budget_line B2 / B3 / B11) and the List's words about money (SPEC_calm_list, with the
-// table in SPEC_category_estimates section 3). Pure: the caller hands in the estimate, how many of its rows took a typical
+// The words about the list's money (SPEC_calm_list, with the table in SPEC_category_estimates section 3) and the goal
+// sheet's bar (SPEC_calm_list L15 to L17). Pure: the caller hands in the estimate, how many of its rows took a typical
 // price (lib/estimate), how many rows there are and the goal, and gets back every figure already formatted. No markup:
 // components/BudgetLine draws it.
-//
-// Every item has a price for the estimate, so the states are only: none (no items), over, established (a goal, at or
-// under it: "~$112 of $150 · $38 to spare", the bar total ÷ goal), nogoal ("~$112 for 13 items · Set a goal →").
 //
 // The figures add up on screen (B3). With any typical price in it the estimate is in whole dollars, always. Otherwise:
 // whole dollars when the goal is whole (or not set), the total is $10 or more and the difference $1 or more; else cents.
@@ -49,39 +46,28 @@ const estimateFigures = (totalC, goalC, guessed) => (guessed > 0
   : figures(totalC, goalC));
 
 const count = (v) => Math.max(0, Math.floor(Number(v) || 0));
-const itemsWord = (n) => (n === 1 ? "item" : "items");
 
-// budgetLine({ total, guessed, items, goal, offerGoal }) → the sheet's state and words.
-//   offerGoal (default true): false on an event's own pill (B5), where the home's goal doesn't apply: no
-//   "Set a goal →" and no goal.
-// Returns { state, whole, total, goal, diff, pct, bar, guessed, items, left, right }:
-//   left  = { amount: "~$112", after: "of $150" } or null;  right = { text, tone: "spare" | "over" | "link" } or null
-//   bar   = true when the bar is drawn (over, established); pct its fill, 0–100
-export function budgetLine({ total = 0, guessed = 0, items = 0, goal = null, offerGoal = true } = {}) {
-  const n = count(items);
-  if (n === 0) return { state: "none", whole: true, total: null, goal: null, diff: null, pct: null, bar: false, guessed: 0, items: 0, left: null, right: null };
-  const totalC = toCents(estimateTotal(total, guessed));
+// goalProgress({ total, guessed, items, goal, offerGoal }) → what the goal sheet draws above its field with a goal set
+// (L16): { words, over, pct, whole }. words = the List's own (moneyWords); pct = the bar's fill, 0–100; whole = the format
+// cartSplit follows. null with no goal, nothing on the list, or on an event's own pill (B5): the sheet starts at its field.
+export function goalProgress({ total = 0, guessed = 0, items = 0, goal = null, offerGoal = true } = {}) {
   const goalC = offerGoal ? goalCentsOf(goal) : null;
-  const f = estimateFigures(totalC, goalC, guessed);
-  const goalText = goalC === null ? null : goalAmount(goalC / 100);
-  const base = { whole: f.whole, total: f.total, goal: goalText, diff: f.diff, guessed: count(guessed), items: n };
-  const amount = `~$${f.total}`;
-  if (goalC === null) {
-    return { ...base, state: "nogoal", pct: null, bar: false,
-      left: { amount, after: `for ${n} ${itemsWord(n)}` }, right: offerGoal ? { text: "Set a goal →", tone: "link" } : null };
-  }
-  const over = totalC > goalC;
-  return { ...base, state: over ? "over" : "established", pct: Math.min(100, (totalC / goalC) * 100), bar: true,
-    left: { amount, after: `of $${goalText}` },
-    right: over ? { text: `$${f.diff} over`, tone: "over" } : { text: `$${f.diff} to spare`, tone: "spare" } };
+  if (goalC === null || count(items) === 0) return null;
+  const totalC = toCents(estimateTotal(total, guessed));
+  return {
+    words: moneyWords({ total, guessed, items, goal }), over: totalC > goalC,
+    pct: Math.min(100, (totalC / goalC) * 100), whole: estimateFigures(totalC, goalC, guessed).whole,
+  };
 }
 
-// The Budget sheet's sentence under it: once, that some of it is a guess and how to fix that; else that it's all known.
-export function coverageLine(guessed, items) {
-  const n = count(items);
-  if (n === 0) return "";
-  if (guessed > 0) return "Some prices are our best guess. To set your own, swipe an item while you're adding.";
-  return n === 1 ? "The 1 item has a price" : `All ${n} items have a price`;
+// The goal sheet's one hint (L17), only when a typical price is in the estimate.
+export const GUESS_LINE = "Some prices are our best guess. To set your own, swipe an item while you're adding.";
+
+// "Set a goal" is the one thing on the line to do, so it alone is teal (L14): the words, split for drawing.
+export const SET_GOAL = "Set a goal";
+export function splitSetGoal(text) {
+  const t = text || "";
+  return t.endsWith(SET_GOAL) ? { before: t.slice(0, -SET_GOAL.length), link: SET_GOAL } : { before: t, link: "" };
 }
 
 // The sheet's "In the cart" / "Still to get" (B6.4): the same prices and format as the line's total, and they sum to it
@@ -108,12 +94,12 @@ export function moneyWords({ total = 0, guessed = 0, items = 0, goal = null, off
   const goalC = offerGoal ? goalCentsOf(goal) : null;
   if (count(items) === 0) {
     if (!offerGoal || !sheet) return null;
-    return goalC === null ? "Set a goal" : `$${goalAmount(goalC / 100)} goal`;
+    return goalC === null ? SET_GOAL : `$${goalAmount(goalC / 100)} goal`;
   }
   const totalC = toCents(estimateTotal(total, guessed));
   const f = estimateFigures(totalC, goalC, guessed);
   const about = `Estimate $${f.total}`;
-  if (goalC === null) return offerGoal ? `${about} · Set a goal` : about;
+  if (goalC === null) return offerGoal ? `${about} · ${SET_GOAL}` : about;
   if (goalC === totalC) return `Estimate $${goalAmount(goalC / 100)} · $0 remaining`;
   return `${about} · $${f.diff} ${totalC > goalC ? "over goal" : "remaining"}`;
 }

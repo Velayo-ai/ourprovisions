@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { splitSetGoal } from "../lib/budgetLine";
 
 // The places the list's money is drawn. All draw lib/budgetLine's answer and nothing else: no arithmetic here.
 //
@@ -8,6 +9,12 @@ import { useEffect, useState } from "react";
 
 // What says the line can be tapped (SPEC_calm_list L7). It stays on the last word's line, and isn't read out.
 const Go = () => <span className="money-go" aria-hidden="true">{"\u00a0›"}</span>;
+
+// The words, "Set a goal" in teal and everything else in the line's own brown (L14).
+const Words = ({ text }) => {
+  const { before, link } = splitSetGoal(text);
+  return <>{before}{link && <span className="money-set">{link}</span>}</>;
+};
 
 // ListMoney: the one quiet line under "Our list" (SPEC_calm_list, Dan 2026-12-25), in the status line's spot and size,
 // in a brown that reads at 5.0:1 (Dan). text = lib/budgetLine moneyWords ("Estimate $15 · $185 remaining").
@@ -20,7 +27,7 @@ export function ListMoney({ text, onOpen = null }) {
   return (
     <button type="button" className={cls} onClick={onOpen} aria-labelledby="list-money-name list-money-text">
       <span id="list-money-name" className="sr-only">Shopping budget</span>
-      <span id="list-money-text">{text}</span><Go />
+      <span id="list-money-text"><Words text={text} /></span><Go />
     </button>
   );
 }
@@ -43,7 +50,7 @@ export function SheetMoney({ text, onOpen = null }) {
       {onOpen ? (
         <button type="button" className="sheet-money" onClick={onOpen} aria-labelledby="sheet-money-name sheet-money-text">
           <span id="sheet-money-name" className="sr-only">Shopping budget</span>
-          <span id="sheet-money-text">{text}</span><Go />
+          <span id="sheet-money-text"><Words text={text} /></span><Go />
         </button>
       ) : <span className="sheet-money" aria-hidden="true">{text}</span>}
       <span className="sr-only" role="status">{said}</span>
@@ -51,28 +58,17 @@ export function SheetMoney({ text, onOpen = null }) {
   );
 }
 
-// BudgetLine: the top of the Budget sheet (SPEC_budget_line B6.2). The total and its words on the left, the state's
-// words on the right, in one baseline row that WRAPS (at XXL the right side drops below; nothing shrinks or clips), and,
-// for established / over only, a clay bar under it. Clay, not teal: the Wrap up bar's teal already means trip progress.
-// It was the List's own line too, until SPEC_calm_list.
-export function BudgetLine({ line }) {
-  if (!line || line.state === "none" || !line.left) return null;
+// GoalProgress: the top of the goal sheet once there's a goal (SPEC_calm_list L16): the List's own words, then the thin
+// bar. progress = lib/budgetLine goalProgress; null draws nothing. Clay, not teal: the Wrap up bar's teal already means
+// trip progress.
+export function GoalProgress({ progress }) {
+  if (!progress) return null;
   return (
-    <div className={`budget-line ${line.state}`}>
-      <span className="sr-only">Shopping budget</span>
-      <span className="bl-row">
-        <span className="bl-left">
-          {line.left.amount
-            ? <><b className="bl-total">{line.left.amount}</b> {line.left.after}</>
-            : line.left.text}
-        </span>
-        {line.right && <span className={`bl-right ${line.right.tone}`}>{line.right.text}</span>}
+    <div className="budget-line">
+      <span className="bl-words">{progress.words}</span>
+      <span className={`bl-bar${progress.over ? " over" : ""}`} aria-hidden="true">
+        <span className="bl-fill" style={{ width: `${Math.round(progress.pct)}%` }} />
       </span>
-      {line.bar && (
-        <span className={`bl-bar${line.state === "over" ? " over" : ""}`} aria-hidden="true">
-          <span className="bl-fill" style={{ width: `${Math.round(line.pct)}%` }} />
-        </span>
-      )}
     </div>
   );
 }

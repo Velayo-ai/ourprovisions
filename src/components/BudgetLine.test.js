@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { ListMoney, SheetMoney, SAY_AFTER_MS } from "./BudgetLine";
+import { GoalProgress, ListMoney, SheetMoney, SAY_AFTER_MS } from "./BudgetLine";
 
 const amounts = (el) => [...el.querySelectorAll("*")].flatMap((n) => [...n.attributes]).filter((a) => /\$|\d{2}/.test(a.value));
 
@@ -48,4 +48,24 @@ test("the add sheet's line shows each change at once and says only the last, aft
     expect(said()).toBe("Estimate $25 so far");
     expect(amounts(container)).toEqual([]);
   } finally { jest.useRealTimers(); }
+});
+
+test("only 'Set a goal' is teal, on both lines; with a goal nothing is (L14)", () => {
+  for (const Line of [ListMoney, SheetMoney]) {
+    const { container, rerender, unmount } = render(<Line text="Estimate $10 · Set a goal" onOpen={() => {}} />);
+    expect([...container.querySelectorAll(".money-set")].map((e) => e.textContent)).toEqual(["Set a goal"]);
+    rerender(<Line text="Estimate $10 · $140 remaining" onOpen={() => {}} />);
+    expect(container.querySelector(".money-set")).toBeNull();
+    unmount();
+  }
+});
+
+test("the goal sheet's top: the words and a bar, red-brown when over; nothing with no goal (L15, L16)", () => {
+  const { container, rerender } = render(<GoalProgress progress={{ words: "Estimate $60 · $140 remaining", over: false, pct: 30 }} />);
+  expect(container).toHaveTextContent(/^Estimate \$60 · \$140 remaining$/);
+  expect(container.querySelector(".bl-fill").style.width).toBe("30%");
+  rerender(<GoalProgress progress={{ words: "Estimate $213 · $13 over goal", over: true, pct: 100 }} />);
+  expect(container.querySelector(".bl-bar.over")).not.toBeNull();
+  rerender(<GoalProgress progress={null} />);
+  expect(container).toBeEmptyDOMElement();
 });

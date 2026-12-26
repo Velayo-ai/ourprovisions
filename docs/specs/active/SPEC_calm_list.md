@@ -24,6 +24,10 @@ Dan, looking at three items on the List: "should expense be so loud in this view
 | L11 | **The "added here" tag goes from the screen;** what it records stays. | You know what you added; "Added by Helen" covers the rest. |
 | L12 | **"Where are you shopping?"** until a store is set, then "Shopping at Market Basket". | "Shopping at Set store" isn't a sentence. |
 | L13 | **iPhone Safari mustn't resize our text:** `-webkit-text-size-adjust: 100%` and `text-size-adjust: 100%` on `html`. | On Dan's phone it enlarged plain text by about 30% and left buttons alone, so equal sizes didn't match. Text size in Preferences is how people choose. |
+| L14 | **"Set a goal" is teal in the money line**, under "Our list" and on the add sheet: #0A776D, same size and weight as the rest. "Estimate $10 ·" stays #7A6650. Once there's a goal the whole line is brown again. (Dan 2026-12-25) | Teal means "you can do this". It's the one thing on the line to do, and it goes away once done. |
+| L15 | **The sheet never offers the goal twice.** "Set a goal →" leaves the Budget sheet: the field is right there. With no goal the sheet is: title **"Our goal"**, the label "For each shopping trip", the field, "Everyone in {place} shares this goal.", Save, "Hide prices & budget". No big "~$10 for 2 items" and no "All 2 items have a price". The placeholder is "150", not "e.g. 150.00". (Dan 2026-12-25) | They came to type one number. "Goal" is per trip; "budget" is kept for 2.0 (GLOSSARY_money). |
+| L16 | **With a goal,** same title and field, and above them the List's own words, "Estimate $60 · $140 remaining" (or "$13 over goal"), the thin bar, and "In the cart" / "Still to get" once something is checked, as now. No "~" and no "to spare". | One set of words for one number. |
+| L17 | **"Some prices are our best guess. To set your own, swipe an item while you're adding."** stays, small, above "Hide prices & budget", only when a typical price is in the estimate. "All N items have a price" goes in every case. | It's the one line there that tells people something they can do. |
 
 ## 1. The words (prices on)
 
