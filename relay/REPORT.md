@@ -1,16 +1,26 @@
-Reported: 2026-12-26 07:48 ET · dev a7c6e85 · main f864c15 · re: Dan's yes to both: the small prod release, then the goal fix to dev
+Reported: 2026-12-26 09:44 ET · dev 58c694c · main f864c15 · re: E22 amended, Automatically shows an event only while its own list has items
 
-## 1. f864c15 is on prod
+Prod checks 1 and 2 for `f864c15` passed on Dan's phone.
 
-- Deployment `dpl_H6hLUdpymtkjKyMqGq1TFBwtPhwN`, bundle `main.234346a7.js`, READY and serving ourprovisions.velayo.ai.
-- **Rollback:** Vercel Instant Rollback to `dpl_59D3tzYWMNFVE2qnEMvqg8FRysaS` (main `a15a8b7`).
-- Scope checked first: the release's first commit is file for file dev `f0a38f7` (no reads while the app is hidden, one refresh on return; the event pill leaves after the event's last day; the rest is tests and docs). `f864c15` adds only the fix for wrapping up from an event's own pill. No migration, new database call, edge function or package change.
-- Live checks: the bundle carries the new code and the prod database address, and none of the money round's database calls. The signed-out page opens on phone and desktop sizes with no errors. No signed-in check was made on prod.
+**On dev: `58c694c`, bundle `main.c153e983.js`.** It goes to prod with the money round.
 
-## 2. a7c6e85 is on dev
+- `inCombinedWindow`: Automatically shows an event only while its own list has a live item, to buy or in the cart. The 2-week rule is gone. Always, Never and the rule after the last day are unchanged. The choice's line reads "When it has items". E22 in SPEC_events and the tests are updated.
+- **Home's card and count:** work for an event that isn't on the List. Home reads that event's count itself, as it did for "Never".
+- **The pill at once:** it did wait for the 30-second read, so this was added (`src/lib/eventItems.js`). When this phone sees an item on the open event's list, it marks the event as having items, and a places read that began before the add, or within 10 seconds of it, can't undo that. No extra request. In the walk, with the places read held back, the pill was there within a second.
+- **Wrap up on All** still closes the event's trip and the home's.
+- Other phones see the pill at their next places read, up to 30 seconds. An emptied event also leaves at that read.
 
-- Bundle `main.7778c398.js`. The six commits are the goal fix (`4aa3996`) and the updated walks.
-- **The 20-second goal read is an extra request; it doesn't ride on another.** It fetches one field of one row. Measured on live dev, Home on screen: 3 a minute out of 152 (2%). With the app hidden: 0 requests of any kind.
-- Live dev, one run of four walks, phone view: `estimates-pair` 13/13 (two phones, a goal set on one shows on the other), `budget-goal` 36/36, `estimates` 39/39, `trip-total-people` 10/10. The automatic after-push step had nothing left to run, because every mapped walk ran on local builds before the push. (Corrected: this line first said the walks were running.)
+Only which lists are shown and read changed. No migration, no change to saving.
 
-105, 106 and 107 were not applied to prod.
+## Tests
+
+- Jest: 2,362 passed in all four modes and with calm on.
+- Mapped and smoke walks green on local builds, including `household-events-walk` 119/119 in both views, `others` 20/20 and `event-pill-grace` 22/22 (six new-rule steps and more). `event-pill-grace` is also 22/22 on live dev.
+- **Not green: `calm-home`, 79 of 80 on the local build.** One page load took over 15 seconds, with no event in the house at that point. On live dev it stopped at 24 of 25 on a TLS error. The connection on the test machine dropped several times this morning (about 08:43, 08:54 to 09:00, 09:09, 09:35), and several walks needed their one rerun.
+- tier.js put `calm-home` in quarantine by the two-machine-failures rule. It still runs nightly but no longer counts in a verdict, so it wouldn't hold up the money round's gate. Dan may want it released sooner.
+
+## For Dan: found from their screenshot at 08:48
+
+With an event's pill picked, "Add items" adds to the **home's** list, so nothing appears on screen. An "Always" event with an empty list still shows this, and so can an event just wrapped up, for up to 30 seconds. Not changed: it decides where items are saved. Should it add to the event's list?
+
+ARCHITECTURE.md still describes the 14-day rule in its events section; that's for SESSION END.
