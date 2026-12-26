@@ -1,7 +1,7 @@
 // The Category sheet (2026-12-20, prompt 11922e9): New category and Rename category in their own sheet, the field at the
 // top, never low in a long sheet. Since prompt af624e2 (same day): a compact card at the top over the app's dimmed
 // backdrop, not a full-height page.
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, cleanup } from "@testing-library/react";
 import { CategorySheet, categorySheetProblem, CATEGORY_PLACEHOLDER, CATEGORY_SHEET_COPY, CATEGORY_MAX } from "./CategorySheet";
 import { sheetOverlayOf } from "../hooks/useKeyboardLift";
 
@@ -214,6 +214,14 @@ describe("About how much is one item? (SPEC_category_estimates G6)", () => {
   const press = async (name) => { await act(async () => { fireEvent.click(screen.getByRole("button", { name })); }); };
   const NONE = { price: { dollars: null } };
 
+  test("the fields are 16 px or more with a price or without, New and Edit, so iOS doesn't zoom", () => {
+    for (const mode of ["new", "rename"]) for (const p of [{}, NONE]) {
+      mount({ mode, initial: "Boat Stores", ...p });
+      expect([...document.querySelectorAll("style")].map((x) => x.textContent).join("")).toContain(".op-cat-sheet .modal-input { font-size: max(16px,");
+      expect(field().closest(".op-cat-sheet")).not.toBeNull();
+      cleanup();
+    }
+  });
   test("not asked without a price prop (prices off, a database without 107, a meal's new item)", () => {
     mount();
     expect(sheet().textContent).not.toMatch(/About how much/);
@@ -229,7 +237,6 @@ describe("About how much is one item? (SPEC_category_estimates G6)", () => {
     expect(field().className).toContain("modal-input");
     expect(price().parentElement.textContent).toBe("$");
     expect(document.querySelector(".tt-field, .tt-q")).toBeNull();
-    expect(require("fs").readFileSync(require("path").join(__dirname, "CategorySheet.js"), "utf8")).toContain(".op-cat-sheet .modal-input { font-size: max(16px,");
     expect(price().getAttribute("inputmode")).toBe("decimal");
     for (const a of ["id", "name", "placeholder", "aria-label"]) expect(String(price().getAttribute(a) || "")).not.toMatch(/name/i);
     type("Pet Supplies");

@@ -71,9 +71,10 @@ export function categorySheetProblem(text, { mode = "new", initial = "", names =
 
 export const CATEGORY_PRICE_QUESTION = "About how much is one item?";
 const PRICE_MAX_CENTS = 999999;   // the table takes under 10,000
-// The name's own field, a third as wide. Both are 16 px or more in this card: iOS zooms the page into anything smaller.
+// Both fields are 16 px or more, prices on or off: iOS zooms the page into anything smaller.
+const CARD_CSS = ".op-cat-sheet .modal-input { font-size: max(16px, calc(0.95rem * var(--op-text-scale, 1))); }";
+// The name's own field, a third as wide.
 const PRICE_CSS = `
-.op-cat-sheet .modal-input { font-size: max(16px, calc(0.95rem * var(--op-text-scale, 1))); }
 .op-cat-price { margin-top: 16px; }
 .op-cat-price label { display: block; margin-bottom: 6px; font: 400 calc(13px * var(--op-text-scale, 1)) 'Lato', sans-serif; color: #8a7a60; }
 .op-cat-price-box { position: relative; width: 34%; min-width: 6.6em; font-family: 'Lato', sans-serif; font-size: max(16px, calc(0.95rem * var(--op-text-scale, 1))); }
@@ -122,14 +123,15 @@ export function CategorySheet({ mode = "new", initial = "", names = [], isBuiltI
     if (pr && pr.kind === "exists") return { line: { kind: "calm", name: pr.name, tail: CATEGORY_EXISTS_TAIL } };
     return pr;
   };
-  return (
+  return (<>
+    <style>{CARD_CSS}</style>
     <FieldCard classPrefix="op-cat" titleId={`op-cat-sheet-title-${mode}`} title={mode === "rename" && price ? CATEGORY_SHEET_COPY.edit.title : copy.title} label="Category"
       placeholder={CATEGORY_PLACEHOLDER} initial={mode === "rename" ? initial : ""} selectOnOpen={mode === "rename"}
       maxLength={CATEGORY_MAX} help={copy.help} button={copy.button} busyLabel={copy.busy} check={check}
       closeButton={closeButton} onClose={onClose}
       onSubmit={price ? (name) => onSubmit(name, cents === null ? null : cents / 100) : onSubmit}
       extra={price ? <PriceField cents={had} onChange={setCents} /> : null} />
-  );
+  </>);
 }
 
 export default CategorySheet;
