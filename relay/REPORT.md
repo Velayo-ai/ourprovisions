@@ -1,29 +1,40 @@
-Reported: 2026-12-25 15:25 ET · dev 1105636 · main a15a8b7 · re: Dan's go on the trip total's push, and the event pill bug (after prompt 46a5f93) · prompt 46a5f93
+Reported: 2026-12-25 19:03 ET · dev d268d16 · main a15a8b7 · re: calm List, one quiet line about money (SPEC_calm_list) · prompt 4fc31fb
 
-**The trip total is on dev. The event pill bug is confirmed and fixed, and waits for Dan's yes to push.**
+# Pushed to dev without asking: calm List
 
-## The trip total on dev
-`f0a38f7..1105636`, `main.841ad556.js`. The nightly clone is on `1105636`. On the live dev site: household-events 119/119 in both views; trip-total people 9/9, enter 31/31, faults 20/20 (keyboard steps simulated). The fourth set, after, was 24/26: the two reds are the new, stricter event pill checks meeting the old code. Dan's phone walk is owed.
+Wording, layout and styling only; tier.js's verdict was PUSH. Nothing in saving, syncing, the database, sign-in or masking changed.
 
-## The event pill bug
-**Confirmed on the live dev site with the old code** (`f0a38f7`, before the push). With Rice to get and Milk in the cart on the home's list, wrapping up from the event's pill emptied the home's list, closed the home's trip and made a record for it.
+**Checks before the push**
+- Jest: 2,288 of 2,288, with calm Home on.
+- Clean calm build.
+- Closest walk, budget-goal: 35 of 35 on that build.
+- Looked at it at 375 px, at normal and the largest text size. The line fits beside Aisles / A–Z and + Add, wraps under itself when the figures are long, and nothing clips.
+- The other 21 mapped walks are running against dev now; their results are appended below.
 
-**The fix.** From an event's own pill, Wrap up closes that event's trip only. Nothing on the home's list changes, whether still to get or already in the cart, and the home's trip stays open. All and Home's pill work as before. With no signal, a home Wrap up tapped before the event's has gone through now takes the event's with it; the first tap alone would otherwise have blocked it.
+**Step 0's answers**
+1. **Ways to set a price today:** Edit item (from a row's swipe in the add sheet or Browse), and the New item sheet's price. A List row's own swipe only removes. Nothing changed there.
+2. **What reads the big line or a row's cost:** the walks budget-goal and calm-home (both updated). No analytics and no landscape view.
+3. **Can the add sheet read the List's own total?** Not quite. The List's rows show the server's numbers, about one request behind a tap. So the add sheet uses the same prices, the same merging of shared items and the same words, on the quantities its steppers show. It moves within 60 ms of a tap, and the List says the same after Done.
 
-**One effect:** the person's shopping session still ends at the event's Wrap up. If the home's cart had things in it, the home's own Wrap up later has no store name unless they check off something more.
+**For the design chat**
+- **The ×3's brown was 3.8:1 on the page, and L4 asks for 4.5:1.** So the ×3 and the cost now share a slightly darker brown, #7A6650 (5.0:1). The ×3 in the In cart row uses the same style, so it darkened too.
+- **The new line keeps the status line's brown, as L2 says, and that is 3.8:1.** Using #7A6650 there too would be a one-line change.
+- **With an event's pill picked, + Add still adds to the home's list.** So the sheet's line is about the home's list and its goal there.
+- Totals under $10, or within $1 of the goal, show cents ("About $4.50 · $145.50 left"). That's the existing rounding (B3).
+- A row with only its name keeps the height of two lines, with the name centred.
 
-**Where it is**
-- For prod: branch `fix/event-pill-wrap`, one commit, `b3bd129`, on today's main (`a15a8b7`). No migration, and nothing from the trip total.
-- For dev: `0760f2e` is the same fix; `3bda02d` makes the trip total follow it (the total goes to the event, whatever is in the home's cart); `12df431` corrects a walk. Not pushed.
+**Removed**
+- The big line on the List, its bar and its styles. The Budget sheet keeps its own.
+- The swipe to hide prices, and the code in the swipe row that only it used.
+- "Getting to know your prices" and "8 of 9 priced", on the List only.
+- "Added by you" under a List row.
 
-**Checks**
-- The new walk, one-wrap-up set pill: 4 passed and 7 failed on the old code; 13/13 with the fix, twice on prod's code and once on dev's head. (The old code stopped partway through one case.)
-- Prod's code with the fix, local build: Jest 2,125 of 2,125 with calm on and with Ask off; the four existing wrap-up sets all pass.
-- Dev's head, local build: Jest 2,259 in all five runs; 24 of 25 walks. The red, budget-goal, took the "$" in the empty last-trip box on Home for a figure; walk corrected, 37/37.
+**Walks still to write, once the look is settled:** the add sheet's line with + and −; an unpriced item on both; passing the goal; two people's "Added by"; an event's pill; the largest text size.
 
-**For the prod release:** it would go from the fix branch, not from a dev head the nightly has passed, so it needs Dan's exception to that rule. Suggested gate: the full set on this branch's own builds.
+**Dan's phone walk**
+1. Prices on, a goal set: open the List. One quiet line under "Our list"; tap it and the Budget sheet opens.
+2. + Add, then tap + and − on a few items. The line under "Add to our list" follows. Done: the List says the same.
+3. Your own items have no second line; someone else's say "Added by" and their name.
+4. Turn prices off in Preferences: "3 items · 1 aisle", and no money anywhere.
 
-106 stays a draft on `triptotal/106-draft`. The short record is agreed.
-
-## Question for Dan
-Push the event pill fix to dev?
+**Next:** the trip total change from f7529f3, as its own push.
