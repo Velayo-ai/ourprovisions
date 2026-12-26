@@ -1,7 +1,7 @@
 // Finishing a Wrap up on the server (SPEC_one_wrap_up + Amendment 1, U4–U13), on a small in-memory server that can lose
 // an answer after doing the work.
 // Run: CI=true npx react-scripts test --watchAll=false src/lib/wrapReplay
-import { closeList, finishWrap, tapsOf, closedCycles, replayPlace, atMost, isGone, isTransient } from "./wrapReplay";
+import { closeList, finishWrap, tapsOf, closedCycles, replayPlace, logPlaceEvent, atMost, isGone, isTransient } from "./wrapReplay";
 import { readWrap, writeWrap, readQueue, writeQueue, waitingPlaces, makeQueuedWrap, makeEventsWrap, takeWaitingEvents, wrapOver } from "./checkQueue";
 import { readHeldAdds, writeHeldAdds } from "./heldAdds";
 
@@ -21,6 +21,7 @@ function server(tables, fail = {}) {
       select: () => q, insert: (p) => { op = "insert"; payload = p; return q; }, update: (p) => { op = "update"; payload = p; return q; },
       eq: (k, v) => { tests.push((r) => r[k] === v); return q; }, neq: (k, v) => { tests.push((r) => r[k] !== v); return q; },
       is: (k, v) => { tests.push((r) => (r[k] ?? null) === v); return q; }, in: (k, v) => { tests.push((r) => v.includes(r[k])); return q; },
+      ...Object.fromEntries([["gte", (a, b) => a >= b], ["lte", (a, b) => a <= b], ["gt", (a, b) => a > b]].map(([name, f]) => [name, (k, v) => { tests.push((r) => f(Date.parse(r[k]), Date.parse(v))); return q; }])),
       lt: (k, v) => { tests.push((r) => Date.parse(r[k]) < Date.parse(v)); return q; },
       order: (k, o) => { order = [k, o?.ascending === false ? -1 : 1]; return q; }, limit: (m) => { max = m; return q; },
       single: () => { one = true; return q; }, maybeSingle: () => { one = true; return q; },
@@ -250,4 +251,27 @@ test("atMost: the answer, or null after the wait, or null on a failure", async (
 test("isGone: no longer a member, or the place is gone", () => {
   expect(isGone({ code: "42501" })).toBe(true);
   expect(isGone({ code: "23505", message: "duplicate" })).toBe(false);
+});
+
+describe("a check at a place that isn't open, after someone else wrapped up there (2026-12-25)", () => {
+  const log = (db, tapAt = T(30)) => logPlaceEvent(db, { householdId: "H", me: "me", listItemId: "a", catalogItemId: "c-a", status: "bought", tapAt });
+  test("the old trip ends when its list closed, and the check starts a new one on the open list", async () => {
+    const db = server({ provision_cycles: [cyc("c1", "H", T(10)), cyc("c2")], shopping_sessions: [{ id: "S", household_id: "H", user_id: "me", cycle_id: "c1", started_at: T(3), ended_at: null, cycle: { closed_at: T(10) } }] });
+    await log(db);
+    expect(db.t.shopping_sessions[0].ended_at).toBe(T(10));
+    expect(db.t.shopping_sessions[1]).toMatchObject({ cycle_id: "c2", user_id: "me", started_at: T(30) });
+    expect(db.t.list_item_events[0].session_id).toBe(db.t.shopping_sessions[1].id);
+  });
+  test("a check made offline before that Wrap up goes on the old trip; no new one", async () => {
+    const db = server({ provision_cycles: [cyc("c1", "H", T(10)), cyc("c2")], shopping_sessions: [{ id: "S", household_id: "H", user_id: "me", cycle_id: "c1", started_at: T(3), ended_at: null, cycle: { closed_at: T(10) } }] });
+    await log(db, T(8));
+    expect(db.t.shopping_sessions).toHaveLength(1);
+    expect(db.t.list_item_events[0].session_id).toBe("S");
+  });
+  test("its list still open: joined, as before", async () => {
+    const db = server({ provision_cycles: [cyc("c1")], shopping_sessions: [{ id: "S", household_id: "H", user_id: "me", cycle_id: "c1", started_at: T(3), ended_at: null, cycle: { closed_at: null } }] });
+    await log(db);
+    expect(db.t.shopping_sessions).toHaveLength(1);
+    expect(db.t.list_item_events[0].session_id).toBe("S");
+  });
 });

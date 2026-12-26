@@ -37,7 +37,7 @@ import { ASK_ENABLED, ONE_ADD_ENABLED, EVENTS_ENABLED } from "../lib/featureFlag
 import { mergeHostMembers, hostedLiveEvents } from "../lib/events";
 import { placeNames, openPlaceRenamed } from "../lib/placeNames";
 import { unknownContributors, catchUpDue, contributorName, memberCountDisagrees } from "../lib/memberCatchUp";
-import { ensureTripSession } from "../lib/tripSession";
+import { ensureTripSession, sortOpenTrips, earlierTrip, OPEN_TRIP_SELECT } from "../lib/tripSession";
 import { readPlacements } from "../lib/placementsRead";
 import { assertNotTruncated, ROW_CAP } from "../lib/readCap";
 import { useTripTotals } from "./useTripTotals";
@@ -968,6 +968,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if ((next?.id || null) !== (activeCycleRef.current?.id || null)) {
         activeCycleRef.current = next;
         setActiveCycle(next);
+        // Someone else's Wrap up closed the list my trip was on: my trip is over too (lib/tripSession sortOpenTrips).
+        if (activeSessionRef.current && activeSessionRef.current.cycle_id !== next?.id) await loadSessions(db, householdId, { withStores: false });
       }
     } finally {
       cyclePollBusyRef.current = false;
@@ -2946,16 +2948,17 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
   const isStaleSession = (s) => !!s && (Date.now() - new Date(s.started_at).getTime()) > SESSION_MAX_AGE_MS;
 
-  async function endSessionRow(db, sessionId) {
+  async function endSessionRow(db, sessionId, endedAt = null) {
     const { error: endErr } = await db
       .from("shopping_sessions")
-      .update({ ended_at: new Date().toISOString() })
-      .eq("id", sessionId);
+      .update({ ended_at: endedAt || new Date().toISOString() })
+      .eq("id", sessionId)
+      .is("ended_at", null);
     if (endErr) console.warn("endSession:", endErr.message);
   }
 
   // Reads the household's OPEN sessions: mine (adopted as activeSession, or
-  // ended if stale) and the first non-stale partner's (its store becomes the
+  // ended if stale, or if its list was wrapped up by someone else) and the first non-stale partner's (its store becomes the
   // prompt's first chip). Also refreshes the store-name suggestions. This is the
   // first code path that ever READS shopping_sessions from a client — the 032
   // policies were verified by inspection only until this shipped.
@@ -2963,24 +2966,26 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const me = internalUserIdRef.current;
     const { data: open, error: openErr } = await db
       .from("shopping_sessions")
-      .select("id, household_id, cycle_id, user_id, store_id, store_name_raw, started_at, ended_at, gps_lat, gps_lng")
+      .select(OPEN_TRIP_SELECT)
       .eq("household_id", householdId)
       .is("ended_at", null)
       .order("started_at", { ascending: false });
     if (openErr) { console.warn("loadSessions:", openErr.message); setSessionsReadFor(householdId); return; }
-    let mine = null;
-    let partner = null;
-    for (const s of open || []) {
-      if (s.user_id === me) {
-        if (isStaleSession(s)) { await endSessionRow(db, s.id); continue; }
-        if (!mine) mine = s;
-      } else if (!partner && !isStaleSession(s)) {
-        partner = s;
-      }
-    }
     // A Wrap up on its way: that trip is over here, though its session is still open on the server until it lands.
     const w = currentWrap(householdId);
-    setActiveSession(w && mine && (mine.id === w.sessionId || Date.parse(mine.started_at) <= Date.parse(w.tapAt)) ? null : mine);
+    const covered = (s) => !!w && (s.id === w.sessionId || Date.parse(s.started_at) <= Date.parse(w.tapAt));
+    const { mine, partner, ends, moved } = sortOpenTrips(open, { me, isStale: isStaleSession, covered });
+    for (const e of ends) await endSessionRow(db, e.session.id, e.endedAt);
+    // This phone may still hold the closed list: the next trip starts on the one that is open now, and a trip that goes on
+    // after its list was wrapped up goes on there.
+    const closed = [...ends.filter((e) => e.endedAt).map((e) => e.session), ...(moved ? [mine] : [])];
+    if (householdRef.current?.id === householdId && closed.some((s) => s.cycle_id === activeCycleRef.current?.id)) await loadActiveCycle(db, householdId);
+    if (moved && householdRef.current?.id === householdId && activeCycleRef.current && activeCycleRef.current.id !== mine.cycle_id) {
+      const { error: moveErr } = await db.from("shopping_sessions").update({ cycle_id: activeCycleRef.current.id }).eq("id", mine.id).is("ended_at", null);
+      if (moveErr) console.warn("loadSessions move:", moveErr.message);
+      else mine.cycle_id = activeCycleRef.current.id;
+    }
+    setActiveSession(mine && covered(mine) ? null : mine);
     activeSessionRef.current = mine;
     setPartnerSession(partner);
     setSessionsReadFor(householdId);
@@ -3024,7 +3029,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // `adoptOnly` (SPEC_one_list R5): return this person's open session or null, NEVER start one. An add
   // passes it, so an add at home can't open a trip even when this phone's activeSession is stale (wrapped
   // up on another phone, or past the 8 h expiry). The logic lives in lib/tripSession (tested there).
-  const ensureSession = useCallback(async ({ silent = false, startedAt = null, adoptOnly = false } = {}) => {
+  // `tapAt`: when a check was tapped, so one tapped before someone else's Wrap up is logged on the trip it was part of
+  // (earlierTrip), and doesn't open a new one when this phone is back online.
+  const ensureSession = useCallback(async ({ silent = false, startedAt = null, adoptOnly = false, tapAt = null } = {}) => {
     const db = supabaseRef.current;
     const hh = householdRef.current;
     if (!db || !hh) return null;
@@ -3032,7 +3039,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       starting: sessionStartingRef,
       reload: () => loadSessions(db, hh.id, { withStores: false }),
       current: () => activeSessionRef.current,
-      start: () => startSession({ silent, startedAt }),
+      earlier: () => earlierTrip(db, { householdId: hh.id, me: internalUserIdRef.current, tapAt, startAt: startedAt }),
+      start: (startAt) => startSession({ silent, startedAt: startAt || startedAt }),
       adoptOnly,
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3110,7 +3118,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     if (wrap && adoptOnly) return null;   // an add after the tap is not "during the trip"
     if (wrap && tap && Date.parse(tap.tapAt) <= Date.parse(wrap.tapAt)) { occurredAt = tap.tapAt; tripStartedAt = tripStartedAt || tap.tapAt; }
     try {
-      const session = await ensureSession({ silent: true, startedAt: tripStartedAt, adoptOnly });
+      const session = await ensureSession({ silent: true, startedAt: tripStartedAt, adoptOnly, tapAt: occurredAt || tap?.tapAt || null });
       if (adoptOnly && !session) return null;
       eventSeqRef.current += 1;
       const { error: evErr } = await db
@@ -3182,7 +3190,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const db = supabaseRef.current;
     if (!db || !internalUserIdRef.current) return;
     try {
-      const sid = sessionId || (await ensureSession({ silent: true, startedAt: tripStartedAt }))?.id || null;
+      const sid = sessionId || (await ensureSession({ silent: true, startedAt: tripStartedAt, tapAt: occurredAt }))?.id || null;
       const { data: cyc } = await db
         .from("provision_cycles").select("id").eq("household_id", hhId).is("closed_at", null)
         .order("started_at", { ascending: false }).limit(1);

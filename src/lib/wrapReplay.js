@@ -12,6 +12,7 @@ import { isOfflineSkip, wrapKeepIds, readWrap, writeWrap, readQueue, writeQueue,
 import { readAskQueue, writeAskQueue, planFlushStep, rekeySynth, synthKeysOf } from "./askQueue";
 import { readHeldAdds, writeHeldAdds, restampAfter } from "./heldAdds";
 import { recordTrip } from "./tripRecord";
+import { OPEN_TRIP_SELECT, tripClosedAt, earlierTrip } from "./tripSession";
 
 export const HISTORY_WAIT_MS = 5000;   // U11: a check's history entry is waited for, never longer than this
 const must = ({ data, error }) => { if (error) throw error; return data; };
@@ -119,11 +120,16 @@ export async function finishWrap(db, { householdId, me, wrap, save }) {
   return { newCycleId: home.newCycleId, refused };
 }
 
-// This person's open trip at a place, or a new one started at the tap. null when the place has no open cycle.
+// This person's open trip at a place, or a new one started at the tap. null when the place has no open cycle. A trip whose
+// list someone else wrapped up is over: it is ended at that moment, and joined only by a check tapped before it (lib/tripSession).
 async function placeSession(db, { householdId, me, startedAt }) {
-  const open = must(await db.from("shopping_sessions").select("id").eq("household_id", householdId).eq("user_id", me).is("ended_at", null)
-    .order("started_at", { ascending: false }).limit(1).maybeSingle());
-  if (open) return open.id;
+  const open = must(await db.from("shopping_sessions").select(OPEN_TRIP_SELECT).eq("household_id", householdId).eq("user_id", me).is("ended_at", null)
+    .order("started_at", { ascending: false })) || [];
+  const live = open.find((s) => !tripClosedAt(s));
+  if (live) return live.id;
+  for (const s of open) must(await db.from("shopping_sessions").update({ ended_at: tripClosedAt(s) }).eq("id", s.id).is("ended_at", null));
+  const { join } = await earlierTrip(db, { householdId, me, tapAt: startedAt });
+  if (join) return join.id;
   const cycle = await readOpenCycle(db, householdId);
   if (!cycle) return null;
   return must(await db.from("shopping_sessions").insert({ household_id: householdId, cycle_id: cycle.id, user_id: me, started_at: startedAt }).select("id").single())?.id || null;
