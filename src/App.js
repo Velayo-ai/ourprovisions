@@ -97,6 +97,7 @@ import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { goalProgress, countPriced, GUESS_LINE, cartSplit, moneyWords, liveRows } from './lib/budgetLine';
 import { formPrices, newItemPrice, editItemPrice } from './lib/itemPrice';
+import { readShowEstimate, writeShowEstimate } from './lib/showEstimate';
 import { PriceForOne } from './components/PriceForOne';
 import { estimatePrice, ownPrice } from './lib/estimate';
 import { GoalProgress, ListMoney, SheetMoney } from './components/BudgetLine';
@@ -9406,13 +9407,9 @@ function ProvisionsApp({ scrollRootRef }) {
   // paint; a choice here applies at once and is kept on this device. Calm Home only.
   const [lettering, setLettering] = useState(() => (CALM_HOME_ENABLED ? readLettering() : null));
   const chooseLettering = (id) => { setLettering(applyLettering(writeLettering(id))); };
-  const [showPrices, setShowPrices] = useState(() => {
-    return localStorage.getItem('op_showPrices') === 'true';
-  });
-
-  useEffect(() => {
-    localStorage.setItem('op_showPrices', showPrices);
-  }, [showPrices]);
+  // "Show estimate & goal", this phone's own: on from the start, then the person's choice (lib/showEstimate).
+  const [showPrices, setShowPrices] = useState(() => readShowEstimate());
+  useEffect(() => { writeShowEstimate(showPrices); }, [showPrices]);
 
   // Device-local list text size — persists the index (0–4), not the scale.
   const [textSizeIdx, setTextSizeIdx] = useState(() => {
@@ -9420,7 +9417,7 @@ function ProvisionsApp({ scrollRootRef }) {
     return Number.isInteger(saved) && saved >= 0 && saved < TEXT_STEPS.length ? saved : 1;
   });
 
-  // The Text size row, drawn in Preferences (calm Home: first, under DISPLAY; otherwise after Show prices & budget).
+  // The Text size row, drawn in Preferences (calm Home: first, under DISPLAY; otherwise after Show estimate & goal).
   const textSizeRow = (
     <>
               {/* Text size stepper (SPEC_global_text_size decision 6: one knob, every surface).
@@ -10494,13 +10491,13 @@ function ProvisionsApp({ scrollRootRef }) {
     setShowBudgetModal(false);
   };
 
-  // The Budget sheet's "Hide prices & budget" (SPEC_budget_line B10): the existing Show prices & budget setting off
-  // (op_showPrices, this device only). One switch: the line, the row prices and the trip total go together; the
-  // goal and every price stay saved. Undo turns it back on; later, Preferences › Show prices & budget.
+  // The goal sheet's "Hide estimate & goal" (SPEC_budget_line B10; words G12): the Show estimate & goal setting off
+  // (op_showPrices, this device only). One switch: the line, the price fields and the trip total go together; the
+  // goal and every price stay saved. Undo turns it back on; later, Preferences › Show estimate & goal.
   const hidePrices = () => {
     setShowBudgetModal(false);
     setShowPrices(false);
-    showToast("Prices & budget hidden. Turn them back on in Preferences.", { label: "Undo", onClick: () => setShowPrices(true) }, { ms: 6000 });
+    showToast("Estimate & goal hidden. Turn them back on in Preferences.", { label: "Undo", onClick: () => setShowPrices(true) }, { ms: 6000 });
   };
 
   const clearBudget = () => {
@@ -16675,7 +16672,7 @@ function ProvisionsApp({ scrollRootRef }) {
             <button type="button" className="bs-save" onClick={saveBudget}>Save</button>
             {budgetNum !== null && <button type="button" className="bs-remove" onClick={clearBudget}>Remove goal</button>}
             {listFigures.guessed > 0 && <p className="bs-guess">{GUESS_LINE}</p>}
-            <button type="button" className="bs-hide" onClick={hidePrices}>Hide prices &amp; budget</button>
+            <button type="button" className="bs-hide" onClick={hidePrices}>Hide estimate &amp; goal</button>
           </div>
         </div>
       )}
@@ -17022,7 +17019,7 @@ function ProvisionsApp({ scrollRootRef }) {
             <div style={{ padding: "14px 20px 8px" }}>
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "2px", textTransform: "uppercase", color: "#8A5F3A", marginBottom: "12px" }}>{CALM_HOME_ENABLED ? "Display" : "Preferences"}</div>
 
-              {/* Calm Home (SPEC_home_calm C4): DISPLAY holds Text size and Lettering; Show prices & budget moves under
+              {/* Calm Home (SPEC_home_calm C4): DISPLAY holds Text size and Lettering; Show estimate & goal moves under
                   SHOPPING, below. Without the flag: today's Preferences, prices first. */}
               {CALM_HOME_ENABLED && textSizeRow}
               {CALM_HOME_ENABLED && (
@@ -17044,8 +17041,8 @@ function ProvisionsApp({ scrollRootRef }) {
               {/* Show prices toggle */}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: "12px", borderBottom: CALM_HOME_ENABLED ? undefined : "0.5px solid #e8ddd0" }}>
                 <div>
-                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#2C1A0E" }}>Show prices &amp; budget</div>
-                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), color: "#8A5F3A", marginTop: "2px" }}>Display item prices and estimated total</div>
+                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#2C1A0E" }}>Show estimate &amp; goal</div>
+                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), color: "#8A5F3A", marginTop: "2px" }}>About what your list will cost</div>
                 </div>
                 <div
                   onClick={() => setShowPrices(p => !p)}

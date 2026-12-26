@@ -45,7 +45,7 @@ export function allViewFigures({ homeRows = [], eventRows = [], hostedIds = [], 
 
 // THE LIST'S LINE (SPEC_home_calm Amendment 2 A, prompt ad59504; replaces Amendment 1 A and, for Home, SPEC_budget_line
 // B8). Dan: Home speaks about money in words; the figures live on the List. One sentence; first match wins:
-//   prices & budget off, or no goal                       "17 things to get."
+//   estimate & goal off, or no goal                       "17 things to get."
 //   more than 10 % over the goal                         "17 things to get, over budget."
 //   over by up to and including 10 %                     "17 things to get, slightly over budget."
 //   at or under the goal                                 "17 things to get, all in budget."
@@ -54,7 +54,7 @@ export function allViewFigures({ homeRows = [], eventRows = [], hostedIds = [], 
 // in budget."). Never a dollar figure. Pure.
 //   open        open items (allViewFigures().open);   names  the open items' names, newest first (calmOpenNames)
 //   cost, guessed   the whole list (allViewFigures().cost / .guessed);   goal  budget_goal or null
-//   showPrices  this device's Show prices & budget
+//   showPrices  this device's Show estimate & goal
 export function calmListLine({ open = 0, names = [], cost = 0, guessed = 0, goal = null, showPrices = false } = {}) {
   if (!(open > 0)) return null;
   const head = calmLineShowsCount(open, names) ? `${open} thing${open === 1 ? "" : "s"} to get` : listJoin(names);
