@@ -1,28 +1,10 @@
-Reported: 2026-12-26 00:23 ET · dev d23006d · main a15a8b7 · re: category name field 16 px with prices off; list of other fields under 16 px
+Reported: 2026-12-26 00:26 ET · dev 0cbef55 · main a15a8b7 · re: look-and-feel batch, SPEC_trip_total P19 (spec 09c45a3)
 
-**Pushed to dev (d23006d), without asking, under the look-and-feel rules.** The name field on New category and Edit category is 16 px or more with prices on or off. Build green; 26 tests green (the category sheet and the shared card). No walks. Tests ran one at a time at low priority; the overnight release tests were not touched.
+**P19 is pushed to dev (0cbef55), without asking, under the look-and-feel rules.** Build green; 65 tests green (trip total and calm Home). No walks. Low priority, one at a time; the overnight release tests were not touched. The filed spec copy is replaced with 09c45a3's.
 
-**Other fields under 16 px at the normal text size (nothing changed)**
+- Home's opened amount is its question's size at every text size (18 px at normal, 24 at the largest), never under 16.
+- The line sits close under the number: 1 px at rest, 1.5 px turquoise while typing, as wide as "$" and five digits. It starts at the question's left edge. It still grows to the right for a long amount like 1234.56, as before.
+- The tap area measures 44 px (checked in a still page in Chrome).
+- All done and the Wrap up sheet are unchanged.
 
-| Where | Field | Size |
-|---|---|---|
-| New item | Item, Price for one | 15.2 |
-| Edit item | Item, Price for one, Category list | 15.2 |
-| New place | Place | 15.2 |
-| New ask / Edit ask | Who's picking?, What are they picking?, Find or add an item | 15.2 |
-| Meal sheet | Meal, where the recipe came from, ingredient search, recipe steps | 15.2 |
-| Delete category | "Move them to" list | 15.2 |
-| Edit place / Edit event | Place / Event | 15.2 |
-| Galley | the ask box | 15 |
-| Meal library | Search our meals | 15 |
-| Browse | Search your catalog | 15 |
-| Store question | Store | 15 |
-| No-shop note | the text line (Where to?) | 15 |
-| Give a meal | the note | 14 |
-| Welcome | Place | 15 |
-| Welcome | Invite link or code | 14 |
-
-Only at the smallest text size: the add sheet's and meals feeder's search (15.3), the name in Profile (14.4). Browse's inline price is 13.1 but nothing opens it any more.
-
-Note: the page's viewport tag has maximum-scale=1, which normally stops iOS zooming into small fields. So these may not zoom today; the iPhone decides.
-Most are one shared style (.modal-input), so one line would fix them; the other styles need a line each.
+Item 2 was already done: d23006d, with the list of fields under 16 px in relay commit 4ce20d2 (none changed). Most are 15.2 px (.modal-input: New item, Edit item, New place, asks, the meal sheet, the delete-category list; also Edit place / Edit event); 15 px: Galley, meal library search, Browse search, Store, the no-shop note, Welcome's Place; 14 px: the invite code and the give-a-meal note. The page's maximum-scale=1 normally stops iOS zooming, so they may not zoom today.
