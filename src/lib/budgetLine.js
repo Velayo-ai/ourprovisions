@@ -116,31 +116,31 @@ export function cartSplit({ total = 0, checked = 0, whole = false, left = 0 } = 
 
 // CALM LIST (SPEC_calm_list, Dan 2026-12-25): the same figures in one quiet line of words, on the List under "Our list"
 // and on the add sheet under its title. First match wins:
-//   nothing on the list         null
-//   no item has a price         the List "3 items · $200 goal" / "3 items · Set a goal"; the add sheet null
-//   over the goal               "About $213 · $13 over", however many rows are priced
-//   some row has no price       "About $15 so far" (never "left": the missing one could be the $40 roast)
-//   every row priced, a goal    "About $15 · $185 left" (exactly on it: "$0 left")
-//   every row priced, no goal   the List "About $15 · Set a goal"; the add sheet "About $15"
+//   nothing on the list         the List null; the add sheet "$200 goal" / "Set a goal"
+//   no item has a price         the List "3 items · $200 goal" / "3 items · Set a goal"; the add sheet as above
+//   over the goal               "Estimate $213 · $13 over goal", however many rows are priced
+//   some row has no price       "Estimate $15 so far" (never "remaining": the missing one could be the $40 roast)
+//   every row priced, a goal    "Estimate $15 · $185 remaining" (exactly on it: "$0 remaining")
+//   every row priced, no goal   "Estimate $15 · Set a goal"
 // offerGoal false (an event's own pill): the home's goal doesn't apply, so no goal and never "Set a goal".
 // null: the caller's own words stand (the counts line on the List, "What do we need?" on the add sheet).
 export function moneyWords({ total = 0, priced = 0, items = 0, goal = null, offerGoal = true, sheet = false } = {}) {
   const n = Math.max(0, Math.floor(Number(items) || 0));
-  if (n === 0) return null;
-  const totalC = toCents(total);
+  const totalC = n === 0 ? 0 : toCents(total);
   const goalC = offerGoal ? goalCentsOf(goal) : null;
   // On the total, not on "priced": a merged row with one of its two prices counts as unpriced, but its money is known.
   if (totalC <= 0) {
-    if (sheet || !offerGoal) return null;
-    return `${n} ${itemsWord(n)} · ${goalC === null ? "Set a goal" : `$${goalAmount(goalC / 100)} goal`}`;
+    if (!offerGoal || (n === 0 && !sheet)) return null;
+    const goalWords = goalC === null ? "Set a goal" : `$${goalAmount(goalC / 100)} goal`;
+    return sheet ? goalWords : `${n} ${itemsWord(n)} · ${goalWords}`;
   }
   const f = figures(totalC, goalC);
-  const about = `About $${f.total}`;
-  if (goalC !== null && totalC > goalC) return `${about} · $${f.diff} over`;
+  const about = `Estimate $${f.total}`;
+  if (goalC !== null && totalC > goalC) return `${about} · $${f.diff} over goal`;
   if ((Number(priced) || 0) < n) return `${about} so far`;
-  if (goalC === totalC) return `About $${goalAmount(goalC / 100)} · $0 left`;
-  if (goalC !== null) return `${about} · $${f.diff} left`;
-  return offerGoal && !sheet ? `${about} · Set a goal` : about;
+  if (goalC === totalC) return `Estimate $${goalAmount(goalC / 100)} · $0 remaining`;
+  if (goalC !== null) return `${about} · $${f.diff} remaining`;
+  return offerGoal ? `${about} · Set a goal` : about;
 }
 
 // A row's cost on the List (SPEC_calm_list L4): "$15", cents only when there are any ("$4.99"). null with no price.

@@ -6,8 +6,11 @@ import { useEffect, useState } from "react";
 // "Shopping budget" (.sr-only) plus its own visible text, as WrapUpBar is. The bar is aria-hidden. None is on
 // CHROME_ALLOW_LIST: the figures stay masked in click text.
 
-// ListMoney: the one quiet line under "Our list" (SPEC_calm_list, Dan 2026-12-25), in the status line's spot, size and
-// colour. text = lib/budgetLine moneyWords ("About $15 · $185 left").
+// What says the line can be tapped (SPEC_calm_list L7). It stays on the last word's line, and isn't read out.
+const Go = () => <span className="money-go" aria-hidden="true">{"\u00a0›"}</span>;
+
+// ListMoney: the one quiet line under "Our list" (SPEC_calm_list, Dan 2026-12-25), in the status line's spot and size,
+// in a brown that reads at 5.0:1 (Dan). text = lib/budgetLine moneyWords ("Estimate $15 · $185 remaining").
 //   onOpen given  a <button> with a 44px tap area; a tap opens the Budget sheet ("Set a goal" is text inside it)
 //   onOpen null   plain text (an event's own pill)
 export function ListMoney({ text, onOpen = null }) {
@@ -17,7 +20,7 @@ export function ListMoney({ text, onOpen = null }) {
   return (
     <button type="button" className={cls} onClick={onOpen} aria-labelledby="list-money-name list-money-text">
       <span id="list-money-name" className="sr-only">Shopping budget</span>
-      <span id="list-money-text">{text}</span>
+      <span id="list-money-text">{text}</span><Go />
     </button>
   );
 }
@@ -25,8 +28,10 @@ export function ListMoney({ text, onOpen = null }) {
 // SheetMoney: the same words on the add sheet, in place of its subtitle (SPEC_calm_list L3). What shows changes at once;
 // what a screen reader hears is a polite copy that catches up after SAY_AFTER_MS of no change, so quick taps on + don't
 // talk over each other.
+//   onOpen given  a <button>, as the List's line: a tap opens the same Budget sheet, the add sheet stepping aside (L7)
+//   onOpen null   plain text
 export const SAY_AFTER_MS = 1000;
-export function SheetMoney({ text }) {
+export function SheetMoney({ text, onOpen = null }) {
   const [said, setSaid] = useState(text);
   useEffect(() => {
     if (said === text) return undefined;
@@ -35,7 +40,12 @@ export function SheetMoney({ text }) {
   }, [text, said]);
   return (
     <>
-      <span className="sheet-money" aria-hidden="true">{text}</span>
+      {onOpen ? (
+        <button type="button" className="sheet-money" onClick={onOpen} aria-labelledby="sheet-money-name sheet-money-text">
+          <span id="sheet-money-name" className="sr-only">Shopping budget</span>
+          <span id="sheet-money-text">{text}</span><Go />
+        </button>
+      ) : <span className="sheet-money" aria-hidden="true">{text}</span>}
       <span className="sr-only" role="status">{said}</span>
     </>
   );

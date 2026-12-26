@@ -1081,7 +1081,7 @@ function AisleHead({ name, glyph = null, long, short: shortLabel, empty = false,
     </div>
   );
 }
-export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed, feeder = null, money = null, toastHost = null }) {
+export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed, feeder = null, money = null, onMoney = null, toastHost = null }) {
   const [pickedAisle, setPickedAisle] = useState(null);   // one add: the aisle chosen over the guess, for this name
   const [aislePick, setAislePick] = useState(false);      // one add: every aisle shown, to change the guess
   const [query, setQuery] = useState("");
@@ -1154,17 +1154,25 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
   }, [feeder, fresh, statusOf]);   // statusOf is new each render; the guard (only when a fresh row has gone) ends the chain
   // The feeder's row: one add control (the circle +) and one "it's on there" mark — a teal line under the name,
   // "On the list" — with the stepper on the right as the row's one control (no ✓ beside it; meals show the ✓). A div, so the stepper's buttons never sit inside the row's own.
+  // The price for one sits in that line (SPEC_calm_list L9: "On the list · $5", or "· Add price"), its own button beside
+  // the row's, never inside it; null (prices off, or the row still on its way to the server) shows "On the list" alone.
   const feederRow = (item) => {
     const on = statusOf(item.id) === "on";
+    const price = on && feeder.priceOf ? feeder.priceOf(item) : null;
     const node = (
       <div key={item.id} className={`pick-row pick-frow${on ? " on" : ""}`}>
-        <button type="button" className="pick-hit" aria-disabled={on ? "true" : undefined} onMouseDown={keepFocus} onClick={() => tap(item)}>
-          <span className="pick-main">
-            <span className="pick-name">{feeder.isStaple?.(item.name) && <span className="pick-star" aria-hidden="true">★ </span>}{item.name}</span>
-            {on && <span className="pick-sub">On the list</span>}
-          </span>
-          {!on && <span className="pick-mark" aria-hidden="true">+</span>}
-        </button>
+        <div className="pick-hold">
+          <button type="button" className="pick-hit" aria-disabled={on ? "true" : undefined} onMouseDown={keepFocus} onClick={() => tap(item)}>
+            <span className="pick-main">
+              <span className="pick-name">{feeder.isStaple?.(item.name) && <span className="pick-star" aria-hidden="true">★ </span>}{item.name}</span>
+            </span>
+            {!on && <span className="pick-mark" aria-hidden="true">+</span>}
+          </button>
+          {on && <div className="pick-line"><span className="pick-sub">On the list</span>{price !== null && <>
+            <span className="pick-dot" aria-hidden="true"> · </span>
+            <button type="button" className="pick-price" onMouseDown={keepFocus} onClick={() => feeder.onPrice(item)}><span className="sr-only">{item.name}, price: </span>{rowCost(price) || "Add price"}</button>
+          </>}</div>}
+        </div>
         {on && <QtyPicker value={feeder.qtyOf(item)} onMouseDown={keepFocus} onMinus={() => step(item, -1)} onPlus={() => step(item, 1)} />}
       </div>
     );
@@ -1294,7 +1302,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
   );
   return (
     <ItemSearchView search={search} onClose={close} query={query} onQuery={setQuery} label="Add to our list" title="Add to our list"
-      subtitle={!feeder ? null : money ? <SheetMoney text={money} /> : <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" />}
+      subtitle={!feeder ? null : money ? <SheetMoney text={money} onOpen={onMoney} /> : <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" />}
       onSubmit={feeder ? submit : null}
       input={{ className: "modal-input", placeholder: feeder ? "Type anything to add" : "Type, or scroll and tap", name: "list-pick-search", ariaLabel: "Type to find an item" }}
       listTestId="list-picker" className={`item-picker${feeder ? " feeder" : ""}`}
@@ -7344,6 +7352,8 @@ function ProvisionsApp({ scrollRootRef }) {
   const [localPrices, setLocalPrices] = useState({});
   // Merge: supabase prices override local defaults when available
   const prices = useMemo(() => ({ ...localPrices, ...supabasePrices }), [localPrices, supabasePrices]);
+  // A home row's price for one, as the List prices it (0 = none).
+  const homePriceOf = useCallback((name) => (prices[name] && supabasePrices[name] ? prices[name] : (localPrices[name] || 0)), [prices, supabasePrices, localPrices]);
   // D3 (SPEC_rum_dxa_exposure.md): a door hash in the URL at load wins — reload
   // and Back land on the right door. No hash → Home until the landing rule has
   // spoken (SPEC_auth_state_ui_gating D4/D4a, §Landing — the effect sits below
@@ -10224,20 +10234,28 @@ function ProvisionsApp({ scrollRootRef }) {
     setPriceInput(existing ? String(Math.round(existing * 100)) : "");
   };
 
-  const openEditModal = (itemName) => {
+  // atPrice: opened from a price on the add sheet (SPEC_calm_list L9), so the price field takes the number pad.
+  const openEditModal = (itemName, atPrice = false) => {
     const catalogEntry = catalogMap[itemName];
     const isCustom = catalogEntry && catalogEntry.is_global === false;
     // Catalog (non-custom) items can only have their price edited; the name is
     // locked. With pricing off there's nothing to edit, so don't open an empty
     // modal. (The swipe Edit affordance is also suppressed for this case.)
     if (!isCustom && !showPrices) return;
-    setEditModalItem({ name: itemName, isCustom, category: catalogEntry?.category || "" });
+    setEditModalItem({ name: itemName, isCustom, category: catalogEntry?.category || "", atPrice });
     setEditModalName(itemName);
     setEditModalCategory(catalogEntry?.category || "");
     setEditModalError(null);
     const existing = prices[itemName];
     setEditModalPrice(existing ? String(Math.round(existing * 100)) : "");
   };
+
+  // An effect, not autoFocus, as the Budget sheet's: SheetClose takes the focus after an autoFocus.
+  useEffect(() => {
+    if (!editModalItem?.atPrice) return;
+    const f = document.getElementById("edit-item-price");
+    if (f) { f.focus({ preventScroll: true }); f.setSelectionRange(f.value.length, f.value.length); }
+  }, [editModalItem]);
 
   const commitEditModal = async () => {
     if (!editModalItem) return;
@@ -10865,7 +10883,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const feederSections = useMemo(() => (ONE_ADD_ENABLED ? pickerSections(categoryBlocks, catalogMap) : []), [categoryBlocks, catalogMap]);
   const feederFlat = useMemo(() => feederSections.flatMap((sec) => sec.items).sort((a, b) => a.name.localeCompare(b.name)), [feederSections]);
   // A sheet the feeder opened is up (it lives below the portal): the feeder steps aside until it closes.
-  const feederSuspended = !!(addSheet || browseFilterOpen || moreAsksOpen || newAskOpen || editAskId || deleteAskId || deletingCategory || editModalItem);
+  const feederSuspended = !!(addSheet || browseFilterOpen || moreAsksOpen || newAskOpen || editAskId || deleteAskId || deletingCategory || editModalItem || showBudgetModal);
   // THE RAIL (R3): [ ★ Staples ] [ Ask… ] | [ categories ]. Staples and the ONE Ask pill are shortcuts; every
   // pill after the divider is a filter (Browse's category chips). 0 asks → no Ask pill; 1 → "Ask {name}", a tap
   // hands over (the feeder closes first: the run sits under its portal); 2+ → "Ask…", the chooser of every ask
@@ -10956,6 +10974,10 @@ function ProvisionsApp({ scrollRootRef }) {
     // R5: the stepper after the ✓ — Browse's ±1 through adjustQty (− at 1 takes it off; the server decides).
     // Off grid nothing is sent and the feeder says so, like its adds.
     qtyOf: (item) => qtyFor(item),
+    // L9: the price for one, as the List's row reads it; 0 = none yet. Only once the item's own row is on the list:
+    // Edit item's save on an item with no row makes a price-only row at quantity 0, which would race the add.
+    priceOf: (item) => (showPrices && listRows.some((r) => r.catalogItemId === item.id) ? homePriceOf(item.name) : null),
+    onPrice: (item) => { picker.inputRef.current?.blur(); openEditModal(item.name, true); },
     onStep: async (item, delta) => {
       if (await pickerOffGrid()) return pickNeedsSignal;
       const flag = {};
@@ -11831,8 +11853,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // CALM HOME's figures (prompt cd20625): always the List's All view — the home rows and every hosted live event's, the
   // same item drawn once — whichever pill the List was left on, so an event's own total is never read against the home
   // goal. The prices are the List's own (a home row's as shoppingList prices it, an event row's pricePerUnit).
-  const homePriced = useCallback((rows) => (rows || []).map((r) => ({ ...r,
-    price: prices[r.name] && supabasePrices[r.name] ? prices[r.name] : (localPrices[r.name] || 0) })), [prices, supabasePrices, localPrices]);
+  const homePriced = useCallback((rows) => (rows || []).map((r) => ({ ...r, price: homePriceOf(r.name) })), [homePriceOf]);
   // One item, one price (SPEC_trip_records Step 0): an event row with no price of its own takes the catalog's hint.
   const eventPriced = useMemo(() => (eventRows || []).map((r) => {
     const hint = catalogMap?.[r.name]?.price_hint;
@@ -11844,15 +11865,17 @@ function ProvisionsApp({ scrollRootRef }) {
   // THE ADD SHEET'S LINE (SPEC_calm_list section 3): the same words for the list being added to, moving with every tap
   // (liveRows: the numbers the steppers show, not the server's a moment later). The List's own rule for All (the hosted
   // events' rows count, the same item once); with an event's pill picked it is the home's list alone, because that is
-  // where + adds. null (prices off, nothing priced): the sheet's subtitle as it was.
+  // where + adds, and it says no goal and opens nothing: the Budget sheet is about the pill's list. A tap opens that sheet
+  // (L7); the add sheet steps aside (feederSuspended) with its search and scroll kept. null (prices off, or nothing priced
+  // on an event's pill): the sheet's subtitle as it was.
   const sheetMoney = useMemo(() => {
     if (!picker.open || !showPrices) return null;
     const f = allViewFigures({
       homeRows: homePriced(liveRows(listRows, quantities, pickerList)), eventRows: eventPriced,
       hostedIds: EVENTS_ENABLED && listFilter === "all" ? hostedEvents.map((e) => e.id) : [],
     });
-    return moneyWords({ total: f.cost, priced: f.priced, items: f.total, goal: budgetNum, sheet: true });
-  }, [picker.open, showPrices, listRows, quantities, pickerList, homePriced, eventPriced, listFilter, hostedEvents, budgetNum]);
+    return moneyWords({ total: f.cost, priced: f.priced, items: f.total, goal: budgetNum, offerGoal: !onEventPill, sheet: true });
+  }, [onEventPill, picker.open, showPrices, listRows, quantities, pickerList, homePriced, eventPriced, listFilter, hostedEvents, budgetNum]);
   // Its one line (SPEC_home_calm Amendment 2 A, prompt ad59504): what's left to get, and the budget in words — never a
   // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first, exactly as the List
   // shows them (Dan 2026-12-24).
@@ -12431,14 +12454,16 @@ function ProvisionsApp({ scrollRootRef }) {
         /* One add: List's status line. */
         .list-title-wrap { min-width: 0; }
         .list-status { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; margin-top: 4px; }
-        /* The money line in that spot (SPEC_calm_list; components/BudgetLine ListMoney): the status line's own size and
-           colour, no bold, no teal, no red. The button is as tall as its text; its 44px tap area is an unseen box
-           around it, so the header keeps its height. With it the title block may be as narrow as "Our list", so a long
+        /* The money line in that spot (SPEC_calm_list; components/BudgetLine ListMoney), and on the add sheet (SheetMoney): the
+           status line's own size, no bold, no teal, no red, in the row cost's brown (#7A6650, 5.0:1; Dan 2026-12-25). The button is as tall
+           as its text; its 44px tap area is an unseen box around it, so the header keeps its height. With it the title block may be as narrow as "Our list", so a long
            line wraps under itself beside the list tools instead of pushing them down. */
         .list-title-wrap:has(.list-money) { flex: 1 1 0; min-width: min-content; }
-        .list-money { display: block; position: relative; box-sizing: border-box; padding: 0; border: 0; background: none; text-align: left; font-weight: 400; line-height: 1.25; overflow-wrap: break-word; -webkit-tap-highlight-color: transparent; }
-        button.list-money { cursor: pointer; }
-        button.list-money::after { content: ""; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; min-height: 100%; transform: translateY(-50%); }
+        .list-status.list-money, .item-search-sub .sheet-money { color: #7A6650; }
+        button.sheet-money { font: inherit; }
+        .list-money, .sheet-money { display: block; position: relative; box-sizing: border-box; padding: 0; border: 0; background: none; text-align: left; font-weight: 400; line-height: 1.25; overflow-wrap: break-word; -webkit-tap-highlight-color: transparent; }
+        button.list-money, button.sheet-money { cursor: pointer; }
+        button.list-money::after, button.sheet-money::after { content: ""; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; min-height: 100%; transform: translateY(-50%); }
         /* "add to the list →" — the subtitle's tap target at N ≥ 2. Prose-sized, underlined, espresso. 15px vertical padding gives a ≥44px
            hit box; the matching negative margins keep the line box exactly where it was. Not a bar, not teal. */
         .plan-addall { display: inline-block; vertical-align: baseline; border: none; background: none; color: #6f5a45; cursor: pointer;
@@ -13897,12 +13922,20 @@ function ProvisionsApp({ scrollRootRef }) {
         .pick-frow { cursor: default; }
         .pick-hit { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; align-self: stretch; padding: 0; border: none; background: none;
                     text-align: left; font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-        .pick-frow.on .pick-hit { cursor: default; }
+        .pick-hold { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
+        .pick-frow.on .pick-hit { cursor: default; flex: none; }
+        /* L9: "On the list · $5". The price is the row cost's brown; its unseen 44px tap box ends at the row's own bottom
+           edge (the swipe clips what is outside a row) and stops short of the stepper's gap. */
+        .pick-line { font-size: calc(12px * var(--op-text-scale)); color: #7A6650; }
+        .pick-line .pick-sub { display: inline; }
+        .pick-price { position: relative; padding: 0; border: none; background: none; font: 400 calc(12px * var(--op-text-scale)) 'Lato', sans-serif; color: #7A6650; white-space: nowrap;
+                      cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .pick-price::after { content: ""; position: absolute; left: -6px; bottom: -8px; width: calc(100% + 16px); min-width: 44px; height: 44px; }
         .pick-step { flex: none; display: inline-flex; align-items: center; gap: 2px; border: 1.5px solid #E8D5B7; border-radius: 999px; padding: 2px; background: #fff; }
         .pick-step-btn { width: 32px; height: 32px; border: none; border-radius: 50%; background: none; color: #6f5a45; font: 700 18px 'Lato', sans-serif; cursor: pointer; }
         .pick-qty { min-width: 18px; text-align: center; font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #2C1A0E; }
         .pick-grid .pick-frow { flex-wrap: wrap; row-gap: 8px; }
-        .pick-grid .pick-frow .pick-hit { flex-basis: 100%; }
+        .pick-grid .pick-frow .pick-hold { flex-basis: 100%; }
         .pick-grid .pick-frow.on .pick-step { margin-left: auto; }
         .pick-frow.on .pick-sub { color: #0A776D; font-weight: 700; }
         /* R5 on meal cards (matching the List feeder's row): the teal subtitle under the name ("This week", readiness
@@ -16726,7 +16759,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   value={editModalName}
                   onChange={e => setEditModalName(e.target.value)}
                   onKeyDown={e => { if (e.key === "Enter") commitEditModal(); if (e.key === "Escape") setEditModalItem(null); }}
-                  autoFocus
+                  autoFocus={!editModalItem.atPrice}
                   autoComplete="off"
                   autoCorrect="off"
                 />
@@ -16748,6 +16781,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                   <span style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.82rem", color: "#8a7a60" }}>$</span>
                   <input
+                    id="edit-item-price"
                     className="modal-input"
                     type="tel"
                     inputMode="numeric"   // the digit pad, no "." (prompt c75e58a): cents entry, 450 reads $4.50
@@ -16900,7 +16934,7 @@ function ProvisionsApp({ scrollRootRef }) {
       )}
       <ListPicker search={picker} items={pickerList} statusOf={pickerStatus} hiddenFor={pickerHidden}
         onAdd={pickerAdd} onCreate={pickerCreate} onReveal={pickerReveal} onUndo={pickerUndo} onTapListed={pickerTapListed} onClosed={onPickerClosed}
-        feeder={feeder} money={sheetMoney} toastHost={toastSlot} />
+        feeder={feeder} money={sheetMoney} onMoney={onEventPill ? null : () => { picker.inputRef.current?.blur(); openBudgetModal(); }} toastHost={toastSlot} />
       {EVENTS_ENABLED && createEventOpen && (
         <CreateEventSheet
           homes={placesSplit ? placesSplit.places : []}
