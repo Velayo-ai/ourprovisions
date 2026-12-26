@@ -4,6 +4,7 @@
 //   1  A adds Bread to the event, takes it off, B adds it back: A reads B's name, B reads "Added by you"
 //   2  the same while A has another item (Rice) on that event: Bread is still B's, Rice is A's
 //   3  the merged row on All: the home's line and the event's line each name their own adder
+//   3b the rows: the same height, home, event or merged, in Aisles and A–Z at three text sizes; a home row says a first name
 //   4  nothing on the home's list: the same names, and the contributions read isn't sent on every poll
 //   5  no "someone" as an adder on either phone, ever
 // Creates and deletes its own event; clears what it put on the house's list.
@@ -33,8 +34,13 @@ const D = '[role="dialog"][aria-label="Item details"]';
   const B = restFor(q);
   const clerkA = await p.evaluate(() => window.Clerk.user.id);
   const A_NAME = ((await A.rpc("get_household_member_profiles", { p_household_id: HH })).find((x) => x.clerk_id === clerkA)?.full_name || "").split(/\s+/)[0];
+  // On a home row: the first name, or "Harness A" when two members share it (memberFirstName), as these two do. Never the full name.
+  const profiles = await A.rpc("get_household_member_profiles", { p_household_id: HH });
+  const people = profiles.map((x) => ({ w: (x.full_name || "").trim().split(/\s+/) }));
+  const clerkB = await q.evaluate(() => window.Clerk.user.id);
+  const onHome = (clerk) => { const full = ((profiles.find((x) => x.clerk_id === clerk) || {}).full_name || "").trim().split(/\s+/); const same = people.filter((x) => x.w[0].toLowerCase() === full[0].toLowerCase()).length > 1; return same && full.length > 1 ? `${full[0]} ${full[full.length - 1][0].toUpperCase()}` : full[0]; };
   const cid = {};
-  (await A.rest("GET", 'catalog_items?select=id,name&is_global=eq.true&deleted_at=is.null&name=in.("Bread","Rice")')).forEach((r) => { cid[r.name] = cid[r.name] || r.id; });
+  (await A.rest("GET", 'catalog_items?select=id,name&is_global=eq.true&deleted_at=is.null&name=in.("Bread","Rice","Milk","Eggs","Butter")')).forEach((r) => { cid[r.name] = cid[r.name] || r.id; });
   const add = (who, name, place) => who.rpc("adjust_list_item_quantity", { p_household_id: place, p_catalog_item_id: cid[name], p_delta: 1, p_price_per_unit: null });
   const remove = (who, name, place) => who.rpc("remove_list_item", { p_household_id: place, p_catalog_item_id: cid[name] });
   const said = [];   // every adder line read, for check 5
@@ -70,8 +76,26 @@ const D = '[role="dialog"][aria-label="Item details"]';
 
     await add(A, "Bread", HH);
     r = await reads(p, "Bread", { event: `Added by ${B_NAME}`, home: "Added by you" }); check("3: the merged row on All, A's phone: the home's is A's, the event's B's", r.ok, r.v);
-    r = await reads(q, "Bread", { event: "Added by you", home: `Added by ${A_NAME}` }); check("3: the merged row on B's phone: the other way round", r.ok, r.v);
+    r = await reads(q, "Bread", { event: "Added by you", home: `Added by ${onHome(clerkA)}` }); check("3: the merged row on B's phone: the other way round", r.ok, r.v);
 
+    // 3b — the rows (Dan 2026-12-26): now Bread is merged (home + event), Milk the home's only, Eggs the event's only, Butter
+    // the home's, added by B. Same height with only a name, in both lenses at three text sizes; the adder by first name.
+    await add(A, "Milk", HH); await add(A, "Eggs", ev); await add(B, "Butter", HH); await go(p);
+    await waitFor(() => p.evaluate(() => ["Milk", "Eggs", "Butter", "Bread"].every((n) => [...document.querySelectorAll(".list-item .li-name")].some((x) => x.childNodes[0]?.textContent.trim() === n))), 20000);
+    const rowsNow = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll(".list-item")].map((r) => { const nm = r.querySelector(".li-name"); const box = r.getBoundingClientRect(), rg = document.createRange(); rg.selectNodeContents(nm.childNodes[0]); const t = rg.getBoundingClientRect(); return [nm.childNodes[0].textContent.trim(), { h: Math.round(box.height * 10) / 10, off: Math.round((t.top + t.height / 2 - box.top - box.height / 2) * 10) / 10, sub: r.querySelector(".li-main > .op-name")?.textContent || null, tags: r.querySelectorAll(".op-event-tag").length, one: nm.getClientRects().length === 1 && nm.offsetHeight < t.height * 1.8 }]; })));
+    for (const which of ["Aisles", "A–Z"]) {
+      await p.evaluate((w) => [...document.querySelectorAll("button")].find((x) => x.offsetParent && x.textContent.trim() === w)?.click(), which); await sleep(500);
+      for (const k of ["", "1.15", "1.3"]) {
+        await p.evaluate((v) => { const r = document.querySelector(".app-root"); if (v) r.style.setProperty("--op-text-scale", v); else r.style.removeProperty("--op-text-scale"); }, k); await sleep(200);
+        const x = await rowsNow(); const three = [x.Milk, x.Eggs, x.Bread];
+        if (process.env.OP_SHOW) log(`NOTE  ${which} ${k || 1}: ${JSON.stringify(x)}`);
+        check(`3b: ${which}, text size ${k || "as set"}: a home, an event and a merged row with only a name are the same height, the name centred`, three.every((y) => y && Math.abs(y.h - three[0].h) <= 0.5 && Math.abs(y.off) <= 1.6), JSON.stringify(x));
+        if (which === "Aisles") check(`3b: …and as tall as a row with "Added by" under it`, Math.abs(x.Butter.h - x.Milk.h) <= 1 && (x.Butter.sub || "").replace(/New$/, "") === `Added by ${onHome(clerkB)}`, JSON.stringify(x));
+      }
+    }
+    await p.evaluate(() => document.querySelector(".app-root").style.removeProperty("--op-text-scale"));
+    await p.evaluate(() => [...document.querySelectorAll("button")].find((x) => x.offsetParent && x.textContent.trim() === "Aisles")?.click());
+    for (const n of ["Milk", "Butter"]) await remove(A, n, HH); await remove(A, "Eggs", ev);
     await remove(A, "Bread", HH); await remove(A, "Rice", HH); await go(p);
     r = await reads(p, "Bread", { event: `Added by ${B_NAME}` }); check("4: nothing on the home's list: still B's name", r.ok, r.v);
     let polls = 0, contribs = 0;
@@ -90,7 +114,7 @@ const D = '[role="dialog"][aria-label="Item details"]';
       await A.rpc("delete_household", { p_household_id: ev }).catch((e) => log(`delete: ${e.message}`));
       check("tidy: the event is deleted", (await A.rest("GET", `households?select=id&id=eq.${ev}&deleted_at=is.null`).catch(() => ["?"])).length === 0);
     }
-    for (const n of ["Bread", "Rice"]) await remove(A, n, HH).catch(() => {});
+    for (const n of ["Bread", "Rice", "Milk", "Butter"]) await remove(A, n, HH).catch(() => {});
     await q.goto("about:blank").catch(() => {}); pb.disconnect();
     await p.goto("about:blank").catch(() => {}); b.disconnect();
   }

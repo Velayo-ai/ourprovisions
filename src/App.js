@@ -8883,6 +8883,13 @@ function ProvisionsApp({ scrollRootRef }) {
     return `${n.slice(0, -1).join(", ")} & ${n[n.length - 1]}`;
   };
 
+  // An adder on a home row: a first name (SPEC_calm_list L6), or "Dan H" when two members share one (memberFirstName).
+  // On an event's own list, and for someone who has left: the first name.
+  const adderName = useCallback((c) => {
+    const m = openEvent ? null : householdMembers.find((x) => x.user_id === c.userId);
+    return (m && memberFirstName(m, householdMembers)) || firstName(c.fullName);
+  }, [openEvent, householdMembers]);
+
   const provenanceLines = useCallback((item, extra = null) => {
     // Facet 1 — who else put it on the list directly: the other members who added it, and anyone who picked
     // it through an Ask, on ONE line — "Added by Helen · Picked by Easton" (SPEC_ask_slice2 C4; the
@@ -8891,7 +8898,7 @@ function ProvisionsApp({ scrollRootRef }) {
     // E25 (SPEC_events rev 10): on an event's own list every adder is a first name (095), for host members and guests alike.
     const contributorNames = (item.contributors || [])
       .filter((c) => !(c.clerkId && c.clerkId === user?.id))
-      .map((c) => (openEvent ? firstName(c.fullName) : c.fullName))
+      .map(adderName)
       .filter(Boolean);
     const catalogLine = provenanceClayLine(contributorNames, item.pickedByLabels);
 
@@ -8924,7 +8931,7 @@ function ProvisionsApp({ scrollRootRef }) {
         {mealLine && <div style={{ ...base, color: "#0A776D" }}>{mealLine}</div>}
       </>
     );
-  }, [mealProvenance, user?.id, openEvent]);
+  }, [mealProvenance, user?.id, adderName]);
 
   const [editModalName, setEditModalName] = useState("");
   // Edit item's price, in cents: had = the family's when it opened, cents = what the field says now (null: ours, in grey).
@@ -16025,8 +16032,8 @@ function ProvisionsApp({ scrollRootRef }) {
                         <SwipeToRemove key={item.rowKey || item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
                           <div className={`list-item shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}${arrive.ids.has(item.catalogItemId) ? " op-arrive" : ""}`}>
                             <ShopCheckbox checked={!!checked[item.listItemId]} unsynced={!checked[item.listItemId] && unsynced(item.listItemId)} name={item.name} onToggle={() => handleShopToggle(item)} />
-                            {/* li-two: a home row keeps the height of its two lines when it has only the name (nobody else added it), centred. */}
-                            <div className={`li-main${item.eventHouseholdId ? "" : " li-two"}`} {...rowDetailsProps(item)}>
+                            {/* li-two: every row, the home's, an event's or merged, keeps the height of two lines when it has only the name, centred. */}
+                            <div className="li-main li-two" {...rowDetailsProps(item)}>
                               <div className="li-name">
                                 {item.name}
                                 <EventTags item={item} />
@@ -16737,7 +16744,7 @@ function ProvisionsApp({ scrollRootRef }) {
         const homeName = household?.name || "Home";
         const byLine = (p) => {
           if (p.eventHouseholdId) return addedByLine(p.addedBy, me, (eventAdderNames[p.eventHouseholdId] || {})[p.addedBy]);
-          const names = (p.contributors || []).map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : firstName(c.fullName))).filter(Boolean);
+          const names = (p.contributors || []).map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : adderName(c))).filter(Boolean);
           return names.length ? `Added by ${joinNames(names)}` : null;
         };
         const save = (p, d) => (p.eventHouseholdId ? adjustEventQty(p.listItemId, d) : adjustQty(p.name, d));
