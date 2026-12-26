@@ -22,7 +22,7 @@
 //   - New item: the name field is autocomplete="off"; New meal: the meal name field too
 //   THE CATEGORY CARD (2026-12-20, prompt 11922e9, then af624e2: a compact card at the top over the app's dimmed
 //   backdrop, like iOS's "New Folder"), from View & filter, at 390×844 (a 380 px keyboard) and 375×667 (an SE, 300 px):
-//   "+ New category", then a tap on one of the walk's own aisles (Rename category):
+//   "+ New category", then a tap on one of the walk's own aisles (Edit category, its title with the estimate on: estimates G6, G10; the price field above the keyboard too):
 //   - the card opens at the top: its top under the safe area (--op-inset-top + 12 px), its height its content (not the
 //     screen's); the field focused, autocomplete / autocorrect off, aria-label "Category" (no "name"); New category's
 //     help line, Rename none
@@ -184,7 +184,7 @@ async function walkCategorySheet(p, { w, h, kb, closeNew }) {
     const f = d.querySelector('input[aria-label="Category"]'), body = d.querySelector(".op-cat-sheet-body"), go = d.querySelector(".op-cat-sheet-go"), cancel = d.querySelector(".op-cat-sheet-cancel");
     const inset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--op-inset-top")) || 0;
     return { title: d.querySelector("h2")?.textContent.trim(), sheet: r(d), scrim: r(sc), scrimLift: sc?.getAttribute("data-op-kb-lift") || null, scrimBg: sc ? getComputedStyle(sc).backgroundColor : null,
-      x: r(d.querySelector(".sheet-close")), h2: r(d.querySelector("h2")), field: r(f), go: r(go), goText: go?.textContent.trim(), cancel: r(cancel), cancelText: cancel?.textContent.trim(),
+      x: r(d.querySelector(".sheet-close")), h2: r(d.querySelector("h2")), field: r(f), price: r(d.querySelector("#op-cat-price")), go: r(go), goText: go?.textContent.trim(), cancel: r(cancel), cancelText: cancel?.textContent.trim(),
       help: d.querySelector(".op-cat-sheet-help")?.textContent.trim() || null, inset,
       value: f?.value, ac: f?.getAttribute("autocomplete"), acor: f?.getAttribute("autocorrect"), focused: !!f && document.activeElement === f,
       bodyTop: body ? Math.round(body.scrollTop) : null, vvh: document.documentElement.style.getPropertyValue("--op-vv-h"),
@@ -216,7 +216,7 @@ async function walkCategorySheet(p, { w, h, kb, closeNew }) {
     const inVis = (e) => !!e && e.top >= a.pan && e.bottom <= a.pan + VISH;
     check(`${SZ} ${TITLE}: keyboard up — no pan needed (the field is already above the keyboard)`, a.pan === 0, `offsetTop ${a.pan}`);
     check(`${SZ} ${TITLE}: keyboard up — the card's top hasn't moved`, a.sheet.top === d0.sheet.top, `${d0.sheet.top} → ${a.sheet.top}`);
-    check(`${SZ} ${TITLE}: keyboard up — the ✕, the title, the field, ${GO} and Cancel are wholly visible above the keyboard`, inVis(a.x) && inVis(a.h2) && inVis(a.field) && inVis(a.go) && inVis(a.cancel), JSON.stringify({ visible: VISH, x: a.x, h2: a.h2, field: a.field, go: a.go, cancel: a.cancel }));
+    check(`${SZ} ${TITLE}: keyboard up — the ✕, the title, the field, the price, ${GO} and Cancel are wholly visible above the keyboard`, inVis(a.x) && inVis(a.h2) && inVis(a.field) && inVis(a.price) && inVis(a.go) && inVis(a.cancel), JSON.stringify({ visible: VISH, x: a.x, h2: a.h2, field: a.field, price: a.price, go: a.go, cancel: a.cancel }));
     check(`${SZ} ${TITLE}: keyboard up — nothing had to scroll (the body at its top)`, a.bodyTop === 0, `body scrollTop ${a.bodyTop}`);
     check(`${SZ} ${TITLE}: keyboard up — the backdrop still covers the whole screen, keyboard area included (not fitted)`, !a.scrimLift && a.scrim.top <= 0 && a.scrim.bottom >= a.vh && a.vvh === "" && /rgba\(44, 26, 14, 0\.55\)/.test(a.scrimBg), JSON.stringify({ scrim: a.scrim, lift: a.scrimLift, vh: a.vh, vvh: a.vvh, bg: a.scrimBg }));
     const mid = Math.round((a.sheet.bottom + VISH) / 2);
@@ -238,7 +238,7 @@ async function walkCategorySheet(p, { w, h, kb, closeNew }) {
     () => { const b = document.querySelector('[role=dialog][aria-label="View and filter"] .cat-pill-new'); if (!b) return false; b.scrollIntoView({ block: "center" }); b.click(); return true; },
     "Create", "", closeNew);
   const aisle = AISLES[0];
-  await round("Rename category",
+  await round("Edit category",
     new Function(`const b = [...document.querySelectorAll('[role=dialog][aria-label="View and filter"] button[aria-label="Rename this category"]')].find((x) => x.textContent.includes(${JSON.stringify(aisle)}));
       if (!b) return false; b.scrollIntoView({ block: "center" }); b.click(); return true;`),
     "Save", aisle, closeNew === "cancel" ? "backdrop" : "cancel");
