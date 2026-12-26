@@ -856,6 +856,20 @@
       "mins": 1.5,
       "note": "2026-12-24 (SPEC_one_wrap_up + Amendment 1, prompt f9d10cf), set retries: close_cycle's answer dropped (all bought; one carried; carried, then bought before the retry), archive's answer dropped, a refusal. The List is read on every frame: no finished item may come back. Each trip: one record, one close, at the tap. Faults by CDP Fetch; partners over REST."
     },
+    "one-wrap-up-partner": {
+      "cmd": "local/one-wrap-up.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "partner"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 1.5,
+      "note": "2026-12-25 (Dan's phone: \"added here\" with nobody shopping), set partner: someone else's Wrap up ends my trip on that list; offline when it happens; tapped before my trip began and arriving later. The partner is played over REST."
+    },
     "one-wrap-up-places": {
       "cmd": "local/one-wrap-up.js",
       "builds": [
@@ -1239,6 +1253,7 @@
       "one-wrap-up-taps",
       "one-wrap-up-retries",
       "one-wrap-up-places",
+      "one-wrap-up-partner",
       "one-wrap-up-adds",
       "one-wrap-up-pill",
       "trip-total-enter",
@@ -1608,6 +1623,7 @@
         "one-wrap-up-taps",
         "one-wrap-up-retries",
         "one-wrap-up-places",
+        "one-wrap-up-partner",
         "one-wrap-up-adds",
         "one-wrap-up-pill",
         "trip-records",
