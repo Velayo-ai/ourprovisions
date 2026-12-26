@@ -1,33 +1,35 @@
 // Calm Home's figures (SPEC_home_calm, prompt cd20625). Pure: no React, no network.
 import { mergeGroups, mergedChecked } from "./mergedRows";
 import { shoppedWhen } from "./events";
+import { estimateTotal } from "./estimate";
 
 // Home's numbers never follow the List's pill (prompt cd20625): they are always the List's All view — the home list
 // plus every live event the place hosts, the same item on both drawn ONCE (lib/mergedRows, as the List's E23 rows),
 // whichever pill was last tapped on the List.
-//   homeRows   the place's own list rows (listRows): { id, catalogItemId, name, quantity, price }
-//   eventRows  the hosted events' rows (eventRows): { id, householdId, catalogItemId, name, quantity, status, price }
+//   homeRows   the place's own list rows (listRows): { id, catalogItemId, name, quantity, price, guessed }
+//   eventRows  the hosted events' rows (eventRows): { id, householdId, catalogItemId, name, quantity, status, price, guessed }
 //   hostedIds  the live events this place hosts (hostedLiveEvents ids); rows of any other household are not counted
 //   checkedHome { list_item id → true } for the home rows
-// → { total, open, checked, cost, priced } — total / open / checked as the list card counts them, cost the sum of
-// qty × price, priced how many rows have a price above 0 (a merged row only when every part does, as lib/budgetLine).
+// price is the estimate's (lib/estimate), guessed whether it is only a typical one.
+// → { total, open, checked, cost, guessed } — total / open / checked as the list card counts them, cost the sum of
+// qty × price, guessed how many rows took a typical price (a merged row when any part did).
 export function allViewFigures({ homeRows = [], eventRows = [], hostedIds = [], checkedHome = {} } = {}) {
   const hosted = new Set(hostedIds);
   const home = (homeRows || []).filter((r) => (r.quantity || 0) > 0)
-    .map((r) => ({ list: "home", id: r.id, catalogItemId: r.catalogItemId, name: r.name, qty: r.quantity || 0, price: Number(r.price) || 0, done: !!checkedHome[r.id] }));
+    .map((r) => ({ list: "home", id: r.id, catalogItemId: r.catalogItemId, name: r.name, qty: r.quantity || 0, price: Number(r.price) || 0, guessed: !!r.guessed, done: !!checkedHome[r.id] }));
   const evs = hosted.size ? (eventRows || []).filter((r) => hosted.has(r.householdId))
-    .map((r) => ({ list: r.householdId, id: r.id, catalogItemId: r.catalogItemId, name: r.name, qty: r.quantity || 0, price: Number(r.price) || 0, done: r.status === "bought" })) : [];
+    .map((r) => ({ list: r.householdId, id: r.id, catalogItemId: r.catalogItemId, name: r.name, qty: r.quantity || 0, price: Number(r.price) || 0, guessed: !!r.guessed, done: r.status === "bought" })) : [];
   const all = [...home, ...evs];
   const byId = new Map(all.map((r) => [r.id, r]));
   const groups = evs.length ? mergeGroups(all).filter((g) => g.parts.length >= 2) : [];
   const inGroup = new Set(groups.flatMap((g) => g.parts.map((p) => p.id)));
   const units = [
-    ...all.filter((r) => !inGroup.has(r.id)).map((r) => ({ done: r.done, priced: r.price > 0, cost: r.qty * r.price })),
+    ...all.filter((r) => !inGroup.has(r.id)).map((r) => ({ done: r.done, guessed: r.guessed, cost: r.qty * r.price })),
     ...groups.map((g) => {
       const parts = g.parts.map((p) => byId.get(p.id)).filter(Boolean);
       return {
         done: mergedChecked(parts, (id) => byId.get(id)?.done),
-        priced: parts.length > 0 && parts.every((p) => p.price > 0),
+        guessed: parts.some((p) => p.guessed),
         cost: parts.reduce((s, p) => s + p.qty * p.price, 0),
       };
     }),
@@ -37,7 +39,7 @@ export function allViewFigures({ homeRows = [], eventRows = [], hostedIds = [], 
   return {
     total, open: total - checked, checked,
     cost: units.reduce((s, u) => s + u.cost, 0),
-    priced: units.filter((u) => u.priced).length,
+    guessed: units.filter((u) => u.guessed).length,
   };
 }
 
@@ -46,24 +48,23 @@ export function allViewFigures({ homeRows = [], eventRows = [], hostedIds = [], 
 //   prices & budget off, or no goal                       "17 things to get."
 //   more than 10 % over the goal                         "17 things to get, over budget."
 //   over by up to and including 10 %                     "17 things to get, slightly over budget."
-//   every item priced, total at or under the goal        "17 things to get, all in budget."
-//   anything else (some items unpriced, not over)        "17 things to get."
-// The count is what's still to get (open); the budget words judge the whole list (cost / priced / items: the All-view
-// figures, as the List's line). 1 to 3 open: the names in place of the count, the same endings ("Apples and Carrots, all
+//   at or under the goal                                 "17 things to get, all in budget."
+// The count is what's still to get (open); the budget words judge the whole list's estimate (cost / guessed: the All-view
+// figures, as the List's line says them). 1 to 3 open: the names in place of the count, the same endings ("Apples and Carrots, all
 // in budget."). Never a dollar figure. Pure.
 //   open        open items (allViewFigures().open);   names  the open items' names, newest first (calmOpenNames)
-//   cost, priced, items   the whole list (allViewFigures().cost / .priced / .total);   goal  budget_goal or null
+//   cost, guessed   the whole list (allViewFigures().cost / .guessed);   goal  budget_goal or null
 //   showPrices  this device's Show prices & budget
-export function calmListLine({ open = 0, names = [], cost = 0, priced = 0, items = 0, goal = null, showPrices = false } = {}) {
+export function calmListLine({ open = 0, names = [], cost = 0, guessed = 0, goal = null, showPrices = false } = {}) {
   if (!(open > 0)) return null;
   const head = calmLineShowsCount(open, names) ? `${open} thing${open === 1 ? "" : "s"} to get` : listJoin(names);
   const g = Number(goal);
   let ending = "";
   if (showPrices && goal != null && g > 0) {
-    const totalC = Math.round((Number(cost) || 0) * 100), goalC = Math.round(g * 100);
+    const totalC = Math.round(estimateTotal(cost, guessed) * 100), goalC = Math.round(g * 100);
     if (totalC * 10 > goalC * 11) ending = ", over budget";                 // more than 10 % over
     else if (totalC > goalC) ending = ", slightly over budget";             // over, up to and including 10 %
-    else if (items > 0 && priced >= items) ending = ", all in budget";       // every item priced, at or under
+    else ending = ", all in budget";                                         // at or under
   }
   return `${head}${ending}.`;
 }

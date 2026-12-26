@@ -1,47 +1,43 @@
 import { budgetLine, countPriced, isPriced, coverageLine, cartSplit, moneyWords, rowCost, liveRows } from "./budgetLine";
 
-describe("moneyWords: the table in SPEC_calm_list, the List and the add sheet", () => {
+describe("moneyWords: SPEC_category_estimates section 3, the List and the add sheet", () => {
   test.each([
     ["nothing on the list, a goal", { items: 0, goal: 200 }, null, "$200 goal"],
     ["nothing on the list, no goal", { items: 0 }, null, "Set a goal"],
     ["nothing on the list, an event's pill", { items: 0, goal: 200, offerGoal: false }, null, null],
-    ["nothing priced, a goal", { items: 3, goal: 200 }, "3 items · $200 goal", "$200 goal"],
-    ["nothing priced, no goal", { items: 3 }, "3 items · Set a goal", "Set a goal"],
-    ["one item, nothing priced", { items: 1, goal: 200 }, "1 item · $200 goal", "$200 goal"],
-    ["one item, no goal", { items: 1 }, "1 item · Set a goal", "Set a goal"],
-    ["over, priced in full", { total: 213, priced: 4, items: 4, goal: 200 }, "Estimate $213 · $13 over goal", "Estimate $213 · $13 over goal"],
-    ["over, some not priced", { total: 213, priced: 2, items: 4, goal: 200 }, "Estimate $213 · $13 over goal", "Estimate $213 · $13 over goal"],
-    ["some not priced", { total: 15, priced: 3, items: 4, goal: 200 }, "Estimate $15 so far", "Estimate $15 so far"],
-    ["some not priced, no goal", { total: 15, priced: 3, items: 4 }, "Estimate $15 so far", "Estimate $15 so far"],
-    ["one of many priced (it was 'Getting to know your prices')", { total: 15, priced: 1, items: 13, goal: 200 }, "Estimate $15 so far", "Estimate $15 so far"],
-    ["all priced, a goal", { total: 15, priced: 3, items: 3, goal: 200 }, "Estimate $15 · $185 remaining", "Estimate $15 · $185 remaining"],
-    ["exactly on the goal", { total: 200, priced: 3, items: 3, goal: 200 }, "Estimate $200 · $0 remaining", "Estimate $200 · $0 remaining"],
-    ["exactly on a goal with cents", { total: 150.5, priced: 3, items: 3, goal: 150.5 }, "Estimate $150.50 · $0 remaining", "Estimate $150.50 · $0 remaining"],
-    ["all priced, no goal", { total: 15, priced: 3, items: 3 }, "Estimate $15 · Set a goal", "Estimate $15 · Set a goal"],
-    ["an event's pill, all priced", { total: 15, priced: 3, items: 3, goal: 10, offerGoal: false }, "Estimate $15", "Estimate $15"],
-    ["an event's pill, some not", { total: 15, priced: 2, items: 3, goal: 10, offerGoal: false }, "Estimate $15 so far", "Estimate $15 so far"],
-    ["an event's pill, nothing priced", { items: 3, goal: 200, offerGoal: false }, null, null],
-  ])("%s", (_, input, list, sheet) => {
+    ["under", { total: 60, guessed: 3, items: 13, goal: 200 }, "Estimate $60 · $140 remaining"],
+    ["on it", { total: 200, guessed: 3, items: 13, goal: 200 }, "Estimate $200 · $0 remaining"],
+    ["over", { total: 213, guessed: 3, items: 13, goal: 200 }, "Estimate $213 · $13 over goal"],
+    ["no goal", { total: 60, guessed: 3, items: 13 }, "Estimate $60 · Set a goal"],
+    ["an event's list", { total: 60, guessed: 3, items: 13, goal: 50, offerGoal: false }, "Estimate $60"],
+    ["the first item, all guess, under $10", { total: 3, guessed: 1, items: 1, goal: 200 }, "Estimate $3 · $197 remaining"],
+    ["all known, a goal", { total: 15, items: 3, goal: 200 }, "Estimate $15 · $185 remaining"],
+    ["all known, under $10: cents, as before", { total: 4.5, items: 1, goal: 200 }, "Estimate $4.50 · $195.50 remaining"],
+    ["exactly on a goal with cents", { total: 150.5, items: 3, goal: 150.5 }, "Estimate $150.50 · $0 remaining"],
+  ])("%s", (_, input, list, sheet = list) => {
     expect(moneyWords(input)).toBe(list);
     expect(moneyWords({ ...input, sheet: true })).toBe(sheet);
   });
 
-  test("the cent edges of over", () => {
-    const at = (total) => moneyWords({ total, priced: 1, items: 1, goal: 200 });
+  test("a guess in it: whole dollars, and over or under is judged on the figure as said", () => {
+    const at = (total, goal = 200) => moneyWords({ total, guessed: 1, items: 9, goal });
+    expect(at(7.49)).toBe("Estimate $7 · $193 remaining");
+    expect(at(199.6)).toBe("Estimate $200 · $0 remaining");
+    expect(at(200.4)).toBe("Estimate $200 · $0 remaining");
+    expect(at(200.5)).toBe("Estimate $201 · $1 over goal");
+    expect(at(150.2, 150.5)).toBe("Estimate $150 · $0.50 remaining");   // the goal's own cents
+    expect(at(151, 150.5)).toBe("Estimate $151 · $0.50 over goal");
+  });
+  test("all known: the cent edges of over, as before", () => {
+    const at = (total) => moneyWords({ total, items: 1, goal: 200 });
     expect(at(199.99)).toBe("Estimate $199.99 · $0.01 remaining");
     expect(at(200.004)).toBe("Estimate $200 · $0 remaining");
     expect(at(200.01)).toBe("Estimate $200.01 · $0.01 over goal");
-    expect(at(200.99)).toBe("Estimate $200.99 · $0.99 over goal");
     expect(at(201)).toBe("Estimate $201 · $1 over goal");
-    expect(moneyWords({ total: 0.1 + 0.2 + 199.7, priced: 3, items: 3, goal: 200 })).toBe("Estimate $200 · $0 remaining");
+    expect(moneyWords({ total: 0.1 + 0.2 + 199.7, items: 3, goal: 200 })).toBe("Estimate $200 · $0 remaining");
   });
-
-  test("never 'left' while an item has no price, whatever the total", () => {
-    for (const total of [0, 5, 199, 200]) expect(moneyWords({ total, priced: 2, items: 3, goal: 200 })).not.toMatch(/left/);
-  });
-
-  test("a merged row with one of its two prices: its known money counts, so 'so far'", () => {
-    expect(moneyWords({ total: 5, priced: 0, items: 1, goal: 200 })).toBe("Estimate $5.00 so far");
+  test("never 'so far', never a count of items (G3)", () => {
+    for (const guessed of [0, 1, 13]) for (const goal of [null, 200]) expect(moneyWords({ total: 60, guessed, items: 13, goal })).not.toMatch(/so far|item/);
   });
 });
 
@@ -69,105 +65,56 @@ const read = (l) => {
   return l.right ? `${left} · ${l.right.text}` : left;
 };
 
-describe("budgetLine — the B2 table, one row per state", () => {
+describe("budgetLine — the states", () => {
   test.each([
-    ["none", { total: 0, priced: 0, items: 0, goal: 150 }, "none", ""],
-    ["over", { total: 163, priced: 6, items: 13, goal: 150 }, "over", "~$163 of $150 · $13 over"],
-    ["starting, a goal", { total: 20, priced: 2, items: 13, goal: 150 }, "starting", "Getting to know your prices · $150 goal"],
-    ["starting, no goal", { total: 20, priced: 2, items: 13, goal: null }, "starting", "Getting to know your prices · Set a goal →"],
-    ["learning", { total: 86, priced: 9, items: 13, goal: 150 }, "learning", "~$86 so far · 9 of 13 priced"],
-    ["established", { total: 112, priced: 13, items: 13, goal: 150 }, "established", "~$112 of $150 · $38 to spare"],
-    ["no goal", { total: 112, priced: 13, items: 13, goal: null }, "nogoal", "~$112 for 13 items · Set a goal →"],
+    ["none", { items: 0, goal: 150 }, "none", ""],
+    ["over", { total: 163, items: 13, goal: 150 }, "over", "~$163 of $150 · $13 over"],
+    ["established", { total: 112.4, items: 13, goal: 150 }, "established", "~$112 of $150 · $38 to spare"],
+    ["established, some guessed: 'to spare' as for a fully priced list", { total: 60.2, guessed: 9, items: 13, goal: 200 }, "established", "~$60 of $200 · $140 to spare"],
+    ["over by cents, all known", { total: 150.3, items: 13, goal: 150 }, "over", "~$150.30 of $150 · $0.30 over"],
+    ["the same with a guess in it: on the goal", { total: 150.3, guessed: 1, items: 13, goal: 150 }, "established", "~$150 of $150 · $0 to spare"],
+    ["on it", { total: 150, items: 13, goal: 150 }, "established", "~$150.00 of $150 · $0.00 to spare"],
+    ["a small goal", { total: 0.45, items: 1, goal: 0.86 }, "established", "~$0.45 of $0.86 · $0.41 to spare"],
+    ["no goal", { total: 112, items: 13, goal: null }, "nogoal", "~$112 for 13 items · Set a goal →"],
+    ["no goal, one guessed item", { total: 3, guessed: 1, items: 1 }, "nogoal", "~$3 for 1 item · Set a goal →"],
   ])("%s", (_, input, state, line) => {
     const l = budgetLine(input);
     expect(l.state).toBe(state);
     expect(read(l)).toBe(line);
   });
-});
-
-describe("budgetLine — the Verify table (SPEC_budget_line)", () => {
-  test.each([
-    [112.0, 13, 13, 150, "established", "~$112 of $150 · $38 to spare"],
-    [112.4, 13, 13, 150, "established", "~$112 of $150 · $38 to spare"],
-    [86.0, 9, 13, 150, "learning", "~$86 so far · 9 of 13 priced"],
-    [163.0, 6, 13, 150, "over", "~$163 of $150 · $13 over"],
-    [150.3, 13, 13, 150, "over", "~$150.30 of $150 · $0.30 over"],
-    [150.0, 13, 13, 150, "established", "~$150.00 of $150 · $0.00 to spare"],
-    [0.45, 1, 1, 0.86, "established", "~$0.45 of $0.86 · $0.41 to spare"],
-    [0, 0, 5, 150, "starting", "Getting to know your prices · $150 goal"],
-    [112.0, 13, 13, null, "nogoal", "~$112 for 13 items · Set a goal →"],
-  ])("total %p, %p of %p priced, goal %p → %s", (total, priced, items, goal, state, line) => {
-    const l = budgetLine({ total, priced, items, goal });
-    expect(l.state).toBe(state);
-    expect(read(l)).toBe(line);
+  test("float noise in a sum of qty × price doesn't tip it over", () => {
+    expect(budgetLine({ total: 0.1 + 0.2 + 149.7, items: 3, goal: 150 }).state).toBe("established");
   });
-});
-
-describe("budgetLine — the rules", () => {
-  test("learning never says 'to spare', whatever the goal", () => {
-    for (const priced of [7, 9, 12]) expect(read(budgetLine({ total: 40, priced, items: 13, goal: 150 }))).not.toMatch(/spare/);
-  });
-  test("one unpriced item holds back 'to spare' (it could be the $40 roast)", () => {
-    expect(budgetLine({ total: 112, priced: 12, items: 13, goal: 150 }).state).toBe("learning");
-  });
-  test("over beats starting and learning: the known prices alone pass the goal", () => {
-    expect(budgetLine({ total: 160, priced: 1, items: 13, goal: 150 }).state).toBe("over");
-    expect(budgetLine({ total: 160, priced: 9, items: 13, goal: 150 }).state).toBe("over");
-  });
-  test("exactly on the goal is not over", () => {
-    expect(budgetLine({ total: 150, priced: 3, items: 3, goal: 150 }).state).toBe("established");
-    // float noise in a sum of qty × price doesn't tip it
-    expect(budgetLine({ total: 0.1 + 0.2 + 149.7, priced: 3, items: 3, goal: 150 }).state).toBe("established");
-  });
-  test("over is judged before rounding: $150.30 on a $150 goal is over, in cents", () => {
-    const l = budgetLine({ total: 150.3, priced: 2, items: 2, goal: 150 });
-    expect(l.state).toBe("over");
-    expect(l.whole).toBe(false);
-  });
-  test("singular: 'for 1 item'", () => {
-    expect(read(budgetLine({ total: 12, priced: 1, items: 1, goal: null }))).toBe("~$12 for 1 item · Set a goal →");
-  });
-  test("the ~ always shows on a total", () => {
-    for (const input of [{ total: 112, priced: 13, items: 13, goal: 150 }, { total: 4.5, priced: 1, items: 1 }, { total: 163, priced: 6, items: 13, goal: 150 }]) {
-      expect(budgetLine(input).left.amount.startsWith("~$")).toBe(true);
-    }
-  });
-  test("no 'nearly there' tone: $9 to spare reads like $38", () => {
-    expect(budgetLine({ total: 141, priced: 2, items: 2, goal: 150 }).right).toEqual({ text: "$9 to spare", tone: "spare" });
-  });
-  test("the bar: established total ÷ goal, over full, none while starting / learning / no goal", () => {
-    expect(budgetLine({ total: 112, priced: 13, items: 13, goal: 150 })).toMatchObject({ bar: true });
-    expect(budgetLine({ total: 112, priced: 13, items: 13, goal: 150 }).pct).toBeCloseTo(74.67, 1);
-    expect(budgetLine({ total: 163, priced: 6, items: 13, goal: 150 })).toMatchObject({ bar: true, pct: 100 });
-    for (const input of [{ total: 86, priced: 9, items: 13, goal: 150 }, { total: 20, priced: 2, items: 13, goal: 150 }, { total: 112, priced: 13, items: 13 }]) {
-      expect(budgetLine(input).bar).toBe(false);
-    }
+  test("the bar: total ÷ goal, over full, none with no goal", () => {
+    expect(budgetLine({ total: 112, items: 13, goal: 150 }).pct).toBeCloseTo(74.67, 1);
+    expect(budgetLine({ total: 163, items: 13, goal: 150 })).toMatchObject({ bar: true, pct: 100 });
+    expect(budgetLine({ total: 112, items: 13 }).bar).toBe(false);
   });
 });
 
 describe("budgetLine — B3, the figures add up", () => {
   test("whole: round the total, then the difference from the rounded total (150 − 112 = 38)", () => {
-    const l = budgetLine({ total: 112.4, priced: 1, items: 1, goal: 150 });
+    const l = budgetLine({ total: 112.4, items: 1, goal: 150 });
     expect([l.total, l.goal, l.diff]).toEqual(["112", "150", "38"]);
-    const up = budgetLine({ total: 112.5, priced: 1, items: 1, goal: 150 });
+    const up = budgetLine({ total: 112.5, items: 1, goal: 150 });
     expect([up.total, up.diff]).toEqual(["113", "37"]);
   });
   test("cents for all three when the goal has cents", () => {
-    const l = budgetLine({ total: 100, priced: 1, items: 1, goal: 150.5 });
+    const l = budgetLine({ total: 100, items: 1, goal: 150.5 });
     expect(read(l)).toBe("~$100.00 of $150.50 · $50.50 to spare");
   });
   test("cents under $10 ($4.50 list)", () => {
-    expect(read(budgetLine({ total: 4.5, priced: 1, items: 1, goal: 150 }))).toBe("~$4.50 of $150 · $145.50 to spare");
-    expect(read(budgetLine({ total: 4.5, priced: 1, items: 1 }))).toBe("~$4.50 for 1 item · Set a goal →");
+    expect(read(budgetLine({ total: 4.5, items: 1, goal: 150 }))).toBe("~$4.50 of $150 · $145.50 to spare");
+    expect(read(budgetLine({ total: 4.5, items: 1 }))).toBe("~$4.50 for 1 item · Set a goal →");
   });
   test("cents when the difference is under $1 ($0.30 over, $0.60 to spare)", () => {
-    expect(read(budgetLine({ total: 149.4, priced: 1, items: 1, goal: 150 }))).toBe("~$149.40 of $150 · $0.60 to spare");
+    expect(read(budgetLine({ total: 149.4, items: 1, goal: 150 }))).toBe("~$149.40 of $150 · $0.60 to spare");
   });
   test("the on-screen figures always add up", () => {
     for (let c = 1000; c <= 30000; c += 137) {
       const total = c / 100;
       for (const goal of [150, 150.5, 99]) {
-        const l = budgetLine({ total, priced: 3, items: 3, goal });
+        const l = budgetLine({ total, items: 3, goal });
         const t = Number(l.total), g = Number(l.goal), d = Number(l.diff);
         expect(Math.round((l.state === "over" ? t - g : g - t) * 100)).toBe(Math.round(d * 100));
       }
@@ -177,9 +124,8 @@ describe("budgetLine — B3, the figures add up", () => {
 
 describe("budgetLine — events (B5)", () => {
   test("an event's own pill: no goal, no 'Set a goal →'", () => {
-    expect(read(budgetLine({ total: 112, priced: 13, items: 13, goal: 150, offerGoal: false }))).toBe("~$112 for 13 items");
-    expect(read(budgetLine({ total: 0, priced: 0, items: 5, goal: 150, offerGoal: false }))).toBe("Getting to know your prices");
-    expect(budgetLine({ total: 300, priced: 13, items: 13, goal: 150, offerGoal: false }).state).toBe("nogoal");
+    expect(read(budgetLine({ total: 112, items: 13, goal: 150, offerGoal: false }))).toBe("~$112 for 13 items");
+    expect(budgetLine({ total: 300, items: 13, goal: 150, offerGoal: false }).state).toBe("nogoal");
   });
 });
 
@@ -200,14 +146,12 @@ describe("priced rows", () => {
 });
 
 describe("the sheet", () => {
-  test.each([
-    [13, 13, "All 13 items have a price"],
-    [9, 13, "9 of 13 items have a price"],
-    [1, 13, "1 of 13 items has a price"],
-    [0, 13, "None of the 13 items have a price yet"],
-    [1, 1, "The 1 item has a price"],
-    [0, 1, "The 1 item has no price yet"],
-  ])("coverage %p of %p: %p", (p, n, line) => expect(coverageLine(p, n)).toBe(line));
+  test("the sentence: any guess says so once, and how to fix it", () => {
+    for (const g of [1, 13]) expect(coverageLine(g, 13)).toBe("Some prices are our best guess. To set your own, swipe an item while you're adding.");
+    expect(coverageLine(0, 13)).toBe("All 13 items have a price");
+    expect(coverageLine(0, 1)).toBe("The 1 item has a price");
+    expect(coverageLine(0, 0)).toBe("");
+  });
 
   test("In the cart + Still to get sum to the total, in the total's format", () => {
     expect(cartSplit({ total: 112.4, checked: 30.6, whole: true })).toEqual({ cart: "31", still: "81" });
@@ -217,17 +161,8 @@ describe("the sheet", () => {
       expect(Number(s.cart) + Number(s.still)).toBe(112);
     }
   });
-  // Dan's budget walk (2026-12-21): "Still to get" with items left but none priced said $0.00.
-  test("items left, none priced: still is null (the sheet says No prices yet)", () => {
-    expect(cartSplit({ total: 30.6, checked: 30.6, whole: false, left: 4 })).toEqual({ cart: "30.60", still: null });
-    expect(cartSplit({ total: 112.4, checked: 112.4, whole: true, left: 1 })).toEqual({ cart: "112", still: null });
-  });
-  test("nothing left to get: still stays 0.00 / 0", () => {
-    expect(cartSplit({ total: 30.6, checked: 30.6, whole: false, left: 0 })).toEqual({ cart: "30.60", still: "0.00" });
-    expect(cartSplit({ total: 112.4, checked: 112.4, whole: true, left: 0 })).toEqual({ cart: "112", still: "0" });
-  });
-  test("some of the items left priced: their amount, as before", () => {
-    expect(cartSplit({ total: 34.85, checked: 30.6, whole: false, left: 3 })).toEqual({ cart: "30.60", still: "4.25" });
-    expect(cartSplit({ total: 112.4, checked: 30.6, whole: true, left: 5 })).toEqual({ cart: "31", still: "81" });
+  test("nothing left to get: 0.00 / 0", () => {
+    expect(cartSplit({ total: 30.6, checked: 30.6, whole: false })).toEqual({ cart: "30.60", still: "0.00" });
+    expect(cartSplit({ total: 112.4, checked: 112.4, whole: true })).toEqual({ cart: "112", still: "0" });
   });
 });

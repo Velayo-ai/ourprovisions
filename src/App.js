@@ -96,6 +96,7 @@ import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { budgetLine, countPriced, coverageLine, cartSplit, moneyWords, rowCost, liveRows } from './lib/budgetLine';
+import { estimatePrice, ownPrice } from './lib/estimate';
 import { BudgetLine, ListMoney, SheetMoney } from './components/BudgetLine';
 import { tripWords, tripQuestion, lastTripQuestion, atOrUnderGoal, groupTrips, earlierTrips } from './lib/tripScore';
 import { lastOwnTrip, asksOnHome, speaksToday, daysSince } from './lib/tripTotal';
@@ -222,19 +223,20 @@ const filterNameNode = (n) => (typeof n === "string" ? n : <>Ask <span className
 // The spellings are built from CATEGORY_ORDER, categoryLabel and categoryRailLabel on first use (they're defined below).
 const glyphKey = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 const LEADING_ICON = /^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u;
-let builtInGlyphs = null;
-const builtInGlyphOf = (v) => {
-  if (!builtInGlyphs) {
-    builtInGlyphs = new Map();
+let builtInKeys = null;
+const builtInKeyOf = (v) => {
+  if (!builtInKeys) {
+    builtInKeys = new Map();
     for (const raw of [...CATEGORY_ORDER, "Other", "Staples"]) {
-      const icon = CATEGORY_GLYPH[glyphKey(raw)];
-      for (const n of [raw, categoryLabel(raw), categoryRailLabel(raw)]) builtInGlyphs.set(glyphKey(n), icon);
+      for (const n of [raw, categoryLabel(raw), categoryRailLabel(raw)]) builtInKeys.set(glyphKey(n), raw);
     }
   }
-  return builtInGlyphs.get(glyphKey(v)) || null;
+  return builtInKeys.get(glyphKey(v)) || null;
 };
-export const categoryGlyph = (value) =>
-  builtInGlyphOf(value) || builtInGlyphOf(String(value ?? "").replace(LEADING_ICON, "")) || CATEGORY_GLYPH_FALLBACK;
+// The built-in a category means, as its raw name, in any of those spellings; null for a household's own. Its icon and
+// its typical price (lib/estimate) both read it.
+export const builtInOf = (value) => builtInKeyOf(value) || builtInKeyOf(String(value ?? "").replace(LEADING_ICON, ""));
+export const categoryGlyph = (value) => CATEGORY_GLYPH[glyphKey(builtInOf(value))] || CATEGORY_GLYPH_FALLBACK;
 
 // Emoji-free category labels. The glyph renders separately in a fixed-width box,
 // so labels here never carry one. CATEGORY_DISPLAY above keeps the combined
@@ -7344,8 +7346,16 @@ function ProvisionsApp({ scrollRootRef }) {
   const [localPrices, setLocalPrices] = useState({});
   // Merge: supabase prices override local defaults when available
   const prices = useMemo(() => ({ ...localPrices, ...supabasePrices }), [localPrices, supabasePrices]);
-  // A home row's price for one, as the List prices it (0 = none).
-  const homePriceOf = useCallback((name) => (prices[name] && supabasePrices[name] ? prices[name] : (localPrices[name] || 0)), [prices, supabasePrices, localPrices]);
+  // A row's price for the estimate, and where it came from (lib/estimate). row: a home or an event row, or an item whose
+  // first + is still on its way ({ name } alone: its category is the catalog's).
+  const estimateOf = useCallback((row) => {
+    const item = catalogMap?.[row.name];
+    const hint = item?.price_hint;
+    return estimatePrice({
+      own: ownPrice({ rowPrice: row.pricePerUnit, hint, told: localPrices[row.name], onScreen: supabasePrices[row.name], onEvent: !!row.householdId }),
+      hint, hintIsOurs: item?.is_global === false, builtIn: builtInOf(row.category || item?.category),
+    });
+  }, [catalogMap, localPrices, supabasePrices]);
   // D3 (SPEC_rum_dxa_exposure.md): a door hash in the URL at load wins — reload
   // and Back land on the right door. No hash → Home until the landing rule has
   // spoken (SPEC_auth_state_ui_gating D4/D4a, §Landing — the effect sits below
@@ -11335,6 +11345,9 @@ function ProvisionsApp({ scrollRootRef }) {
     // identical on every client. catalogMap is no longer in the display path,
     // so a stale/incomplete local catalog can never drop a synced item.
     const groups = {}; // rawCategory -> items[]
+    // subtotal: its part of the estimate. price: what the family or the catalog says it costs, 0 with only a typical price
+    // (the trip records' sense of "priced"). shown: the row may say its cost (SPEC_category_estimates G2).
+    const costOf = (e, qty) => ({ subtotal: (qty || 0) * e.price, price: e.kind === "typical" ? 0 : e.price, guessed: e.kind === "typical", shown: e.shown });
     // E23: the parts of a merged row are drawn once, as the merged row (built below from their own items).
     const inGroup = new Set(mergedGroups.flatMap((g) => g.parts.map((p) => p.id)));
     const partItems = new Map();   // list_items id → its row as drawn alone
@@ -11346,9 +11359,7 @@ function ProvisionsApp({ scrollRootRef }) {
     for (const row of (EVENTS_ENABLED && listFilter !== "home" && listFilter !== "all" ? [] : listRows)) {
       if ((row.quantity || 0) <= 0) continue;
       const rawCat = row.category || "Household";
-      const realPrice = prices[row.name] && supabasePrices[row.name]
-        ? prices[row.name]
-        : (localPrices[row.name] || 0);
+      const est = estimateOf(row);
       // added_by is a stale scalar — set once at row creation and never updated, so a
       // remove→re-add can leave it naming a user who is no longer the contributor.
       // Derive the name-line from the contributor ledger instead (the source of truth).
@@ -11357,8 +11368,7 @@ function ProvisionsApp({ scrollRootRef }) {
       const isOwnItem = !soleContributor || soleContributor.clerkId === user?.id;
       put(rawCat, {
         name: row.name, catalogItemId: row.catalogItemId, listItemId: row.id, qty: row.quantity,
-        price: realPrice,
-        subtotal: (row.quantity || 0) * realPrice,
+        ...costOf(est, row.quantity),
         category: CATEGORY_DISPLAY[rawCat] || rawCat,
         isOwnItem,
         contributors,
@@ -11371,13 +11381,9 @@ function ProvisionsApp({ scrollRootRef }) {
     // every row is the event's.
     for (const row of shownEventRows) {
       const rawCat = row.category || "Household";
-      // One item, one price everywhere (SPEC_trip_records Step 0, Dan 2026-12-23): the row's own price, else the catalog's
-      // price_hint (as a home row has, and as record_trip counts), else what this phone was just told.
-      const hint = catalogMap?.[row.name]?.price_hint;
-      const price = row.pricePerUnit != null ? row.pricePerUnit : (hint != null ? parseFloat(hint) : (localPrices[row.name] || 0));
       put(rawCat, {
         name: row.name, catalogItemId: row.catalogItemId, listItemId: row.id, qty: row.quantity,
-        price, subtotal: (row.quantity || 0) * price, category: CATEGORY_DISPLAY[rawCat] || rawCat,
+        ...costOf(estimateOf(row), row.quantity), category: CATEGORY_DISPLAY[rawCat] || rawCat,
         isOwnItem: true, contributors: [], pickedByLabels: null,
         eventHouseholdId: row.householdId, eventName: row.eventName, addedBy: row.addedBy || null,
         eventTag: listFilter === "all" ? row.eventName : null,
@@ -11391,7 +11397,7 @@ function ProvisionsApp({ scrollRootRef }) {
       // A home part reads the hook's live number (quantities[row id], as qtyFor does), so a stepper in the details moves
       // it at once, not at the next poll (the − stays enabled after a +). An event part's is already live (adjustEventQty).
       const parts = g.parts.map((p) => partItems.get(p.id)).filter(Boolean)
-        .map((p) => (!p.eventHouseholdId && quantities[p.listItemId] != null ? { ...p, qty: quantities[p.listItemId] } : p));
+        .map((p) => { const n = p.eventHouseholdId ? null : quantities[p.listItemId]; return n == null || n === p.qty ? p : { ...p, qty: n, subtotal: p.qty ? (p.subtotal / p.qty) * n : 0 }; });
       if (parts.length < 2) continue;
       const lead = parts[0];
       const qty = parts.reduce((s, p) => s + (p.qty || 0), 0);
@@ -11399,7 +11405,7 @@ function ProvisionsApp({ scrollRootRef }) {
       const homePart = parts.find((p) => !p.eventHouseholdId) || null;
       put(lead.rawCat, {
         ...lead, rawCat: undefined, listItemId: g.id, qty,
-        subtotal: parts.reduce((s, p) => s + (p.qty || 0) * (p.price || 0), 0),
+        subtotal: parts.reduce((s, p) => s + p.subtotal, 0), guessed: parts.some((p) => p.guessed), shown: parts.every((p) => p.shown),
         parts, merged: true, eventHouseholdId: null, eventTag: null, eventTags: evNames,
         provenanceOf: homePart ? { ...homePart, rawCat: undefined } : null,
         rowKey: g.id,
@@ -11416,7 +11422,7 @@ function ProvisionsApp({ scrollRootRef }) {
       rawCategory: rawCat,
       items: groups[rawCat].sort((a, b) => a.name.localeCompare(b.name)),
     }));
-  }, [listRows, prices, supabasePrices, localPrices, catalogMap, contributorsMap, user?.id, listFilter, shownEventRows, mergedGroups, quantities]);
+  }, [listRows, estimateOf, contributorsMap, user?.id, listFilter, shownEventRows, mergedGroups, quantities]);
   // "See" after an Ask (2026-11-15, revised): the landed rows get the soft teal tint; once the scroll to
   // the first one settles it holds, then fades over the last ~1.2s of ~5.2s. Leaving Shop clears it; a
   // check drops its own row. The rules are in hooks/useLandedHighlight.
@@ -11809,44 +11815,39 @@ function ProvisionsApp({ scrollRootRef }) {
   // The Budget sheet's "In the cart" (B6.4): the checked rows' subtotals, from the same rows as totalCost.
   const checkedCost = shoppingList.reduce((acc, c) =>
     acc + c.items.reduce((a, i) => a + (checked[i.listItemId] ? i.subtotal : 0), 0), 0);
-  // The List's budget (SPEC_budget_line B2): the same rows as totalItems; "priced" = a price above 0, a merged row only
-  // when every part is. On an event's own pill the home's goal doesn't apply (B5): no goal, no "Set a goal". When the
-  // open place IS an event, budgetNum is already that place's own goal. Two readers: the Budget sheet draws listBudget;
-  // the line under "Our list" says listMoney (SPEC_calm_list), null when the counts line stands (prices off, or nothing
-  // priced on an event's pill).
+  // The List's budget (SPEC_budget_line B2): the same rows as totalItems; guessed = how many took a typical price. On an
+  // event's own pill the home's goal doesn't apply (B5): no goal, no "Set a goal". When the open place IS an event,
+  // budgetNum is already that place's own goal. Two readers: the Budget sheet draws listBudget; the line under "Our list"
+  // says listMoney (SPEC_calm_list), null when the counts line stands (prices off, or nothing on the list).
   const onEventPill = EVENTS_ENABLED && listFilter !== "home" && listFilter !== "all";
   const listFigures = {
-    total: totalCost, priced: countPriced(shoppingList.flatMap((c) => c.items)), items: totalItems,
+    total: totalCost, guessed: shoppingList.flatMap((c) => c.items).filter((i) => i.guessed).length, items: totalItems,
     goal: budgetNum, offerGoal: !onEventPill,
   };
   const listBudget = budgetLine(listFigures);
   const listMoney = showPrices ? moneyWords(listFigures) : null;
   // CALM HOME's figures (prompt cd20625): always the List's All view — the home rows and every hosted live event's, the
   // same item drawn once — whichever pill the List was left on, so an event's own total is never read against the home
-  // goal. The prices are the List's own (a home row's as shoppingList prices it, an event row's pricePerUnit).
-  const homePriced = useCallback((rows) => (rows || []).map((r) => ({ ...r, price: homePriceOf(r.name) })), [homePriceOf]);
-  // One item, one price (SPEC_trip_records Step 0): an event row with no price of its own takes the catalog's hint.
-  const eventPriced = useMemo(() => (eventRows || []).map((r) => {
-    const hint = catalogMap?.[r.name]?.price_hint;
-    return { ...r, price: r.pricePerUnit != null ? r.pricePerUnit : (hint != null ? parseFloat(hint) : (localPrices[r.name] || 0)) };
-  }), [eventRows, catalogMap, localPrices]);
+  // goal. The prices are the List's own (estimateOf).
+  const withEstimate = useCallback((rows) => (rows || []).map((r) => { const e = estimateOf(r); return { ...r, price: e.price, guessed: e.kind === "typical" }; }), [estimateOf]);
+  const eventPriced = useMemo(() => withEstimate(eventRows), [withEstimate, eventRows]);
   const calmFigures = useMemo(() => (CALM_HOME_ENABLED ? allViewFigures({
-    homeRows: homePriced(listRows), eventRows: eventPriced, hostedIds: hostedEvents.map((e) => e.id), checkedHome,
-  }) : null), [listRows, homePriced, eventPriced, hostedEvents, checkedHome]);
+    homeRows: withEstimate(listRows), eventRows: eventPriced, hostedIds: hostedEvents.map((e) => e.id), checkedHome,
+  }) : null), [listRows, withEstimate, eventPriced, hostedEvents, checkedHome]);
   // THE ADD SHEET'S LINE (SPEC_calm_list section 3): the same words for the list being added to, moving with every tap
   // (liveRows: the numbers the steppers show, not the server's a moment later). The List's own rule for All (the hosted
   // events' rows count, the same item once); with an event's pill picked it is the home's list alone, because that is
   // where + adds, and it says no goal and opens nothing: the Budget sheet is about the pill's list. A tap opens that sheet
-  // (L7); the add sheet steps aside (feederSuspended) with its search and scroll kept. null (prices off, or nothing priced
-  // on an event's pill): the sheet's subtitle as it was.
+  // (L7); the add sheet steps aside (feederSuspended) with its search and scroll kept. null (prices off, or nothing on the
+  // list on an event's pill): the sheet's subtitle as it was.
   const sheetMoney = useMemo(() => {
     if (!picker.open || !showPrices) return null;
     const f = allViewFigures({
-      homeRows: homePriced(liveRows(listRows, quantities, pickerList)), eventRows: eventPriced,
+      homeRows: withEstimate(liveRows(listRows, quantities, pickerList)), eventRows: eventPriced,
       hostedIds: EVENTS_ENABLED && listFilter === "all" ? hostedEvents.map((e) => e.id) : [],
     });
-    return moneyWords({ total: f.cost, priced: f.priced, items: f.total, goal: budgetNum, offerGoal: !onEventPill, sheet: true });
-  }, [onEventPill, picker.open, showPrices, listRows, quantities, pickerList, homePriced, eventPriced, listFilter, hostedEvents, budgetNum]);
+    return moneyWords({ total: f.cost, guessed: f.guessed, items: f.total, goal: budgetNum, offerGoal: !onEventPill, sheet: true });
+  }, [onEventPill, picker.open, showPrices, listRows, quantities, pickerList, withEstimate, eventPriced, listFilter, hostedEvents, budgetNum]);
   // Its one line (SPEC_home_calm Amendment 2 A, prompt ad59504): what's left to get, and the budget in words — never a
   // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first, exactly as the List
   // shows them (Dan 2026-12-24).
@@ -11858,7 +11859,7 @@ function ProvisionsApp({ scrollRootRef }) {
     }) : [];
     return {
       line: calmListLine({
-        open: calmFigures.open, names, cost: calmFigures.cost, priced: calmFigures.priced, items: calmFigures.total,
+        open: calmFigures.open, names, cost: calmFigures.cost, guessed: calmFigures.guessed,
         goal: budgetNum, showPrices,
       }),
       count: calmLineShowsCount(calmFigures.open, names) ? calmFigures.open : null,
@@ -13370,7 +13371,6 @@ function ProvisionsApp({ scrollRootRef }) {
         .budget-sheet .bs-split { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
         .budget-sheet .bs-split-row { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); color: #6E5A4A; }
         .budget-sheet .bs-split-row b { color: #2C1A0E; font-weight: 700; }
-        .budget-sheet .bs-split-none { color: #6E5A4A; font-weight: 400; }
         .budget-sheet .bs-rule { height: 1px; background: #E8DDCE; margin: 18px 0 16px; }
         .budget-sheet .bs-label { display: block; margin-bottom: 8px; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(14px * var(--op-text-scale)); color: #2C1A0E; }
         .budget-sheet .bs-field { display: flex; align-items: center; height: 48px; box-sizing: border-box; border: 1.5px solid #D8BF94; border-radius: 10px; background: #FFFDF9; padding: 0 12px; }
@@ -15945,7 +15945,7 @@ function ProvisionsApp({ scrollRootRef }) {
                               <span className="li-qty">×{item.qty}</span>
                             )}
                             {/* The row's cost, quantity × price, as quiet as the ×3 beside it: "$15", "$4.99" (SPEC_calm_list L4). */}
-                            {showPrices && item.price > 0 && <span className="li-subtotal">{rowCost(item.subtotal)}</span>}
+                            {showPrices && item.shown && <span className="li-subtotal">{rowCost(item.subtotal)}</span>}
                           </div>
                         </SwipeToRemove>
                       ))}
@@ -16598,16 +16598,13 @@ function ProvisionsApp({ scrollRootRef }) {
             <SheetClose onClose={() => setShowBudgetModal(false)} />
             <h2>Shopping budget</h2>
             <BudgetLine line={listBudget} />
-            <p className="bs-coverage">{coverageLine(listBudget.priced, listBudget.items)}</p>
+            <p className="bs-coverage">{coverageLine(listBudget.guessed, listBudget.items)}</p>
             {checkedCost > 0 && (() => {
-              const split = cartSplit({ total: totalCost, checked: checkedCost, whole: listBudget.whole, left: totalItems - checkedCount });
+              const split = cartSplit({ total: totalCost, checked: checkedCost, whole: listBudget.whole });
               return (
                 <div className="bs-split">
                   <div className="bs-split-row"><span>In the cart</span><b>${split.cart}</b></div>
-                  {/* Items left and none priced: "No prices yet", quiet, not "$0.00" (Dan's budget walk 2026-12-21). */}
-                  <div className="bs-split-row"><span>Still to get</span>{split.still === null
-                    ? <span className="bs-split-none">No prices yet</span>
-                    : <b>${split.still}</b>}</div>
+                  <div className="bs-split-row"><span>Still to get</span><b>${split.still}</b></div>
                 </div>
               );
             })()}

@@ -6,7 +6,8 @@ jest.mock("@splunk/otel-web", () => ({ __esModule: true, default: { init: () => 
 jest.mock("@splunk/otel-web-session-recorder", () => ({ __esModule: true, default: { init: () => {} } }));
 const fs = require("fs");
 const path = require("path");
-const { aisleTitle, categoryGlyph, OTHER_AISLE_ICON, kbCap, PLACES_SHEET_MAX, BOTTOM_SHEET_MAX, KB_MODAL_STYLE, KB_SHEET_MAX } = require("./App");
+const { typicalPrice } = require("./lib/estimate");
+const { aisleTitle, builtInOf, categoryGlyph, OTHER_AISLE_ICON, kbCap, PLACES_SHEET_MAX, BOTTOM_SHEET_MAX, KB_MODAL_STYLE, KB_SHEET_MAX } = require("./App");
 
 const APP = fs.readFileSync(path.join(__dirname, "App.js"), "utf8");
 const icon = (title) => title.split(" ")[0];
@@ -216,5 +217,19 @@ describe("an aisle whose label starts with New", () => {
     expect(newItemLink("Produce")).toBe("＋ New Produce item");
     expect(newItemLink("Bakery")).toBe("＋ New Bakery item");
     expect(APP).toContain("long={newItemLink(categoryRailLabel(sec.rawName))}");
+  });
+});
+
+describe("a category's typical price, through the same resolver (SPEC_category_estimates)", () => {
+  test.each([
+    ["Produce", 3], [" PRODUCE ", 3], ["🥦 Produce", 3],
+    ["Meat & Seafood", 8], ["meat  &  seafood", 8], ["🥩 Meat & Seafood", 8],
+    ["Dairy", 4], ["Pantry", 4], ["Beverages", 5], ["🧃 beverages", 5], ["Household", 7], ["🧹 Household", 7],
+    ["Bakery", 4], ["Bakery & Bread", 4], ["bakery & bread", 4], ["🍞 Bakery & Bread", 4], ["Other", 4], ["OTHER", 4],
+    ["Boat Stores", 4], ["Household cleaning", 4], ["", 4], [null, 4],
+  ])("%s → $%s", (category, price) => expect(typicalPrice(builtInOf(category))).toBe(price));
+  test("every spelling of Bakery is Bakery; a household's own is none of them", () => {
+    for (const s of ["Bakery", "BAKERY & BREAD", "🍞 Bakery"]) expect(builtInOf(s)).toBe("Bakery");
+    expect(builtInOf("Boat Stores")).toBeNull();
   });
 });

@@ -8,19 +8,23 @@ const HOME = [
 ];
 const EVENT = [
   { id: "e1", householdId: "ev1", catalogItemId: "c-milk", name: "Milk", quantity: 2, price: 4, status: "active" },   // merges with h1
-  { id: "e2", householdId: "ev1", catalogItemId: "c-ham", name: "Ham", quantity: 1, price: 0, status: "bought" },
+  { id: "e2", householdId: "ev1", catalogItemId: "c-ham", name: "Ham", quantity: 1, price: 8, guessed: true, status: "bought" },
   { id: "x1", householdId: "other", catalogItemId: "c-jam", name: "Jam", quantity: 1, price: 2, status: "active" },  // not hosted here
 ];
 
 describe("allViewFigures — the List's All view, whichever pill is picked", () => {
-  test("home rows only: counts, cost and priced", () => {
+  test("home rows only: counts, cost and how many are a guess", () => {
     expect(allViewFigures({ homeRows: HOME, checkedHome: { h2: true } }))
-      .toEqual({ total: 2, open: 1, checked: 1, cost: 10, priced: 2 });
+      .toEqual({ total: 2, open: 1, checked: 1, cost: 10, guessed: 0 });
   });
   test("with a hosted event: the same item is one row, other households are left out", () => {
     const f = allViewFigures({ homeRows: HOME, eventRows: EVENT, hostedIds: ["ev1"], checkedHome: {} });
-    // Milk (merged h1 + e1), Eggs, Ham → 3 rows; Ham is bought; Ham has no price.
-    expect(f).toEqual({ total: 3, open: 2, checked: 1, cost: 4 + 6 + 8, priced: 2 });
+    // Milk (merged h1 + e1), Eggs, Ham → 3 rows; Ham is bought, at a typical price.
+    expect(f).toEqual({ total: 3, open: 2, checked: 1, cost: 4 + 6 + 8 + 8, guessed: 1 });
+  });
+  test("a merged row is a guess when any part is", () => {
+    const f = allViewFigures({ homeRows: HOME, eventRows: [{ ...EVENT[0], guessed: true }], hostedIds: ["ev1"] });
+    expect(f).toMatchObject({ total: 2, guessed: 1 });
   });
   test("a merged row is checked only when every part is", () => {
     const half = allViewFigures({ homeRows: HOME, eventRows: EVENT, hostedIds: ["ev1"], checkedHome: { h1: true } });
@@ -35,7 +39,7 @@ describe("allViewFigures — the List's All view, whichever pill is picked", () 
     expect(allViewFigures(args)).toEqual(allViewFigures({ ...args }));
   });
   test("nothing at all", () => {
-    expect(allViewFigures()).toEqual({ total: 0, open: 0, checked: 0, cost: 0, priced: 0 });
+    expect(allViewFigures()).toEqual({ total: 0, open: 0, checked: 0, cost: 0, guessed: 0 });
   });
 });
 
@@ -59,8 +63,8 @@ describe("calmEventDateLine (C6.3)", () => {
 
 // Amendment 2 A (prompt ad59504): the list says one thing — the count (or 1 to 3 names) and the budget in words.
 describe("calmListLine — money in words, every row", () => {
-  // 17 open, a $100 goal; the whole list is 20 items (3 in the cart), all priced unless said.
-  const L = (over = {}) => calmListLine({ open: 17, names: [], cost: 80, priced: 20, items: 20, goal: 100, showPrices: true, ...over });
+  // 17 open, a $100 goal; the whole list is 20 items (3 in the cart), all known prices unless said.
+  const L = (over = {}) => calmListLine({ open: 17, names: [], cost: 80, goal: 100, showPrices: true, ...over });
   test("prices & budget off: no budget words, even while over", () => {
     expect(L({ showPrices: false })).toBe("17 things to get.");
     expect(L({ showPrices: false, cost: 500 })).toBe("17 things to get.");
@@ -79,17 +83,14 @@ describe("calmListLine — money in words, every row", () => {
     expect(L({ cost: 100.01 })).toBe("17 things to get, slightly over budget.");
     expect(L({ cost: 0.1 + 0.2 + 109.7 })).toBe("17 things to get, slightly over budget.");   // float noise doesn't tip it
   });
-  test("over is judged on the known prices, however many are priced", () => {
-    expect(L({ cost: 113, priced: 5 })).toBe("17 things to get, over budget.");
-    expect(L({ cost: 104, priced: 5 })).toBe("17 things to get, slightly over budget.");
+  test("typical prices in it: judged on the whole dollars the List says", () => {
+    expect(L({ cost: 100.4, guessed: 5 })).toBe("17 things to get, all in budget.");
+    expect(L({ cost: 100.5, guessed: 5 })).toBe("17 things to get, slightly over budget.");
+    expect(L({ cost: 113, guessed: 5 })).toBe("17 things to get, over budget.");
   });
-  test("every item priced, at or under the goal: all in budget", () => {
+  test("at or under the goal: all in budget", () => {
     expect(L()).toBe("17 things to get, all in budget.");
     expect(L({ cost: 100 })).toBe("17 things to get, all in budget.");
-  });
-  test("a goal with some items unpriced, not over: no budget words", () => {
-    expect(L({ priced: 19 })).toBe("17 things to get.");
-    expect(L({ priced: 0, cost: 0 })).toBe("17 things to get.");
   });
   test("the count is what's still to get; the words judge the whole list", () => {
     expect(L({ open: 1, names: [] })).toBe("1 thing to get, all in budget.");
@@ -100,14 +101,13 @@ describe("calmListLine — money in words, every row", () => {
     expect(L({ open: 2, names: ["Apples", "Carrots"] })).toBe("Apples and Carrots, all in budget.");
     expect(L({ open: 3, names: ["Apples", "Carrots", "Milk"], cost: 105 })).toBe("Apples, Carrots and Milk, slightly over budget.");
     expect(L({ open: 2, names: ["Apples", "Carrots"], showPrices: false })).toBe("Apples and Carrots.");
-    expect(L({ open: 2, names: ["Apples", "Carrots"], priced: 19 })).toBe("Apples and Carrots.");
   });
   test("an item someone typed keeps its casing, first word included", () => {
     expect(L({ open: 2, names: ["iPhone cable", "milk"] })).toBe("iPhone cable and milk, all in budget.");
   });
   test("never a dollar figure", () => {
-    for (const cost of [0, 50, 100, 104, 110, 111, 999]) for (const priced of [0, 10, 20])
-      expect(L({ cost, priced })).not.toMatch(/\$|\d+\.\d|%/);
+    for (const cost of [0, 50, 100, 104, 110, 111, 999]) for (const guessed of [0, 10])
+      expect(L({ cost, guessed })).not.toMatch(/\$|\d+\.\d|%/);
   });
   test("nothing open: null (\"All 17 in the cart\" keeps its words)", () => {
     expect(calmListLine({ open: 0 })).toBeNull();
