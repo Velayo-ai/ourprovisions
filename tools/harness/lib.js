@@ -174,5 +174,9 @@ async function touchDrag(page, x0, y0, x1, y1, steps = 8) {
 // doesn't read (lib/pollPace, 2026-12-25), so the tab is told it is visible. Call it before the first goto.
 const onScreen = (page) => page.evaluateOnNewDocument(() => { Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true }); });
 
+// "Show estimate & goal" as this phone's own choice (src/lib/showEstimate: it starts on, G11). Set on the app's page; the
+// next load reads it.
+const estimate = (page, on) => page.evaluate((v) => { localStorage.setItem("op_showPrices", v); localStorage.setItem("op_estimate_on_once", "1"); }, on ? "true" : "false");
+
 module.exports = { onScreen, placeholderFit, ROOT, ENV_FILE, OUT, PROFILE, PORT, CHROME, UA, DEV_URL, VIEWPORT, DESKTOP, DESKTOP_VIEW, applyView, env, sleep, log, connect, firstPage, bodyText, clickText, shot,
-  FUNC_MS, SLOW_FLOOR_MS, speed, site, waitSel, funcMs, touch, touchDrag };
+  FUNC_MS, SLOW_FLOOR_MS, speed, site, waitSel, funcMs, touch, touchDrag, estimate };

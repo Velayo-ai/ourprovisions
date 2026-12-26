@@ -50,7 +50,8 @@ const feederBar = (p, sel) => p.evaluate((sel) => {
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const go = async (h) => { await p.goto(BASE + h, { waitUntil: "networkidle2" }); await sleep(2500); };
   const out = {};
-  await go("#/plan"); out.week = await read(p, ".plan-ctl");
+  await go("#/plan"); await lib.estimate(p, false); await go("#/plan");   // the counts line and "What do we need?" show with the estimate off (G11: it starts on)
+  out.week = await read(p, ".plan-ctl");
   await p.evaluate(() => (document.querySelector(".plan-ctl .hdr-action") || document.querySelector(".plan-welcome-add"))?.click()); await sleep(1500);
   const mealsFeeder = await feederBar(p, ".meals-feeder");
   await p.evaluate(() => document.querySelector(".meals-feeder .item-search-done")?.click()); await sleep(700);

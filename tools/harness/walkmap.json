@@ -815,7 +815,7 @@
       "timeout": 300,
       "tee": true,
       "mins": 1,
-      "note": "2026-12-21 (SPEC_budget_line, prompt e22ce5d; was prompt c75e58a's banner chip): the List's budget line and its goal. Phone view, prices on, one item on the List priced $4.50: the line shows, the banner / Set Budget strip / Trip Total don't, the line is a button named by aria-labelledby with no '$' in any attribute; the Budget sheet opens from the line and its field is the pad with a '.' (type text, inputMode decimal); goals 0.86 / 150 / 150.50 typed and saved in the sheet, read back on the server, the line 'of $0.86' (over) / 'of $150' / 'of $150.50', over / to spare = the exact difference, Home's line ('… $0.86', 'of $150', 'of $150.50'); the item unpriced reads 'Getting to know your prices · $150.50 goal'; Plan has no budget line; the goal and the price put back as found"
+      "note": "2026-12-21 (SPEC_budget_line; the words since SPEC_calm_list, 2026-12-25): the List's one line about money and the goal sheet. Phone view, the estimate on, one item priced $4.50: the line is a button named by aria-labelledby, no figure in an attribute, no price on the row; \"Our goal\" opens from it with the same words and the bar; goals 0.86 / 150 / 150.50 typed and saved, read back; unpriced: its typical price; \"Hide estimate & goal\" and Undo; Plan has none; the goal and the price put back as found."
     },
     "trip-records": {
       "cmd": "local/trip-records.js",
@@ -1063,6 +1063,45 @@
       "tee": true,
       "mins": 2,
       "note": "2026-12-25 (Dan; E22 amended): a household event in its 2 grace days shows on the host's List only while its own list has something on it. has_items read in every state (empty, to buy, in the cart, removed, wrapped up); the last item in the cart, a real 30 s presence read, and Wrap up on All still closes the event's trip; the pill then goes; a picked pill that goes away leaves the home's items. Creates and deletes its own event"
+    },
+    "estimates": {
+      "cmd": "local/estimates.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "solo"
+      },
+      "timeout": 600,
+      "tee": true,
+      "mins": 3,
+      "note": "2026-12-26 (SPEC_category_estimates, SPEC_calm_list; prompt 987f5ce), set solo: every + moves the line on the add sheet and the List, the same words; no price on any row (Aisles, A–Z, In cart, an event's, a merged one); the family's price lasts to the next trip; the grey price is never saved (read back); the estimate starts on, once (G11); off: no money on any of these screens. Needs migration 107."
+    },
+    "estimates-pair": {
+      "cmd": "local/estimates.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "pair"
+      },
+      "timeout": 600,
+      "tee": true,
+      "mins": 2,
+      "needsPair": true,
+      "note": "2026-12-26 (SPEC_category_estimates, SPEC_calm_list; prompt 987f5ce), set pair: a category's own price, and the goal set from the List and the add sheet, on both phones. Needs migration 107."
+    },
+    "feeder-stuck": {
+      "cmd": "local/feeder-stuck.js",
+      "builds": [
+        "one-add",
+        "events",
+        "calm"
+      ],
+      "timeout": 400,
+      "tee": true,
+      "mins": 1.5,
+      "note": "2026-12-26 (prompt 987f5ce §3): the add sheet still scrolls, from the top and when the finger first slips down, after the goal sheet, Edit item, New item, New category and View & filter in four orders; no page lock left behind. Real touches in Chrome: not evidence for iOS."
     }
   },
   "smoke": {
@@ -1271,7 +1310,10 @@
       "help-links",
       "event-dates",
       "event-pill-grace",
-      "poll-pace"
+      "poll-pace",
+      "estimates",
+      "estimates-pair",
+      "feeder-stuck"
     ]
   },
   "groups": {
@@ -1518,7 +1560,8 @@
         "categories-persist",
         "vf-head",
         "toast-place",
-        "view-filter"
+        "view-filter",
+        "estimates-pair"
       ],
       "files": [
         "src/components/CategorySheet.js"
@@ -1815,14 +1858,20 @@
       ]
     },
     {
-      "why": "the budget goal as it reads on screen (lib/budgetGoal goalAmount, 2026-12-21, prompt c75e58a) and the List's budget line (lib/budgetLine, SPEC_budget_line, prompt e22ce5d)",
+      "why": "the budget goal as it reads on screen (lib/budgetGoal goalAmount, 2026-12-21, prompt c75e58a) and the List's budget line (lib/budgetLine, SPEC_budget_line, prompt e22ce5d); every item counts, Price for one, the estimate on from the start (SPEC_category_estimates)",
       "walks": [
-        "budget-goal"
+        "budget-goal",
+        "estimates"
       ],
       "files": [
         "src/lib/budgetGoal.js",
         "src/lib/budgetLine.js",
-        "src/components/BudgetLine.js"
+        "src/components/BudgetLine.js",
+        "src/lib/estimate.js",
+        "src/lib/itemPrice.js",
+        "src/lib/showEstimate.js",
+        "src/components/PriceForOne.js",
+        "tools/harness/local/estimates.js"
       ]
     },
     {
@@ -1893,6 +1942,26 @@
       "files": [
         "src/lib/events.js",
         "tools/harness/walks/event-pill-grace-walk.js"
+      ]
+    },
+    {
+      "why": "the add sheet always scrolls (prompt 987f5ce §3)",
+      "walks": [
+        "feeder-stuck"
+      ],
+      "files": [
+        "src/components/ItemSearchView.js",
+        "src/hooks/useScrollLock.js",
+        "tools/harness/local/feeder-stuck.js"
+      ]
+    },
+    {
+      "why": "the harness's own second phone",
+      "walks": [
+        "estimates-pair"
+      ],
+      "files": [
+        "tools/harness/local/pair.js"
       ]
     }
   ],

@@ -5,14 +5,14 @@
 // 2026-12-21 from Dan's budget walk; it returns with calm Home, B8).
 // Phone view 390×844, signed in, prices shown, ONE item on the List (the reset empties it) priced at $4.50, so the
 // line's state is known at every step; local or `remote`.
-//   set-up  the line shows; the banner, the strip and the Trip Total don't; the row's one price ($4.50, no "@", B7); the line is a <button> named by
+//   set-up  the line shows; the banner, the strip and the Trip Total don't; no price on the row (L4, G2); the line is a <button> named by
 //           aria-labelledby, and no attribute in it carries a "$"
-//   a       the sheet opens from the line: "Shopping budget", the line's state larger, coverage, no Cancel, Remove goal, the
+//   a       the sheet opens from the line: "Our goal", the List's own words and the bar, no coverage, no Cancel, Remove goal (L15, L16), the
 //           field not focused while a goal is set; the field is the pad with a "." (type text, inputMode decimal)
 //   b, c, d goal 0.86 / 150 / 150.50 typed and saved in the sheet: the server holds it; the line says the total and what is over
-//           or left ("About $4.50 · $145.50 left"), and the sheet's own top still reads "~$4.50 of $150…"; Home shows no strip
-//   e       the item unpriced: "1 item · $150.50 goal", never "left"
-//   g       the sheet's "Hide prices & budget": the counts line back, no row prices, the setting off, the toast with Undo, the
+//           or remaining ("Estimate $4.50 · $145.50 remaining"), never ".00" (G9), and the sheet's top says the same; Home shows no strip
+//   e       the item unpriced: its category's typical price, in whole dollars ("Estimate $3"), and the sheet's "best guess" line (L17)
+//   g       the sheet's "Hide estimate & goal": the counts line back, no money, the setting off, the toast with Undo, the
 //           goal still saved; Undo brings the line back
 //   h       the item checked off: All done has no money and the line goes
 //   f       Plan shows no budget line
@@ -30,7 +30,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
 const ITEM = "Carrots";   // a seed item
 const PRICE = 4.5;
 // The sheet and its controls, in one place.
-const SHEET = '[role=dialog][aria-label="Shopping budget"]';
+const SHEET = '[role=dialog][aria-label="Our goal"]';
 const FIELD = `${SHEET} input.modal-input-inner`;
 const SAVE = `${SHEET} .bs-save`;
 const waitFor = async (fn, ms = 8000, step = 150) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await fn(); if (v) return v; await sleep(step); } return v; };
@@ -63,8 +63,7 @@ const waitFor = async (fn, ms = 8000, step = 150) => { const t0 = Date.now(); le
     if (!h || h.children.length < 3) return null;
     if (h.classList.contains("calm") && !h.querySelector(".calm-list .calm-title")) return null;   // calm: wait for the list's line
     return { strip: [".home-budget", ".home-budget-bar", ".home-budget-label", '[aria-label="Budget"]'].filter((q) => h.querySelector(q)),
-      // less the empty box's own "$" (the question about the last trip, SPEC_trip_total): a sign to type after, not a figure
-      text: (() => { const c = h.cloneNode(true); c.querySelectorAll(".calm-total .tt-field").forEach((e) => e.remove()); return c.textContent.replace(/\s+/g, " ").trim(); })(), asked: !!h.querySelector(".calm-total"),
+      text: h.textContent.replace(/\s+/g, " ").trim(), asked: !!h.querySelector(".calm-total"),
       // calm Home (SPEC_home_calm Amendment 2 A): the budget in words on the list's one line, never a figure
       calm: h.classList.contains("calm"), line: (h.querySelector(".calm-list .calm-title")?.textContent || "").replace(/\s+/g, " ").trim() };
   });
@@ -89,22 +88,21 @@ const waitFor = async (fn, ms = 8000, step = 150) => { const t0 = Date.now(); le
   };
   const splashGone = () => waitFor(async () => !(await p.$(".op-splash")), 12000, 200);
   const shop = async () => { await p.goto(`${BASE}?bg=${Date.now()}#/shop`, { waitUntil: "networkidle2" }); return waitFor(line, 8000); };
-  const stage = async (tag, typed, want, says, ofWant) => {
+  const stage = async (tag, typed, want, says) => {
     await setGoal(typed);
     const srv = await waitFor(async () => { const g = await goalNow(); return Number(g) === want ? g : null; }, 6000, 300);
     check(`${tag}: "${typed}" saved — the server holds ${want}`, srv !== null && Number(srv) === want, String(await goalNow()));
     const ln = await waitFor(async () => { const x = await line(); return x && x.text === says ? x : null; }, 5000) || await line();
     check(`${tag}: the line reads "${says}"`, !!ln && ln.text === says, JSON.stringify(ln));
     await openSheet();
-    const top = await p.evaluate((S) => (document.querySelector(`${S} .bl-row`)?.textContent || "").trim(), SHEET);
-    check(`${tag}: the sheet's own top still reads "~$4.50 ${ofWant}…"`, top.startsWith(`~$4.50 ${ofWant}`), top);
+    const top = await p.evaluate((S) => (document.querySelector(`${S} .bl-words`)?.textContent || "").trim(), SHEET);
+    check(`${tag}: the sheet's top says the same words`, top === says, top);
     await p.goto(`${BASE}?bg=${Date.now()}#/home`, { waitUntil: "networkidle2" });
     // calm: the line can show before the prices and goal it judges have loaded ("Carrots." a beat before "Carrots, all
     // in budget."), so wait up to 8 s for its words; a line that never gets them still fails below
     const words = (x) => !!x && (!x.calm || /(all in budget|slightly over budget|over budget)\.$/.test(x.line));
     const hb = await waitFor(async () => { const x = await homeBudget(); return words(x) ? x : null; }, 8000) || await homeBudget();
-    check(`${tag}: Home shows no budget strip (no bar, no "${ofWant}", no divider for it)`, !!hb && hb.strip.length === 0
-      && !hb.text.includes(ofWant), JSON.stringify(hb));
+    check(`${tag}: Home shows no budget strip (no bar, no divider for it)`, !!hb && hb.strip.length === 0, JSON.stringify(hb));
     if (hb && hb.calm) check(`${tag}, calm Home: the budget in words on the list's line ("${hb.line}"), no "$" anywhere on Home`,
       /(all in budget|slightly over budget|over budget)\.$/.test(hb.line) && !hb.text.includes("$"), JSON.stringify({ line: hb.line, asked: hb.asked }));
     await shop();
@@ -126,10 +124,8 @@ const waitFor = async (fn, ms = 8000, step = 150) => { const t0 = Date.now(); le
       && ln0.color === "rgb(138, 122, 96)" && !ln0.bar && ln0.beside && parseFloat(ln0.tap) >= 44, JSON.stringify(ln0));
     check("set-up: the line is a <button> named by aria-labelledby (\"Shopping budget\" + its own text)", !!ln0 && ln0.tag === "BUTTON"
       && /-name\b/.test(ln0.labelledby || "") && /-text\b/.test(ln0.labelledby || ""), JSON.stringify(ln0 && ln0.labelledby));
-    const rowPrice = await p.evaluate(() => { const r = document.querySelector(".list-item .li-subtotal"); if (!r) return null; const cs = getComputedStyle(r);
-      return { text: r.textContent.trim(), row: r.closest(".list-item").textContent, color: cs.color, family: cs.fontFamily }; });
-    check("set-up: the row shows one figure, its subtotal (\"$4.50\"), no \"@\" line, in the ×3's brown, Lato (SPEC_calm_list L4)", !!rowPrice && rowPrice.text === "$4.50"
-      && !/@/.test(rowPrice.row) && rowPrice.color === "rgb(122, 102, 80)" && /Lato/.test(rowPrice.family), JSON.stringify(rowPrice));
+    const rowText = await p.evaluate(() => document.querySelector(".list-item")?.textContent || null);
+    check("set-up: no price on the row, though it has the family's own (SPEC_calm_list L4, G2)", !!rowText && !/\$|\d\.\d\d|@/.test(rowText), JSON.stringify(rowText));
     check("set-up: no amount in any attribute of the line", !!ln0 && ln0.dollarAttrs.length === 0, JSON.stringify(ln0 && ln0.dollarAttrs));
 
     // ── a: the sheet opens from the line; its field is the pad with a "." ──
@@ -137,10 +133,10 @@ const waitFor = async (fn, ms = 8000, step = 150) => { const t0 = Date.now(); le
     const bf = await p.evaluate((F) => { const i = document.querySelector(F); return { type: i.type, mode: i.inputMode }; }, FIELD);
     check("a: the Budget field is the pad with a \".\" (type text, inputMode decimal)", bf.type === "text" && bf.mode === "decimal", JSON.stringify(bf));
     const sh = await p.evaluate((S) => { const d = document.querySelector(S); const t = (q) => (d.querySelector(q)?.textContent || "").replace(/\s+/g, " ").trim();
-      return { title: t("h2"), top: [t(".bl-left"), t(".bl-right")].join(" · "), coverage: t(".bs-coverage"), focused: document.activeElement?.id === "budget-goal-input",
+      return { title: t("h2"), top: t(".bl-words"), bar: !!d.querySelector(".bl-bar .bl-fill"), label: t(".bs-label"), hint: d.querySelector("#budget-goal-input")?.placeholder, all: d.textContent.replace(/\s+/g, " "), focused: document.activeElement?.id === "budget-goal-input",
         cancel: [...d.querySelectorAll("button")].some((x) => /cancel/i.test(x.textContent)), remove: !!d.querySelector(".bs-remove") }; }, SHEET);
-    check("a: the sheet — \"Shopping budget\", the line's state larger, coverage, no Cancel, Remove goal (a goal is set)",
-      sh.title === "Shopping budget" && sh.top === "~$4.50 of $150 · $145.50 to spare" && sh.coverage === "The 1 item has a price" && !sh.cancel && sh.remove, JSON.stringify(sh));
+    check("a: the sheet — \"Our goal\", the List's own words and the bar, \"For each shopping trip\"; no coverage, no \"~\", no \"to spare\", no best-guess line (its price is theirs), no Cancel; Remove goal (a goal is set)",
+      sh.title === "Our goal" && sh.top === "Estimate $4.50 · $145.50 remaining" && sh.bar && sh.label === "For each shopping trip" && sh.hint === "150" && !/~|to spare|ha(s|ve) a price|best guess|Set a goal/.test(sh.all) && !sh.cancel && sh.remove, JSON.stringify(sh));
     check("a: with a goal set the field is not focused (no keyboard over the numbers)", !sh.focused);
     await p.keyboard.press("Escape");
     await p.evaluate((S) => { const o = document.querySelector(S)?.closest(".modal-overlay"); if (o) o.click(); }, SHEET);
@@ -164,25 +160,30 @@ const waitFor = async (fn, ms = 8000, step = 150) => { const t0 = Date.now(); le
     await closeSheet();
 
     // ── b, c, d: the goal as it reads ──
-    await stage("b", "0.86", 0.86, "About $4.50 · $3.64 over", "of $0.86");
-    await stage("c", "150", 150, "About $4.50 · $145.50 left", "of $150");
-    await stage("d", "150.50", 150.5, "About $4.50 · $146.00 left", "of $150.50");
+    await stage("b", "0.86", 0.86, "Estimate $4.50 · $3.64 over goal");
+    await stage("c", "150", 150, "Estimate $4.50 · $145.50 remaining");
+    await stage("d", "150.50", 150.5, "Estimate $4.50 · $146 remaining");
 
-    // ── e: unpriced, the line has the count and the goal, never "left" ──
+    // ── e: unpriced, its category's typical price counts (Produce $3), in whole dollars ──
     await setPrice(null);
-    const le = await waitFor(async () => { await shop(); const x = await line(); return x && /goal$/.test(x.text) ? x : null; }, 12000, 500) || await line();
-    check("e: unpriced → \"1 item · $150.50 goal\", no bar", !!le && le.text === "1 item · $150.50 goal" && !le.bar, JSON.stringify(le));
+    const guess = "Estimate $3 · $147.50 remaining";
+    const le = await waitFor(async () => { await shop(); const x = await line(); return x && x.text === guess ? x : null; }, 12000, 500) || await line();
+    check(`e: unpriced → "${guess}", no bar`, !!le && le.text === guess && !le.bar, JSON.stringify(le));
+    await openSheet();
+    const ge = await p.evaluate((S) => document.querySelector(`${S} .bs-guess`)?.textContent || null, SHEET);
+    check("e: the sheet says some prices are our best guess, and how to set one (L17)", ge === "Some prices are our best guess. To set your own, swipe an item while you're adding.", String(ge));
+    await closeSheet();
 
     // ── g: hide prices & budget, from the sheet (the line's own swipe went, SPEC_calm_list) ──
     await setPrice(PRICE); await shop(); await splashGone();
     const sheetOpen = async () => !!(await p.$(SHEET));
     await openSheet();
-    await p.evaluate((S) => [...document.querySelectorAll(`${S} button`)].find((x) => x.textContent.trim() === "Hide prices & budget")?.click(), SHEET);
+    await p.evaluate((S) => [...document.querySelectorAll(`${S} button`)].find((x) => x.textContent.trim() === "Hide estimate & goal")?.click(), SHEET);
     await sleep(600);
-    const hid = await p.evaluate(() => ({ money: !!document.querySelector(".list-money"), status: document.querySelector(".list-status")?.textContent || "", prices: document.querySelectorAll(".li-subtotal").length,
+    const hid = await p.evaluate(() => ({ money: !!document.querySelector(".list-money"), status: document.querySelector(".list-status")?.textContent || "", dollars: /\$/.test(document.querySelector(".container").textContent),
       setting: localStorage.getItem("op_showPrices"), toast: (document.querySelector(".op-toast")?.textContent || "").replace(/\s+/g, " ") }));
-    check("g: the sheet's \"Hide prices & budget\" closes it, the counts line is back (\"1 item · 1 aisle\"), no row prices, the setting off, and a toast with Undo",
-      !(await sheetOpen()) && !hid.money && hid.status === "1 item · 1 aisle" && hid.prices === 0 && hid.setting === "false" && /Prices & budget hidden\. Turn them back on in Preferences\./.test(hid.toast) && /Undo/i.test(hid.toast), JSON.stringify(hid));
+    check("g: the sheet's \"Hide estimate & goal\" closes it, the counts line is back (\"1 item · 1 aisle\"), no money on the List, the setting off, and a toast with Undo",
+      !(await sheetOpen()) && !hid.money && hid.status === "1 item · 1 aisle" && !hid.dollars && hid.setting === "false" && /Estimate & goal hidden\. Turn them back on in Preferences\./.test(hid.toast) && /Undo/i.test(hid.toast), JSON.stringify(hid));
     const srvAfter = await goalNow();
     check("g: the goal stays saved", Number(srvAfter) === 150.5, String(srvAfter));
     await p.evaluate(() => [...document.querySelectorAll(".op-toast button")].find((x) => /undo/i.test(x.textContent))?.click());

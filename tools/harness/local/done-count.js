@@ -55,6 +55,8 @@ const glowSeen = (p) => p.evaluate(() => { clearInterval(window.__glowT); return
     return st;
   };
   try {
+    await p.goto(BASE, { waitUntil: "domcontentloaded" }); await sleep(1500);
+    await lib.estimate(p, false); await p.goto(BASE + "?dc=1", { waitUntil: "domcontentloaded" });   // the count is the subtitle with the estimate off; with it on (the start, G11) the money line is there (local/estimates.js)
     await nav.openFeeder(p, BASE);
     let s = await state();
     check("arrival: \"What do we need?\", Done plain", s.sub === "What do we need?" && !s.progress && s.done === "Done", JSON.stringify(s));

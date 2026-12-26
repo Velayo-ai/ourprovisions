@@ -59,7 +59,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     check("R1 empty List: Add items, Plan a meal (no Browse our staples)", JSON.stringify(rows) === JSON.stringify(["Add items", "Plan a meal"]), JSON.stringify(rows));
   } else {
     const st = await txt(".list-status");
-    check("R1 Our list has its status line", /^\d+ (items?|to get) · \d+ /.test(st) || /in the cart$/.test(st) || !!(await p.$(".all-done")), st);
+    check("R1 Our list has its line: the estimate (on from the start, G11), or the counts when it's off", /^(\d+ (items?|to get) · \d+ |Shopping budgetEstimate \$)/.test(st) || /in the cart$/.test(st) || !!(await p.$(".all-done")), st);
   }
 
   // ── V4 Plan: This Week only; + Add opens the Meals feeder; Done comes back ──
@@ -152,7 +152,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   if (name) touched.add(name);
   await tapRow(name); await sleep(1500);
   const row = await rowState(name);
-  check("V3/R5 a tap adds: \"On the list\" under the name and the stepper on the right at 1, no ✓", !!row && row.on && !row.tick && !row.plus && row.sub === "On the list" && row.qty === "1", JSON.stringify({ name, row }));
+  check("V3/R5 a tap adds: the name and the stepper on the right at 1, no \"On the list\" under it (L10), no ✓", !!row && row.on && !row.tick && !row.plus && row.sub === "" && row.qty === "1", JSON.stringify({ name, row }));
   await stepRow(name, "One more"); await sleep(1500);
   check("R5 the stepper's + makes it 2", (await rowState(name))?.qty === "2");
   await stepRow(name, "One fewer"); await sleep(1500);

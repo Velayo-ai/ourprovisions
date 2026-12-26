@@ -6,7 +6,7 @@
 //   Tab B is only the "second phone": the same account's token, writing to dev's PostgREST straight from here.
 //   V4's stale case: A checks an item off (its trip opens and A holds it as activeSession), then B ends that
 //   session the way a Wrap up on another phone does (ended_at), without A hearing of it. A's next add must not
-//   open a session, write an added_in_store event, or keep an "added here" tag.
+//   open a session, write an added_in_store event, or show an "added here" tag (gone from the screen since SPEC_calm_list L11; what it records stays).
 // The walk puts 14 seed items on the list, needs the house's list empty to start (it refuses otherwise), ends
 // every open session of the house before and after, and removes its rows at the end (read back as 0). V8 makes
 // one custom item ("OL walk <time>") and deletes it again (delete_custom_catalog_item), and hides one seed item
@@ -65,7 +65,7 @@ const listState = () => A.evaluate(() => {
   const rows = [...document.querySelectorAll(".list-item")].map((r) => {
     const b = r.querySelector("button.shop-check");
     const name = b ? (b.querySelector(".sr-only") || b).innerText.replace(/, not shared yet/, "").trim() : "";
-    return { name, checked: b ? b.getAttribute("aria-checked") === "true" : null, tag: !!r.querySelector(".added-here-tag"), qty: r.querySelector(".li-qty")?.innerText.trim() || null };
+    return { name, checked: b ? b.getAttribute("aria-checked") === "true" : null, tag: !!r.querySelector(".added-here-tag"), words: /added here/i.test(r.textContent), qty: r.querySelector(".li-qty")?.innerText.trim() || null };
   });
   return {
     title: document.querySelector(".list-header .list-title")?.innerText.trim() || null,
@@ -291,7 +291,7 @@ async function sheetAdd(name) {
   check(`V4b no added_in_store row for ${Y2}`, (await addedInStore(Y2, t0)).length === 0);
   check(`V4b ${Y2} on the list with no "added here" (the tag came off)`, !!rowOn(s, Y2) && !rowOn(s, Y2).tag, JSON.stringify(rowOn(s, Y2)));
 
-  // ── V4c: during a trip, an add is "added here" ──
+  // ── V4c: during a trip, an add is recorded as added in the store; the row says nothing of it ──
   const Z = L[3].name;
   await tapAisle(Z); await sleep(4500);
   const trip2 = await waitFor(async () => (await openSessions())[0], 12000, 500);
@@ -301,7 +301,7 @@ async function sheetAdd(name) {
   await sleep(2500);
   s = await listState();
   const ev3 = await addedInStore(Y3, t0);
-  check(`V4c ${Y3} shows "added here"`, !!rowOn(s, Y3) && rowOn(s, Y3).tag, JSON.stringify(rowOn(s, Y3)));
+  check(`V4c ${Y3} is on the list with no "added here" (L11)`, !!rowOn(s, Y3) && !rowOn(s, Y3).tag && !rowOn(s, Y3).words, JSON.stringify(rowOn(s, Y3)));
   check(`V4c one added_in_store row for ${Y3}, in that trip`, ev3.length === 1 && trip2 && ev3[0].session_id === trip2.id, JSON.stringify(ev3));
   check("V4c the add opened no second session", (await openSessions()).length === 1);
   await shot(A, "olw-v4c-added-here");

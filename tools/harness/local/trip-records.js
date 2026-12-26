@@ -1,6 +1,6 @@
 // trip-records.js — TRIP RECORDS (SPEC_trip_records §1–3, migration 102; prompt 17adf35, 2026-12-23). Each finished list
 // leaves one trip_records row, written by record_trip just before the Wrap up archives the cart. The record's total is
-// compared with the List's own figure just before the Wrap up (All done's "About $…", the checked rows' subtotals).
+// compared with the sum of the checked rows' own prices.
 // Phone view 390×844, signed in, prices shown; an Events build (the dev preview's flags); local or `remote`.
 //   online   three home items (Carrots ×1 @ 2.49, Apples ×2 @ 4.99, Bananas unpriced), all checked, the store named on the
 //            session: one record — 3 in the cart, 2 priced, the total 12.47 (All done shows no money line: B11 needs every item priced), the goal = the
@@ -9,7 +9,7 @@
 //            signal comes back: one record whose wrapped_at is the TAP (within 3 s), not the reconnect
 //   All      an event in 5 days with its own goal ($80) and two priced items, two home items; from All, everything
 //            checked, Wrap up: two records sharing my session — the home's with the house goal, the event's with ITS
-//            goal; their totals add up to All done's figure
+//            goal; their totals add up to the checked rows' prices
 //   expiry   one item checked (a session starts), the session aged past 8 hours, the List opened again: the app ends
 //            it; no record, the cycle still open
 // Tidy: the event deleted, the walk's items off the List, the goal and the prices setting as found. Records stay (no
