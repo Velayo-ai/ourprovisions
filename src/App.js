@@ -1154,25 +1154,17 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
   }, [feeder, fresh, statusOf]);   // statusOf is new each render; the guard (only when a fresh row has gone) ends the chain
   // The feeder's row: one add control (the circle +) and one "it's on there" mark — a teal line under the name,
   // "On the list" — with the stepper on the right as the row's one control (no ✓ beside it; meals show the ✓). A div, so the stepper's buttons never sit inside the row's own.
-  // The price for one sits in that line (SPEC_calm_list L9: "On the list · $5", or "· Add price"), its own button beside
-  // the row's, never inside it; null (prices off, or the row still on its way to the server) shows "On the list" alone.
+  // Name and stepper only (SPEC_calm_list L9, L10): the stepper says it's on the list, and screen readers still hear it.
   const feederRow = (item) => {
     const on = statusOf(item.id) === "on";
-    const price = on && feeder.priceOf ? feeder.priceOf(item) : null;
     const node = (
       <div key={item.id} className={`pick-row pick-frow${on ? " on" : ""}`}>
-        <div className="pick-hold">
-          <button type="button" className="pick-hit" aria-disabled={on ? "true" : undefined} onMouseDown={keepFocus} onClick={() => tap(item)}>
-            <span className="pick-main">
-              <span className="pick-name">{feeder.isStaple?.(item.name) && <span className="pick-star" aria-hidden="true">★ </span>}{item.name}</span>
-            </span>
-            {!on && <span className="pick-mark" aria-hidden="true">+</span>}
-          </button>
-          {on && <div className="pick-line"><span className="pick-sub">On the list</span>{price !== null && <>
-            <span className="pick-dot" aria-hidden="true"> · </span>
-            <button type="button" className="pick-price" onMouseDown={keepFocus} onClick={() => feeder.onPrice(item)}><span className="sr-only">{item.name}, price: </span>{rowCost(price) || "Add price"}</button>
-          </>}</div>}
-        </div>
+        <button type="button" className="pick-hit" aria-disabled={on ? "true" : undefined} onMouseDown={keepFocus} onClick={() => tap(item)}>
+          <span className="pick-main">
+            <span className="pick-name">{feeder.isStaple?.(item.name) && <span className="pick-star" aria-hidden="true">★ </span>}{item.name}{on && <span className="sr-only">, on the list</span>}</span>
+          </span>
+          {!on && <span className="pick-mark" aria-hidden="true">+</span>}
+        </button>
         {on && <QtyPicker value={feeder.qtyOf(item)} onMouseDown={keepFocus} onMinus={() => step(item, -1)} onPlus={() => step(item, 1)} />}
       </div>
     );
@@ -9164,13 +9156,10 @@ function ProvisionsApp({ scrollRootRef }) {
   useEffect(() => {
     try { localStorage.setItem("op_shop_lens", shopLens); } catch { /* storage unavailable — lens stays in memory */ }
   }, [shopLens]);
-  // Per-trip Shop state (component state, not DB): the tray's expanded flag, the
-  // catalog ids added from the aisle this trip ("added here" tag — the visible
-  // face of the added_in_store event, not a permanent badge), the Add sheet, and
+  // Per-trip Shop state (component state, not DB): the tray's expanded flag, the Add sheet, and
   // the store prompt (explicitly re-opened from the eyebrow / skipped for a
   // session id). Reset on household switch and on Wrap up.
   const [trayOpen, setTrayOpen] = useState(false);
-  const [addedHereIds, setAddedHereIds] = useState(() => new Set());
   // Check motion (presentation only — the database write happens on the tap).
   // list_item.id → { dir: "out" (aisle → tray) | "in" (tray → aisle), phase: "mark" | "collapse" }.
   // Keyed by the ROW's id, not its name: names are not unique (a custom "Milk"
@@ -10234,28 +10223,20 @@ function ProvisionsApp({ scrollRootRef }) {
     setPriceInput(existing ? String(Math.round(existing * 100)) : "");
   };
 
-  // atPrice: opened from a price on the add sheet (SPEC_calm_list L9), so the price field takes the number pad.
-  const openEditModal = (itemName, atPrice = false) => {
+  const openEditModal = (itemName) => {
     const catalogEntry = catalogMap[itemName];
     const isCustom = catalogEntry && catalogEntry.is_global === false;
     // Catalog (non-custom) items can only have their price edited; the name is
     // locked. With pricing off there's nothing to edit, so don't open an empty
     // modal. (The swipe Edit affordance is also suppressed for this case.)
     if (!isCustom && !showPrices) return;
-    setEditModalItem({ name: itemName, isCustom, category: catalogEntry?.category || "", atPrice });
+    setEditModalItem({ name: itemName, isCustom, category: catalogEntry?.category || "" });
     setEditModalName(itemName);
     setEditModalCategory(catalogEntry?.category || "");
     setEditModalError(null);
     const existing = prices[itemName];
     setEditModalPrice(existing ? String(Math.round(existing * 100)) : "");
   };
-
-  // An effect, not autoFocus, as the Budget sheet's: SheetClose takes the focus after an autoFocus.
-  useEffect(() => {
-    if (!editModalItem?.atPrice) return;
-    const f = document.getElementById("edit-item-price");
-    if (f) { f.focus({ preventScroll: true }); f.setSelectionRange(f.value.length, f.value.length); }
-  }, [editModalItem]);
 
   const commitEditModal = async () => {
     if (!editModalItem) return;
@@ -10504,7 +10485,6 @@ function ProvisionsApp({ scrollRootRef }) {
     // The trip is over: the tray, the "added here" tags and the prompt state
     // were all scoped to it.
     setTrayOpen(false);
-    setAddedHereIds(new Set());
     setStorePromptOpen(false);
     setStorePromptSkippedFor(null);
     // The next trip that loses signal gets its own calm note (C3).
@@ -10800,16 +10780,12 @@ function ProvisionsApp({ scrollRootRef }) {
   // "Added here" means added DURING YOUR TRIP, and an add never starts one (SPEC_one_list R5, 2026-11-26).
   // Not a door rule any more: an add from List or Browse while this person's session is open is tagged
   // and logged as added_in_store; with no open session it is a plain add (no tag, no event, no session).
-  // The tag shows at once from this phone's activeSession; the event is written through adoptOnly,
-  // which re-reads the open sessions and never calls startSession. If that read finds no open session
-  // (the trip was wrapped up on another phone, or passed the 8 h expiry), no event is written and the
-  // tag comes off again: it was a plain add after all.
+  // Recorded only: the "added here" tag left the screen (SPEC_calm_list L11). Written through adoptOnly, which
+  // re-reads the open sessions and never calls startSession; if that read finds no open session (the trip was
+  // wrapped up on another phone, or passed the 8 h expiry), no event is written: it was a plain add after all.
   const noteAddedHere = async (res) => {
     if (!res || !activeSession) return;
-    const cid = res.catalogItemId;
-    setAddedHereIds(prev => { const n = new Set(prev); n.add(cid); return n; });
-    const session = await recordListEvent("added_in_store", { ...res, adoptOnly: true });
-    if (!session) setAddedHereIds(prev => { if (!prev.has(cid)) return prev; const n = new Set(prev); n.delete(cid); return n; });
+    await recordListEvent("added_in_store", { ...res, adoptOnly: true });
   };
   // The picker's adds (SPEC_one_list R8 revised, R14). A catalog hit is the change Browse's row makes: +1
   // through adjustQty; adds land unchecked (D6); on a row already in the cart the server makes it a NEW need
@@ -10974,10 +10950,6 @@ function ProvisionsApp({ scrollRootRef }) {
     // R5: the stepper after the ✓ — Browse's ±1 through adjustQty (− at 1 takes it off; the server decides).
     // Off grid nothing is sent and the feeder says so, like its adds.
     qtyOf: (item) => qtyFor(item),
-    // L9: the price for one, as the List's row reads it; 0 = none yet. Only once the item's own row is on the list:
-    // Edit item's save on an item with no row makes a price-only row at quantity 0, which would race the add.
-    priceOf: (item) => (showPrices && listRows.some((r) => r.catalogItemId === item.id) ? homePriceOf(item.name) : null),
-    onPrice: (item) => { picker.inputRef.current?.blur(); openEditModal(item.name, true); },
     onStep: async (item, delta) => {
       if (await pickerOffGrid()) return pickNeedsSignal;
       const flag = {};
@@ -11080,7 +11052,6 @@ function ProvisionsApp({ scrollRootRef }) {
   // Per-trip Shop state does not survive a household switch.
   useEffect(() => {
     setTrayOpen(false);
-    setAddedHereIds(new Set());
     setStorePromptOpen(false);
     setStorePromptSkippedFor(null);
   }, [activeHouseholdId]);
@@ -12574,7 +12545,7 @@ function ProvisionsApp({ scrollRootRef }) {
           font-family: 'Lato', sans-serif; font-size: max(16px, calc(14px * var(--op-text-scale))); color: #2C1A0E; }
         .rate-note:focus { outline: 2px solid var(--op-ring); outline-offset: 0; }
         /* Teal text sweep (ruling 2026-10-07): text at body size and below is #0A776D; the border is a
-           stroke and keeps brand #0D9488. Same split on .deck-primary.done, .added-here-tag, .wrapbar-a. */
+           stroke and keeps brand #0D9488. Same split on .deck-primary.done, .wrapbar-a. */
         .board-cook.done, .board-cook.done:disabled { background: transparent; color: #0A776D; border-color: #0D9488; opacity: 1; cursor: default; }
         .board-lock:disabled, .board-see:disabled, .board-cook:disabled { opacity: 0.5; cursor: default; }
         .board-more { flex: none; width: 30px; height: 30px; border-radius: 50%; border: none; background: transparent; color: #8a7a60; cursor: pointer;
@@ -13706,7 +13677,6 @@ function ProvisionsApp({ scrollRootRef }) {
         .list-item.az { padding: 13px 4px; gap: 12px; border-bottom: 1px solid #F0E6D6; }
         .list-item.az .checkbox { width: 18px; height: 18px; }
         .list-item.az .li-name { font-size: calc(0.9rem * var(--op-text-scale)); }
-        .added-here-tag { display: inline-block; margin-left: 6px; font-family: 'Lato', sans-serif; font-size: 0.62rem; font-weight: 700; color: #0A776D; border: 1px solid #0D9488; border-radius: 4px; padding: 1px 5px; vertical-align: middle; letter-spacing: .3px; }
         .in-cart-tray { margin-top: 26px; border-radius: 12px; background: #fff; border: 1px solid #E3D4BC; overflow: hidden; }
         .tray-head { display: flex; align-items: center; gap: 10px; padding: 13px 14px; cursor: pointer; background: none; border: none; width: 100%; text-align: left; }
         .tray-cb { width: 22px; height: 22px; border-radius: 50%; background: #c8973a; color: #fff; font-size: 0.78rem; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -13920,24 +13890,15 @@ function ProvisionsApp({ scrollRootRef }) {
         .pick-star { color: #B8862F; }
         /* R5 — the feeder's row: the hit area (name + the circle +), then, once on the list, the stepper and the ✓. */
         .pick-frow { cursor: default; }
-        .pick-hit { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; align-self: stretch; padding: 0; border: none; background: none;
+        .pick-hit { position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; align-self: stretch; padding: 0; border: none; background: none;
                     text-align: left; font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-        .pick-hold { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
-        .pick-frow.on .pick-hit { cursor: default; flex: none; }
-        /* L9: "On the list · $5". The price is the row cost's brown; its unseen 44px tap box ends at the row's own bottom
-           edge (the swipe clips what is outside a row) and stops short of the stepper's gap. */
-        .pick-line { font-size: calc(12px * var(--op-text-scale)); color: #7A6650; }
-        .pick-line .pick-sub { display: inline; }
-        .pick-price { position: relative; padding: 0; border: none; background: none; font: 400 calc(12px * var(--op-text-scale)) 'Lato', sans-serif; color: #7A6650; white-space: nowrap;
-                      cursor: pointer; -webkit-tap-highlight-color: transparent; }
-        .pick-price::after { content: ""; position: absolute; left: -6px; bottom: -8px; width: calc(100% + 16px); min-width: 44px; height: 44px; }
+        .pick-frow.on .pick-hit { cursor: default; }
         .pick-step { flex: none; display: inline-flex; align-items: center; gap: 2px; border: 1.5px solid #E8D5B7; border-radius: 999px; padding: 2px; background: #fff; }
         .pick-step-btn { width: 32px; height: 32px; border: none; border-radius: 50%; background: none; color: #6f5a45; font: 700 18px 'Lato', sans-serif; cursor: pointer; }
         .pick-qty { min-width: 18px; text-align: center; font: 700 calc(14px * var(--op-text-scale)) 'Lato', sans-serif; color: #2C1A0E; }
         .pick-grid .pick-frow { flex-wrap: wrap; row-gap: 8px; }
-        .pick-grid .pick-frow .pick-hold { flex-basis: 100%; }
+        .pick-grid .pick-frow .pick-hit { flex-basis: 100%; }
         .pick-grid .pick-frow.on .pick-step { margin-left: auto; }
-        .pick-frow.on .pick-sub { color: #0A776D; font-weight: 700; }
         /* R5 on meal cards (matching the List feeder's row): the teal subtitle under the name ("This week", readiness
            after it in quiet ink), the teal ✓ alone on the right, and the outlined circle + before it's on. */
         .lib-onsub { display: block; margin-top: 2px; font: 700 calc(12px * var(--op-text-scale)) 'Lato', sans-serif; color: #0A776D; }
@@ -15882,7 +15843,7 @@ function ProvisionsApp({ scrollRootRef }) {
             {storePromptVisible && !shopAllDone && (
               <StorePrompt chips={storeChips} onPick={handleStorePick} onSkip={handleStoreSkip} busy={storeSaving} />
             )}
-            {/* Rendered for the null store too ("Set store") — Skip must leave a
+            {/* Rendered for the null store too ("Where are you shopping?", L12) — Skip must leave a
                 way back to the prompt. Setting writes store_name_raw on the
                 EXISTING open session, never a new row. */}
             {!storePromptVisible && activeSession && (
@@ -15891,9 +15852,9 @@ function ProvisionsApp({ scrollRootRef }) {
                 {/* The name and its chevron are ONE flex item: with flex-wrap on the line, a long
                     name drops below "Shopping at" at XXL and the chevron stays on the name's last
                     word instead of landing alone on a line of its own. */}
-                Shopping at <span>{activeSession.store_name_raw
-                  ? <b>{activeSession.store_name_raw}</b>
-                  : <span className="store-set">Set store</span>} <span className="chev">▾</span></span>
+                {activeSession.store_name_raw
+                  ? <>Shopping at <span><b>{activeSession.store_name_raw}</b> <span className="chev">▾</span></span></>
+                  : <span><span className="store-set">Where are you shopping?</span> <span className="chev">▾</span></span>}
               </div>
             )}
             {totalItems === 0 ? (
@@ -15972,7 +15933,6 @@ function ProvisionsApp({ scrollRootRef }) {
                               <div className="li-name">
                                 {item.name}
                                 <EventTags item={item} />
-                                {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
                                 {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
                               </div>
                               {(() => {
@@ -16003,7 +15963,6 @@ function ProvisionsApp({ scrollRootRef }) {
                           <div className="li-name" {...rowDetailsProps(item)}>
                             {item.name}
                             <EventTags item={item} />
-                            {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
                             {othersFx.arrivals[item.catalogItemId] && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
                           </div>
                           {item.qty > 1 && (
@@ -16759,7 +16718,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   value={editModalName}
                   onChange={e => setEditModalName(e.target.value)}
                   onKeyDown={e => { if (e.key === "Enter") commitEditModal(); if (e.key === "Escape") setEditModalItem(null); }}
-                  autoFocus={!editModalItem.atPrice}
+                  autoFocus
                   autoComplete="off"
                   autoCorrect="off"
                 />
@@ -16781,7 +16740,6 @@ function ProvisionsApp({ scrollRootRef }) {
                 <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                   <span style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.82rem", color: "#8a7a60" }}>$</span>
                   <input
-                    id="edit-item-price"
                     className="modal-input"
                     type="tel"
                     inputMode="numeric"   // the digit pad, no "." (prompt c75e58a): cents entry, 450 reads $4.50

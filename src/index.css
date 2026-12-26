@@ -8,6 +8,9 @@
    layout space, so there is nothing to reserve. */
 html {
   scrollbar-gutter: stable;
+  /* iPhone Safari enlarges text by itself when the phone turns sideways; our sizes are ours (SPEC_calm_list L13). */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {

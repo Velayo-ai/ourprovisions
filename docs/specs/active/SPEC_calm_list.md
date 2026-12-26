@@ -14,12 +14,16 @@ Dan, looking at three items on the List: "should expense be so loud in this view
 | L1 | **One line under "Our list", in the spot of today's status line.** Prices on: the estimate and what's left. Prices off: "3 items · 1 aisle", as today (Dan). | One spot, and it says whichever is useful. |
 | L2 | **Quiet:** the status line's own size and brown. No bold, no teal, no red, no bar. | Aware, not stressed (Dan, 2026-12-22). |
 | L3 | **The same money words on the add sheet,** in place of its subtitle, changing as items are added. | That's where every choice is still open. |
-| L4 | **Each row keeps its cost, quieter** (Dan, 2026-12-25; an earlier draft removed it): "$15", not "$15.00", in the same size and brown as the ×3. Cents show only when there are any ("$4.99"). On the add sheet, see L9. | The total says there's a problem; the row says where. In 1.0 people typed these prices and need to see them. |
+| L4 | **Each row keeps its cost, quieter** (Dan, 2026-12-25; an earlier draft removed it): "$15", not "$15.00", in the same size and brown as the ×3. Cents show only when there are any ("$4.99"). The add sheet's rows show none (L9). | The total says there's a problem; the row says where. In 1.0 people typed these prices and need to see them. |
 | L5 | **The full picture is one tap away:** the line opens the Budget sheet, which keeps its bar, its split and "to spare". | Nothing is lost. |
 | L6 | **"Added by" shows only when it was someone else** (Dan): "Added by Helen", never "Added by you". | You know what you added. |
 | L7 | **The goal can be changed from either place** (Dan, 2026-12-25). The money line is a button on the add sheet as well as on the List, and both open the same Budget sheet. A small "›" at its end says it can be tapped. | You think about the goal while you build the list, not only afterwards. A quiet brown line doesn't look like a button without the mark. |
 | L8 | **"Estimate $60 · $140 remaining"** (Dan, 2026-12-25; replaces "About $60 · $140 left"). | Aware, "not intimidated, frustrated, depressed or confused": a simple note. "Estimate" says it's a guess; "remaining" can't be read as a target to spend up to. |
-| L9 | **Prices are set while adding, never on Our list** (Dan). On the add sheet, an item already on the list says its price in the small line it has: "On the list · $5", or "On the list · Add price". Tapping that opens the price to type. | Choose and price while adding; see and check off while shopping. Today the only way is a swipe nobody is told about. |
+| L9 | **The add sheet's rows show no price, and nothing to tap for one** (Dan, on his phone, 2026-12-25; an earlier version had "On the list · $5" and "Add price"). A price is set by swiping the row there and choosing Edit, as before. Never on Our list. | The summary at the top is enough while adding. A price or "Add price" under every item asks for work. |
+| L10 | **"On the list" goes from any add-sheet row that shows the − 1 + stepper.** The row is its name and the stepper. | The stepper already says it. |
+| L11 | **The "added here" tag goes from the screen;** what it records stays. | You know what you added; "Added by Helen" covers the rest. |
+| L12 | **"Where are you shopping?"** until a store is set, then "Shopping at Market Basket". | "Shopping at Set store" isn't a sentence. |
+| L13 | **iPhone Safari mustn't resize our text:** `-webkit-text-size-adjust: 100%` and `text-size-adjust: 100%` on `html`. | On Dan's phone it enlarged plain text by about 30% and left buttons alone, so equal sizes didn't match. Text size in Preferences is how people choose. |
 
 ## 1. The words (prices on)
 
@@ -57,7 +61,7 @@ First match wins. The goal is $200.
 - The total is the list being added to, the one the List would show, and it moves with every + and −.
 - It counts what's already on the list as well as what was just added.
 - It takes the place of the subtitle's count of what was added this time. Prices off: the subtitle as today.
-- **Price on a row (L9):** only for items on the list, in the "On the list" line's own small size; "· $5" is the price for one, "· Add price" when there's none. It's a tap area of 44 px that never overlaps the − and +. It opens Edit item's price field with the number pad; save or cancel comes back to the same spot. Swiping to Edit still works. Never asked for, never counted as missing. Items not on the list show nothing. Prices off: "On the list" alone.
+- **A row (L9, L10):** name and stepper; no price, no "On the list", no second line. The name sits centred and the row keeps its tap height. Screen readers still hear "on the list" with the name. Rows without a stepper, and other pickers, keep their words.
 - No colour, no message when it passes the goal: only the words change.
 - **Tapping it (L7)** opens the Budget sheet over the add sheet. The number pad and the keyboard never fight: the search keyboard closes first. Save or × comes back to the add sheet exactly as it was: same search text, same scroll, same items, the line already showing the new goal. The search keyboard doesn't reopen by itself.
 - "Hide prices & budget" in that sheet turns the line back into "What do we need?" at once.
@@ -89,7 +93,9 @@ If any of these contradicts the spec, report before building. Otherwise go on.
 | On the add sheet, + on a $28 item | The line changes at once; Done shows the same words on the List |
 | Pass the goal | "Estimate $213 · $13 over goal", same colour as before |
 | Three at $5, and one at $4.99 | "×3 $15" and "$4.99" |
-| Add an item with no price; tap "Add price", type 4.99, save | "On the list · $4.99"; the line at the top counts it; the List's row shows $4.99 |
+| On the add sheet, swipe an item, Edit, price 4.99, save | The row looks the same; the line at the top counts it; the List's row shows $4.99 |
+| An iPhone, portrait, then turned sideways and back | The same sizes as before turning; names match the List's |
+| A trip open, no store | "Where are you shopping?"; tapping it picks a store |
 | On the add sheet, tap the line, change the goal to 150, Save | Back on the add sheet as it was; the line uses 150; the List and a partner's phone do too |
 | New household, first list: open the add sheet | "Set a goal ›" |
 | Tap the line | The Budget sheet, unchanged |

@@ -601,10 +601,10 @@ describe("R5 — one add control, one ✓ mark (this build's flag)", () => {
       expect(act("planned")).not.toContain("This week");
     }
   });
-  test("the feeder's row: \"On the list\" under the name, the stepper alone on the right (no ✓); never an undo tap", () => {
-    expect(APP).toContain('{on && <div className="pick-line"><span className="pick-sub">On the list</span>{price !== null && <>');
-    expect(APP).toContain('.pick-frow.on .pick-sub { color: #0A776D; font-weight: 700; }');
+  test("the feeder's row: the name (screen readers hear \"on the list\"), the stepper alone on the right (no ✓); never an undo tap", () => {
     const rowSrc = APP.slice(APP.indexOf("const feederRow = (item) => {"), APP.indexOf("  const row = (item) => {"));
+    expect(rowSrc).toContain('{on && <span className="sr-only">, on the list</span>}');
+    expect(rowSrc).not.toMatch(/pick-sub|pick-price|On the list|Add price/);   // SPEC_calm_list L9, L10
     expect(rowSrc).not.toContain('pick-mark on');
     expect(APP).toContain('subtitle={!feeder ? null : money ? <SheetMoney text={money} onOpen={onMoney} /> : <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" />}');
     // The stepper is + Add's QtyPicker (components/QtyPicker, shared with the item details since prompt c52f7c3).
