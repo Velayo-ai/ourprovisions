@@ -22,6 +22,7 @@ The estimate only worked for people who typed prices, and few will. Now it works
 | G7 | **New item's price shows the category's price** (Dan, 2026-12-25). The field shows our price in grey, "8.00" for Meat & Seafood, and it changes as they pick another category. Under it: **"Our best guess. Type yours to change it."** The first digit typed replaces it, in the normal ink. With no category picked yet: empty, no line under it, never "0.00". The label is "Price for one", and the field isn't greyed out before there's a name. | They see what will be counted, and leaving it alone is a fine answer. |
 | G8 | **Edit item is where a price is changed** (swipe an item on the add sheet, tap Edit), and works the same way: the family's own price in normal ink, or ours in grey (the catalog's or the category's, whichever counts now) with the same line under it. Clearing the field goes back to ours. The change is for the whole family and lasts for later trips. **The grey price is never saved as the family's:** saved untouched, the item keeps following our price, and its row on Our list shows no cost (G2). | One rule for both forms. If our guess were saved as theirs, it would look like a price they set, and wouldn't move when a category's price does. |
 | G9 | **The estimate never shows ".00"**: "Estimate $5", not "Estimate $5.00". Cents show only when there are any and the total takes no typical price ("$4.99"). The same for remaining and over goal. | It's an estimate; ".00" looks exact, and rows already say "$5". |
+| G10 | **On New category and Edit category the price is an ordinary field, quieter than the name** (Dan, on his phone, 2026-12-25; replaces the large underlined amount). "About how much is one item?" is a small label in Lato, the size of the line under the name. Below it, the same bordered field as the name's, with the same text size and height, about a third of the card's width, "$" at its start and "4" in grey. 16 px or more, or iOS zooms. The large underlined amount belongs to the end of a trip only (All done, the Wrap up sheet, Home's opened question). | The name is what they came to type; the price is optional. A big number there looks like the main question. |
 
 ## 1. The table (approved by Dan, 2026-12-25)
 
@@ -75,7 +76,7 @@ So 2.0 can say how accurate we were, a finished trip needs the estimate people s
 
 ## 5. A family's own category (G6)
 
-- **Where:** the sheet that creates a category, and the same field when editing one. Under the name, optional: **"About how much is one item?"** `$ ___`, with "$4" as the faint placeholder. The same field style as the trip total.
+- **Where:** the sheet that creates a category, and the same field when editing one. Under the name, optional: **"About how much is one item?"** `$ ___`, with "$4" as the faint placeholder. An ordinary field, as G10 says.
 - **Creating never waits for it.** Left empty, the category uses $4 and nobody is reminded.
 - Shown only with prices on. With prices off the sheet is as today, and a figure already set is kept.
 - **Shared by the household,** like the category: anyone who can rename it can change it. It's a guess for any item in it that has no price; it never changes an item's own price.

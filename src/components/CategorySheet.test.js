@@ -224,6 +224,12 @@ describe("About how much is one item? (SPEC_category_estimates G6)", () => {
     expect(field().compareDocumentPosition(price()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.activeElement).toBe(field());
     expect(price().getAttribute("placeholder")).toBe("4");
+    // G10: the name's own kind of field, not the trip total's large amount; "$" beside it; 16 px or more for both
+    expect(price().className).toBe("modal-input");
+    expect(field().className).toContain("modal-input");
+    expect(price().parentElement.textContent).toBe("$");
+    expect(document.querySelector(".tt-field, .tt-q")).toBeNull();
+    expect(require("fs").readFileSync(require("path").join(__dirname, "CategorySheet.js"), "utf8")).toContain(".op-cat-sheet .modal-input { font-size: max(16px,");
     expect(price().getAttribute("inputmode")).toBe("decimal");
     for (const a of ["id", "name", "placeholder", "aria-label"]) expect(String(price().getAttribute(a) || "")).not.toMatch(/name/i);
     type("Pet Supplies");

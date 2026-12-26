@@ -44,7 +44,8 @@ import { existingCategoryFor, CATEGORY_EXISTS_TAIL } from "../lib/householdCateg
 // On { ok: true } the host closes the card (and takes the person back where they were).
 //
 // THE PRICE (SPEC_category_estimates G6, Dan 2026-12-25): with `price` given, "About how much is one item?" under the name,
-// optional, in the trip total's field style, the app's own figure for such a category as the faint placeholder. Create and
+// optional and quieter than it (G10): a small label and an ordinary bordered field, a third of the card wide, the app's own
+// figure for such a category as the grey placeholder. Create and
 // Save never wait for it. Rename is then "Edit category", and Save also takes a changed price alone. No `price` (prices off,
 // a database that can't keep it, or a name typed for a meal's item): the card as it was.
 //   price  { dollars: number | null };  onSubmit(name, dollars | null) then also gets the price, null for empty
@@ -70,47 +71,40 @@ export function categorySheetProblem(text, { mode = "new", initial = "", names =
 
 export const CATEGORY_PRICE_QUESTION = "About how much is one item?";
 const PRICE_MAX_CENTS = 999999;   // the table takes under 10,000
+// The name's own field, a third as wide. Both are 16 px or more in this card: iOS zooms the page into anything smaller.
 const PRICE_CSS = `
-.op-cat-price { margin-top: 18px; }
-.op-cat-price .tt-field { margin-left: 0; }
-.op-cat-price .tt-field input::placeholder { color: #8a7a60; opacity: 1; }
-.op-cat-price .is-empty .tt-rule .tt-cur { color: #8a7a60; }
+.op-cat-sheet .modal-input { font-size: max(16px, calc(0.95rem * var(--op-text-scale, 1))); }
+.op-cat-price { margin-top: 16px; }
+.op-cat-price label { display: block; margin-bottom: 6px; font: 400 calc(13px * var(--op-text-scale, 1)) 'Lato', sans-serif; color: #8a7a60; }
+.op-cat-price-box { position: relative; width: 34%; min-width: 6.6em; font-family: 'Lato', sans-serif; font-size: max(16px, calc(0.95rem * var(--op-text-scale, 1))); }
+.op-cat-price-cur { position: absolute; left: 13.5px; top: 0; bottom: 0; display: flex; align-items: center; color: #8a7a60; pointer-events: none; }
+.op-cat-price-box .modal-input { display: block; box-sizing: border-box; padding-left: calc(13.5px + 0.8em); }
+.op-cat-price-box .modal-input::placeholder { color: #8a7a60; opacity: 1; }
 `;
 
-// Uncontrolled, as the trip total's AmountField: the amount is a property, never a value attribute a replay would copy. The
-// look is TripTotal's .tt-* rules. A figure the table would refuse can't be typed.
+// Uncontrolled, as the trip total's AmountField: the amount is a property, never a value attribute a replay would copy. A
+// figure the table would refuse can't be typed.
 function PriceField({ cents, onChange }) {
-  const input = useRef(null), sizer = useRef(null), last = useRef("");
-  const [empty, setEmpty] = useState(!cents);
-  const hint = String(TYPICAL_PRICES.Other);
-  const show = (text) => { last.current = text; sizer.current.textContent = text || hint; setEmpty(!text); };
+  const input = useRef(null), last = useRef("");
   useLayoutEffect(() => {
-    input.current.value = amountText(cents);
-    show(input.current.value);
+    input.current.value = last.current = amountText(cents);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
     <div className="op-cat-price">
-      <label className="tt-q" htmlFor="op-cat-price">{CATEGORY_PRICE_QUESTION}</label>
-      <label className={`tt-field${empty ? " is-empty" : ""}`} htmlFor="op-cat-price">
-        <span className="tt-room" aria-hidden="true"><span className="tt-cur">$</span>00000</span>
-        <span className="tt-rule">
-          <span className="tt-cur" aria-hidden="true">$</span>
-          <span className="tt-box">
-            <span className="tt-size" ref={sizer} aria-hidden="true" />
-            <input id="op-cat-price" ref={input} type="text" inputMode="decimal" autoComplete="off" autoCorrect="off" enterKeyHint="done"
-              aria-label={`${CATEGORY_PRICE_QUESTION} In dollars, optional`} placeholder={hint}
-              onInput={(e) => {
-                const el = e.currentTarget, clean = cleanAmount(el.value);
-                const text = (amountCents(clean) || 0) > PRICE_MAX_CENTS ? last.current : clean;
-                if (text !== el.value) el.value = text;
-                show(text);
-                el.scrollLeft = 0;
-                onChange(amountCents(text));
-              }} />
-          </span>
-        </span>
-      </label>
+      <label htmlFor="op-cat-price">{CATEGORY_PRICE_QUESTION}</label>
+      <div className="op-cat-price-box">
+        <span className="op-cat-price-cur" aria-hidden="true">$</span>
+        <input id="op-cat-price" ref={input} className="modal-input" type="text" inputMode="decimal" autoComplete="off" autoCorrect="off" enterKeyHint="done"
+          aria-label={`${CATEGORY_PRICE_QUESTION} In dollars, optional`} placeholder={String(TYPICAL_PRICES.Other)}
+          onInput={(e) => {
+            const el = e.currentTarget, clean = cleanAmount(el.value);
+            const text = (amountCents(clean) || 0) > PRICE_MAX_CENTS ? last.current : clean;
+            if (text !== el.value) el.value = text;
+            last.current = text;
+            onChange(amountCents(text));
+          }} />
+      </div>
       <style>{PRICE_CSS}</style>
     </div>
   );
