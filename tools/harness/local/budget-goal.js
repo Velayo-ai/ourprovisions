@@ -120,8 +120,8 @@ const waitFor = async (fn, ms = 8000, step = 150) => { const t0 = Date.now(); le
     check("set-up: the budget line shows (prices on, one item, a goal)", !!ln0, JSON.stringify(ln0));
     const gone = await p.evaluate(() => [".budget-banner", ".set-budget-btn", ".list-total", ".lt-amount"].filter((s) => document.querySelector(s)));
     check("set-up: no banner, no Set Budget strip, no Trip Total", gone.length === 0, gone.join(","));
-    check("set-up: quiet: the status line's 14 px, regular, #8a7a60; no bar on the List; beside Aisles / A–Z and + Add at 390; a 44 px tap area", !!ln0 && ln0.size === "14px" && ln0.weight === "400"
-      && ln0.color === "rgb(138, 122, 96)" && !ln0.bar && ln0.beside && parseFloat(ln0.tap) >= 44, JSON.stringify(ln0));
+    check("set-up: quiet: the status line's 14 px, regular, the line's own brown (5.0:1); no bar on the List; beside Aisles / A–Z and + Add at 390; a 44 px tap area", !!ln0 && ln0.size === "14px" && ln0.weight === "400"
+      && ln0.color === "rgb(122, 102, 80)" && !ln0.bar && ln0.beside && parseFloat(ln0.tap) >= 44, JSON.stringify(ln0));
     check("set-up: the line is a <button> named by aria-labelledby (\"Shopping budget\" + its own text)", !!ln0 && ln0.tag === "BUTTON"
       && /-name\b/.test(ln0.labelledby || "") && /-text\b/.test(ln0.labelledby || ""), JSON.stringify(ln0 && ln0.labelledby));
     const rowText = await p.evaluate(() => document.querySelector(".list-item")?.textContent || null);

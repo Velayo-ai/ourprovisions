@@ -30,7 +30,7 @@ async function feederAdd(p, BASE, n) {
     const s = (ms) => new Promise((r) => setTimeout(r, ms));
     const out = [];
     for (const r of [...document.querySelectorAll(".item-picker .pick-group .pick-row:not(.on)")].slice(0, n)) {
-      out.push((r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim());
+      out.push((r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim());
       (r.querySelector(".pick-hit") || r).click(); await s(500);
     }
     return out;
@@ -46,7 +46,7 @@ async function feederZero(p, BASE, names) {
   await openFeeder(p, BASE);
   const out = await p.evaluate(async (names) => {
     const s = (ms) => new Promise((r) => setTimeout(r, ms));
-    const nameOf = (r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim();
+    const nameOf = (r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim();
     const rowFor = (n) => [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((r) => nameOf(r) === n);
     const targets = names || [...document.querySelectorAll(".item-picker .pick-group .pick-row.on")].map(nameOf);
     const done = [];

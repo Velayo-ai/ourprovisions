@@ -141,13 +141,13 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   check("R2 … and back to the list", await p.evaluate(() => !document.querySelector(".item-picker .pick-grid")));
 
   // tap adds, ✓ shows
-  const nameOf = (el) => (el.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim();
+  const nameOf = (el) => (el.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim();
   const rowState = (n) => p.evaluate((n) => {
-    const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === n);
+    const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n);
     return r ? { on: r.classList.contains("on"), sub: r.querySelector(".pick-sub")?.innerText.trim() || "", qty: r.querySelector(".pick-qty")?.innerText.trim() || null, plus: !!r.querySelector(".pick-mark:not(.on)"), tick: !!r.querySelector(".pick-mark.on") } : null;
   }, n);
-  const tapRow = (n) => p.evaluate((n) => { const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === n); (r.querySelector(".pick-hit") || r).click(); }, n);
-  const stepRow = (n, label) => p.evaluate((n, label) => { const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === n); r.querySelector(`.pick-step-btn[aria-label="${label}"]`).click(); }, n, label);
+  const tapRow = (n) => p.evaluate((n) => { const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n); (r.querySelector(".pick-hit") || r).click(); }, n);
+  const stepRow = (n, label) => p.evaluate((n, label) => { const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n); r.querySelector(`.pick-step-btn[aria-label="${label}"]`).click(); }, n, label);
   const name = await p.evaluate(`(${nameOf.toString()})([...document.querySelectorAll(".item-picker .pick-group .pick-row:not(.on)")][0])`);
   if (name) touched.add(name);
   await tapRow(name); await sleep(1500);

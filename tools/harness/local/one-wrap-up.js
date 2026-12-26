@@ -183,7 +183,7 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
         const ended = await waitFor(async () => (await sess(s0[0].id)).ended_at, 15000, 500);
         check("a partner wraps up: my trip ends by itself, at their tap", !!ended && Math.abs(Date.parse(ended) - Date.parse(at)) < 1500, `${ended} / ${at}`);
         const t0 = Date.now(); await nav.openFeeder(p, BASE); await p.type(".item-picker .item-search-field input", "Bread", { delay: 12 }); await sleep(600);
-        await p.evaluate(() => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === "Bread"); (r?.querySelector(".pick-hit") || r)?.click(); });
+        await p.evaluate(() => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === "Bread"); (r?.querySelector(".pick-hit") || r)?.click(); });
         await sleep(1500); await nav.closeFeeder(p); await sleep(2500);
         check("…what I add next is on the list with no \"added here\"", (await onScreen()).includes("Bread") && !(await p.$(".added-here-tag")), JSON.stringify({ rows: await onScreen(), tags: await p.evaluate(() => document.querySelectorAll(".added-here-tag").length) }));
         check("…not logged as added in the store, and no trip open", !(await evs(t0)).length && !(await mine()).length, JSON.stringify({ ev: await evs(t0), open: await mine() }));

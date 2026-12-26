@@ -115,7 +115,7 @@ async function openEdit(p, item) {
   await nav.openFeeder(p, BASE);
   await p.type(".item-picker .item-search-field input", item, { delay: 8 }); await sleep(800);
   const ok = await p.evaluate((item) => {
-    const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === item);
+    const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === item);
     let el = row;
     while (el && !([...el.querySelectorAll("button")].some((b) => b.textContent.trim() === "Edit"))) el = el.parentElement;
     const edit = el && [...el.querySelectorAll("button")].find((b) => b.textContent.trim() === "Edit");

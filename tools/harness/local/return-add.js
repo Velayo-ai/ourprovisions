@@ -119,7 +119,7 @@ const PICKED = `Zorbly ${stamp}w`;
     // an exact match: no + Add row; RETURN adds that item
     exactName = await p.evaluate(() => {
       const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row:not(.on)")].find((e) => e.querySelector(".pick-name"));
-      return r ? r.querySelector(".pick-name").textContent.replace(/^★\s*/, "").trim() : null;
+      return r ? r.querySelector(".pick-name").textContent.replace(/^★\s*/, "").replace(/, on the list$/, "").trim() : null;
     });
     await type(exactName);
     st = await searchState();

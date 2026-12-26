@@ -62,12 +62,12 @@ const expected = (names, q) => names.map((n) => ({ n, r: tier(n, q) })).filter((
     // ── the List feeder, on the household's own catalog ──
     await nav.openFeeder(p, BASE);
     const all = [...new Set(await p.evaluate(() => [...document.querySelectorAll(".item-picker .pick-group .pick-row .pick-name")]
-      .map((e) => e.textContent.replace(/^★\s*/, "").trim()).filter(Boolean)))];
+      .map((e) => e.textContent.replace(/^★\s*/, "").replace(/, on the list$/, "").trim()).filter(Boolean)))];
     check("the List feeder lists the catalog with no text", all.length > 20, `${all.length} names`);
     let midWordSeen = false;
     for (const q of ["oa", "ch", "to", "sa", "gr", "green b", "pe"]) {
       await setField(LIST_IN, q); await sleep(700);
-      const got = await p.evaluate(() => [...document.querySelectorAll(".item-picker .pick-row:not(.pick-add-new) .pick-name")].map((e) => e.textContent.replace(/^★\s*/, "").trim()));
+      const got = await p.evaluate(() => [...document.querySelectorAll(".item-picker .pick-row:not(.pick-add-new) .pick-name")].map((e) => e.textContent.replace(/^★\s*/, "").replace(/, on the list$/, "").trim()));
       const want = expected(all, q);
       const mid = all.filter((n) => tier(n, q) === null && norm(n).includes(norm(q)));
       if (mid.length) midWordSeen = true;

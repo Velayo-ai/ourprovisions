@@ -1065,7 +1065,7 @@ const a2Places = async (p) => {
         if (pk) {
           await sleep(1500);   // the event's catalog loads under the open picker
           await A.type('.item-picker.open input[name="list-pick-search"]', hItem.name).catch(() => {}); await sleep(1200);
-          const tapped = await A.evaluate((n) => { const row = [...document.querySelectorAll(".item-picker.open .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === n); (row?.querySelector(".pick-hit") || row)?.click(); return !!row; }, hItem.name);
+          const tapped = await A.evaluate((n) => { const row = [...document.querySelectorAll(".item-picker.open .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n); (row?.querySelector(".pick-hit") || row)?.click(); return !!row; }, hItem.name);
           const q = await waitFor(async () => { const v = await evQty(); return v >= 1 ? v : null; }, 10000, 400);
           const houseAfter = await houseRows();
           check(`E26 C: … ${hItem.name} picked there lands on ${name1}'s list (×1), the house's list unchanged`, tapped && q === 1 && houseAfter === houseBefore,

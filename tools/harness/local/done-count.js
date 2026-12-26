@@ -36,13 +36,13 @@ const glowSeen = (p) => p.evaluate(() => { clearInterval(window.__glowT); return
     const s = (ms) => new Promise((r) => setTimeout(r, ms));
     const out = [];
     for (const r of [...document.querySelectorAll(".item-picker .pick-group .pick-row:not(.on)")].slice(0, n)) {
-      out.push((r.querySelector(".pick-name")?.textContent || "").replace(/^★\s*/, "").trim());
+      out.push((r.querySelector(".pick-name")?.textContent || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim());
       (r.querySelector(".pick-hit") || r).click(); await s(700);
     }
     return out;
   }, n);
   const takeOff = (name) => p.evaluate((n) => {
-    const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.textContent || "").replace(/^★\s*/, "").trim() === n);
+    const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.textContent || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n);
     r?.querySelector('.pick-step-btn[aria-label="One fewer"]')?.click();
   }, name);
   let names = [], more = [];

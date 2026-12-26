@@ -77,13 +77,13 @@ async function rewriteAsPaige(o) {
 const addVia = async (p, name) => {
   await nav.openFeeder(p, BASE);
   await p.type(".item-picker .item-search-field input", name, { delay: 12 }); await sleep(600);
-  await p.evaluate((name) => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === name); (r?.querySelector(".pick-hit") || r)?.click(); }, name);
+  await p.evaluate((name) => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === name); (r?.querySelector(".pick-hit") || r)?.click(); }, name);
   await sleep(1500); await nav.closeFeeder(p); await sleep(400);
 };
 const removeVia = async (p, name) => {
   await nav.openFeeder(p, BASE);
   await p.type(".item-picker .item-search-field input", name, { delay: 12 }); await sleep(600);
-  await p.evaluate((name) => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === name); r?.querySelector('button[aria-label="One fewer"]')?.click(); }, name);
+  await p.evaluate((name) => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === name); r?.querySelector('button[aria-label="One fewer"]')?.click(); }, name);
   await sleep(1500); await nav.closeFeeder(p); await sleep(400);
 };
 // Wrap up from the actor's List: check `buy`, open Wrap up from the bar, untick `drop` (everything else pending rolls
