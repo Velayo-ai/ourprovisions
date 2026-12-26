@@ -96,6 +96,8 @@ import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
 import { goalProgress, countPriced, GUESS_LINE, cartSplit, moneyWords, rowCost, liveRows } from './lib/budgetLine';
+import { formPrices, newItemPrice, editItemPrice } from './lib/itemPrice';
+import { PriceForOne } from './components/PriceForOne';
 import { estimatePrice, ownPrice } from './lib/estimate';
 import { GoalProgress, ListMoney, SheetMoney } from './components/BudgetLine';
 import { tripWords, tripQuestion, lastTripQuestion, atOrUnderGoal, groupTrips, earlierTrips } from './lib/tripScore';
@@ -303,6 +305,8 @@ const SWIPE_THRESHOLD = 60;
 // How long a tap on Edit or an Ask pill waits for the asks to be read again before opening on what
 // this device already has (SPEC_ask_shelf_sync A1). A read is ~0.2 s; this only bounds a slow one.
 const ASK_OPEN_REFRESH_WAIT_MS = 1200;
+// Edit item, off the list: how long its price field waits for the family's price before it says ours.
+const EDIT_PRICE_WAIT_MS = 1500;
 
 // Device-local text-size steps (SPEC_global_text_size: one knob, every surface). Index (0–4)
 // is persisted under the ORIGINAL key op_list_text_size — the key is internal and existing
@@ -6897,7 +6901,7 @@ function ProvisionsApp({ scrollRootRef }) {
     dismissError,
     adjustQty: adjustQtyUnguarded,
     removeItem,
-    updatePrice,
+    updatePrice, readFamilyPrice,
     toggleChecked: toggleCheckedUnguarded,
     queuedChecks,
     queuedWrap,
@@ -8913,7 +8917,9 @@ function ProvisionsApp({ scrollRootRef }) {
   }, [mealProvenance, user?.id, openEvent]);
 
   const [editModalName, setEditModalName] = useState("");
-  const [editModalPrice, setEditModalPrice] = useState("");
+  // Edit item's price, in cents: had = the family's when it opened, cents = what the field says now (null: ours, in grey).
+  const [editPrice, setEditPrice] = useState({ had: null, cents: null, waiting: false });
+  const editPriceSeqRef = useRef(0);
   const [editModalCategory, setEditModalCategory] = useState("");
   const [editModalError, setEditModalError] = useState(null);
   // Browse's New item sheet (2026-11-13): null while closed; else { fromSearch }. fromSearch: opened
@@ -8923,7 +8929,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const [showBudgetModal, setShowBudgetModal] = useState(false);
   const [budgetInput, setBudgetInput] = useState("");
   const [newItemName, setNewItemName] = useState("");
-  const [newItemPrice, setNewItemPrice] = useState("");
+  const [newItemCents, setNewItemCents] = useState(null);   // what was typed, never our price (lib/itemPrice)
   const [newItemCategory, setNewItemCategory] = useState(CATEGORY_ORDER[0]);
   const [addError, setAddError] = useState("");
   const [addModalResetDone, setAddModalResetDone] = useState(false);
@@ -9262,7 +9268,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // The two doors that open it on Item: a section header's "＋ New item" (the category known,
   // confirmed, not asked) and the search's "Add '<query>'" (the name known, the category asked).
   const openAddItem = ({ category, name = "", fromSearch = false }) => {
-    setNewItemName(name); setNewItemPrice(""); setNewItemCategory(category); setAddError(""); setAddModalResetDone(false);
+    setNewItemName(name); setNewItemCents(null); setNewItemCategory(category); setAddError(""); setAddModalResetDone(false);
     setAddSheet({ fromSearch });
   };
   // Edit Ask {Label} (SPEC_ask_slice4 S4-1, S4-2): opened from an Asks row in View & organize or a
@@ -10244,6 +10250,10 @@ function ProvisionsApp({ scrollRootRef }) {
   };
 
 
+  // Our price for an item in a category, for the two forms (SPEC_category_estimates G7, G8): the estimate's own rule.
+  const pricesFor = (category, item = null, own = null) => formPrices({
+    own, hint: item?.price_hint, hintIsOurs: item?.is_global === false, builtIn: builtInOf(category), categoryPrice: categoryPriceOf(category),
+  });
   // eslint-disable-next-line no-unused-vars
   const startEditPrice = (itemName) => {
     setEditingPrice(itemName);
@@ -10262,23 +10272,35 @@ function ProvisionsApp({ scrollRootRef }) {
     setEditModalName(itemName);
     setEditModalCategory(catalogEntry?.category || "");
     setEditModalError(null);
-    const existing = prices[itemName];
-    setEditModalPrice(existing ? String(Math.round(existing * 100)) : "");
+    // The family's price as this phone knows it. Off the list, the row that keeps it isn't in the poll, so it is read once
+    // (G8: a price lasts for later trips): the field waits EDIT_PRICE_WAIT_MS for it, empty, before it says ours. What was
+    // typed meanwhile stays. A read that fails leaves what this phone knows; Save writes nothing that wasn't typed.
+    const row = listRows.find((r) => r.name === itemName);
+    const own = ownPrice({ rowPrice: row?.pricePerUnit, hint: catalogEntry?.price_hint, told: localPrices[itemName], onScreen: supabasePrices[itemName] });
+    const { had } = pricesFor(catalogEntry?.category, catalogEntry, own);
+    const seq = ++editPriceSeqRef.current;
+    const wait = !row && showPrices && !!catalogEntry;
+    setEditPrice({ had, cents: had, waiting: wait });
+    if (!wait) return;
+    const settle = (next) => { if (editPriceSeqRef.current === seq) setEditPrice(next); };
+    const timer = setTimeout(() => settle((p) => ({ ...p, waiting: false })), EDIT_PRICE_WAIT_MS);
+    readFamilyPrice(itemName).then((r) => {
+      clearTimeout(timer);
+      const read = r.ok && r.found ? pricesFor(catalogEntry.category, catalogEntry, r.price).had : had;
+      settle((p) => ({ had: read, cents: p.cents === p.had ? read : p.cents, waiting: false }));
+    });
   };
 
   const commitEditModal = async () => {
     if (!editModalItem) return;
     const oldName = editModalItem.name;
     const newName = editModalItem.isCustom ? editModalName.trim() : oldName;
-    const priceVal = parseFloat(centsToDisplay(editModalPrice));
-
-    if (!isNaN(priceVal) && priceVal >= 0) {
-      setLocalPrices(prev => {
-        const updated = { ...prev };
-        if (newName !== oldName) delete updated[oldName];
-        return { ...updated, [newName]: priceVal };
-      });
-      updatePrice(newName !== oldName ? newName : oldName, priceVal);
+    // Only a price they changed is written (G8): ours in grey never is, and an untouched one of theirs has nothing to say.
+    // Under the old name: the rename below moves the item, not its price.
+    const price = editItemPrice(editPrice);
+    if (price !== undefined) {
+      setLocalPrices((prev) => ({ ...prev, [oldName]: price }));
+      updatePrice(oldName, price);
     }
 
     // Name, then category (src/lib/itemCategory.js): the category lands on the row under its new
@@ -10288,6 +10310,13 @@ function ProvisionsApp({ scrollRootRef }) {
       { rename: renameItem, setCategory: setItemCategory }
     );
     if (!saved.ok) { setEditModalError(saved.error); return; }
+    if (newName !== oldName) {
+      setLocalPrices((prev) => {
+        if (!(oldName in prev)) return prev;
+        const { [oldName]: told, ...rest } = prev;
+        return { ...rest, [newName]: told };
+      });
+    }
 
     setEditModalItem(null);
   };
@@ -10319,13 +10348,13 @@ function ProvisionsApp({ scrollRootRef }) {
     if (!newItemCategory) { setAddError("Pick a category to file it under."); return; }
     const allItems = Object.keys(catalogMap).map(k => k.toLowerCase());
     if (allItems.includes(name.toLowerCase())) { setAddError("That item already exists."); return; }
-    const price = parseFloat(centsToDisplay(newItemPrice)) || 0;
-    if (price > 0) setLocalPrices(prev => ({ ...prev, [name]: price }));
+    const price = newItemPrice(newItemCents);   // undefined unless one was typed
+    if (price) setLocalPrices(prev => ({ ...prev, [name]: price }));
     // adjustQty(+1) auto-creates the catalog item in Supabase if it doesn't exist; the price rides the insert
-    adjustQty(name, 1, newItemCategory, price > 0 ? price : undefined);
+    adjustQty(name, 1, newItemCategory, price);
     // Opened from the search's "Add '<query>'": the search clears, so the new item shows in its aisle.
     if (addSheet?.fromSearch) setSearchQuery("");
-    setNewItemName(""); setNewItemPrice(""); setAddError(""); setAddSheet(null);
+    setNewItemName(""); setNewItemCents(null); setAddError(""); setAddSheet(null);
   };
 
   // ── A household's categories (migration 100, SPEC_household_categories H6): every write is an RPC, so a category is
@@ -16209,12 +16238,8 @@ function ProvisionsApp({ scrollRootRef }) {
                     onChange={(e) => setNewItemName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
                 {showPrices && (
-                <div className="modal-field" style={{ opacity: newItemName.trim() ? 1 : 0.4, transition: "opacity 0.15s" }}>
-                  <label className="modal-label">Price ($)</label>
-                  {/* inputMode numeric (prompt c75e58a, Dan 12-21): the digit pad, no "." key; the entry is cents (450 reads $4.50). */}
-                  <input className="modal-input" type="text" inputMode="numeric" autoComplete="off" placeholder="0.00" value={centsToDisplay(newItemPrice)}
-                    onChange={(e) => newItemName.trim() && setNewItemPrice(e.target.value.replace(/\D/g, "").replace(/^0+/, "") || "")} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
-                </div>
+                  <PriceForOne id="new-item-price" cents={newItemCents} onChange={setNewItemCents} onEnter={handleAddItem}
+                    ours={newItemCategory ? pricesFor(newItemCategory).ours : null} />
                 )}
                 <div className="modal-field">
                   {/* No "tap below to unhide" hint here (removed 2026-10-06): the "Unhide N hidden
@@ -16760,22 +16785,9 @@ function ProvisionsApp({ scrollRootRef }) {
             />
 
             {showPrices && (
-              <div className="modal-field">
-                <label className="modal-label">Price</label>
-                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                  <span style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.82rem", color: "#8a7a60" }}>$</span>
-                  <input
-                    className="modal-input"
-                    type="tel"
-                    inputMode="numeric"   // the digit pad, no "." (prompt c75e58a): cents entry, 450 reads $4.50
-                    autoComplete="off"
-                    value={centsToDisplay(editModalPrice)}
-                    onChange={e => setEditModalPrice(e.target.value.replace(/[^0-9]/g, ""))}
-                    onKeyDown={e => { if (e.key === "Enter") commitEditModal(); if (e.key === "Escape") setEditModalItem(null); }}
-                    autoFocus={!editModalItem.isCustom}
-                  />
-                </div>
-              </div>
+              <PriceForOne id="edit-item-price" cents={editPrice.cents} onChange={(cents) => setEditPrice((p) => ({ ...p, cents }))}
+                ours={editPrice.waiting ? null : pricesFor(editModalCategory, catalogMap[editModalItem.name]).ours}
+                onEnter={commitEditModal} onEscape={() => setEditModalItem(null)} autoFocus={!editModalItem.isCustom} />
             )}
 
             {!editModalItem.isCustom && showPrices && (

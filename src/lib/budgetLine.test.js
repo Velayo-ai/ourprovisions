@@ -36,6 +36,15 @@ describe("moneyWords: SPEC_category_estimates section 3, the List and the add sh
     expect(at(201)).toBe("Estimate $201 · $1 over goal");
     expect(moneyWords({ total: 0.1 + 0.2 + 199.7, items: 3, goal: 200 })).toBe("Estimate $200 · $0 remaining");
   });
+  test("never '.00' (G9): the estimate, remaining, over goal, and the sheet's split", () => {
+    expect(moneyWords({ total: 5, items: 1, goal: 200 })).toBe("Estimate $5 · $195 remaining");
+    expect(moneyWords({ total: 5, items: 1 })).toBe("Estimate $5 · Set a goal");
+    expect(moneyWords({ total: 4.99, items: 1, goal: 4 })).toBe("Estimate $4.99 · $0.99 over goal");
+    for (let c = 1; c <= 21000; c += 7) for (const goal of [null, 5, 150, 150.5, 200]) for (const guessed of [0, 1]) {
+      expect(moneyWords({ total: c / 100, items: 2, guessed, goal })).not.toMatch(/\.00/);
+    }
+    expect(cartSplit({ total: 5, checked: 2, whole: false })).toEqual({ cart: "2", still: "3" });
+  });
   test("never 'so far', never a count of items (G3)", () => {
     for (const guessed of [0, 1, 13]) for (const goal of [null, 200]) expect(moneyWords({ total: 60, guessed, items: 13, goal })).not.toMatch(/so far|item/);
   });
@@ -114,8 +123,8 @@ describe("the sheet", () => {
       expect(Number(s.cart) + Number(s.still)).toBe(112);
     }
   });
-  test("nothing left to get: 0.00 / 0", () => {
-    expect(cartSplit({ total: 30.6, checked: 30.6, whole: false })).toEqual({ cart: "30.60", still: "0.00" });
+  test("nothing left to get: 0", () => {
+    expect(cartSplit({ total: 30.6, checked: 30.6, whole: false })).toEqual({ cart: "30.60", still: "0" });
     expect(cartSplit({ total: 112.4, checked: 112.4, whole: true })).toEqual({ cart: "112", still: "0" });
   });
 });

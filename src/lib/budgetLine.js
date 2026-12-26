@@ -5,6 +5,7 @@
 //
 // The figures add up on screen (B3). With any typical price in it the estimate is in whole dollars, always. Otherwise:
 // whole dollars when the goal is whole (or not set), the total is $10 or more and the difference $1 or more; else cents.
+// No figure here ends in ".00" (G9; the trip total's own words, lib/tripScore, are not the estimate's).
 // The total is rounded first and the difference taken from the rounded total. The goal itself is always goalAmount's.
 // "Over" is judged on the figure as said: to the dollar with a typical price in it, else to the cent.
 import { goalAmount } from "./budgetGoal";
@@ -41,9 +42,13 @@ export function figures(totalC, goalC) {
 }
 
 // The same three with typical prices in the total: whole dollars (totalC is already rounded), and what the goal leaves.
+const trimmed = (f) => ({ ...f, total: noZeros(f.total), diff: noZeros(f.diff) });
 const estimateFigures = (totalC, goalC, guessed) => (guessed > 0
   ? { whole: true, total: String(totalC / 100), diff: goalC === null ? null : goalAmount(Math.abs(goalC - totalC) / 100) }
-  : figures(totalC, goalC));
+  : trimmed(figures(totalC, goalC)));
+
+// As the estimate says a figure (SPEC_category_estimates G9): "5", never "5.00"; "4.99" keeps its cents.
+const noZeros = (text) => (text === null ? null : goalAmount(text));
 
 const count = (v) => Math.max(0, Math.floor(Number(v) || 0));
 
@@ -79,7 +84,7 @@ export function cartSplit({ total = 0, checked = 0, whole = false } = {}) {
     const t = Math.round(totalC / 100), c = Math.min(t, Math.round(cartC / 100));
     return { cart: String(c), still: String(t - c) };
   }
-  return { cart: (cartC / 100).toFixed(2), still: ((totalC - cartC) / 100).toFixed(2) };
+  return { cart: goalAmount(cartC / 100), still: goalAmount((totalC - cartC) / 100) };
 }
 
 // CALM LIST (SPEC_calm_list, Dan 2026-12-25; every item counts, SPEC_category_estimates section 3): one quiet line of

@@ -3750,6 +3750,19 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     }
   }, [quietTransient]);
 
+  // The family's price for an item that isn't on the list (Edit item, SPEC_category_estimates G8): its row stays after a
+  // Wrap up or a removal, price and all, and comes back with it. A read only. { ok, found, price }: found false = no row.
+  const readFamilyPrice = useCallback(async (itemName) => {
+    const db = supabaseRef.current, hh = householdRef.current, item = catalogRef.current[itemName];
+    if (!db || !hh || !item) return { ok: false };
+    try {
+      const { data, error: readErr } = await db.from("list_items").select("price_per_unit")
+        .eq("household_id", hh.id).eq("catalog_item_id", item.id).maybeSingle();
+      if (readErr) return { ok: false };
+      return { ok: true, found: !!data, price: data && data.price_per_unit != null ? parseFloat(data.price_per_unit) : null };
+    } catch (e) { return { ok: false }; }
+  }, []);
+
   // ── Scoped error ownership ─────────────────────────────────────────────────
   // `error` is ONE state behind ONE toast, shared by every subsystem. That makes a
   // blunt "clear on my success" actively dangerous here: the list poll runs every
@@ -6331,7 +6344,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     cooksLoaded: !!household?.id && cooksLoadedFor === household.id,
     catalogLoaded: !!household?.id && catalogLoadedFor === household.id,
     asksLoaded: !!household?.id && asksLoadedFor === household.id,
-    adjustQty, removeItem, updatePrice, toggleChecked, clearAll, updateBudgetGoal,
+    adjustQty, removeItem, updatePrice, toggleChecked, clearAll, updateBudgetGoal, readFamilyPrice,
     queuedChecks: shown.queuedChecks, queuedWrap, needsSignal, clearNeedsSignal,
     landAskPicks, asks, fetchAsks, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, fetchListRemovals, itemPhotos, setItemPhoto,
     hideItem, deleteItem, removeFromList, createInvite, acceptInvite, restoreHiddenByCategory, unhideItem, toggleStaple, renameItem, setItemCategory, refreshCatalog,
