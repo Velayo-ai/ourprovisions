@@ -137,7 +137,7 @@ describe("every sheet with a text field stays above the keyboard (2026-12-20)", 
     off(/placeholder="Cassy's Bachelorette" autoComplete="off"/);
     off(/className="noshop-input"\s+autoComplete="off"/);
     off(/className="modal-input-inner" autoComplete="off"\s+type="text" inputMode="decimal"/);   // the budget: a keypad with "." (prompt 23093b7)
-    off(/value=\{editModalName\}[\s\S]{0,250}?autoFocus\s+autoComplete="off"/);
+    off(/value=\{editModalName\}[\s\S]{0,300}?autoFocus(?:=\{!editModalItem\.atPrice\})?\s+autoComplete="off"/);
     off(/type="tel"\s+inputMode="numeric"[^\n]*\s+autoComplete="off"\s+value=\{centsToDisplay\(editModalPrice\)\}/);   // numeric: prompt c75e58a
     off(/type="text" inputMode="numeric" autoComplete="off" placeholder="0\.00" value=\{centsToDisplay\(newItemPrice\)\}/);
     // New place types in the field card (prompt 23093b7): its one field, autocomplete / autocorrect off
@@ -155,7 +155,7 @@ describe("every sheet with a text field stays above the keyboard (2026-12-20)", 
   test("no \"name\" for iOS to read on a non-person field: the labels, placeholders and aria say what it is", () => {
     const SHELF = fs.readFileSync(path.join(__dirname, "components", "NewShelfSheet.js"), "utf8");
     expect(APP).toMatch(/<label className="modal-label">Item<\/label>[\s\S]{0,600}?placeholder="e\.g\. Kombucha" value=\{newItemName\} autoFocus autoComplete="off" autoCorrect="off"/);
-    expect(APP).toMatch(/<label className="modal-label">Item<\/label>\s*<input\s+className="modal-input"\s+value=\{editModalName\}[\s\S]{0,250}?autoComplete="off"\s+autoCorrect="off"/);
+    expect(APP).toMatch(/<label className="modal-label">Item<\/label>\s*<input\s+className="modal-input"\s+value=\{editModalName\}[\s\S]{0,300}?autoComplete="off"\s+autoCorrect="off"/);
     expect(APP).toContain('<label className="modal-label">Meal</label>');
     expect(APP).toContain("<span style={label}>Event</span>");
     expect(APP).toMatch(/NEW_PLACE_CARD = \{ title: "New place", placeholder: "e\.g\. Lake house"/);   // the New place card (prompt 23093b7)
