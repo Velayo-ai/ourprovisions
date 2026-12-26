@@ -1,4 +1,4 @@
-Reported: 2026-12-26 07:40 ET · dev a7c6e85 · main f864c15 · re: Dan's yes to both: the small prod release, then the goal fix to dev
+Reported: 2026-12-26 07:48 ET · dev a7c6e85 · main f864c15 · re: Dan's yes to both: the small prod release, then the goal fix to dev
 
 ## 1. f864c15 is on prod
 
@@ -11,6 +11,6 @@ Reported: 2026-12-26 07:40 ET · dev a7c6e85 · main f864c15 · re: Dan's yes to
 
 - Bundle `main.7778c398.js`. The six commits are the goal fix (`4aa3996`) and the updated walks.
 - **The 20-second goal read is an extra request; it doesn't ride on another.** It fetches one field of one row. Measured on live dev, Home on screen: 3 a minute out of 152 (2%). With the app hidden: 0 requests of any kind.
-- The after-push walks against live dev are running; their results are appended here.
+- Live dev, one run of four walks, phone view: `estimates-pair` 13/13 (two phones, a goal set on one shows on the other), `budget-goal` 36/36, `estimates` 39/39, `trip-total-people` 10/10. The automatic after-push step had nothing left to run, because every mapped walk ran on local builds before the push. (Corrected: this line first said the walks were running.)
 
 105, 106 and 107 were not applied to prod.
