@@ -1,5 +1,5 @@
 # OurProvisions — Architecture
-*Last updated: 2026-12-25 SESSION END + design handoff `607253d` (carrying `debf21b` and `cdc4f8e`): **Supabase is on Pro with backups and prod runs on Micro; the 2026-12-25 outage and how to tell a dead database from a live gateway; one wrap-up on the client; `placeNames`, `HelpLinks` and the edit-sheet pattern; trip records and calm Home on prod; the proposed shapes for the trip total and "Report this".***
+*Last updated: 2026-12-26 SESSION END + design handoff `0614459` (carrying `d93a60e` and `c5c1393`): **the money words and the one estimate function; 105 and 107 (dev only) and their order for prod; a trip ends with its list; the app's three reading speeds (on prod); a tap stays on screen until a read that began after its answer; who "Added by" names; E22 by items only.***
 
 ---
 
@@ -712,7 +712,7 @@ An event reuses every household path: it is a `households` row with `kind = 'eve
 - **One trip across two lists:**
   - A trip started in the host's All view lives in the host. Event check-offs record the host's session, and Wrap up closes each list's cycle.
   - Event check-offs have their own offline queue, kept under the host and replayed after home checks.
-  - In All the host sees each event's rows with its teal tag. The pills follow each event's `combined_view`: auto = items on the event's list, or from `starts_on − 14` days; always; never. All end with the event.
+  - In All the host sees each event's rows with its teal tag. The pills follow each event's `combined_view`: auto = only while the event's own list has a live item (E22 as amended 2026-12-26, on dev; prod still also shows it from `starts_on − 14` days); always; never. In the 2 grace days after `ends_on`, auto and always both show it only while something is on its list. All end with the event.
 - **Client patterns (all users, no flag):**
   - **A polled read refused with 42501 is a removal signal** (run presence now, at most once per 5 s; `lib/authHealth` `requestPresenceCheck`), never an auth hold.
   - **Page scroll locks are counted** (`hooks/useScrollLock`, 2026-12-07). One count per element: the first lock saves its inline overflow (and the column's scrollTop), only the last release restores, in any order and on any unmount path. The splash goes through it. The live count is on `<html data-op-scroll-locks>`. Before, out-of-order releases left body and column locked: the welcome over the + Add picker, then a place switch.
@@ -728,6 +728,8 @@ An event reuses every household path: it is a `households` row with `kind = 'eve
   - **The item details** (`lib/itemDetails`): one `components/QtyPicker` per list; a line at 0 is deleted only when the sheet closes. A tap opens the sheet without Remove; a swipe (`SwipeToRemove`; desktop: a mouse drag) opens it with Remove (`modal-remove`). Removal is a soft delete by id on each row's own `household_id`; Undo un-deletes the same rows.
   - **Offline queues per list:** a merged check is two entries (`op_check_queue:<house>`, `op_event_checks:<event>`). The details' removals use `op_list_removals:<user>:<host>`, one entry per row, dropped if the row changed after it was queued (`updated_at > at`) and cleared on sign-out. The home list's own single-row remove still has no offline queue.
   - **E26, the countdown card** (`lib/events`: `eventCountdown`, `countdownEvents`, `COUNTDOWN_LEAD_DAYS = 14`): on the host's Home, for live household events from `starts_on − 14` days until the end, nearest first with "+N more". The day math uses local dates. Item counts for events not already polled come from one `get_list_items_for_households` read while Home is open.
+- **Adding from an event's pill (E24, 2026-12-26; dev):** pills are filters only, and an add always saves to the home's list. `lib/addVisit.js` decides whether anything was added in that visit, including an add still on its way; if so, the List goes to All with the new item on screen.
+- **`list_items.added_by` is the row's first creator, kept when the row is reused.** Never show it as who added the item now. Use the newest row in `list_item_contributors` (`currentAdder`, `eventAdder` in `lib/othersChanges.js`). When the name isn't known, show no line.
 - **`components/QtyPicker`** is the one quantity control, shared by + Add and the item details (`data-op-qty-picker`).
 - **`lib/keepPlace`** (all users, on prod since `79a8701`) keeps the scroll position when content is inserted above the viewport in browsers without scroll anchoring (Safari).
 - **Harness (2026-12-12):** one server per build (`local/serve.js` writes `OP_SERVE_PIDFILE` once listening and exits 2 on a taken port; the nightly walks a build only on a server it started and stops that pid); the nightly first stops leftover build servers (`local/serve-sweep.js`: node processes serving `out/nightly/build-*` only); the events walks delete their own tagged leftover events (`H?EV <base36> …`) before they start. Real touch drags come from Chrome over CDP (`Input.dispatchTouchEvent`); Playwright WebKit has only `touchscreen.tap`.
@@ -855,7 +857,7 @@ An event reuses every household path: it is a `households` row with `kind = 'eve
 
 - **`lib/budgetLine` is the one place budget wording and rounding live.** The List, the Budget sheet and All done use it, and calm Home does too (`lib/homeCalm` puts money in words, with no figure on Home).
 - **A guess and a real price look the same in the data.** A `catalog_items.price_hint` counts as real in the List's total. Estimates can't be loaded into it until a price records its source. Browse still shows placeholder prices ("$3.00 each") as if they were real.
-- **One item, one price everywhere:** its own `price_per_unit`, then the catalog's `price_hint`, then none (`15690a0`). `record_trip` uses the same rule.
+- **One item, one price everywhere:** its own `price_per_unit`, then the catalog's `price_hint`, then none (`15690a0`). `record_trip` uses the same rule. *(On dev since 2026-12-25 the estimate adds a third step, the category's typical price; `record_trip` doesn't. See "The money round".)*
 - **Home's list total and counts used to follow the List's event pill.** Calm Home computes them from the All view (`lib/homeCalm`). Today's Home (calm off) still follows the pill for its list counts.
 - **Calm Home is a build flag:** `REACT_APP_FEATURE_CALM_HOME` (`src/lib/featureFlags.js`, only `"on"`), one entry for Production (`5FT9myCt…`, on since 2026-12-24) and one scoped to the dev branch preview (`5423qe3H…`).
 - **`trip_records` (102; on dev and prod since 2026-12-24):** one row per closed cycle with something in the cart.
@@ -869,7 +871,7 @@ An event reuses every household path: it is a `households` row with `kind = 'eve
 - **`components/HelpLinks.js`** (on prod 2026-12-25): one list of the three velayo.ai links, used by Profile and the signed-out page. The pages live once, on velayo.ai; the app never repeats their words.
 - **Pattern, for every edit sheet (`lib/editPlace.js`):** compare with what the sheet held when it opened, and send only the differences. Saving everything can undo someone else's change. Two fields that must agree (an event's days) are read again at save and checked as a pair.
 - **velayo-web builds can fail when Cloudflare limits its own API** (code 971). A rebuild a minute later passes.
-- **Trip total (`SPEC_trip_total`; proposed, not built):** `trip_records` gains `paid_total` and `paid_at`, and `set_trip_paid(p_cycle_id, p_paid)`. Only the record's `wrapped_by` can call it; clients stay SELECT only. A receipt can't be matched to a trip's items today: `trip_records` keeps no item names and list rows are reused.
+- **Trip total:** built on dev 2026-12-25 as 105; see "The money round" below. A receipt can't be matched to a trip's items today: `trip_records` keeps no item names and list rows are reused.
 - **Calm Plan (`SPEC_plan_calm`; not built) needs no new table.** Cooked lines come from `meal_cooks`, which `loadCooks` already reads. The meal tile colour is `mealTone`, a hash of the dominant ingredient category: not a stored colour, and no meaning a person could read.
 - **"Report this" (`SPEC_report_shared_recipe`; proposed, not built):**
   - Three tables no client can read (`recipe_reports`, `sharing_blocks`, `report_reviewers`; service role only) and a private bucket, `report-hold`. They live apart because the giving household can read `meal_gifts`, and members can write to `households` and `meals`: a mark on any of them could be seen or cleared by the household it's about.
@@ -878,7 +880,7 @@ An event reuses every household path: it is a `households` row with `kind = 'eve
   - One Edge Function, `recipe-reports`, plus a GitHub Actions job every 6 hours on the photo sweep's pattern, and one RPC for the sharer's notice, `my_sharing_notices`.
   - The signed-out client gains a third call; its fence test (exactly two) changes on purpose in the same commit.
   - Account deletion (104) needs rows for these tables, and evidence has to survive a purge.
-- **Migration numbers:** 104 is account deletion, on `acctdel/104-draft`. The trip total and "Report this" each take the next free number when built.
+- **Migration numbers** *(2026-12-26)*: 104 is account deletion, on `acctdel/104-draft`; 105 the trip total and 107 typical prices, both on dev; 106 (finish a trip in one step) is a draft, applied nowhere. The next free number is 108.
 - **`households.created_by` changes only through database functions** (103, on dev and prod). It was the one owner field a member could edit directly. Check every new owner or permission column against the client UPDATE grant.
 - **"Owner" lives in two places:** `households.created_by` and the member row's `role = 'owner'`. From 104 on, one function moves both (`household_set_owner`). Two old homes predate owner rows: dev's `4e753001…` was backfilled 2026-12-23; prod's `58ec251c…` waits for Dan.
 - **Account deletion (104; dev only, from `acctdel/104-draft`; `SPEC_account_deletion`):**
@@ -904,6 +906,26 @@ An event reuses every household path: it is a `households` row with `kind = 'eve
     - answers 202, and finishes the purges, storage objects and stamps in the background (`EdgeRuntime.waitUntil`).
   - **Storage removal** lists a prefix only when it is exactly a place or gift id plus "/", in one of four buckets. Each path must name one file.
   - It logs counts only. The daily job for `account_deletions_due` is not built yet.
+
+## The money round (105, 107), a trip ends with its list, the app's reading pace *(2026-12-25 → 26; the reading pace is ON PROD in main `f864c15`; the rest is ON DEV ONLY; specs `SPEC_trip_total`, `SPEC_calm_list`, `SPEC_category_estimates` in `docs/specs/active/`; design handoff `0614459`)*
+
+**Money words** (the full table is `GLOSSARY_money` in the Project):
+- **Goal:** the most we want to spend on one trip (`households.budget_goal`, kept per trip in `trip_records.goal`).
+- **Estimate:** what we expect to pay.
+- **Actual:** what the register said (`trip_records.paid_total`).
+- **Result:** actual against goal, for the family.
+- **Accuracy:** actual against estimate, for Velayo only.
+- **Budget:** a week, month or year; 2.0. A later period gets its own column.
+
+- **An item's price for the estimate comes from one function** (`src/lib/estimate.js`): the family's own price, then the catalog's `price_hint`, then the category's typical price. It also says which one it was. The List's line, the add sheet, the goal sheet and calm Home all use it. Our price is never saved as the family's.
+- **`trip_records.cart_total` and `priced_items` mean what they did:** a typical price doesn't count as priced there.
+- **105 (dev only):** `trip_records.paid_total` and `paid_at`; `set_trip_paid(p_cycle_id, p_paid)`, only for the record's `wrapped_by`. Clients stay SELECT only on the table.
+- **107 (dev only):** `household_categories.typical_price`; `set_household_category_price(p_household_id, p_name, p_price)`, members only.
+- **Order for prod:** 105 before any build with the trip total; 107 before any build that reads `typical_price`; 106, if it's ready, before the app part that calls it.
+- **The trip goal is read every 20 seconds** with the catalog, and on return to the app: one small extra request, none while hidden. A goal this phone is saving wins.
+- **The estimate setting stays on each phone,** with a one-time marker for the switch to on (`src/lib/showEstimate.js`).
+- **A trip ends with its list:** a wrap-up ends everyone's trip on that list if it began before the tap, never later ones or ones on another list. Done in the app (`1b258eb`); 106's draft follows the same rule.
+- **The app's reading pace has three speeds** (`src/lib/pollPace.js`; on prod since 2026-12-26): in use, as often as before; untouched for 30 minutes, the list only, once a minute; hidden, not at all, with one refresh of everything on return. Anything the person did is always sent. It slows and doesn't stop, so a list left showing in a kitchen stays right.
 
 ## Meal placements — the board is a queue; plan first, lock in later *(047 → 050 → 052, 2026-09-12 → 09-14; **schema LIVE ON PROD 2026-09-20** — 047, 048, 049, 050, 052 applied as the Wrap Up fix; **client LIVE ON PROD 2026-09-23 (`87bd674`)** — schema and client are level on both databases; `src/hooks/useProvisions.js`, `src/App.js`; specs `docs/specs/built/SPEC_meal_planning_v1_board{,_queue,_planned}.md`)*
 
@@ -3267,6 +3289,9 @@ Replaces all `window.location.reload()` calls. Prevents jarring full-page reload
 
 ### pendingCheckRef — optimistic-check poll guard *(2026-07-13 — `src/hooks/useProvisions.js`)*
 The exact twin of the `pendingQtyRef` quantity guard, for `checked` state. Without it, the 2s `loadListItems` poll called `setChecked(newChecked)` unconditionally and could snap an optimistic check back to the stale server status before the toggle's async write committed — the toggle "bounced" / needed ~3 taps to stick (Bug 3). Now: `toggleChecked` does `pendingCheckRef.current.add(name)` before the optimistic `setChecked`, and `delete(name)` on settle (success or failure); `loadListItems` preserves `prev[name]` for any name in `pendingCheckRef` instead of overwriting. **Keyed by name** (matching `checked`), consistent with the decision to keep check state name-keyed while making the *write* row-specific (`.eq("id", listItemId)`) — see DECISIONS 2026-07-13. General rule: any optimistic state a poll rewrites needs an in-flight guard set; the quantity and check paths are the two instances.
+
+### landedChecks — a tap stays on screen until a list read that began after its answer *(2026-12-26, `2796b85` + `8e7577c`; dev only; `src/lib/landedChecks.js`)*
+The gap `pendingCheckRef` leaves: letting go of a tap at its answer lets an older read, still on its way, undo it on screen (the "Butter flip"). What a check landed as is kept until a read that **began after** it. Use this rule for any new optimistic change. What just landed, not the last read, also decides whether a tap made with no signal is "nothing changed"; comparing it with the last read dropped a real uncheck.
 
 ### getTokenRef stable-ref pattern *(June 9)*
 Clerk's `getToken` function has an unstable reference — it changes identity on every render, which caused the boot `useEffect` to re-run on every render, stacking poll intervals and triggering a hidden-items race. Fix: declare `const getTokenRef = useRef(getToken)` and update `getTokenRef.current = getToken` on every render (outside the effect). Inside the effect, use `getTokenRef.current` instead of `getToken` directly, and remove `getToken` from the effect's dependency array. The effect now only fires when `userId`/`clerkId`/`email`/`fullName` change.

@@ -426,7 +426,7 @@ const HOLD_AND_MOVE_MS = 4000;   // the 3 s hold + beat 2
   await sleep(HOLD_AND_MOVE_MS + 5500);   // the holds, then the Undo toasts expire; All done waits for them
   s = await shopState(A);
   await shot(A, "offline-v7-done");
-  check("V7 every item checked offline → the normal All done card with Wrap up", /^All done\. Everything on your list is in the cart\./.test(s.allDone) && /Wrap up trip/i.test(s.allDone), JSON.stringify(s.allDone));
+  check("V7 every item checked offline → the normal All done card with Wrap up", /^All done\./.test(s.allDone) && !/in the cart|item|minute/.test(s.allDone) && /Wrap up trip/i.test(s.allDone), JSON.stringify(s.allDone));
   // The second phone adds something while A is still offline: the Wrap up must never archive it.
   await rpc("adjust_list_item_quantity", { p_household_id: HH, p_catalog_item_id: CID[PARTNER], p_delta: 1, p_price_per_unit: null });
   const wrapTapFrom = Date.now() + (skewMs || 0);

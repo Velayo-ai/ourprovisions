@@ -36,13 +36,13 @@ const glowSeen = (p) => p.evaluate(() => { clearInterval(window.__glowT); return
     const s = (ms) => new Promise((r) => setTimeout(r, ms));
     const out = [];
     for (const r of [...document.querySelectorAll(".item-picker .pick-group .pick-row:not(.on)")].slice(0, n)) {
-      out.push((r.querySelector(".pick-name")?.textContent || "").replace(/^★\s*/, "").trim());
+      out.push((r.querySelector(".pick-name")?.textContent || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim());
       (r.querySelector(".pick-hit") || r).click(); await s(700);
     }
     return out;
   }, n);
   const takeOff = (name) => p.evaluate((n) => {
-    const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.textContent || "").replace(/^★\s*/, "").trim() === n);
+    const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.textContent || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n);
     r?.querySelector('.pick-step-btn[aria-label="One fewer"]')?.click();
   }, name);
   let names = [], more = [];
@@ -55,6 +55,8 @@ const glowSeen = (p) => p.evaluate(() => { clearInterval(window.__glowT); return
     return st;
   };
   try {
+    await p.goto(BASE, { waitUntil: "domcontentloaded" }); await sleep(1500);
+    await lib.estimate(p, false); await p.goto(BASE + "?dc=1", { waitUntil: "domcontentloaded" });   // the count is the subtitle with the estimate off; with it on (the start, G11) the money line is there (local/estimates.js)
     await nav.openFeeder(p, BASE);
     let s = await state();
     check("arrival: \"What do we need?\", Done plain", s.sub === "What do we need?" && !s.progress && s.done === "Done", JSON.stringify(s));

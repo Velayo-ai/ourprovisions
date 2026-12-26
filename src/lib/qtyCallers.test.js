@@ -57,11 +57,11 @@ describe("§6.4 the callers", () => {
     expect((fn.match(/return adjustQty\(typed, 1, rawCategory, undefined, opts\);/g) || []).length).toBe(2);
   });
   test("new-item form is +1 with its price", () => {
-    expect(app).toMatch(/adjustQty\(name, 1, newItemCategory, price > 0 \? price : undefined\);/);
+    expect(app).toMatch(/adjustQty\(name, 1, newItemCategory, price\);/);
   });
   test("the quick picker's add is +1, not qtyFor + 1 (the server makes a bought row a new need); its undo (the fresh ✓'s tap) is −1", () => {
     const slice = (name) => { const i = app.indexOf(`const ${name} = async`); return app.slice(i, app.indexOf("\n  };\n", i)); };
-    expect(slice("pickerAdd")).toMatch(/await adjustQty\(item\.name, 1, item\.rawCategory, undefined, pickOpts\(flag\)\);/);
+    expect(slice("pickerAdd")).toMatch(/await countAdd\(visit, \(\) => adjustQty\(item\.name, 1, item\.rawCategory, undefined, pickOpts\(flag\)\)\);/);
     expect(slice("pickerAdd")).not.toMatch(/qtyFor/);
     expect(slice("pickerUndo")).toMatch(/await adjustQty\(item\.name, -1, item\.rawCategory, undefined, pickOpts\(flag, false\)\);/);
   });

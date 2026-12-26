@@ -45,7 +45,7 @@ const CAT3 = `CP NewItem ${stamp}`;
 const ITEM = `CP Item ${stamp}`;
 const STANDARD = ["Produce", "Meat & Seafood", "Dairy", "Pantry", "Beverages", "Household", "Bakery & Bread", "Other"];
 const SHEET = '[role=dialog][aria-label="View and filter"]';
-const CS = "[role=dialog].op-cat-sheet";               // the Category sheet (New category / Rename category)
+const CS = "[role=dialog].op-cat-sheet";               // the Category sheet (New category / Edit category; "Rename category" with the estimate off)
 const CF = `${CS} input[aria-label="Category"]`;
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 
@@ -115,7 +115,7 @@ async function openEdit(p, item) {
   await nav.openFeeder(p, BASE);
   await p.type(".item-picker .item-search-field input", item, { delay: 8 }); await sleep(800);
   const ok = await p.evaluate((item) => {
-    const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === item);
+    const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === item);
     let el = row;
     while (el && !([...el.querySelectorAll("button")].some((b) => b.textContent.trim() === "Edit"))) el = el.parentElement;
     const edit = el && [...el.querySelectorAll("button")].find((b) => b.textContent.trim() === "Edit");
@@ -355,7 +355,7 @@ async function openPair(HH, rpc) {
     }, SHEET, CAT);
     await lib.waitSel(p, CF, { visible: true }); await sleep(300);
     const rn = await p.evaluate((CS) => { const d = document.querySelector(CS); const f = d?.querySelector('input[aria-label="Category"]'); return d ? { title: d.querySelector("h2")?.textContent.trim(), value: f?.value, selected: f ? f.value.slice(f.selectionStart, f.selectionEnd) : null, go: d.querySelector(".op-cat-sheet-go")?.textContent.trim() } : null; }, CS);
-    check("8: a row's tap opens the Category sheet on Rename: the name filled in and selected, Save", !!rn && rn.title === "Rename category" && rn.value === CAT && rn.selected === CAT && rn.go === "Save", JSON.stringify(rn));
+    check("8: a row's tap opens the Category sheet to edit it: the name filled in and selected, Save", !!rn && rn.title === "Edit category" && rn.value === CAT && rn.selected === CAT && rn.go === "Save", JSON.stringify(rn));
     await p.click(CF, { clickCount: 3 });
     await p.keyboard.press("Backspace");
     await p.type(CF, CAT2, { delay: 8 });

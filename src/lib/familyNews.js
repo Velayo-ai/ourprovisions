@@ -5,12 +5,15 @@
 // its own rows; a home: its own and the live events it hosts), whose cycle has closed (T6). Skipped: the viewer's own,
 // rows with no wrapped_by (an account deleted), a session answered "testing", a wrapper with no name to show, and a trip
 // this phone has cleared. Rows sharing a session_id are one trip (a home and its event lists closed in one wrap-up).
-// The read selects only id, household_id, session_id, wrapped_by, wrapped_at, store_name (never the money columns),
-// with the cycle's closed_at and the session's reality_answer embedded for the two rules above.
+// The read selects id, household_id, session_id, wrapped_by, wrapped_at, store_name, with the cycle's closed_at and the
+// session's reality_answer embedded for the two rules above; and goal and paid_total, for ONE yes or no (SPEC_trip_total §3,
+// Dan 2026-12-25): whether the trip came in at or under its goal. newsRowFromRead turns them into that and drops them: no
+// figure is kept, passed on or shown, and the line itself never speaks of money.
+import { atOrUnderGoal, centsOf, groupTrips } from "./tripScore";
 
-// The columns the read asks for (App.js; Jest pins that no money column is among them).
+// The columns the read asks for (App.js).
 export const FAMILY_NEWS_SELECT =
-  "id, household_id, session_id, wrapped_by, wrapped_at, store_name, provision_cycles!inner(closed_at), shopping_sessions(reality_answer)";
+  "id, household_id, session_id, wrapped_by, wrapped_at, store_name, goal, paid_total, provision_cycles!inner(closed_at), shopping_sessions(reality_answer)";
 export const FAMILY_NEWS_POLL_MS = 20000;   // the slow poll's pace (useProvisions' catalog poll), only while Home shows
 export const FAMILY_NEWS_CLEARED_KEY = "op_news_cleared";
 const CLEARED_KEEP = 100;
@@ -34,7 +37,15 @@ export function newsRowFromRead(r) {
     id: r.id, householdId: r.household_id, sessionId: r.session_id || null, wrappedBy: r.wrapped_by || null,
     wrappedAt: r.wrapped_at, store: (r.store_name || "").trim() || null,
     closed: !!(cyc && cyc.closed_at), testing: !!(ses && ses.reality_answer === "testing"),
+    underGoal: atOrUnderGoal({ paidC: centsOf(r.paid_total), goalC: centsOf(r.goal) }),
   };
+}
+
+// Home's "Shopped today, under budget.": the place's newest trip of today came in at or under its goal. Not a combined trip
+// (a home and an event on one receipt), and not a trip of an event's alone.
+export function newestTripUnderGoal(rows, place, now = new Date()) {
+  const [g] = groupTrips((rows || []).filter((r) => r && r.closed && !r.testing && sameLocalDay(r.wrappedAt, now)));
+  return !!g && g.length === 1 && g[0].householdId === place && g[0].underGoal === true;
 }
 
 // The words: "{First} went shopping at {store}." / "{First} went shopping."

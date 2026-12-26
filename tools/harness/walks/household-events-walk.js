@@ -655,7 +655,7 @@ const a2Places = async (p) => {
     await evItem(-1);
     check("E22: auto, the event's list empty, 30 days out → no pills", !(await pillsShown()));
     await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(10), p_ends_on: plus(11) });
-    check("E22: auto, empty, 10 days out → shown", await pillsShown());
+    check("E22: auto, empty, 10 days out → no pills (Dan 2026-12-26)", !(await pillsShown()));
     await rpc("update_event_dates", { p_household_id: id1, p_starts_on: plus(30), p_ends_on: plus(31) });
     // Always, set in Edit event by a host member (A): the control, its three choices, the tap
     await openPlaces(A);
@@ -666,9 +666,9 @@ const a2Places = async (p) => {
       const g = document.querySelector(".op-combined-view");
       return g ? { label: g.getAttribute("aria-label"), choices: [...g.querySelectorAll('[role="radio"]')].map((b) => ({ v: b.dataset.value, on: b.getAttribute("aria-checked") === "true", text: b.innerText.replace(/\s+/g, " ").trim() })) } : null;
     }), 8000);
-    check(`E22: Edit event (host member) shows "Show on ${h.name}'s list": Automatically (When it has items, or 2 weeks before it starts) · Always · Never, Automatically chosen`,
+    check(`E22: Edit event (host member) shows "Show on ${h.name}'s list": Automatically (When it has items) · Always · Never, Automatically chosen`,
       !!cv0 && cv0.label === `Show on ${h.name}'s list` && cv0.choices.map((c) => c.v).join() === "auto,always,never" && cv0.choices[0].on
-      && cv0.choices[0].text === "Automatically When it has items, or 2 weeks before it starts" && cv0.choices[1].text === "Always" && cv0.choices[2].text === "Never",
+      && cv0.choices[0].text === "Automatically When it has items" && cv0.choices[1].text === "Always" && cv0.choices[2].text === "Never",
       JSON.stringify(cv0));
     await A.evaluate(() => document.querySelector('.op-combined-view [data-value="always"]')?.click());
     const cvSaved = await waitFor(async () => ((await rest("GET", `households?select=combined_view&id=eq.${id1}`))[0]?.combined_view === "always") || null, 8000, 400);
@@ -729,8 +729,8 @@ const a2Places = async (p) => {
       const L = await waitFor(async () => { const r = await rowsFull(A); return r.some((x) => x.name === apH.name && x.qty === "×3") ? r : null; }, 20000, 500);
       const all = L || await rowsFull(A);
       const mAp = all.find((x) => x.name === apH.name);
-      check(`E23/E25: All shows ONE Apples row "${apH.name}" ×3 (house 1 + the guest's 2, another catalog row, another case), flagged ${name1}, the house's own "Added by you" under it (no lists line)`,
-        !!mAp && all.filter((x) => x.name.toLowerCase() === apH.name.toLowerCase()).length === 1 && mAp.qty === "×3" && mAp.tags.join() === name1 && mAp.line === "Added by you" && !mAp.text.includes(" + ") && mAp.details === "merged",
+      check(`E23/E25: All shows ONE Apples row "${apH.name}" ×3 (house 1 + the guest's 2, another catalog row, another case), flagged ${name1}, no second line: the house's own part is A's (SPEC_calm_list L6; no lists line)`,
+        !!mAp && all.filter((x) => x.name.toLowerCase() === apH.name.toLowerCase()).length === 1 && mAp.qty === "×3" && mAp.tags.join() === name1 && !mAp.line && !/Added by/.test(mAp.text) && !mAp.text.includes(" + ") && mAp.details === "merged",
         JSON.stringify(all.map((x) => ({ n: x.name, q: x.qty, t: x.tags, l: x.line }))));
       const mG = all.find((x) => x.name === hItem.name);
       check(`E23: the same catalog item on both lists (${hItem.name}, A at the house, A2 on the event) is one row ×2`,
@@ -740,8 +740,8 @@ const a2Places = async (p) => {
         !!sAp && sAp.tags.join() === name1 && sAp.qty === "×1" && !sAp.line && !/Added by/.test(sAp.text), JSON.stringify(sAp));
       await pick(A, "Home"); await sleep(700);
       const lh = await rowsFull(A);
-      check("E23: Home keeps its own rows, unchanged (Apples ×1, no flag, its own \"Added by you\")",
-        lh.some((x) => x.name === apH.name && x.qty === "×1" && !x.tags.length && x.line === "Added by you") && !lh.some((x) => x.name === apS.name), JSON.stringify(lh.map((x) => [x.name, x.qty, x.tags, x.line])));
+      check("E23: Home keeps its own rows, unchanged (Apples ×1, no flag, no \"Added by\": A added it)",
+        lh.some((x) => x.name === apH.name && x.qty === "×1" && !x.tags.length && !x.line) && !lh.some((x) => x.name === apS.name), JSON.stringify(lh.map((x) => [x.name, x.qty, x.tags, x.line])));
       await pick(A, name1); await sleep(700);
       const le = await rowsFull(A);
       check(`E23/E25: ${name1}'s pill keeps its own rows (Apples ×2, Apple, ${hItem.name}), no teal tag and no second line on any`,
@@ -784,7 +784,7 @@ const a2Places = async (p) => {
       check("E23: back on the List, the merged row reads ×4", !!afterSteps && afterSteps.qty === "×4", JSON.stringify(afterSteps));
       // the picker IS + Add's: the same component (data-op-qty-picker), the same shape, on an on-list row of + Add
       const sheetShape = d0 && ev0 ? ev0.shape : null;
-      const opener = (await A.$(".list-header .hdr-action")) ? ".list-header .hdr-action" : ".list-guide-row.teal";
+      const opener = (await A.$(".list-header .hdr-action")) ? ".list-header .hdr-action" : ".list-guide-row.teal, .list-set-add";
       await A.click(opener).catch(() => {}); await sleep(1200);
       let addShape = await A.evaluate(() => { const k = document.querySelector(".item-picker.open [data-op-qty-picker]"); return k ? [k.className, ...[...k.children].map((c) => `${c.tagName}.${c.className}${c.getAttribute("aria-label") ? "[" + c.getAttribute("aria-label") + "]" : ""}`)].join(" ") : null; });
       if (!addShape) {
@@ -886,15 +886,15 @@ const a2Places = async (p) => {
       await go(A, "#/shop");
       const evA = await waitFor(async () => { const r = await rowsFull(A); return r.length >= 3 ? r : null; }, 12000, 500) || [];
       const byOf = (rows, n) => ((rows.find((x) => x.name === n) || {}).text || "");
-      // Apples has two adders by now (Gwen's 2, and A's + in the details): "Added by you and Gwen" — Gwen among them.
+      // Apples has two adders by now (Gwen's 2, and A's + in the details): A reads "Added by Gwen", never "you" (SPEC_calm_list L6).
       check(`E25: the event's own list, seen by a host member (A): "Added by Gwen" on the guest's rows (on Apples among its adders), "Added by ${a2First}" on A2's`,
         // A row's text runs into its "NEW" badge ("Added by GwenNEW"): a name ends at anything but a lowercase letter.
         /Added by [^·]*\bGwen(?![a-z])/.test(byOf(evA, apE.name)) && /Added by Gwen(?![a-z])/.test(byOf(evA, apS.name)) && new RegExp(`Added by ${a2First}(?![a-z0-9])`).test(byOf(evA, hItem.name)) && firstOnly(byOf(evA, hItem.name)),
         JSON.stringify({ apples: byOf(evA, apE.name), apple: byOf(evA, apS.name), a2: byOf(evA, hItem.name), rows: evA.length }));
       await go(guest.page, "#/shop");
       const evG = await waitFor(async () => { const r = await rowsFull(guest.page); return r.length >= 3 ? r : null; }, 12000, 500) || [];
-      check(`E25: the same list, seen by the guest: "Added by ${a2First}" on A2's row (first name only), "Added by you" on its own`,
-        new RegExp(`Added by ${a2First}(?![a-z0-9])`).test(byOf(evG, hItem.name)) && firstOnly(byOf(evG, hItem.name)) && /Added by [^·]*\byou(?![a-z])/.test(byOf(evG, apE.name)), JSON.stringify(evG.map((x) => x.text)));
+      check(`E25: the same list, seen by the guest: "Added by ${a2First}" on A2's row (first name only), never "you"`,
+        new RegExp(`Added by ${a2First}(?![a-z0-9])`).test(byOf(evG, hItem.name)) && firstOnly(byOf(evG, hItem.name)) && !evG.some((x) => /Added by [^·]*\byou(?![a-z])/.test(x.text)), JSON.stringify(evG.map((x) => x.text)));
       await openPlaces(A); await clickButton(A, new RegExp(`^${h.name}`, "i"));
       await waitFor(async () => (await headerLabel(A)).toLowerCase() === h.name.toLowerCase() || null, 15000); await closePlaces(A);
       // OFFLINE: a line's removal waits in the removal queue and replays once, on its own list (prompt c52f7c3)
@@ -1065,7 +1065,7 @@ const a2Places = async (p) => {
         if (pk) {
           await sleep(1500);   // the event's catalog loads under the open picker
           await A.type('.item-picker.open input[name="list-pick-search"]', hItem.name).catch(() => {}); await sleep(1200);
-          const tapped = await A.evaluate((n) => { const row = [...document.querySelectorAll(".item-picker.open .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === n); (row?.querySelector(".pick-hit") || row)?.click(); return !!row; }, hItem.name);
+          const tapped = await A.evaluate((n) => { const row = [...document.querySelectorAll(".item-picker.open .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n); (row?.querySelector(".pick-hit") || row)?.click(); return !!row; }, hItem.name);
           const q = await waitFor(async () => { const v = await evQty(); return v >= 1 ? v : null; }, 10000, 400);
           const houseAfter = await houseRows();
           check(`E26 C: … ${hItem.name} picked there lands on ${name1}'s list (×1), the house's list unchanged`, tapped && q === 1 && houseAfter === houseBefore,

@@ -44,7 +44,7 @@ const glowSeen = (p) => p.evaluate(() => { clearInterval(window.__glowT); return
     await lib.waitSel(p, ".item-picker .pick-group .pick-row:not(.on):nth-of-type(3)", { visible: true }, "feeder rows").catch(() => {});
     names = await p.evaluate(async () => {
       const s = (ms) => new Promise((r) => setTimeout(r, ms)); const out = [];
-      for (const r of [...document.querySelectorAll(".item-picker .pick-group .pick-row:not(.on)")].slice(0, 3)) { out.push((r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim()); (r.querySelector(".pick-hit") || r).click(); await s(500); }
+      for (const r of [...document.querySelectorAll(".item-picker .pick-group .pick-row:not(.on)")].slice(0, 3)) { out.push((r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim()); (r.querySelector(".pick-hit") || r).click(); await s(500); }
       return out;
     });
     await sleep(1200);

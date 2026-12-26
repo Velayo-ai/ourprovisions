@@ -34,6 +34,25 @@ export function currentAdder(contribs, addedBy = null) {
   return best ? best.user_id : (addedBy ?? null);
 }
 
+// THE EVENTS' ROWS on the host's list follow the same rule (Dan 2026-12-26: Bananas, removed and added back by another member, read
+// "Added by someone"; with another item of theirs on that event the frozen added_by would have named the wrong person).
+// ledger: { ids: Set of the row ids the last good read covered, rows: its contributions }. A row it didn't cover, or with
+// no contribution, has no known adder: null, never the frozen added_by.
+export function eventAdder(ledger, row) {
+  if (!ledger || !ledger.ids.has(row.id)) return null;
+  return currentAdder(ledger.rows.filter((c) => c.list_item_id === row.id));
+}
+// What tells a poll that an event's rows changed since the ledger was read.
+export const eventRowsPrint = (householdId, rows) => `${householdId}|${(rows || []).map((r) => `${r.id}:${r.quantity}`).sort().join(",")}`;
+
+// "Added by you", "Added by Paige", or null when it isn't known who: never "someone" (Dan 2026-12-26).
+export function addedByLine(userId, me, name) {
+  if (!userId) return null;
+  if (userId === me) return "Added by you";
+  const first = firstName(name);
+  return first ? `Added by ${first}` : null;
+}
+
 // rows: [{ catalogItemId, name, category, status, addedBy }]
 export function listDiff(prev, next, { me = null, mine = new Set() } = {}) {
   const before = new Map((prev || []).map((r) => [r.catalogItemId, r]));

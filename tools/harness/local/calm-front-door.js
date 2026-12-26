@@ -188,7 +188,7 @@ async function openPair() {
       const t = document.querySelector(".home.calm .calm-list .calm-line-tap"), l = document.querySelector(".home.calm .calm-list .calm-link");
       if (!t || !l) return null;
       const a = t.getBoundingClientRect(), bl = l.getBoundingClientRect();
-      return { h: Math.round(a.height * 10) / 10, gap: Math.round((bl.top - a.bottom) * 10) / 10, controls: document.querySelectorAll(".home.calm .calm-list button, .home.calm .calm-list [role=button], .home.calm .calm-list a").length };
+      return { h: Math.round(a.height * 10) / 10, gap: Math.round((bl.top - a.bottom) * 10) / 10, controls: [...document.querySelectorAll(".home.calm .calm-list button, .home.calm .calm-list [role=button], .home.calm .calm-list a")].filter((e) => e.textContent !== "How was the last trip?").length };
     });
     check("B: the line's tap area is ≥ 44 px and ends where Open list's begins; Open list the only control", !!tap && tap.h >= 44 && tap.gap >= -0.5 && tap.controls === 1, JSON.stringify(tap));
     await p.evaluate(() => document.querySelector(".home.calm .calm-list .calm-line-tap .calm-title")?.click()); await sleep(1500);
@@ -205,7 +205,7 @@ async function openPair() {
     for (let i = 0; i < 3; i++) { await lib.clickText(p, /^(Skip|Not now|Done|Close)\b/).catch(() => null); await sleep(900); }
     await open();
     let s = await waitFor(async () => { const x = await listSec(); return x && x.state === "shopped" ? x : null; }, 8000) || await listSec();
-    check("D: after my Wrap up — \"All set.\" · \"Shopped today.\", then \"Add items →\" as a text action like \"Open list →\" (Dan 2026-12-23), no filled button on Home", !!done && s?.state === "shopped" && s.title === "All set." && s.sub === "Shopped today." && JSON.stringify(s.buttons) === JSON.stringify([{ cls: "calm-link calm-add", text: "Add items", after: '"\u00a0\u2192"' }]) && s.fills === 0, JSON.stringify(s));
+    check("D: after my Wrap up — \"All set.\" · \"Shopped today.\", then \"Add items →\" as a text action like \"Open list →\" (Dan 2026-12-23), no filled button on Home (the question about the trip is trip-total's, P18)", !!done && s?.state === "shopped" && s.title === "All set." && s.sub === "Shopped today." && JSON.stringify(s.buttons.filter((x) => x.text !== "How was the last trip?")) === JSON.stringify([{ cls: "calm-link calm-add", text: "Add items", after: '"\u00a0\u2192"' }]) && s.fills === 0, JSON.stringify(s));
     let t = await waitFor(async () => { const x = await listSec(pair.q); return x && x.state === "shopped" ? x : null; }, 10000) || await listSec(pair.q);
     check("D: the pair's Home (open the whole time) turns to \"All set.\" without a reload", pairBefore?.state === "live" && t?.state === "shopped" && t.title === "All set.", JSON.stringify({ before: pairBefore?.state, after: t }));
     await qrpc("adjust_list_item_quantity", { p_household_id: HH, p_catalog_item_id: cid.Carrots, p_delta: 1, p_price_per_unit: null });

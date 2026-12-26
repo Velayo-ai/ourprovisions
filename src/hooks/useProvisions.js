@@ -14,13 +14,15 @@ import { activeKeyFor } from "../lib/rememberedHousehold";
 import { createQtyQueue, adoptQtyResult, seedRowKey, isListEntry, guessChange, adoptCheckedResult } from "../lib/qtyWrites";
 import { applyRemovalHolds } from "../lib/removeHolds";
 import { makeHolds, holdValue, settleHold, releaseHold, readMark, freshRead, applyHoldsToMap } from "../lib/pendingHolds";
-import { currentAdder } from "../lib/othersChanges";
+import { noteLanded, retireLanded, eventStatus, syncedStatus } from "../lib/landedChecks";
+import { currentAdder, eventAdder, eventRowsPrint } from "../lib/othersChanges";
 import { rollbackQty } from "../lib/qtyRollback";
 import { inviteFailureNotice } from "../lib/inviteFailure";
 import { readHeld, clearHeld, heldStore, INVITE_KEY, REF_KEY, INVITE_MAX_AGE_MS, REF_MAX_AGE_MS } from "../lib/preRum";
 import { inviteConsumedAttributes, inviteWorkflowName } from "../lib/inviteLink";
 import { updateItemCategory, applyItemCategory } from "../lib/itemCategory";
-import { createSavedCategoriesStore, createCategoryRpc, renameCategoryRpc, deleteCategoryRpc } from "../lib/householdCategories";
+import { readGoal, withReadGoal } from "../lib/budgetGoal";
+import { createSavedCategoriesStore, createCategoryRpc, renameCategoryRpc, deleteCategoryRpc, setCategoryPriceRpc, readCategories } from "../lib/householdCategories";
 import { useConnectivity } from "../contexts/ConnectivityContext";
 import { normalizeHouseholdPhoto, renderMealPhoto, mealPhotoPaths } from "../lib/image";
 import { trace } from "@opentelemetry/api";
@@ -37,10 +39,11 @@ import { ASK_ENABLED, ONE_ADD_ENABLED, EVENTS_ENABLED } from "../lib/featureFlag
 import { mergeHostMembers, hostedLiveEvents } from "../lib/events";
 import { placeNames, openPlaceRenamed } from "../lib/placeNames";
 import { unknownContributors, catchUpDue, contributorName, memberCountDisagrees } from "../lib/memberCatchUp";
-import { ensureTripSession } from "../lib/tripSession";
+import { ensureTripSession, sortOpenTrips, earlierTrip, OPEN_TRIP_SELECT } from "../lib/tripSession";
 import { readPlacements } from "../lib/placementsRead";
 import { assertNotTruncated, ROW_CAP } from "../lib/readCap";
-import { finishWrap, replayPlace, logPlaceEvent, atMost, isTransient, isGone, HISTORY_WAIT_MS } from "../lib/wrapReplay";
+import { useTripTotals } from "./useTripTotals";
+import { finishWrap, closedCycles, tapsOf, replayPlace, logPlaceEvent, atMost, isTransient, isGone, HISTORY_WAIT_MS } from "../lib/wrapReplay";
 import { readHeldAdds, writeHeldAdds, holdsAdd, putHeldAdd, cleanHeld, mealItems, heldName, sendHeld, restampAfter } from "../lib/heldAdds";
 
 // RUM custom events ride the provider SplunkOtelWeb.init() registers in src/rum.js
@@ -142,6 +145,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // started before a write of ours is dropped (lib/householdCategories createSavedCategoriesStore), so a poll never
   // undoes a fresh create.
   const [savedCategories, setSavedCategories] = useState([]);
+  // Their typical prices (migration 107): { [categoryKey]: dollars }, only the ones set. null: this database can't keep them
+  // (or nothing is read yet), so the app doesn't ask.
+  const [categoryPrices, setCategoryPrices] = useState(null);
+  const categoriesPricedRef = useRef(null);   // whether it can: null until a read says
   const catsRef = useRef(null);
   if (!catsRef.current) catsRef.current = createSavedCategoriesStore();
   const [listRows, setListRows] = useState([]); // raw surviving RPC rows — source of truth for the SHOP list
@@ -153,7 +160,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // Home polish (prompt dc1e776): the event ids the last applied read covered ("a,b"), so Home can tell an event whose
   // list is empty from one not read yet (both have no rows). Set in the same batch as eventRows; "" until then.
   const [eventRowsReadFor, setEventRowsReadFor] = useState("");
+  const eventLedgerRef = useRef(null);   // who added what on the events' rows, as last read (lib/othersChanges eventAdder)
   const eventCheckPendingRef = useRef(new Map());   // list item id → the status a check-off is writing (or queued)
+  const landedChecksRef = useRef(new Map());   // what a check-off landed as, until a read that began after it (lib/landedChecks)
   // E23: list item id → { q, after } — the quantity a split stepper wrote on an event row, shown over the polls until a
   // read started after its answer lands (after: the read sequence at the answer; null while it is in flight).
   const eventQtyPendingRef = useRef(new Map());
@@ -217,6 +226,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const hiddenIdsRef = useRef(new Set());
   const deletedIdsRef = useRef(new Set());
   const refreshCatalogRef = useRef(() => {});
+  const refreshGoalRef = useRef(() => {});
+  const goalWritesRef = useRef({ started: 0, open: 0 });   // this phone's own goal saves: a read that met one is dropped
   const refreshAsksRef = useRef(() => {});   // refreshAsks (Ask shelf sync A1), for the catalog tick
   // Part 3 (passive-viewer provenance sync). The 2s poll is the only thing
   // that knows the shared list moved, but mealProvenance lives in App.js —
@@ -349,6 +360,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const wrapOverHere = (householdId) => wrapOver(clerkIdLiveRef.current, householdId, currentWrap(householdId));
   const [wrappedAt, setWrappedAt] = useState({});
   const noteWrapped = (ids, tapAt) => setWrappedAt((prev) => { const n = { ...prev }; ids.forEach((id) => { if (tapAt) n[id] = tapAt; else delete n[id]; }); return n; });
+  // What a trip came to (SPEC_trip_total; hooks/useTripTotals): kept on this phone, sent once its Wrap up has landed.
+  const tripTotals = useTripTotals({ clerkId, placeId: household?.id || null, dbRef: supabaseRef, meRef: internalUserIdRef });
+  const wrapAt = (householdId) => currentWrap(householdId) || readWrap(clerkIdLiveRef.current, householdId);
   const wrapPlaces = (householdId, wrap) => [...(wrap.eventsOnly ? [] : [householdId]), ...(wrap.eventIds || [])];
   const saveWrapOf = (householdId, wrap) => writeWrap(clerkIdLiveRef.current, householdId, wrap);
   const clearWrapOf = (householdId) => { if (wrapQueueRef.current?.householdId === householdId) setWrapQueue(null); else saveWrapOf(householdId, null); };
@@ -357,6 +371,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const checksInFlightRef = useRef(new Map());
   const eventChecksInFlightRef = useRef(new Map());
   const lastCheckTapRef = useRef(new Map());   // list-item id → { hhId, tapAt }
+  const checkedHereRef = useRef(new Set());    // the rows this phone has checked off since it opened (P13)
   const historyRef = useRef(new Set());        // { hhId, at, p }
   // The finished rows of the Wrap up that last landed: a list read sent before it landed may still carry them.
   const landedHideRef = useRef(null);          // { hhId, ids: Set, after: the last read sent by then }
@@ -375,7 +390,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const syncedWantOf = (id) => {
     if (heldByLanding(id, listRowsRef.current, askQueueRef.current.list)) return false;
     const row = listRowsRef.current.find((r) => r.id === id);
-    return row ? row.status === "bought" : null;
+    return syncedStatus(id, landedChecksRef.current, row ? row.status === "bought" : null);
   };
   // The cached list (slice 1 item 5): the last loaded list, rewritten when it moves; restored when the app
   // has been up CACHE_RESTORE_AFTER_MS without its list (a reload on weak signal: the shell loaded, the
@@ -502,15 +517,15 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // standard set and every category found on an item. A read that a write of ours overtook is dropped.
   function showSavedCategories() {
     setSavedCategories(catsRef.current.shown());
+    setCategoryPrices(categoriesPricedRef.current ? catsRef.current.prices() : null);
   }
   async function fetchSavedCategories(db, householdId) {
     const startedAt = catsRef.current.readStarted();
-    const { data, error } = await db
-      .from("household_categories")
-      .select("name")
-      .eq("household_id", householdId);
+    const { rows, priced, error } = await readCategories(db, householdId, categoriesPricedRef.current !== false);
     if (error || householdRef.current?.id !== householdId) return;
-    if (catsRef.current.applyRead((data || []).map((r) => r.name), startedAt)) showSavedCategories();
+    categoriesPricedRef.current = priced;
+    if (catsRef.current.applyRead(rows, startedAt)) showSavedCategories();
+    else setCategoryPrices(priced ? catsRef.current.prices() : null);   // the same object: nothing is drawn again
   }
 
   // Tray attribution — who last checked each bought row, read back from the
@@ -762,13 +777,19 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
 
     const listItemIds = items.map(i => i.id);
 
+    // The events' rows go in the same request (who added each one now: othersChanges eventAdder), never one of their own on
+    // every poll: with nothing on the home's list there's none to join, so it is sent only when the events' rows changed.
+    const eventIds = (polledEvents || []).filter((r) => (r.quantity || 0) > 0).map((r) => r.id);
+    const eventPrint = eventRowsPrint(householdId, polledEvents);
     let contributorRows = [];
-    if (listItemIds.length > 0) {
+    if (listItemIds.length > 0 || (eventIds.length > 0 && eventLedgerRef.current?.print !== eventPrint)) {
       const { data: contribs } = await db
         .from("list_item_contributors")
         .select("list_item_id, user_id, quantity_added, added_at")
-        .in("list_item_id", listItemIds);
-      contributorRows = contribs || [];
+        .in("list_item_id", [...listItemIds, ...eventIds]);
+      const onEvent = new Set(eventIds);
+      contributorRows = (contribs || []).filter((c) => !onEvent.has(c.list_item_id));
+      if (contribs) eventLedgerRef.current = { print: eventPrint, ids: onEvent, rows: contribs.filter((c) => onEvent.has(c.list_item_id)) };
     }
 
     // Trigger 1: a contributor nobody here knows (someone joined since the switch, or left) → catch up, throttled.
@@ -817,7 +838,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           const profile = householdMembersRef.current?.find(m => m.user_id === c.user_id);
           return {
             userId: c.user_id,
-            fullName: contributorName(c.user_id, profile, cu.names, cu.unnamed),
+            fullName: contributorName(c.user_id, profile, cu.names),
             clerkId: profile?.users?.clerk_id || null,
             quantityAdded: c.quantity_added,
           };
@@ -839,6 +860,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     newListRows = hideForWrap(newListRows, wrapOverHere(householdId) || wrapAtStart).filter((r) => !landedIds?.has(r.id));
     listRowsRef.current = newListRows;
     listReadyForRef.current = householdId;
+    retireLanded(landedChecksRef.current, readNo);
     if (EVENTS_ENABLED && householdRef.current?.id === householdId) {
       const pending = eventCheckPendingRef.current;
       // A queued Wrap up from All keeps the event rows it finished off screen until it lands (as hideForWrap does).
@@ -847,7 +869,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const evRows = (polledEvents || []).filter((r) => (r.quantity || 0) > 0 && !evHide.has(r.id) && !eventRemovedRef.current.has(r.id)).map((r) => ({
         id: r.id, householdId: r.household_id, catalogItemId: r.catalog_item_id, name: r.name, category: r.category,
         isStaple: r.is_staple, quantity: r.quantity, pricePerUnit: r.price_per_unit != null ? parseFloat(r.price_per_unit) : null,
-        status: pending.has(r.id) ? pending.get(r.id) : r.status, addedBy: r.added_by,
+        status: eventStatus(r, pending, landedChecksRef.current), addedBy: eventAdder(eventLedgerRef.current, r),
       })).map((r) => (eventQtyPendingRef.current.has(r.id) ? { ...r, quantity: eventQtyPendingRef.current.get(r.id).q } : r));
       eventQtyPendingRef.current.forEach((v, id) => { if (v.after != null && readNo > v.after) eventQtyPendingRef.current.delete(id); });
       eventRemovedRef.current.forEach((v, id) => { if (v.after != null && readNo > v.after) eventRemovedRef.current.delete(id); });
@@ -963,6 +985,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if ((next?.id || null) !== (activeCycleRef.current?.id || null)) {
         activeCycleRef.current = next;
         setActiveCycle(next);
+        // Someone else's Wrap up closed the list my trip was on: my trip is over too (lib/tripSession sortOpenTrips).
+        if (activeSessionRef.current && activeSessionRef.current.cycle_id !== next?.id) await loadSessions(db, householdId, { withStores: false });
       }
     } finally {
       cyclePollBusyRef.current = false;
@@ -1240,6 +1264,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     checkQueueRef.current = { clerkId: null, householdId: null, entries: {} };
     eventQueueRef.current = { clerkId: null, householdId: null, entries: {} };
     eventCheckPendingRef.current = new Map();
+    landedChecksRef.current = new Map();
     removeQueueRef.current = { clerkId: null, householdId: null, entries: {} };
     eventRemovedRef.current = new Map();
     setQueuedChecks({});
@@ -1281,6 +1306,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     catalogRef.current = {};
     catsRef.current.reset();
     setSavedCategories([]);
+    setCategoryPrices(null);
     setPrices({});
     setCategoryAvgPrices({});
     setActiveCycle(null);
@@ -1615,8 +1641,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         // The flush runs whatever the pace; the reads stop while hidden and slow down while untouched (lib/pollPace).
         const listPoll = makeListPoll({ flush: () => flushQueuedChecksRef.current(), readList: () => loadListItems(db, hh.id), readCycle: () => pollActiveCycle(db, hh.id) });
         const listTick = listPoll.tick;
-        const catalogTick = () => { if (!readsOpen()) return; refreshCatalogRef.current(); refreshAsksRef.current(); };
-        stopRefresh = subscribeRefresh(() => Promise.all([listPoll.refresh(), refreshCatalogRef.current(), refreshAsksRef.current()]));
+        const catalogTick = () => { if (!readsOpen()) return; refreshCatalogRef.current(); refreshAsksRef.current(); refreshGoalRef.current(); };
+        stopRefresh = subscribeRefresh(() => Promise.all([listPoll.refresh(), refreshCatalogRef.current(), refreshAsksRef.current(), refreshGoalRef.current()]));
         pollInterval = setInterval(listTick, 2000);
         catalogPollInterval = setInterval(catalogTick, 20000);
         onlineTick = () => { listTick(); catalogTick(); };
@@ -2364,6 +2390,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     pendingCheckRef.current.add(listItemId);
     touchCheck(listItemId);
     setChecked((prev) => ({ ...prev, [listItemId]: wantBought }));
+    if (wantBought) { checkedHereRef.current.add(listItemId); tripTotals.nextTrip(hh.id); }
 
     const tapAt = opts.tapAt || new Date().toISOString();
     return runCheckWrite(listItemId, wantBought, tapAt, { itemName });
@@ -2469,6 +2496,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
 
     reportSuccess();
     const rows = res.value;
+    noteLanded(landedChecksRef.current, listItemId, rows?.[0]?.status || newStatus, !!rows?.length, listReadSeqRef.current);
     if (!rows || rows.length === 0) {
       // No transition: the row was already at newStatus, a newer check change won (088), or the row is
       // gone. Reconcile the optimistic flip to the server's truth, silently (Decision 3), and resolve to
@@ -2545,6 +2573,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       console.error("flush error:", err?.message || err);   // the queues are as they were; the next tick starts again
     } finally {
       flushingChecksRef.current = false;
+      tripTotals.flush({ wrapAt });
       if (flushAgainRef.current) { flushAgainRef.current = false; flushSoon(); }
     }
   }
@@ -2623,7 +2652,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           if (!error && !timedOut) return { ok: true };
           return askSendIsTransient(error, { timedOut, offline: offlineRef.current }) ? { transient: true } : { refused: error };
         },
-        onRefused: (err) => {
+        onLanded: (wrap, out) => tapsOf(wrap).forEach((at) => tripTotals.land(householdId, at, closedCycles(wrap), out.newCycleId)),
+        onRefused: (err, wrap) => {
+          tapsOf(wrap).forEach((at) => tripTotals.unwrap(householdId, at));
           noteWrapped(tapPlaces, null);
           console.error("wrap up refused (another place):", err?.message || err);
           if (!isGone(err)) setError(`Could not wrap up the trip at ${nameOf(householdId)}`);
@@ -2667,10 +2698,11 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // Sign-out (U5): finish what waits first, for at most ms. Resolves at once when nothing waits.
   const finishWrapUps = useCallback(async (ms = 3000) => {
     const until = Date.now() + ms;
-    while (waitingPlaces(clerkIdLiveRef.current).length && Date.now() < until) {
+    while ((waitingPlaces(clerkIdLiveRef.current).length || tripTotals.waiting()) && Date.now() < until) {
       flushQueuedChecksRef.current?.();
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // One queued Ask landing (D4, D5). Resolves true when the flush can move past it: it landed (the list read
@@ -2936,16 +2968,17 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
   const isStaleSession = (s) => !!s && (Date.now() - new Date(s.started_at).getTime()) > SESSION_MAX_AGE_MS;
 
-  async function endSessionRow(db, sessionId) {
+  async function endSessionRow(db, sessionId, endedAt = null) {
     const { error: endErr } = await db
       .from("shopping_sessions")
-      .update({ ended_at: new Date().toISOString() })
-      .eq("id", sessionId);
+      .update({ ended_at: endedAt || new Date().toISOString() })
+      .eq("id", sessionId)
+      .is("ended_at", null);
     if (endErr) console.warn("endSession:", endErr.message);
   }
 
   // Reads the household's OPEN sessions: mine (adopted as activeSession, or
-  // ended if stale) and the first non-stale partner's (its store becomes the
+  // ended if stale, or if its list was wrapped up by someone else) and the first non-stale partner's (its store becomes the
   // prompt's first chip). Also refreshes the store-name suggestions. This is the
   // first code path that ever READS shopping_sessions from a client — the 032
   // policies were verified by inspection only until this shipped.
@@ -2953,24 +2986,26 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const me = internalUserIdRef.current;
     const { data: open, error: openErr } = await db
       .from("shopping_sessions")
-      .select("id, household_id, cycle_id, user_id, store_id, store_name_raw, started_at, ended_at, gps_lat, gps_lng")
+      .select(OPEN_TRIP_SELECT)
       .eq("household_id", householdId)
       .is("ended_at", null)
       .order("started_at", { ascending: false });
     if (openErr) { console.warn("loadSessions:", openErr.message); setSessionsReadFor(householdId); return; }
-    let mine = null;
-    let partner = null;
-    for (const s of open || []) {
-      if (s.user_id === me) {
-        if (isStaleSession(s)) { await endSessionRow(db, s.id); continue; }
-        if (!mine) mine = s;
-      } else if (!partner && !isStaleSession(s)) {
-        partner = s;
-      }
-    }
     // A Wrap up on its way: that trip is over here, though its session is still open on the server until it lands.
     const w = currentWrap(householdId);
-    setActiveSession(w && mine && (mine.id === w.sessionId || Date.parse(mine.started_at) <= Date.parse(w.tapAt)) ? null : mine);
+    const covered = (s) => !!w && (s.id === w.sessionId || Date.parse(s.started_at) <= Date.parse(w.tapAt));
+    const { mine, partner, ends, moved } = sortOpenTrips(open, { me, isStale: isStaleSession, covered });
+    for (const e of ends) await endSessionRow(db, e.session.id, e.endedAt);
+    // This phone may still hold the closed list: the next trip starts on the one that is open now, and a trip that goes on
+    // after its list was wrapped up goes on there.
+    const closed = [...ends.filter((e) => e.endedAt).map((e) => e.session), ...(moved ? [mine] : [])];
+    if (householdRef.current?.id === householdId && closed.some((s) => s.cycle_id === activeCycleRef.current?.id)) await loadActiveCycle(db, householdId);
+    if (moved && householdRef.current?.id === householdId && activeCycleRef.current && activeCycleRef.current.id !== mine.cycle_id) {
+      const { error: moveErr } = await db.from("shopping_sessions").update({ cycle_id: activeCycleRef.current.id }).eq("id", mine.id).is("ended_at", null);
+      if (moveErr) console.warn("loadSessions move:", moveErr.message);
+      else mine.cycle_id = activeCycleRef.current.id;
+    }
+    setActiveSession(mine && covered(mine) ? null : mine);
     activeSessionRef.current = mine;
     setPartnerSession(partner);
     setSessionsReadFor(householdId);
@@ -3014,7 +3049,9 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // `adoptOnly` (SPEC_one_list R5): return this person's open session or null, NEVER start one. An add
   // passes it, so an add at home can't open a trip even when this phone's activeSession is stale (wrapped
   // up on another phone, or past the 8 h expiry). The logic lives in lib/tripSession (tested there).
-  const ensureSession = useCallback(async ({ silent = false, startedAt = null, adoptOnly = false } = {}) => {
+  // `tapAt`: when a check was tapped, so one tapped before someone else's Wrap up is logged on the trip it was part of
+  // (earlierTrip), and doesn't open a new one when this phone is back online.
+  const ensureSession = useCallback(async ({ silent = false, startedAt = null, adoptOnly = false, tapAt = null } = {}) => {
     const db = supabaseRef.current;
     const hh = householdRef.current;
     if (!db || !hh) return null;
@@ -3022,7 +3059,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       starting: sessionStartingRef,
       reload: () => loadSessions(db, hh.id, { withStores: false }),
       current: () => activeSessionRef.current,
-      start: () => startSession({ silent, startedAt }),
+      earlier: () => earlierTrip(db, { householdId: hh.id, me: internalUserIdRef.current, tapAt, startAt: startedAt }),
+      start: (startAt) => startSession({ silent, startedAt: startAt || startedAt }),
       adoptOnly,
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3100,7 +3138,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     if (wrap && adoptOnly) return null;   // an add after the tap is not "during the trip"
     if (wrap && tap && Date.parse(tap.tapAt) <= Date.parse(wrap.tapAt)) { occurredAt = tap.tapAt; tripStartedAt = tripStartedAt || tap.tapAt; }
     try {
-      const session = await ensureSession({ silent: true, startedAt: tripStartedAt, adoptOnly });
+      const session = await ensureSession({ silent: true, startedAt: tripStartedAt, adoptOnly, tapAt: occurredAt || tap?.tapAt || null });
       if (adoptOnly && !session) return null;
       eventSeqRef.current += 1;
       const { error: evErr } = await db
@@ -3172,7 +3210,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const db = supabaseRef.current;
     if (!db || !internalUserIdRef.current) return;
     try {
-      const sid = sessionId || (await ensureSession({ silent: true, startedAt: tripStartedAt }))?.id || null;
+      const sid = sessionId || (await ensureSession({ silent: true, startedAt: tripStartedAt, tapAt: occurredAt }))?.id || null;
       const { data: cyc } = await db
         .from("provision_cycles").select("id").eq("household_id", hhId).is("closed_at", null)
         .order("started_at", { ascending: false }).limit(1);
@@ -3203,6 +3241,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     };
     eventCheckPendingRef.current.set(listItemId, to);
     flip(to);
+    if (to === "bought") checkedHereRef.current.add(listItemId);
+    if (to === "bought" && householdRef.current) tripTotals.nextTrip(householdRef.current.id);
     const q = eventQueueRef.current;
     // A row with a change already waiting queues behind it (one row's changes land in order, never beside it).
     // After a Wrap up that hasn't landed it waits too: it is the next trip's.
@@ -3217,7 +3257,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       persistEventQueue(); publishQueuedChecks();
     }
     if (res.queued && q.householdId && q.householdId === householdRef.current?.id) {
-      const synced = eventServerStatusRef.current.has(listItemId) ? eventServerStatusRef.current.get(listItemId) === "bought" : null;
+      const synced = syncedStatus(listItemId, landedChecksRef.current, eventServerStatusRef.current.has(listItemId) ? eventServerStatusRef.current.get(listItemId) === "bought" : null);
       q.entries = putEventEntry(q.entries, listItemId, to === "bought", tapAt, synced, { hh: row.householdId, cid: row.catalogItemId, sess });
       persistEventQueue();
       if (!q.entries[listItemId]) eventCheckPendingRef.current.delete(listItemId);   // the change cancelled itself out
@@ -3225,10 +3265,13 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if (res.transient) reportTransientFailure();
       return "queued";
     }
-    eventCheckPendingRef.current.delete(listItemId);
+    if (!res.queued && !res.refused) noteLanded(landedChecksRef.current, listItemId, res.status || to, !!res.status, listReadSeqRef.current);
+    // A newer tap on this row, on its way or waiting, keeps its own hold.
+    const newer = eventChecksInFlightRef.current.has(listItemId) || !!q.entries[listItemId];
+    if (!newer) eventCheckPendingRef.current.delete(listItemId);
     if (res.queued || res.refused) {
       console.warn("toggleEventChecked failed:", res.refused?.message || "no signal");
-      flip(row.status);
+      if (!newer) flip(row.status);
       return false;
     }
     reportSuccess();
@@ -3467,7 +3510,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const cur = eventQueueRef.current;
       cur.entries = settleEntry(cur.entries, id, e.tapAt);
       persistEventQueue();
-      if (!cur.entries[id]) eventCheckPendingRef.current.delete(id);   // the next poll shows the server's row
+      if (!res.refused) noteLanded(landedChecksRef.current, id, res.status || to, !!res.status, listReadSeqRef.current);
+      if (!cur.entries[id]) eventCheckPendingRef.current.delete(id);   // a read that began after this shows the server's row
       publishQueuedChecks();
       if (res.refused) { console.warn("[events] queued check dropped:", res.refused?.code || "unknown"); continue; }
       reportSuccess();
@@ -3506,7 +3550,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // Queue a Wrap up (C6). The roll-forward set is named by the rows on screen (ids, not names: the replay
   // can't ask the server which rows were pending at the tap). Resolves true: the trip is over here.
   // eventsOnly: from an event's own pill; the home's list isn't on that screen, so it is left alone (Dan 2026-12-25).
-  function queueWrapUp(rollItemNames, eventsOnly = false) {
+  // trip: what lib/tripTotal keeps of it ({ place, goalC, plannedC, combined, store }), or null with nothing in the cart.
+  function queueWrapUp(rollItemNames, eventsOnly = false, trip = null) {
     const hh = householdRef.current;
     const clerk = clerkIdLiveRef.current;
     const waiting = currentWrap(hh.id);
@@ -3521,6 +3566,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const wrap = takeWaitingEvents(eventsOnly ? makeEventsWrap(tap) : makeQueuedWrap({ ...tap, rows, checked: shown, rollIds, quantities: quantitiesLiveRef.current }), waiting);
     setWrapQueue({ clerkId: clerk, householdId: hh.id, wrap });
     if (!eventsOnly) noteWrapped([hh.id], wrap.tapAt);
+    tripTotals.wrap(hh.id, trip, { at: wrap.tapAt, cycle: activeCycleRef.current });
     // U4: a check still being sent joins the queue now, with its own tap, so the Wrap up waits for it even if the app is
     // closed meanwhile. Its answer takes it out again; sent twice, the second changes nothing (088).
     const cq = checkQueueRef.current;
@@ -3566,6 +3612,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const out = await finishWrap(db, { householdId: hh.id, me: internalUserIdRef.current, wrap, save: (w) => { if (!replaced()) saveWrapOf(hh.id, w); } });
       closed = true;
       landedHideRef.current = { hhId: hh.id, ids: new Set([...(wrap.hideIds || []), ...(wrap.eventHideIds || [])]), after: listReadSeqRef.current };
+      tapsOf(wrap).forEach((at) => tripTotals.land(hh.id, at, closedCycles(wrap), out.newCycleId));
       if (!replaced()) clearWrapOf(hh.id);
       out.refused.filter((x) => !isGone(x.err)).forEach((x) => {
         noteWrapped([x.householdId], null);
@@ -3583,6 +3630,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         console.error("wrapUpTrip error:", err?.message || err);
         if (isTransient(err)) { reportTransientFailure(); }
         else {
+          tapsOf(wrap).forEach((at) => tripTotals.unwrap(hh.id, at));
           if (!replaced()) clearWrapOf(hh.id);
           noteWrapped(wrapPlaces(hh.id, wrap), null);
           if (here()) setError(`Could not wrap up trip: ${err?.message || err}`);
@@ -3601,11 +3649,14 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // THE ONE WRAP UP (SPEC_one_wrap_up U1, U2): the trip ends at the tap, online or not. The finished rows leave the
   // screen and the caller says "Trip wrapped" now; the server's half follows on the flush, after every check tapped
   // before it. Resolves true: the trip is over here.
-  const wrapUpTrip = useCallback(async (rollItemNames = [], eventsOnly = false) => {
+  const wrapUpTrip = useCallback(async (rollItemNames = [], eventsOnly = false, trip = null) => {
     if (!householdRef.current || !supabaseRef.current) return false;
-    return queueWrapUp(rollItemNames, eventsOnly);
+    return queueWrapUp(rollItemNames, eventsOnly, trip);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Whether this phone checked any of these rows off (P13: who is asked what the trip came to).
+  const checkedHere = useCallback((ids) => ids.some((id) => checkedHereRef.current.has(id) || checkQueueRef.current.entries[id]?.want || eventQueueRef.current.entries[id]?.want), []);
 
   // ── Trip reality (SPEC_trip_qualification_v2 D8) ──
   // The client DISPLAYS a verdict; it never decides one. get_trip_reality is the
@@ -3644,6 +3695,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const hh = householdRef.current;
     if (!hh || !db) return;
 
+    goalWritesRef.current.started += 1;
+    goalWritesRef.current.open += 1;
     try {
       const { error: budgetErr } = await db
         .from("households")
@@ -3656,8 +3709,23 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     } catch (err) {
       console.error("updateBudgetGoal error:", err.message);
       setError(`Could not update budget: ${err.message}`);
+    } finally {
+      goalWritesRef.current.open -= 1;
     }
   }, []);
+
+  // The goal is the place's, so a change made on another phone shows here too (SPEC_calm_list L7): read with the catalog,
+  // every 20 s and on return to the app. Until 2026-12-26 it was read only when the place loaded.
+  refreshGoalRef.current = async () => {
+    const db = supabaseRef.current, id = householdRef.current?.id, before = goalWritesRef.current.started;
+    if (!db || !id || goalWritesRef.current.open > 0) return;
+    const read = await readGoal(db, id);
+    if (goalWritesRef.current.started !== before) return;
+    const next = withReadGoal(householdRef.current, id, read);
+    if (next === householdRef.current) return;
+    householdRef.current = next;
+    setHousehold(next);
+  };
 
   // ─────────────────────────────────────────────────────────────
   // updatePrice: updates price_per_unit WITHOUT touching quantity.
@@ -3717,6 +3785,19 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       else setError(`Could not update price: ${err.message}`);
     }
   }, [quietTransient]);
+
+  // The family's price for an item that isn't on the list (Edit item, SPEC_category_estimates G8): its row stays after a
+  // Wrap up or a removal, price and all, and comes back with it. A read only. { ok, found, price }: found false = no row.
+  const readFamilyPrice = useCallback(async (itemName) => {
+    const db = supabaseRef.current, hh = householdRef.current, item = catalogRef.current[itemName];
+    if (!db || !hh || !item) return { ok: false };
+    try {
+      const { data, error: readErr } = await db.from("list_items").select("price_per_unit")
+        .eq("household_id", hh.id).eq("catalog_item_id", item.id).maybeSingle();
+      if (readErr) return { ok: false };
+      return { ok: true, found: !!data, price: data && data.price_per_unit != null ? parseFloat(data.price_per_unit) : null };
+    } catch (e) { return { ok: false }; }
+  }, []);
 
   // ── Scoped error ownership ─────────────────────────────────────────────────
   // `error` is ONE state behind ONE toast, shared by every subsystem. That makes a
@@ -4232,6 +4313,16 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     }
     return r;
   }, [refreshCatalog]);
+
+  // What one item of an own category typically costs (migration 107); null clears it. Waits for the server, as a rename.
+  const setHouseholdCategoryPrice = useCallback(async (name, price) => {
+    const db = supabaseRef.current;
+    const hh = householdRef.current;
+    if (!db || !hh || !name) return { ok: false, value: null, error: null };
+    const r = await setCategoryPriceRpc(db, hh.id, name, price);
+    if (r.ok && householdRef.current?.id === hh.id) { catsRef.current.priced(name, r.value); showSavedCategories(); }
+    return r;
+  }, []);
 
   const deleteHouseholdCategory = useCallback(async (name, moveTo) => {
     const db = supabaseRef.current;
@@ -6289,11 +6380,11 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     cooksLoaded: !!household?.id && cooksLoadedFor === household.id,
     catalogLoaded: !!household?.id && catalogLoadedFor === household.id,
     asksLoaded: !!household?.id && asksLoadedFor === household.id,
-    adjustQty, removeItem, updatePrice, toggleChecked, clearAll, updateBudgetGoal,
+    adjustQty, removeItem, updatePrice, toggleChecked, clearAll, updateBudgetGoal, readFamilyPrice,
     queuedChecks: shown.queuedChecks, queuedWrap, needsSignal, clearNeedsSignal,
     landAskPicks, asks, fetchAsks, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, fetchListRemovals, itemPhotos, setItemPhoto,
     hideItem, deleteItem, removeFromList, createInvite, acceptInvite, restoreHiddenByCategory, unhideItem, toggleStaple, renameItem, setItemCategory, refreshCatalog,
-    savedCategories, createHouseholdCategory, renameHouseholdCategory, deleteHouseholdCategory,
+    savedCategories, createHouseholdCategory, renameHouseholdCategory, deleteHouseholdCategory, categoryPrices, setHouseholdCategoryPrice,
     createHousehold, renameHousehold, refreshMembers,
     referralCode, joinHouseholdByCode, discardUnclaimedHousehold,
     fetchMeals, createMeal, updateMeal, setMealOccasion, deleteMeal, requestMealSuggestion, requestRecipeImport, removeMealFromList, decrementMealBatch, createCatalogItem, materializePendingIngredients, createCatalogItemNow, addMealToList, fetchMealProvenance, onListChangedRef, onItemAddedRef,
@@ -6304,7 +6395,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     activeCycle, activeSession, openCycle, startSession, wrapUpTrip, sessionsReadFor,
     wrappedAt, finishWrapUps, partnerSession, storeSuggestions, checkedByMap, refreshSessions, ensureSession, setSessionStore, recordListEvent,
     eventRows, eventRowsReadFor, toggleEventChecked, wrapUpEvents, adjustEventQty, removeListRows, undoListRemoval,
-    fetchTripReality, answerTripReality,
+    fetchTripReality, answerTripReality, tripTotals, checkedHere,
     supabase: supabaseRef.current,
     _supabase: supabaseRef,
     _household: householdRef,

@@ -106,6 +106,7 @@ const NEEDS_SIGNAL = {
   remove: "Removing items needs signal for now.",
   price: "Editing prices needs signal for now.",
   category: "Making categories needs signal for now.",   // SPEC_household_categories H6: not queued
+  categoryEdit: "Changing categories needs signal for now.",   // the same card with a price on it (SPEC_category_estimates G6)
   categoryRename: "Renaming categories needs signal for now.",   // the Category sheet (2026-12-20): a rename isn't queued either
   link: "Needs signal for now",   // Help and legal links (SPEC_account_deletion A14): the page is on the website
 };

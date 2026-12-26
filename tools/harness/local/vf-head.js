@@ -103,15 +103,15 @@ async function swipe(cdp, x0, y0, x1, y1, steps = 12) {
       const f = d.querySelector('input[aria-label="Category"]');
       const sc = d.closest(".op-cat-scrim");
       const inset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--op-inset-top")) || 0;
-      return { sheet: r(d), scrim: r(sc), inset, x: r(d.querySelector(".sheet-close")), h2: r(d.querySelector("h2")), title: d.querySelector("h2")?.textContent.trim(), field: r(f), go: r(d.querySelector(".op-cat-sheet-go")), goText: d.querySelector(".op-cat-sheet-go")?.textContent.trim(), cancelText: d.querySelector(".op-cat-sheet-cancel")?.textContent.trim(), focused: document.activeElement === f, vh: window.innerHeight };
+      return { sheet: r(d), scrim: r(sc), inset, price: r(d.querySelector("#op-cat-price")), x: r(d.querySelector(".sheet-close")), h2: r(d.querySelector("h2")), title: d.querySelector("h2")?.textContent.trim(), field: r(f), go: r(d.querySelector(".op-cat-sheet-go")), goText: d.querySelector(".op-cat-sheet-go")?.textContent.trim(), cancelText: d.querySelector(".op-cat-sheet-cancel")?.textContent.trim(), focused: document.activeElement === f, vh: window.innerHeight };
     });
     // (2026-12-20, prompt af624e2) a compact card at the top over the dimmed backdrop, not a full-height page
     check('"+ New category" opens the Category card at the top (under the safe area) over View & filter, its height its content',
       !!cs && cs.title === "New category" && Math.abs(cs.sheet.top - (cs.inset + 12)) <= 1 && cs.sheet.h < cs.vh * 0.5 && cs.scrim.top <= 0 && cs.scrim.bottom >= cs.vh && !!(await p.$(SHEET)),
       JSON.stringify(cs && { sheet: cs.sheet, scrim: cs.scrim, inset: cs.inset, vh: cs.vh, title: cs.title }));
-    check("… its ✕ and title whole at the top; the field focused right under them; Cancel and Create below it",
-      !!cs && cs.x.top >= 0 && cs.h2.top >= 0 && cs.focused && cs.field.top >= cs.h2.bottom && cs.field.top - cs.h2.bottom <= 40 && cs.goText === "Create" && cs.cancelText === "Cancel" && cs.go.top >= cs.field.bottom && cs.go.top - cs.field.bottom <= 90,
-      JSON.stringify(cs && { x: cs.x, h2: cs.h2, field: cs.field, go: cs.go, focused: cs.focused }));
+    check("… its ✕ and title whole at the top; the field focused right under them; the price under it (estimates G6, G10); Cancel and Create right below",
+      !!cs && cs.x.top >= 0 && cs.h2.top >= 0 && cs.focused && cs.field.top >= cs.h2.bottom && cs.field.top - cs.h2.bottom <= 40 && cs.goText === "Create" && cs.cancelText === "Cancel" && !!cs.price && cs.price.top >= cs.field.bottom && cs.price.top - cs.field.bottom <= 90 && Math.abs(cs.price.h - cs.field.h) <= 1 && cs.go.top >= cs.price.bottom && cs.go.top - cs.price.bottom <= 90,
+      JSON.stringify(cs && { x: cs.x, h2: cs.h2, field: cs.field, price: cs.price, go: cs.go, focused: cs.focused }));
     check("… field and Create in the top part of the screen (above any keyboard: under 45% of the height)", !!cs && cs.go.bottom <= cs.vh * 0.45, JSON.stringify(cs && { goBottom: cs.go.bottom, vh: cs.vh }));
     await p.evaluate(() => document.querySelector("[role=dialog].op-cat-sheet .sheet-close")?.click()); await sleep(500);
     check("its ✕ closes it back onto View & filter", !(await p.$("[role=dialog].op-cat-sheet")) && !!(await p.$(SHEET)));

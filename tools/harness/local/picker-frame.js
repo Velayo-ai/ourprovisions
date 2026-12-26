@@ -17,7 +17,7 @@ async function openPicker(p) {
   await p.goto(BASE + "#/shop", { waitUntil: "networkidle2" }); await sleep(2000);
   // the new member welcome is retired (2026-12-07): if it ever shows, the walk fails here
   if (await p.$(".list-welcome")) throw new Error("the retired list welcome card showed (2026-12-07: it never should)");
-  await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal")).click());
+  await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal, .list-set-add")).click());
   await lib.waitSel(p, ".item-picker.open", { visible: true }); await sleep(500);
 }
 const read = (p) => p.evaluate(() => {

@@ -7,7 +7,7 @@
 //   new        an empty list, nothing planned, no event, no photo: "Let's build our list." + "Everyone in the house can add
 //              to it." (D2), the one filled button, "Invite your household"; the staples tip (if shown) under the buttons,
 //              no "·" (D3); no "Coming up"                                                     → calm-new-household
-//   prices off the device default, eleven items all priced, a $150 goal: "11 things to get." (no words) → calm-prices-off
+//   prices off turned off in Preferences (it starts on, G11), eleven items all priced, a $150 goal: "11 things to get." (no words) → calm-prices-off
 //   no photo   prices on: the wordmark 28 px (Amendment 3 C: Large = today's Small) at full opacity (Dan 2026-12-23: and over
 //              a photo too, both sizes), the greeting larger                                   → calm-no-photo
 //   both       a header photo (uploaded for the walk): "11 things to get, all in budget." (A), Newsreader 22, the text
@@ -22,14 +22,14 @@
 //              Eating out next: shown once, as its button with "Next in your week"; a tap swaps (no second night made)
 //                                                                                              → calm-change-out-next
 //              then Eating out tonight: the link shows, tonight's kind left out, the × stays; the meal row swaps back
-//   over       goal $25: "11 things to get, over budget."; one item unpriced, goal $150: "11 things to get."
+//   over       goal $25: "11 things to get, over budget."; one item unpriced, goal $150: "…, all in budget." (its typical price counts)
 //   meal only  the event deleted: "8 things to get, all in budget.", no Coming up                → calm-meal-only
 //   14 items   the meal skipped, 14 home items: "14 things to get, all in budget."               → calm-14-items
 //   2 items    "Apples and Carrots, all in budget." (newest first, each name as the List shows it)  → calm-2-items
 //   share      (Dan 2026-12-23) a hosted event's 3 + the home's 2: Coming up "3 of those 5"            → calm-share
 //              the home's 2 removed (the line names the 3): Coming up keeps "3 things to get"
 //              a 4th on the event: Coming up "All 4 are for this"                                    → calm-share-all
-//   prefs      Display (Text size, Lettering: 4 choices in their own hands), Shopping (Show prices); Print applies
+//   prefs      Display (Text size, Lettering: 4 choices in their own hands), Shopping (Show estimate & goal); Print applies
 // Round 3 addition, type sizes (Dan 2026-12-22): headings start smaller and grow less, small text keeps its full growth.
 // In `new` and `both`, at Default, XL and XXL: the greeting 30 px k .2, every headline 22 px k .45 (was .35), the Ballpoint label
 // 20 px k .35, the wordmark 28 px (Amendment 3 C; was 26); the greeting the largest line; each headline larger than every Lato line and action
@@ -247,7 +247,7 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
       await rpc("adjust_list_item_quantity", { p_household_id: eventId, p_catalog_item_id: cids[n], p_delta: 1, p_price_per_unit: null });
       await rest("PATCH", `list_items?household_id=eq.${eventId}&catalog_item_id=eq.${cids[n]}`, { price_per_unit: 3.49 });
     }
-    // prices off (this device's default): the list keeps its count and no budget line shows (spec V2: prices off → absent)
+    // prices off (it starts on, G11; this phone turned it off): the list keeps its count and no budget line shows (spec V2: prices off → absent)
     await p.evaluate(() => localStorage.setItem("op_showPrices", "false"));
     await home(); await sleep(1500);
     r = await readList(`${ITEMS.length + MEAL_ITEMS.length + EVENT_ITEMS.length} things to get.`);
@@ -396,8 +396,8 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     // the figures live on the List: its budget line keeps its amount (All pill)
     await p.evaluate(() => { location.hash = "#/shop"; }); await sleep(2500);
     await p.evaluate(() => document.querySelector('.op-list-filter button[data-filter="all"]')?.click()); await sleep(800);
-    const listAmt = await p.evaluate(() => (document.querySelector(".budget-line")?.textContent || "").replace(/\s+/g, " ").trim());
-    check("both: the List keeps its figures — its budget line shows \"~$… of $150\"", /~\$[\d.]+ of \$150/.test(listAmt), listAmt);
+    const listAmt = await p.evaluate(() => (document.querySelector("#list-money-text")?.textContent || "").trim());
+    check("both: the List keeps its figures — its line says \"Estimate $… · $… remaining\"", /^Estimate \$[\d.]+ · \$[\d.]+ remaining$/.test(listAmt), listAmt);
     await home();
     await shotThree("calm-all-in-budget");
 
@@ -471,8 +471,8 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
     await rest("PATCH", `households?id=eq.${HH}`, { budget_goal: 150 });
     await rest("PATCH", `list_items?household_id=eq.${HH}&catalog_item_id=eq.${cids.Butter}`, { price_per_unit: null });
     await home();
-    r = await readList(`${allN} things to get.`);
-    check(`a goal, one item unpriced, not over (A): "${allN} things to get." — no budget words`, sec(r, "Shopping list")?.title === `${allN} things to get.`, JSON.stringify(sec(r, "Shopping list")));
+    r = await readList(`${allN} things to get, all in budget.`);
+    check(`a goal, one item unpriced (A): its typical price counts, so "${allN} things to get, all in budget." (SPEC_category_estimates)`, sec(r, "Shopping list")?.title === `${allN} things to get, all in budget.`, JSON.stringify(sec(r, "Shopping list")));
     await rest("PATCH", `list_items?household_id=eq.${HH}&catalog_item_id=eq.${cids.Butter}`, { price_per_unit: 6.29 });
 
     // ── meal only: no event, Eating out off the week ──
@@ -530,9 +530,9 @@ const near = (v, want, tol = 3) => typeof v === "number" && Math.abs(v - want) <
       const sheet = g?.closest('[role="dialog"]') || document.body;
       const txt = t(sheet);
       const choices2 = g ? [...g.querySelectorAll(".op-lettering-choice")].map((c) => ({ label: t(c), family: getComputedStyle(c).fontFamily.split(",")[0], on: c.classList.contains("on") })) : [];
-      return { display: txt.indexOf("Display"), text: txt.indexOf("Text size"), lettering: txt.indexOf("Lettering"), shopping: txt.indexOf("Shopping"), prices: txt.search(/Show prices/i), choices: choices2 };
+      return { display: txt.indexOf("Display"), text: txt.indexOf("Text size"), lettering: txt.indexOf("Lettering"), shopping: txt.indexOf("Shopping"), prices: txt.indexOf("Show estimate & goal"), choices: choices2 };
     });
-    check("prefs: Display → Text size → Lettering, then Shopping → Show prices", pr.display >= 0 && pr.display < pr.text && pr.text < pr.lettering && pr.lettering < pr.shopping && pr.shopping < pr.prices, JSON.stringify(pr));
+    check("prefs: Display → Text size → Lettering, then Shopping → Show estimate & goal", pr.display >= 0 && pr.display < pr.text && pr.text < pr.lettering && pr.lettering < pr.shopping && pr.shopping < pr.prices, JSON.stringify(pr));
     check("prefs: four Lettering choices, each in its own hand, one on", pr.choices.length === 4 && new Set(pr.choices.map((c) => c.family)).size === 4 && pr.choices.filter((c) => c.on).length === 1, JSON.stringify(pr.choices));
     const fam = () => p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--op-font-household").trim());
     const f0 = await fam();

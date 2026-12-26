@@ -75,7 +75,7 @@ describe("recordTrip: best effort", () => {
 describe("every Wrap up goes through the queue", () => {
   test("wrapUpTrip only queues: no archive, no close, no record of its own", () => {
     const f = body("const wrapUpTrip = useCallback(async");
-    expect(f).toContain("return queueWrapUp(rollItemNames, eventsOnly);");
+    expect(f).toContain("return queueWrapUp(rollItemNames, eventsOnly, trip);");
     expect(f).not.toContain("db.rpc(");
   });
   test("the hook archives and closes nowhere itself", () => {
@@ -105,15 +105,16 @@ describe("an offline Wrap up keeps its tap and its session", () => {
     expect(makeQueuedWrap({ tapAt: "2026-12-23T09:30:00.000Z", rows: [], checked: {}, rollIds: [] })).toEqual({ tapAt: "2026-12-23T09:30:00.000Z", dropIds: [], hideIds: [] });
   });
   test("queueWrapUp hands the open session to the queued Wrap up", () => {
-    expect(body("function queueWrapUp(rollItemNames, eventsOnly = false)")).toContain("sessionId: activeSessionRef.current?.id || null");
+    expect(body("function queueWrapUp(rollItemNames, eventsOnly = false, trip = null)")).toContain("sessionId: activeSessionRef.current?.id || null");
   });
 });
 
 describe("one item, one price everywhere (Step 0, Dan 2026-12-23)", () => {
   const APP = fs.readFileSync(path.join(__dirname, "..", "App.js"), "utf8");
   test("an event row on the host's list: its own price, else the catalog's price_hint, else this phone's — as record_trip counts", () => {
-    expect(APP).toContain("const hint = catalogMap?.[row.name]?.price_hint;");
-    expect(APP).toContain("const price = row.pricePerUnit != null ? row.pricePerUnit : (hint != null ? parseFloat(hint) : (localPrices[row.name] || 0));");
+    // The order itself is lib/estimate ownPrice's (estimate.test.js); here, that event rows go through it.
+    expect(APP).toContain("...costOf(estimateOf(row), row.quantity), category:");
+    expect(APP).toContain("onEvent: !!row.householdId");
   });
   test("the migration's rule is the same: the row's own price, then price_hint, then 0", () => {
     const SQL = fs.readFileSync(path.join(__dirname, "..", "..", "migrations", "102_trip_records.sql"), "utf8");

@@ -17,6 +17,7 @@ import { householdFromRow } from "../lib/events";
 import { EVENTS_ENABLED } from "../lib/featureFlags";
 // Every read is numbered as it starts, so a late one can't bring back a name changed since (lib/placeNames).
 import { placeNames } from "../lib/placeNames";
+import { eventItems, withEventItems } from "../lib/eventItems";
 
 const ActiveHouseholdContext = createContext(null);
 
@@ -200,7 +201,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
       try {
         const db = getDb();
 
-        const readAt = placeNames.startRead();
+        const readAt = placeNames.startRead(), itemsAt = eventItems.startRead();
         const { data, error, status } = await db.rpc("get_my_households");
 
         if (error) {
@@ -224,7 +225,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
         }
         householdsHoldRef.current.failures = 0;
 
-        const households = placeNames.settle(readAt, (data || []).map((row) => householdFromRow(row)));
+        const households = eventItems.settle(itemsAt, placeNames.settle(readAt, (data || []).map((row) => householdFromRow(row))));
 
         if (cancelled) return;
 
@@ -274,19 +275,27 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
     if (!clerkId || !getTokenRef.current) return;
     try {
       const db = getDb();
-      const readAt = placeNames.startRead();
+      const readAt = placeNames.startRead(), itemsAt = eventItems.startRead();
       const { data, error } = await db.rpc("get_my_households");
       if (error) {
         console.error("[ActiveHousehold] refreshHouseholds failed:", error);
         return;
       }
-      const households = placeNames.settle(readAt, (data || []).map((row) => householdFromRow(row)));
+      const households = eventItems.settle(itemsAt, placeNames.settle(readAt, (data || []).map((row) => householdFromRow(row))));
       myHouseholdsRef.current = households;
       setMyHouseholds(households);
     } catch (err) {
       console.error("[ActiveHousehold] refreshHouseholds unexpected error:", err);
     }
   }, [clerkId]);
+
+  // E22: the open event's own list, as this phone sees it (App). Its first item shows the event at home at once (lib/eventItems).
+  const noteEventItems = useCallback((id, live) => {
+    eventItems.saw(id, live);
+    if (!live) return;
+    myHouseholdsRef.current = withEventItems(myHouseholdsRef.current, id);
+    setMyHouseholds((prev) => withEventItems(prev, id));
+  }, []);
 
   // Single switch-or-provision path — shared by checkPresence and resolveAfterHouseholdLoss.
   // Fetches the authoritative current list (avoids stale-closure reads), then switches to a
@@ -353,14 +362,14 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
         // what it is called.
         const watchedId = activeHouseholdIdRef.current;
         const lostEntry = myHouseholdsRef.current.find((h) => h.id === watchedId) || null;
-        const readAt = placeNames.startRead();
+        const readAt = placeNames.startRead(), itemsAt = eventItems.startRead();
         const { data, error } = await db.rpc("get_my_households");
         // Transient guard: only a failed fetch (error) or null data holds position.
         // A successful empty result (error=null, data=[]) is a legitimate removal signal —
         // the user was removed from their last household. Let it through.
         if (error || !data) return;
         const lostName = lostEntry?.name;
-        const households = placeNames.settle(readAt, data.map((row) => householdFromRow(row)));
+        const households = eventItems.settle(itemsAt, placeNames.settle(readAt, data.map((row) => householdFromRow(row))));
         myHouseholdsRef.current = households;
         setMyHouseholds(households);
         // A null lens is NOT a removal (prod, 2026-09-24). A brand-new user's first
@@ -467,6 +476,7 @@ export function ActiveHouseholdProvider({ getToken, clerkId, sessionId, onRemova
         activeHouseholdId,
         switchHousehold,
         refreshHouseholds,
+        noteEventItems,
         resolveAfterHouseholdLoss,
         beginDeliberateLoss,
         endDeliberateLoss,

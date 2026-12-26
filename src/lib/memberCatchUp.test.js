@@ -1,4 +1,4 @@
-import { unknownContributors, catchUpDue, contributorName, memberCountDisagrees, CATCH_UP_GAP_MS, LEFT_LABEL } from "./memberCatchUp";
+import { unknownContributors, catchUpDue, contributorName, memberCountDisagrees, CATCH_UP_GAP_MS } from "./memberCatchUp";
 
 describe("memberCatchUp — the member list catches up (Dan's walk 2026-12-06)", () => {
   const members = [{ user_id: "dan", users: { full_name: "Dan Holmes" } }];
@@ -14,11 +14,10 @@ describe("memberCatchUp — the member list catches up (Dan's walk 2026-12-06)",
     expect(catchUpDue(1000, 5000)).toBe(false);
     expect(catchUpDue(1000, 11000)).toBe(true);
   });
-  test("the name: the member's, then a first name from the lookup, then someone who left; null while unknown", () => {
+  test("the name: the member's, then a first name from the lookup, else null: never 'someone' (Dan 2026-12-26)", () => {
     expect(contributorName("dan", members[0])).toBe("Dan Holmes");
     expect(contributorName("cisco", null, new Map([["cisco", "Cisco"]]))).toBe("Cisco");
-    expect(contributorName("gone", null, new Map(), new Set(["gone"]))).toBe(LEFT_LABEL);
-    expect(LEFT_LABEL).toBe("someone who left");
+    expect(contributorName("gone", null, new Map([["gone", null]]))).toBeNull();
     expect(contributorName("new", null)).toBeNull();
   });
   test("the presence read's member count against the members held here: once per new count, never against an absent one", () => {

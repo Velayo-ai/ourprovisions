@@ -14,9 +14,9 @@ async function openFeeder(p, BASE) {
   await closeFeeder(p);
   // the new member welcome is retired (2026-12-07): if it ever shows, the walk fails here
   if (await p.$(".list-welcome")) throw new Error("the retired list welcome card showed (2026-12-07: it never should)");
-  await p.waitForSelector(".list-header .hdr-action, .list-guide-row.teal", { timeout: 15000 });
+  await p.waitForSelector(".list-header .hdr-action, .list-guide-row.teal, .list-set-add", { timeout: 15000 });
   // DOM clicks, as the walks' other taps: a CDP mouse click after a hold gesture can go missing on this tab.
-  await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal")).click());
+  await p.evaluate(() => (document.querySelector(".list-header .hdr-action") || document.querySelector(".list-guide-row.teal, .list-set-add")).click());
   await lib.waitSel(p, ".item-picker.open", { visible: true }); await sleep(500);
 }
 async function closeFeeder(p) {
@@ -30,7 +30,7 @@ async function feederAdd(p, BASE, n) {
     const s = (ms) => new Promise((r) => setTimeout(r, ms));
     const out = [];
     for (const r of [...document.querySelectorAll(".item-picker .pick-group .pick-row:not(.on)")].slice(0, n)) {
-      out.push((r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim());
+      out.push((r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim());
       (r.querySelector(".pick-hit") || r).click(); await s(500);
     }
     return out;
@@ -46,7 +46,7 @@ async function feederZero(p, BASE, names) {
   await openFeeder(p, BASE);
   const out = await p.evaluate(async (names) => {
     const s = (ms) => new Promise((r) => setTimeout(r, ms));
-    const nameOf = (r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim();
+    const nameOf = (r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim();
     const rowFor = (n) => [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((r) => nameOf(r) === n);
     const targets = names || [...document.querySelectorAll(".item-picker .pick-group .pick-row.on")].map(nameOf);
     const done = [];

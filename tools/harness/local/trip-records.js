@@ -1,6 +1,6 @@
 // trip-records.js — TRIP RECORDS (SPEC_trip_records §1–3, migration 102; prompt 17adf35, 2026-12-23). Each finished list
 // leaves one trip_records row, written by record_trip just before the Wrap up archives the cart. The record's total is
-// compared with the List's own figure just before the Wrap up (All done's "About $…", the checked rows' subtotals).
+// compared with the sum of the checked rows' own prices.
 // Phone view 390×844, signed in, prices shown; an Events build (the dev preview's flags); local or `remote`.
 //   online   three home items (Carrots ×1 @ 2.49, Apples ×2 @ 4.99, Bananas unpriced), all checked, the store named on the
 //            session: one record — 3 in the cart, 2 priced, the total 12.47 (All done shows no money line: B11 needs every item priced), the goal = the
@@ -9,7 +9,7 @@
 //            signal comes back: one record whose wrapped_at is the TAP (within 3 s), not the reconnect
 //   All      an event in 5 days with its own goal ($80) and two priced items, two home items; from All, everything
 //            checked, Wrap up: two records sharing my session — the home's with the house goal, the event's with ITS
-//            goal; their totals add up to All done's figure
+//            goal; their totals add up to the checked rows' prices
 //   expiry   one item checked (a session starts), the session aged past 8 hours, the List opened again: the app ends
 //            it; no record, the cycle still open
 // Tidy: the event deleted, the walk's items off the List, the goal and the prices setting as found. Records stay (no
@@ -65,13 +65,7 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
     }
     return waitFor(() => p.$(".all-done"), 15000);
   };
-  // All done's money line can land a beat after the card (the 12-23 dev run read it at once on the first trip: NaN);
-  // wait for a figure, up to 5 s, and return NaN only if none ever shows.
-  const allDoneFigure = async () => {
-    const read = async () => money(await p.evaluate(() => document.querySelector(".all-done-money")?.textContent || ""));
-    const got = await waitFor(async () => { const v = await read(); return Number.isFinite(v) ? { v } : null; }, 5000);
-    return got ? got.v : NaN;
-  };
+  // All done shows no estimate since SPEC_trip_total (P12): the figures the records are held to are the rows' own prices.
   const tapWrap = async () => { const t = Date.now(); await p.evaluate(() => document.querySelector(".all-done-btn")?.click()); return t; };
   const settle = async () => { await sleep(2500); for (let i = 0; i < 3; i++) { await lib.clickText(p, /^(Skip|Not now|Done|Close)\b/).catch(() => null); await sleep(900); } };
 
@@ -89,10 +83,9 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
     if (s1) await rest("PATCH", `shopping_sessions?id=eq.${s1.id}`, { store_name_raw: "Walk Market" });
     const cyc1 = await openCycle(HH);
     const done1 = await checkAll();
-    // B11: All done's money line shows only when EVERY item is priced; Bananas is unpriced, so none shows here and
-    // the record's total is the priced rows' sum (2.49 + 2 × 4.99 = 12.47). (The first dev run, 12-23, expected a figure.)
-    const moneyLine1 = await p.evaluate(() => !!document.querySelector(".all-done-money"));
-    check("online: All done shows, no money line (B11: Bananas unpriced)", !!done1 && !moneyLine1, JSON.stringify({ done: !!done1, moneyLine: moneyLine1 }));
+    // Bananas is unpriced: the record's total is the priced rows' sum (2.49 + 2 × 4.99 = 12.47). (The first dev run, 12-23, expected a figure.)
+    const card1 = await p.evaluate(() => document.querySelector(".all-done")?.innerText || "");
+    check("online: All done shows, with no estimate", !!done1 && !/About|\$\d/.test(card1), JSON.stringify(card1));
     const tap1 = await tapWrap(); await settle();
     const r1 = await waitFor(async () => { const r = await records(HH); return r.length > before ? r : null; }, 10000);
     const rec1 = r1 && r1[0];
@@ -106,13 +99,13 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
     await shop();
     await p.evaluate(() => document.querySelector('.op-list-filter button[data-filter="home"]')?.click()); await sleep(600);
     const done2 = await checkAll(); await sleep(1500);
-    const fig2 = await allDoneFigure();
+    const fig2 = 5.79;
     const cyc2 = await openCycle(HH);
     const before2 = (await records(HH)).length;
     await p.setOfflineMode(true); await sleep(800);
     const tap2 = await tapWrap(); await sleep(1500);
     const gone = await p.evaluate(() => !document.querySelector(".all-done") || !document.querySelector(".all-done-btn"));
-    check("offline: All done 5.79, the Wrap up taken offline (the finished trip leaves the screen)", !!done2 && cents(fig2) === 579 && gone, JSON.stringify({ fig2, gone }));
+    check("offline: All done, the Wrap up taken offline (the finished trip leaves the screen)", !!done2 && gone, JSON.stringify({ done: !!done2, gone }));
     const none = (await records(HH)).length === before2;
     await sleep(15000);
     const back = Date.now(); await p.setOfflineMode(false);
@@ -132,16 +125,16 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
     await p.evaluate(() => document.querySelector('.op-list-filter button[data-filter="all"]')?.click()); await sleep(1500);
     const shown = await p.evaluate(() => document.querySelectorAll(".list-item").length);
     const done3 = await checkAll(); await sleep(1500);
-    const fig3 = await allDoneFigure();
+    const fig3 = 21.45;
     const evBefore = (await records(eventId)).length, homeBefore = (await records(HH)).length;
     await tapWrap(); await settle();
     const ev = await waitFor(async () => { const r = await records(eventId); return r.length > evBefore ? r[0] : null; }, 15000, 800);
     const home3 = (await records(HH))[0];
-    check(`All: four rows shown, All done ${fig3} (4.29 + 3.19 + 6.99 + 2 × 3.49 = 21.45)`, shown >= 4 && !!done3 && cents(fig3) === 2145, JSON.stringify({ shown, fig3 }));
+    check(`All: four rows shown, All done (4.29 + 3.19 + 6.99 + 2 × 3.49 = ${fig3})`, shown >= 4 && !!done3, JSON.stringify({ shown, fig3 }));
     check("All: a record for the home and one for the event, sharing my session", !!ev && (await records(HH)).length === homeBefore + 1 && !!home3 && !!home3.session_id && ev.session_id === home3.session_id,
       JSON.stringify({ ev: !!ev, home: (await records(HH)).length - homeBefore, same: ev?.session_id === home3?.session_id }));
     check(`All: the event's goal is ITS own (${evGoal}), the home's the house's (120.50)`, !!ev && evGoal != null && cents(ev.goal) === cents(evGoal) && cents(home3?.goal) === 12050, JSON.stringify({ ev: ev?.goal, home: home3?.goal }));
-    check("All: home 2 / 2 / 7.48, event 2 / 2 / 13.97; together = All done's figure", !!ev && home3.cart_items === 2 && cents(home3.cart_total) === 748 && ev.cart_items === 2 && cents(ev.cart_total) === 1397 && cents(home3.cart_total) + cents(ev.cart_total) === cents(fig3),
+    check("All: home 2 / 2 / 7.48, event 2 / 2 / 13.97; together 21.45", !!ev && home3.cart_items === 2 && cents(home3.cart_total) === 748 && ev.cart_items === 2 && cents(ev.cart_total) === 1397 && cents(home3.cart_total) + cents(ev.cart_total) === cents(fig3),
       JSON.stringify({ home: home3 && [home3.cart_items, home3.cart_total], ev: ev && [ev.cart_items, ev.cart_total] }));
 
     // ── a session left to expire: no record ──

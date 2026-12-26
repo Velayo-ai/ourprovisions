@@ -34,6 +34,7 @@
         "src/lib/heldAdds.js",
         "src/lib/checkQueue.js",
         "src/lib/checkWrites.js",
+        "src/lib/landedChecks.js",
         "src/lib/askQueue.js",
         "src/lib/qtyWrites.js",
         "src/lib/qtyRollback.js",
@@ -815,7 +816,7 @@
       "timeout": 300,
       "tee": true,
       "mins": 1,
-      "note": "2026-12-21 (SPEC_budget_line, prompt e22ce5d; was prompt c75e58a's banner chip): the List's budget line and its goal. Phone view, prices on, one item on the List priced $4.50: the line shows, the banner / Set Budget strip / Trip Total don't, the line is a button named by aria-labelledby with no '$' in any attribute; the Budget sheet opens from the line and its field is the pad with a '.' (type text, inputMode decimal); goals 0.86 / 150 / 150.50 typed and saved in the sheet, read back on the server, the line 'of $0.86' (over) / 'of $150' / 'of $150.50', over / to spare = the exact difference, Home's line ('… $0.86', 'of $150', 'of $150.50'); the item unpriced reads 'Getting to know your prices · $150.50 goal'; Plan has no budget line; the goal and the price put back as found"
+      "note": "2026-12-21 (SPEC_budget_line; the words since SPEC_calm_list, 2026-12-25): the List's one line about money and the goal sheet. Phone view, the estimate on, one item priced $4.50: the line is a button named by aria-labelledby, no figure in an attribute, no price on the row; \"Our goal\" opens from it with the same words and the bar; goals 0.86 / 150 / 150.50 typed and saved, read back; unpriced: its typical price; \"Hide estimate & goal\" and Undo; Plan has none; the goal and the price put back as found."
     },
     "trip-records": {
       "cmd": "local/trip-records.js",
@@ -855,6 +856,20 @@
       "tee": true,
       "mins": 1.5,
       "note": "2026-12-24 (SPEC_one_wrap_up + Amendment 1, prompt f9d10cf), set retries: close_cycle's answer dropped (all bought; one carried; carried, then bought before the retry), archive's answer dropped, a refusal. The List is read on every frame: no finished item may come back. Each trip: one record, one close, at the tap. Faults by CDP Fetch; partners over REST."
+    },
+    "one-wrap-up-partner": {
+      "cmd": "local/one-wrap-up.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "partner"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 1.5,
+      "note": "2026-12-25 (Dan's phone: \"added here\" with nobody shopping), set partner: someone else's Wrap up ends my trip on that list; offline when it happens; tapped before my trip began and arriving later. The partner is played over REST."
     },
     "one-wrap-up-places": {
       "cmd": "local/one-wrap-up.js",
@@ -897,6 +912,60 @@
       "tee": true,
       "mins": 2.5,
       "note": "2026-12-24 (SPEC_one_wrap_up + Amendment 1, prompt f9d10cf), set adds: add a finished item back at once, add something new and check it off, a held add that fails, a meal with a finished ingredient, From All with an event whose close fails once, calm Home's All set. line during a slow Wrap up. The List is read on every frame: no finished item may come back. Each trip: one record, one close, at the tap. Faults by CDP Fetch; partners over REST."
+    },
+    "trip-total-enter": {
+      "cmd": "local/trip-total.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "enter"
+      },
+      "timeout": 600,
+      "tee": true,
+      "mins": 3,
+      "note": "2026-12-25 (SPEC_trip_total, prompt 46a5f93), set enter: arriving, typing, every row of the table, it holds up (earlier trips stood in at the browser), kept through a restart, one tap with the pad open. Goal $200, a list worth $190. Needs migration 105. Outside a calm build it is not run."
+    },
+    "trip-total-after": {
+      "cmd": "local/trip-total.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "after"
+      },
+      "timeout": 600,
+      "tee": true,
+      "mins": 3,
+      "note": "2026-12-25 (SPEC_trip_total, prompt 46a5f93), set after: prices off, Home's question answered / swiped / ended by the next trip, the List's correction, one item carried (the Wrap up sheet), no prices, no goal, one receipt over a home and an event. Goal $200, a list worth $190. Needs migration 105. Outside a calm build it is not run."
+    },
+    "trip-total-faults": {
+      "cmd": "local/trip-total.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "faults"
+      },
+      "timeout": 600,
+      "tee": true,
+      "mins": 3,
+      "simulated": "keyboard",
+      "note": "2026-12-25 (SPEC_trip_total, prompt 46a5f93), set faults: offline and restarted, switch place at once, no record (P14), the send retried, no open session (P13), sign out, Reduce Motion, the keyboard and the largest text (simulated). Goal $200, a list worth $190. Needs migration 105. Outside a calm build it is not run."
+    },
+    "trip-total-people": {
+      "cmd": "local/trip-total.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "people"
+      },
+      "timeout": 600,
+      "tee": true,
+      "mins": 1.5,
+      "needsPair": true,
+      "note": "2026-12-25 (SPEC_trip_total, prompt 46a5f93), set people: with the pair: only the shopper is asked, the family's \"under budget\", both type a total. Goal $200, a list worth $190. Needs migration 105. Outside a calm build it is not run."
     },
     "toast-place": {
       "cmd": "local/toast-place.js",
@@ -982,6 +1051,49 @@
       "needsPair": true,
       "note": "2026-12-25 (Dan; lib/pollPace): no reads while hidden (a real hidden tab, 2 minutes), one refresh on return with no flash, a check made with no signal sent while hidden, quick hides don't stack, one list check a minute after 30 untouched minutes (the page's clock moved on). Two people on Harness A. `measure` prints requests a minute instead. Puts the name back; reset-state.js does it after a killed run."
     },
+    "event-adder": {
+      "cmd": "walks/event-adder-walk.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_VIEW": "phone"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 3,
+      "needsPair": true,
+      "note": "2026-12-26 (Dan): an event item's \"Added by\" follows the newest contribution: A adds, takes off, B adds back; A with another item on the event; the merged row on All; an empty home list with no contributions read per poll; never \"someone\". Creates and deletes its own event"
+    },
+    "event-add-view": {
+      "cmd": "walks/event-add-view-walk.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_VIEW": "phone"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 2,
+      "note": "2026-12-26 (Dan, E24): the event pills are filters only. Add from an event's pill saves to the home and goes to All with the item on screen; nothing added stays; Done before a slow add answers; no signal; the empty event list's link; Home and All don't move. Creates and deletes its own event"
+    },
+    "event-check-hold": {
+      "cmd": "walks/event-check-hold-walk.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_VIEW": "phone"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 2,
+      "note": "2026-12-26 (the Butter flip): a list read that began before a check-off landed never shows it undone, on an event's row and a home row, with a normal signal and after none; someone else's uncheck shows with the first read after; a refused check goes back at once. Creates and deletes its own event"
+    },
     "event-pill-grace": {
       "cmd": "walks/event-pill-grace-walk.js",
       "builds": [
@@ -991,10 +1103,49 @@
       "env": {
         "OP_VIEW": "phone"
       },
-      "timeout": 300,
+      "timeout": 420,
+      "tee": true,
+      "mins": 4,
+      "note": "2026-12-25 (Dan; E22 amended): a household event in its 2 grace days shows on the host's List only while its own list has something on it. has_items read in every state (empty, to buy, in the cart, removed, wrapped up); the last item in the cart, a real 30 s presence read, and Wrap up on All still closes the event's trip; the pill then goes; a picked pill that goes away leaves the home's items. 2026-12-26 (Automatically = only with items): 5 days out and empty, no pill but Home's card; the first item added inside the event shows the pill at home before any places read (lib/eventItems). Creates and deletes its own event"
+    },
+    "estimates": {
+      "cmd": "local/estimates.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "solo"
+      },
+      "timeout": 600,
+      "tee": true,
+      "mins": 3,
+      "note": "2026-12-26 (SPEC_category_estimates, SPEC_calm_list; prompt 987f5ce), set solo: every + moves the line on the add sheet and the List, the same words; no price on any row (Aisles, A–Z, In cart, an event's, a merged one); the family's price lasts to the next trip; the grey price is never saved (read back); the estimate starts on, once (G11); off: no money on any of these screens. Needs migration 107."
+    },
+    "estimates-pair": {
+      "cmd": "local/estimates.js",
+      "builds": [
+        "calm"
+      ],
+      "env": {
+        "OP_SET": "pair"
+      },
+      "timeout": 600,
       "tee": true,
       "mins": 2,
-      "note": "2026-12-25 (Dan; E22 amended): a household event in its 2 grace days shows on the host's List only while its own list has something on it. has_items read in every state (empty, to buy, in the cart, removed, wrapped up); the last item in the cart, a real 30 s presence read, and Wrap up on All still closes the event's trip; the pill then goes; a picked pill that goes away leaves the home's items. Creates and deletes its own event"
+      "needsPair": true,
+      "note": "2026-12-26 (SPEC_category_estimates, SPEC_calm_list; prompt 987f5ce), set pair: a category's own price, and the goal set from the List and the add sheet, on both phones. Needs migration 107."
+    },
+    "feeder-stuck": {
+      "cmd": "local/feeder-stuck.js",
+      "builds": [
+        "one-add",
+        "events",
+        "calm"
+      ],
+      "timeout": 400,
+      "tee": true,
+      "mins": 1.5,
+      "note": "2026-12-26 (prompt 987f5ce §3): the add sheet still scrolls, from the top and when the finger first slips down, after the goal sheet, Edit item, New item, New category and View & filter in four orders; no page lock left behind. Real touches in Chrome: not evidence for iOS."
     }
   },
   "smoke": {
@@ -1037,7 +1188,8 @@
       "wagon:phone",
       "picker-frame",
       "budget-goal",
-      "calm-front-door"
+      "calm-front-door",
+      "event-check-hold"
     ],
     "calm-note": "2026-12-24 (Dan): the smoke set tier.js --pre-push runs before every dev push, on the calm build (policy.incubate.build): the events set, on the flags prod runs, plus calm-front-door. calm-home stays mapped to the calm files and in the nightly's calm set."
   },
@@ -1060,13 +1212,7 @@
     }
   ],
   "quarantine-about": "SPEC_fast_dev_push: a walk that fails for machine reasons (network, TLS, timing, setup) twice in 7 days is listed here {walk, since, reason}. It is left out of the smoke set, the closest walks and every pass / fail verdict (the pre-push verdict, the nightly's GATE-ELIGIBLE), still runs in post-push and the nightly, and is reported '(quarantined)'. tier.js adds a walk itself (out/tier/machine-fails.json, the runs on this machine; --record-machine-fail <walk> --reason … for a machine miss it can't see, e.g. a timing one); release by hand after the walk or the harness is fixed and 3 clean nightlies (tier.js prints RELEASE CANDIDATE). A walk catching a real bug is never quarantined.",
-  "quarantine": [
-    {
-      "walk": "household-events-walk",
-      "since": "2026-12-22",
-      "reason": "machine: 2026-12-22 (no RESULT line); 2026-12-22 rerun 2054d16 desktop: 112/112 app checks PASS; the last page.goto hit net::ERR_SSL_PROTOCOL_ERROR (TLS drop on the test machine)"
-    }
-  ],
+  "quarantine": [],
   "full": {
     "one-add": [
       "rail-desktop",
@@ -1178,6 +1324,9 @@
       "help-links",
       "event-dates",
       "event-pill-grace",
+      "event-adder",
+      "event-add-view",
+      "event-check-hold",
       "poll-pace"
     ],
     "calm": [
@@ -1185,8 +1334,13 @@
       "one-wrap-up-taps",
       "one-wrap-up-retries",
       "one-wrap-up-places",
+      "one-wrap-up-partner",
       "one-wrap-up-adds",
       "one-wrap-up-pill",
+      "trip-total-enter",
+      "trip-total-after",
+      "trip-total-faults",
+      "trip-total-people",
       "calm-front-door",
       "home-card",
       "week-card",
@@ -1198,7 +1352,13 @@
       "help-links",
       "event-dates",
       "event-pill-grace",
-      "poll-pace"
+      "event-adder",
+      "event-add-view",
+      "event-check-hold",
+      "poll-pace",
+      "estimates",
+      "estimates-pair",
+      "feeder-stuck"
     ]
   },
   "groups": {
@@ -1319,6 +1479,23 @@
       ]
     },
     {
+      "why": "what the trip came to (SPEC_trip_total): the words, the saved entry and its send, the question and the result on screen",
+      "walks": [
+        "trip-total-enter",
+        "trip-total-after",
+        "trip-total-faults",
+        "trip-total-people",
+        "one-wrap-up-taps",
+        "trip-records"
+      ],
+      "files": [
+        "src/lib/tripScore.js",
+        "src/lib/tripTotal.js",
+        "src/hooks/useTripTotals.js",
+        "src/components/TripTotal.js"
+      ]
+    },
+    {
       "why": "Events (slices 1 and 2)",
       "walks": [
         "events-walk",
@@ -1428,7 +1605,8 @@
         "categories-persist",
         "vf-head",
         "toast-place",
-        "view-filter"
+        "view-filter",
+        "estimates-pair"
       ],
       "files": [
         "src/components/CategorySheet.js"
@@ -1533,6 +1711,7 @@
         "one-wrap-up-taps",
         "one-wrap-up-retries",
         "one-wrap-up-places",
+        "one-wrap-up-partner",
         "one-wrap-up-adds",
         "one-wrap-up-pill",
         "trip-records",
@@ -1592,6 +1771,7 @@
       "why": "changes by others / list polling",
       "walks": [
         "others",
+        "event-adder",
         "sync-order"
       ],
       "files": [
@@ -1724,14 +1904,20 @@
       ]
     },
     {
-      "why": "the budget goal as it reads on screen (lib/budgetGoal goalAmount, 2026-12-21, prompt c75e58a) and the List's budget line (lib/budgetLine, SPEC_budget_line, prompt e22ce5d)",
+      "why": "the budget goal as it reads on screen (lib/budgetGoal goalAmount, 2026-12-21, prompt c75e58a) and the List's budget line (lib/budgetLine, SPEC_budget_line, prompt e22ce5d); every item counts, Price for one, the estimate on from the start (SPEC_category_estimates)",
       "walks": [
-        "budget-goal"
+        "budget-goal",
+        "estimates"
       ],
       "files": [
         "src/lib/budgetGoal.js",
         "src/lib/budgetLine.js",
-        "src/components/BudgetLine.js"
+        "src/components/BudgetLine.js",
+        "src/lib/estimate.js",
+        "src/lib/itemPrice.js",
+        "src/lib/showEstimate.js",
+        "src/components/PriceForOne.js",
+        "tools/harness/local/estimates.js"
       ]
     },
     {
@@ -1757,6 +1943,7 @@
       ],
       "files": [
         "src/lib/placeNames.js",
+        "src/contexts/ActiveHouseholdContext.js",
         "src/lib/editPlace.js",
         "tools/harness/local/place-rename.js"
       ]
@@ -1801,7 +1988,61 @@
       ],
       "files": [
         "src/lib/events.js",
+        "src/lib/eventItems.js",
+        "src/contexts/ActiveHouseholdContext.js",
         "tools/harness/walks/event-pill-grace-walk.js"
+      ]
+    },
+    {
+      "why": "an event row's check-off held over older list reads (lib/landedChecks)",
+      "walks": [
+        "event-check-hold"
+      ],
+      "files": [
+        "src/lib/landedChecks.js",
+        "src/lib/checkWrites.js",
+        "src/lib/checkQueue.js",
+        "src/lib/shopCheck.js",
+        "tools/harness/walks/event-check-hold-walk.js"
+      ]
+    },
+    {
+      "why": "adding from an event's pill goes to All (E24, lib/addVisit)",
+      "walks": [
+        "event-add-view"
+      ],
+      "files": [
+        "src/lib/addVisit.js",
+        "tools/harness/walks/event-add-view-walk.js"
+      ]
+    },
+    {
+      "why": "who an event's item was added by",
+      "walks": [
+        "event-adder"
+      ],
+      "files": [
+        "tools/harness/walks/event-adder-walk.js"
+      ]
+    },
+    {
+      "why": "the add sheet always scrolls (prompt 987f5ce §3)",
+      "walks": [
+        "feeder-stuck"
+      ],
+      "files": [
+        "src/components/ItemSearchView.js",
+        "src/hooks/useScrollLock.js",
+        "tools/harness/local/feeder-stuck.js"
+      ]
+    },
+    {
+      "why": "the harness's own second phone",
+      "walks": [
+        "estimates-pair"
+      ],
+      "files": [
+        "tools/harness/local/pair.js"
       ]
     }
   ],
@@ -1812,6 +2053,16 @@
       "src/hooks/useProvisions.js"
     ],
     "rules": [
+      {
+        "why": "what the trip came to (SPEC_trip_total): its wiring in App.js and useProvisions.js",
+        "walks": [
+          "trip-total-enter",
+          "trip-total-after",
+          "trip-total-faults",
+          "trip-total-people"
+        ],
+        "lines": "tripTotals|tripAsk|totalFieldRef|lastTrip|homeTripTotal|listTripResult|underBudget|ListAllSet|SheetTotal|AllDone|checkedHere|tripNow|playReveal|TRIP_TOTAL_CSS"
+      },
       {
         "why": "the where-am-I bar (prompt 6c07180 §3; both anchors, Dan 2026-12-23): its markup, its anchor and its CSS",
         "walks": [
@@ -1843,12 +2094,12 @@
         "lines": "handleSwipeRemove|SwipeToRemove|swipeRemove|removeListRows|undoListRemoval|undo_list_removal|removeConfirm|op_list_removals|sendQueuedRemovals|persistRemoveQueue|sendRemoval"
       },
       {
-        "why": "SwipeToRemove's gesture inside the component: a sideways drag is not a tap (swiped, swallowClick) and the panel's colour (SPEC_budget_line B10, 2026-12-21, prompt e22ce5d; rows and the budget line share it)",
+        "why": "SwipeToRemove's gesture inside the component: the sideways drag and the panel's colour (rows, Family news)",
         "walks": [
           "swipe-undo",
           "budget-goal"
         ],
-        "lines": "swiped\\b|swiped\\.current|swallowClick|panelColor|isHoriz\\.current"
+        "lines": "swiped\\b|swallowClick|panelColor|isHoriz\\.current"
       },
       {
         "why": "feeder / picker / item search",
@@ -2021,7 +2272,7 @@
         "walks": [
           "budget-goal"
         ],
-        "lines": "goalAmount|budgetNum|budgetRemaining|HomeBudgetLine|budgetPct|overBudget|hasEstimatedPrices|BUDGET LINE|budget=\\{|\\{budget &&|list, budget, listCard|set-budget-btn|home-budget|budget-banner|budget-goal|openBudgetModal|budgetInput|saveBudget|budgetLine|BudgetLine|listBudget|budget-line|bl-(row|left|right|total|bar|fill)|countPriced|onEventPill|list-total|li-subtotal|item-subtotal|showBudgetModal|clearBudget|budget-sheet|bs-|allDoneLine|all-done-money|hidePrices|setShowPrices"
+        "lines": "goalAmount|budgetNum|budgetRemaining|HomeBudgetLine|budgetPct|overBudget|hasEstimatedPrices|BUDGET LINE|budget=\\{|\\{budget &&|list, budget, listCard|set-budget-btn|home-budget|budget-banner|budget-goal|openBudgetModal|budgetInput|saveBudget|budgetLine|BudgetLine|listBudget|listFigures|listMoney|ListMoney|list-money|sheetMoney|SheetMoney|moneyWords|rowCost|liveRows|budget-line|bl-(row|left|right|total|bar|fill)|countPriced|onEventPill|list-total|li-subtotal|item-subtotal|showBudgetModal|clearBudget|budget-sheet|bs-|allDoneLine|all-done-money|hidePrices|setShowPrices"
       },
       {
         "why": "calm Home in App.js (SPEC_home_calm; exp/calm-home): its CSS and sections, the front door (calm landing, the hash mark, the 60-minute return), the wordmark looks, the list section’s states and last-trip read",

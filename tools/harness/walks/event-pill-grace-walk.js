@@ -8,11 +8,15 @@
 //      Wrap up on All closes the event's trip (one close, one record with the item)
 //   4  wrapped up: the pill goes at the next read, no reload
 //   5  the picked pill goes away when someone removes the last item: the List shows the home's items again
+//   6  "Automatically" before the event (Dan 2026-12-26), 5 days out: nothing on its list, no pill; Home still shows its card; its
+//      first item added inside the event, in the app, and back to the home: the pill is there before any places read answers;
+//      a real 30 s read later it still is; Home's card counts it; Wrap up on All closes its trip
 // The other person is a REST call. Clean-up, always: the event deleted, the house's list cleared.
 //   OP_HOUSE="Harness B" OP_USER=B node -r ./local/use-local.js walks/event-pill-grace-walk.js
 const lib = require("../lib");
 const houses = require("../houses");
 const { restFor } = require("../local/rest");
+const nav = require("../oneadd-nav");
 const { log, sleep, connect, firstPage, applyView } = lib;
 const BASE = lib.DEV_URL;
 const day = (n) => { const t = new Date(); t.setHours(12, 0, 0, 0); t.setDate(t.getDate() + n); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
@@ -93,6 +97,61 @@ const waitFor = async (fn, ms = 10000, step = 200) => { const t0 = Date.now(); l
     await remove("Rice", ev); await readNow();
     await waitFor(async () => (await rows()).includes("Milk"), 5000);
     check("5: the picked pill goes with its last item: the List shows the home's items", before[0] === "picked" && !before[1].includes("Milk") && (await pill()) === null && (await rows()).includes("Milk"), JSON.stringify({ before, pill: await pill(), rows: await rows() }));
+
+    // 6 — before the event
+    await rpc("update_event_dates", { p_household_id: ev, p_starts_on: day(5), p_ends_on: day(5) });
+    const header = () => p.evaluate(() => (document.querySelector('button[aria-label="Manage place"]')?.textContent || "").trim());
+    const place = async (name) => {
+      await p.evaluate(() => document.querySelector('button[aria-label="Manage place"]').click()); await sleep(900);
+      await p.evaluate((n) => [...document.querySelectorAll(".op-places-sheet button")].find((x) => x.textContent.trim().toLowerCase().startsWith(n.toLowerCase()))?.click(), name);
+      const there = await waitFor(async () => (await header()).toLowerCase().includes(name.toLowerCase()), 15000, 50);
+      await p.evaluate(() => document.querySelector('.op-places-sheet button[aria-label="Close"]')?.click());   // the sheet stays open over the new place
+      return there;
+    };
+    const card = () => p.evaluate((n) => { const x = [...document.querySelectorAll(".home section, .home .deck")].find((e) => e.textContent.includes(n)); return x ? x.innerText.replace(/\s+/g, " ").trim() : null; }, NAME);
+    await go(); await waitFor(async () => (await rows()).length > 0); await sleep(2500);
+    check("6: 5 days out, nothing on its list: no pill", (await has()) === false && (await pill()) === null && (await rows()).includes("Milk"), JSON.stringify([await pill(), await rows()]));
+    await p.evaluate(() => { window.location.hash = "#/home"; });
+    const c0 = await waitFor(async () => { const c = await card(); return c && /start the list|add to the list/i.test(c) ? c : null; }, 12000);
+    check("6: Home still shows its card, its list read as empty", !!c0 && !/to get/.test(c0), c0 || await card());
+    await p.evaluate(() => { window.location.hash = "#/shop"; }); await sleep(800);
+    check("6: into the event", await place(NAME), await header());
+    await sleep(2500);
+    await nav.openFeeder(p, BASE);
+    await p.type('.item-picker.open input[name="list-pick-search"]', "Rice"); await sleep(1200);
+    const readsAtAdd = reads;
+    const hit = await p.evaluate(() => { const row = [...document.querySelectorAll(".item-picker.open .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === "Rice"); (row?.querySelector(".pick-hit") || row)?.click(); return !!row; });
+    await sleep(700);
+    await p.evaluate(() => document.querySelector(".item-picker.open .item-search-done")?.click()); await sleep(500);
+    // the places read is held from here: whatever shows the pill, it isn't that
+    const hold = (r) => /rpc\/get_my_households/.test(r.url()) && r.method() === "POST";
+    const held = []; let holding = true;
+    await p.setRequestInterception(true);
+    const onReq = (r) => { if (holding && hold(r)) held.push(r); else r.continue().catch(() => {}); };
+    p.on("request", onReq);
+    const back = await place(h.name); const t0 = Date.now();
+    await waitFor(async () => (await pill()) !== null, 8000, 40);
+    check("6: first item added inside the event, back at the home: the pill is there within a second, with no places read answered since the add", hit && back && (await pill()) === "shown" && Date.now() - t0 < 1000 && reads === readsAtAdd, JSON.stringify({ hit, back, ms: Date.now() - t0, pill: await pill(), reads: reads - readsAtAdd, held: held.length }));
+    await waitFor(async () => (await rows()).includes("Rice"), 8000);
+    check("6: All shows its item with the home's", (await rows()).includes("Rice") && (await rows()).includes("Milk"), JSON.stringify(await rows()));
+    holding = false; for (const r of held) await r.continue().catch(() => {});
+    p.off("request", onReq); await p.setRequestInterception(false);
+    const r6 = reads; await waitFor(async () => reads > r6, 40000, 500); await sleep(1500);
+    check("6: a places read later the pill is still there", reads > r6 && (await pill()) === "shown", JSON.stringify({ reads: reads - r6, pill: await pill() }));
+    await p.evaluate(() => { window.location.hash = "#/home"; });
+    const c1 = await waitFor(async () => { const c = await card(); return c && /1 thing to get/.test(c) ? c : null; }, 12000);
+    check("6: Home's card counts it: 1 thing to get", !!c1, await card());
+    await p.evaluate(() => { window.location.hash = "#/shop"; }); await sleep(1200); await pick("all"); await sleep(500);
+    for (const n of ["Milk", "Rice"]) { await tick(n); await sleep(1500); await dismiss(); }
+    await waitFor(async () => (await status("Rice", ev)) === "bought");
+    const since6 = encodeURIComponent(new Date(Date.now() - 1500).toISOString());
+    const closes6 = async (pl) => (await rest("GET", `provision_cycles?select=id&household_id=eq.${pl}&closed_at=gte.${since6}`)).length;
+    await waitFor(() => p.evaluate(() => { const e = document.querySelector(".all-done-btn"); return !!e && !e.disabled; }), 12000);
+    await p.evaluate(() => document.querySelector(".all-done-btn")?.click());
+    await waitFor(async () => (await closes6(ev)) > 0, 20000, 500); await sleep(1500);
+    check("6: Wrap up on All closes its trip and the home's", (await closes6(ev)) === 1 && (await closes6(HH)) === 1, JSON.stringify([await closes6(ev), await closes6(HH)]));
+    await readNow();
+    check("6: wrapped up: the pill goes at the next read", (await has()) === false && (await pill()) === null, await pill());
   } finally {
     if (ev) {
       await rpc("delete_household", { p_household_id: ev }).catch((e) => log(`delete: ${e.message}`));

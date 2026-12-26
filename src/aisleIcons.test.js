@@ -6,7 +6,8 @@ jest.mock("@splunk/otel-web", () => ({ __esModule: true, default: { init: () => 
 jest.mock("@splunk/otel-web-session-recorder", () => ({ __esModule: true, default: { init: () => {} } }));
 const fs = require("fs");
 const path = require("path");
-const { aisleTitle, categoryGlyph, OTHER_AISLE_ICON, kbCap, PLACES_SHEET_MAX, BOTTOM_SHEET_MAX, KB_MODAL_STYLE, KB_SHEET_MAX } = require("./App");
+const { typicalPrice } = require("./lib/estimate");
+const { aisleTitle, builtInOf, categoryGlyph, OTHER_AISLE_ICON, kbCap, PLACES_SHEET_MAX, BOTTOM_SHEET_MAX, KB_MODAL_STYLE, KB_SHEET_MAX } = require("./App");
 
 const APP = fs.readFileSync(path.join(__dirname, "App.js"), "utf8");
 const icon = (title) => title.split(" ")[0];
@@ -123,7 +124,7 @@ describe("every sheet with a text field stays above the keyboard (2026-12-20)", 
   test("the plain sheets with a field: New event, No-shop, Budget, Edit item take the cap and scroll themselves", () => {
     expect(APP).toContain('aria-label="New event" onClick={(e) => e.stopPropagation()}\n        style={{ display: "flex", flexDirection: "column", gap: "14px", ...KB_MODAL_STYLE }}>');
     expect(APP).toContain('aria-label={NO_SHOP_LABELS[noShopSheet.kind] || "Something else"} onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>');
-    expect(APP).toContain('aria-label="Shopping budget" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>');   // SPEC_budget_line B6
+    expect(APP).toContain('aria-label="Our goal" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>');   // SPEC_calm_list L15
     expect(APP).toContain('aria-label="Edit item" onClick={e => e.stopPropagation()} style={KB_MODAL_STYLE}>');
   });
   test("Places (centred) and Welcome / Edit place (bottom sheets) take theirs; no full-screen-only cap is left on them", () => {
@@ -137,9 +138,9 @@ describe("every sheet with a text field stays above the keyboard (2026-12-20)", 
     off(/placeholder="Cassy's Bachelorette" autoComplete="off"/);
     off(/className="noshop-input"\s+autoComplete="off"/);
     off(/className="modal-input-inner" autoComplete="off"\s+type="text" inputMode="decimal"/);   // the budget: a keypad with "." (prompt 23093b7)
-    off(/value=\{editModalName\}[\s\S]{0,250}?autoFocus\s+autoComplete="off"/);
-    off(/type="tel"\s+inputMode="numeric"[^\n]*\s+autoComplete="off"\s+value=\{centsToDisplay\(editModalPrice\)\}/);   // numeric: prompt c75e58a
-    off(/type="text" inputMode="numeric" autoComplete="off" placeholder="0\.00" value=\{centsToDisplay\(newItemPrice\)\}/);
+    off(/value=\{editModalName\}[\s\S]{0,300}?autoFocus(?:=\{!editModalItem\.atPrice\})?\s+autoComplete="off"/);
+    // New item's and Edit item's price: one component (SPEC_category_estimates G7, G8)
+    expect(fs.readFileSync(path.join(__dirname, "components", "PriceForOne.js"), "utf8")).toMatch(/inputMode="numeric" autoComplete="off" autoCorrect="off"/);
     // New place types in the field card (prompt 23093b7): its one field, autocomplete / autocorrect off
     expect(fs.readFileSync(path.join(__dirname, "components", "FieldCard.js"), "utf8")).toMatch(/autoComplete="off" autoCorrect="off"/);
     off(/autoComplete="off"\s+value=\{welcomeName\}/);
@@ -155,7 +156,7 @@ describe("every sheet with a text field stays above the keyboard (2026-12-20)", 
   test("no \"name\" for iOS to read on a non-person field: the labels, placeholders and aria say what it is", () => {
     const SHELF = fs.readFileSync(path.join(__dirname, "components", "NewShelfSheet.js"), "utf8");
     expect(APP).toMatch(/<label className="modal-label">Item<\/label>[\s\S]{0,600}?placeholder="e\.g\. Kombucha" value=\{newItemName\} autoFocus autoComplete="off" autoCorrect="off"/);
-    expect(APP).toMatch(/<label className="modal-label">Item<\/label>\s*<input\s+className="modal-input"\s+value=\{editModalName\}[\s\S]{0,250}?autoComplete="off"\s+autoCorrect="off"/);
+    expect(APP).toMatch(/<label className="modal-label">Item<\/label>\s*<input\s+className="modal-input"\s+value=\{editModalName\}[\s\S]{0,300}?autoComplete="off"\s+autoCorrect="off"/);
     expect(APP).toContain('<label className="modal-label">Meal</label>');
     expect(APP).toContain("<span style={label}>Event</span>");
     expect(APP).toMatch(/NEW_PLACE_CARD = \{ title: "New place", placeholder: "e\.g\. Lake house"/);   // the New place card (prompt 23093b7)
@@ -216,5 +217,19 @@ describe("an aisle whose label starts with New", () => {
     expect(newItemLink("Produce")).toBe("＋ New Produce item");
     expect(newItemLink("Bakery")).toBe("＋ New Bakery item");
     expect(APP).toContain("long={newItemLink(categoryRailLabel(sec.rawName))}");
+  });
+});
+
+describe("a category's typical price, through the same resolver (SPEC_category_estimates)", () => {
+  test.each([
+    ["Produce", 3], [" PRODUCE ", 3], ["🥦 Produce", 3],
+    ["Meat & Seafood", 8], ["meat  &  seafood", 8], ["🥩 Meat & Seafood", 8],
+    ["Dairy", 4], ["Pantry", 4], ["Beverages", 5], ["🧃 beverages", 5], ["Household", 7], ["🧹 Household", 7],
+    ["Bakery", 4], ["Bakery & Bread", 4], ["bakery & bread", 4], ["🍞 Bakery & Bread", 4], ["Other", 4], ["OTHER", 4],
+    ["Boat Stores", 4], ["Household cleaning", 4], ["", 4], [null, 4],
+  ])("%s → $%s", (category, price) => expect(typicalPrice(builtInOf(category))).toBe(price));
+  test("every spelling of Bakery is Bakery; a household's own is none of them", () => {
+    for (const s of ["Bakery", "BAKERY & BREAD", "🍞 Bakery"]) expect(builtInOf(s)).toBe("Bakery");
+    expect(builtInOf("Boat Stores")).toBeNull();
   });
 });

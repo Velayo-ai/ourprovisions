@@ -15,6 +15,9 @@
 //   OP_SET=pill     from an event's own pill (Dan 2026-12-25): it closes that event's trip and leaves the home's list
 //                   exactly as it was, what's still to get and what's in the cart · with things left on the event's list ·
 //                   offline, then the home's own Wrap up before the signal is back · from Home's pill, the event stays
+//   OP_SET=partner  someone else wraps up while I'm on a trip (Dan 2026-12-25): my trip ends with that list and what I add
+//                   next isn't "added here" · I was offline: checks from before go on the old trip, ones after start a new
+//                   one · their Wrap up was tapped before my trip began and arrives later: my trip goes on
 // Each case: one record and one close for the trip, wrapped_at = the tap, the count and total as the List had them.
 // Run it after a reset, under the lock: OP_SET=taps OP_HOUSE="Harness A" node local/one-wrap-up.js [remote]
 const lib = require("../lib.js");
@@ -25,6 +28,7 @@ const HOUSE = process.env.OP_HOUSE || "Harness B";
 const SET = process.env.OP_SET || "taps";
 const ONLY = process.env.OP_CASE ? process.env.OP_CASE.split(",") : null;
 const { sleep, log, connect, firstPage } = lib;
+const nav = require("../oneadd-nav.js");
 
 let checks = 0, fails = 0;
 const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`); };
@@ -35,7 +39,7 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
 (async () => {
   const b = await connect(); const p = await firstPage(b);
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-  const go = async (hash = "shop") => { await p.goto(`${BASE}?ow=${Date.now()}#/${hash}`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(hash === "shop" ? ".list-item, .list-guide, .empty-state, .all-done" : ".app-root", { timeout: 30000 }).catch(() => {}); await sleep(900); };
+  const go = async (hash = "shop") => { await p.goto(`${BASE}?ow=${Date.now()}#/${hash}`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(hash === "shop" ? ".list-item, .list-guide, .list-set, .empty-state, .all-done" : ".app-root", { timeout: 30000 }).catch(() => {}); await sleep(900); };
   await go();
   const { rest, rpc } = restFor(p);
   const HH = (await rest("GET", `households?select=id&name=eq.${encodeURIComponent(HOUSE)}&deleted_at=is.null`))[0]?.id;
@@ -173,6 +177,30 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
         } finally { for (const id of [ev, ev2]) await rpc("delete_household", { p_household_id: id }).catch(() => {}); } },
       calm: async () => { await start([["Carrots", 1], ["Apples", 2]], { check: ["Carrots", "Apples"] }); const calm = await p.evaluate(() => /:on$/.test(document.querySelector("[data-op-calm-home]")?.getAttribute("data-op-calm-home") || "")); if (!calm) { log("NOTE  calm Home is off in this build: the All set. case is skipped"); return; } await net(1200); await film(); const tap = await tapDone(); await p.evaluate(() => { window.location.hash = "#/home"; }); await waitFor(async () => (await cut()).calm.some(([t, c]) => t > tap && c), 6000, 30); const open0 = (await cyclesClosed(tap - 1500)).length === 0; await landed(tap - 1500); const F = await cut(), after = F.calm.filter(([t, c]) => t > tap && c); const line = await p.evaluate(() => document.querySelector(".calm-shopped")?.textContent || ""); check("calm Home during a slow wrap-up: \"All set. / Shopped today.\", never \"Let's build our list.\"", open0 && after.length > 0 && after.every(([, c]) => c === "shopped: All set.") && /Shopped today/.test(line), JSON.stringify({ open0, calm: F.calm.map(([t, c]) => [t - tap, c]), line })); },
     },
+    partner: {
+      wrapped: async () => { await start([["Carrots", 1], ["Apples", 1]], { check: ["Carrots"] }); const s0 = await mine(); check("set-up: a check-off starts my trip", s0.length === 1, JSON.stringify(s0));
+        const at = new Date().toISOString(); const next = await partnerWraps(at, ["Apples"]);
+        const ended = await waitFor(async () => (await sess(s0[0].id)).ended_at, 15000, 500);
+        check("a partner wraps up: my trip ends by itself, at their tap", !!ended && Math.abs(Date.parse(ended) - Date.parse(at)) < 1500, `${ended} / ${at}`);
+        const t0 = Date.now(); await nav.openFeeder(p, BASE); await p.type(".item-picker .item-search-field input", "Bread", { delay: 12 }); await sleep(600);
+        await p.evaluate(() => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === "Bread"); (r?.querySelector(".pick-hit") || r)?.click(); });
+        await sleep(1500); await nav.closeFeeder(p); await sleep(2500);
+        check("…what I add next is on the list with no \"added here\"", (await onScreen()).includes("Bread") && !(await p.$(".added-here-tag")), JSON.stringify({ rows: await onScreen(), tags: await p.evaluate(() => document.querySelectorAll(".added-here-tag").length) }));
+        check("…not logged as added in the store, and no trip open", !(await evs(t0)).length && !(await mine()).length, JSON.stringify({ ev: await evs(t0), open: await mine() }));
+        await tick("Apples"); const s1 = await waitFor(async () => { const m = await mine(); return m.length ? m : null; }, 12000, 400); await dismiss();
+        check("…my next check-off starts a new trip, on the new list", s1?.length === 1 && s1[0].id !== s0[0].id && s1[0].cycle_id === next, JSON.stringify({ s1, next })); },
+      offline: async () => { await start([["Carrots", 1], ["Apples", 1], ["Milk", 1]], { check: ["Carrots"] }); const s0 = await mine(); await net(0, true); await sleep(500);
+        const t0 = Date.now(); await tick("Apples"); await sleep(1500); const at = new Date().toISOString(); const next = await partnerWraps(at, ["Apples", "Milk"]); await sleep(1500); const t1 = Date.now(); await tick("Milk"); await sleep(1000); await net(0);
+        await waitFor(async () => (await evs(t0)).length >= 2, 30000, 500); const e = await evs(t0), old = await sess(s0[0].id), now = await mine(); await dismiss();
+        const of = (n) => e.find((x) => x.catalog_item_id === cid[n]);
+        check("offline when it was wrapped up: my old trip ended at their tap", Math.abs(Date.parse(old.ended_at) - Date.parse(at)) < 1500, JSON.stringify(old));
+        check("…the check from before it is on the old trip", of("Apples")?.session_id === s0[0].id, JSON.stringify(e));
+        check("…the check from after it starts one new trip, at that check, on the new list", now.length === 1 && of("Milk")?.session_id === now[0].id && now[0].cycle_id === next && Math.abs(Date.parse(now[0].started_at) - t1) < 1500, JSON.stringify({ now, next, t1: new Date(t1).toISOString() })); },
+      late: async () => { await start([["Carrots", 1], ["Apples", 1], ["Milk", 1]]); await sleep(1500); const at = new Date().toISOString(); await sleep(2500); await tick("Carrots"); const s0 = await waitFor(async () => { const m = await mine(); return m.length ? m : null; }, 12000, 400); await dismiss();
+        const next = await partnerWraps(at, ["Apples", "Milk"]); const moved = await waitFor(async () => (await sess(s0[0].id)).cycle_id === next, 15000, 500); const s1 = await sess(s0[0].id);
+        check("their Wrap up was tapped before my trip began, and arrives later: my trip stays open, on the new list", moved && !s1.ended_at, JSON.stringify({ s1, next }));
+        await tick("Apples"); await sleep(3000); const now = await mine(); check("…and my next check-off is on that same trip", now.length === 1 && now[0].id === s0[0].id, JSON.stringify(now)); },
+    },
     pill: {
       cart: () => withEvent([["Bread", 1]], async (ev) => { await pick("event"); await tick("Bread"); await shut(); await pick("home"); await film(); await pick("event"); const tap = await tapDone(); await landed(tap - 1500, 1, 30000, ev); await pick("home"); const F = await cut();
         await homeKept("an event's pill, all of it in the cart", tap); await verdict("…the event's trip", tap, { items: 1, total: 2.5, place: ev }); check("…the home's list on screen still has Rice to get", (await onScreen()).includes("Rice") && !F.err, JSON.stringify({ rows: await onScreen(), err: F.err }));
@@ -183,6 +211,13 @@ const plus = (d) => { const t = new Date(); t.setDate(t.getDate() + d); return `
       home: () => withEvent([["Bread", 1]], async (ev) => { await tick("Rice"); await shut(); const tap = await tapDone(); await landed(tap - 1500); await verdict("Home's pill: the home's trip", tap, { items: 2, total: 5.18 }); check("…the event is left alone", (await live(ev)).Bread === "1" && !(await cyclesClosed(tap - 1500, ev)).length, JSON.stringify(await live(ev))); }),
     },
   };
+  // Someone else's Wrap up, as an app sends it: the record at their tap, the archive, the close. Never my session (032).
+  const mine = () => rest("GET", `shopping_sessions?select=id,cycle_id,started_at&household_id=eq.${HH}&user_id=eq.${me}&ended_at=is.null&deleted_at=is.null`);
+  const sess = async (id) => (await rest("GET", `shopping_sessions?select=id,cycle_id,started_at,ended_at&id=eq.${id}`))[0] || {};
+  const evs = (since) => rest("GET", `list_item_events?select=event_type,session_id,catalog_item_id&household_id=eq.${HH}&created_at=gte.${encodeURIComponent(new Date(since).toISOString())}`);
+  const partnerWraps = async (at, carry) => { const c = (await rest("GET", `provision_cycles?select=id&household_id=eq.${HH}&closed_at=is.null&deleted_at=is.null`))[0].id;
+    const keep = (await rest("GET", `list_items?select=id,catalog_item_id&household_id=eq.${HH}&deleted_at=is.null`)).filter((r) => carry.includes(nameOf[r.catalog_item_id])).map((r) => r.id);
+    await rpc("record_trip", { p_cycle_id: c, p_session_id: null, p_wrapped_at: at }); await rpc("archive_trip_items", { p_household_id: HH, p_keep_item_ids: keep }); return rpc("close_cycle", { p_cycle_id: c, p_roll_item_ids: keep }); };
   // The home has Rice to get and Milk in the cart; the event has the items given.
   const pick = async (f) => { await p.evaluate((x) => document.querySelector(`.op-list-filter button[data-filter="${x}"]`)?.click(), f); await sleep(700); };
   const shut = async () => { await sleep(1200); await dismiss(); };

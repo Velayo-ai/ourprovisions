@@ -111,7 +111,7 @@ const said = (p) => p.evaluate(() => {
     await sleep(1000);
     const cOffAtTap = await offNow(C);
     const tC = Date.now() - t0;
-    await C.evaluate(() => { const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === "Eggs"); (row?.querySelector(".pick-hit") || row)?.click(); });
+    await C.evaluate(() => { const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === "Eggs"); (row?.querySelector(".pick-hit") || row)?.click(); });
     // A and B — phone: the first tap at +3 s (OP_OPEN_AFTER: A opens its feeder at +2.5 s, the radio back)
     if (OPEN_AFTER) {
       await sleep(1500);
@@ -120,10 +120,10 @@ const said = (p) => p.evaluate(() => {
     } else await sleep(2000);
     const aOffAtTap = await offNow(A), bOffAtTap = await offNow(B);
     const tA = Date.now() - t0;
-    await A.evaluate(() => { const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === "Bananas"); (row?.querySelector(".pick-hit") || row)?.click(); });
+    await A.evaluate(() => { const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === "Bananas"); (row?.querySelector(".pick-hit") || row)?.click(); });
     const tB = Date.now() - t0;
     await B.screenshot({ path: require("path").join(lib.OUT, "idle-B-at-tap.png") }).catch(() => {});
-    const bClicked = !ONE ? await B.evaluate(() => { const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === "Carrots"); (row?.querySelector(".pick-hit") || row)?.click(); return !!row; }) : await B.evaluate((name) => { const c = [...document.querySelectorAll(".board-card")].find((e) => e.querySelector(".board-card-title")?.textContent.trim() === name); const btn = c && [...c.querySelectorAll(".board-lock")].find((x) => x.textContent.trim() === "Add to list"); btn?.click(); return !!btn; }, MEAL);
+    const bClicked = !ONE ? await B.evaluate(() => { const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === "Carrots"); (row?.querySelector(".pick-hit") || row)?.click(); return !!row; }) : await B.evaluate((name) => { const c = [...document.querySelectorAll(".board-card")].find((e) => e.querySelector(".board-card-title")?.textContent.trim() === name); const btn = c && [...c.querySelectorAll(".board-lock")].find((x) => x.textContent.trim() === "Add to list"); btn?.click(); return !!btn; }, MEAL);
     await sleep(3000);
     const r1 = { A: { said: await said(A), db: await onList("Bananas") }, B: { said: await said(B), db: await onList("Carrots") }, C: { said: await said(C), db: await onList("Eggs") } };
     note(`C desktop first tap (feeder +, Eggs) @ +${tC} ms: off-grid sign ${cOffAtTap ? "ON" : "off"}; app said ${JSON.stringify(r1.C.said)}; on the list: ${r1.C.db}`);
@@ -140,7 +140,7 @@ const said = (p) => p.evaluate(() => {
     const second = {};
     for (const [n, p, item] of [["A", A, "Bananas"], ["C", C, "Eggs"]]) {
       if ((await onList(item)) > 0) continue;
-      await p.evaluate((item) => { const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === item); (row?.querySelector(".pick-hit") || row)?.click(); }, item);
+      await p.evaluate((item) => { const row = [...document.querySelectorAll(".item-picker .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === item); (row?.querySelector(".pick-hit") || row)?.click(); }, item);
       await sleep(3000);
       second[n] = { offAtTap: await offNow(p), db: await onList(item) };
       note(`${n} second tap @ ~+${Date.now() - t0 - 3000} ms: on the list ${second[n].db}`);

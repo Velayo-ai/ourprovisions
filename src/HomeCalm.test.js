@@ -44,7 +44,7 @@ describe("flag off: today's Home, unchanged", () => {
   });
   test("calm Home, Lettering and its fonts are all behind the flag", () => {
     expect(APP).toContain("calm={calmFigures ? {");
-    expect(APP).toMatch(/if \(!CALM_HOME_ENABLED\) return null;\s+const homePrice/);
+    expect(APP).toContain("const calmFigures = useMemo(() => (CALM_HOME_ENABLED ? allViewFigures({");
     expect(APP).toContain("{CALM_HOME_ENABLED && (\n                <div className=\"op-lettering\"".replace(/\n/g, APP.includes("\r\n") ? "\r\n" : "\n"));
     expect(INDEX).toContain("if (CALM_HOME_ENABLED) { loadContentFont(); applyLettering(readLettering()); }");
   });
@@ -271,6 +271,82 @@ describe("calm Home, Amendment 3", () => {
   const { act } = require("@testing-library/react");
   const at = (daysAgo) => new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
   const homeWith = (list) => render(<Home firstName="T" ready deck={DECK} list={{}} calm={{ list: { ...LIST, line: null, ...list } }} />);
+  describe("the last trip's total: a link, not a box (SPEC_trip_total P18)", () => {
+    const ASK = { id: "t1", place: "h1", question: "How did we do at Market Basket?", onKeep: noop, onClear: noop };
+    const LINK = "How was the last trip?";
+    const row = (c) => [...c.querySelectorAll(".calm-list .calm-actions button")].map(text);
+    const tap = (c) => fireEvent.click([...c.querySelectorAll(".calm-list button")].find((b) => text(b) === LINK));
+    const field = (c) => c.querySelector("#trip-total-home");
+    test("last in the section's own row, in every state; no question and no field until it's tapped", () => {
+      for (const [list, want] of [
+        [{ total: 17, open: 17 }, ["Open list", LINK]],
+        [{ total: 0, open: 0, shoppedAt: at(0) }, ["Add items", LINK]],
+        [{ total: 0, open: 0, shoppedAt: null }, ["+ Add items", LINK]],
+        [{ total: 0, open: 0, shoppedAt: undefined }, [LINK]],
+      ]) {
+        const { container: c, unmount } = homeWith({ ...list, tripTotal: ASK });
+        expect(row(c)).toEqual(want);
+        expect(c.querySelector(".calm-list .calm-add-row")).toBeNull();   // an ended event hides those rows whole
+        expect(field(c)).toBeNull();
+        expect(c.querySelector(".calm-list").textContent).not.toContain(ASK.question);
+        unmount();
+      }
+    });
+    test("a tap opens the question, the field focused in that same tap; the link is gone, Open list stays", () => {
+      const { container: c } = homeWith({ tripTotal: ASK });
+      let inTap = null;
+      const btn = [...c.querySelectorAll(".calm-list button")].find((b) => text(b) === LINK);
+      const seen = () => { inTap = document.activeElement && document.activeElement.id; };
+      window.addEventListener("click", seen);   // the same event, still on its way up
+      fireEvent.click(btn);
+      window.removeEventListener("click", seen);
+      expect(inTap).toBe("trip-total-home");
+      expect(text(c.querySelector(".calm-total-q"))).toBe(ASK.question);
+      expect(row(c)).toEqual(["Open list"]);
+    });
+    test("left with nothing typed: the link again after a moment, never while a finger is down", () => {
+      jest.useFakeTimers();
+      try {
+        const { container: c } = homeWith({ tripTotal: ASK });
+        tap(c);
+        act(() => field(c).blur());
+        act(() => { jest.advanceTimersByTime(200); fireEvent.pointerDown(document.body); jest.advanceTimersByTime(2000); });
+        expect(field(c)).not.toBeNull();
+        act(() => { fireEvent.pointerUp(document.body); jest.advanceTimersByTime(500); });
+        expect(field(c)).toBeNull();
+        expect(row(c)).toEqual(["Open list", LINK]);
+      } finally { jest.useRealTimers(); }
+    });
+    test("back in the field before then: it stays open", () => {
+      jest.useFakeTimers();
+      try {
+        const { container: c } = homeWith({ tripTotal: ASK });
+        tap(c);
+        act(() => field(c).blur()); act(() => field(c).focus()); act(() => { jest.advanceTimersByTime(3000); });
+        expect(field(c)).not.toBeNull();
+      } finally { jest.useRealTimers(); }
+    });
+    test("a number typed is kept once; the answer is line 1 alone, with no link", () => {
+      const onKeep = jest.fn();
+      const props = (tripTotal) => ({ firstName: "T", ready: true, deck: DECK, list: {}, calm: { list: { ...LIST, line: null, tripTotal } } });
+      const { container: c, rerender } = render(<Home {...props({ ...ASK, onKeep })} />);
+      tap(c);
+      fireEvent.input(field(c), { target: { value: "185" } });
+      act(() => field(c).blur());
+      expect(onKeep.mock.calls).toEqual([[18500]]);
+      rerender(<Home {...props({ id: "t1", line: "Great trip.", play: 0 })} />);
+      expect(text(c.querySelector(".calm-total-line"))).toBe("Great trip.");
+      expect(row(c)).toEqual(["Open list"]);
+    });
+    test("another trip starts as the link", () => {
+      const props = (id) => ({ firstName: "T", ready: true, deck: DECK, list: {}, calm: { list: { ...LIST, line: null, tripTotal: { ...ASK, id } } } });
+      const { container: c, rerender } = render(<Home {...props("t1")} />);
+      tap(c);
+      rerender(<Home {...props("t2")} />);
+      expect(field(c)).toBeNull();
+      expect(row(c)).toEqual(["Open list", LINK]);
+    });
+  });
   test("B: the list line opens the List; Open list stays the one control (the line is no button, no role)", () => {
     const onOpen = jest.fn();
     const { container: c } = homeWith({ total: 17, open: 17, line: "17 things to get, all in budget.", onOpen });

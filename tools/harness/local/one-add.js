@@ -52,12 +52,14 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
 
   // ── R1 Our list: status line, or the two entry cards when empty ──
   const empty = await p.evaluate(() => !!document.querySelector(".list-guide"));
+  const set = await p.evaluate(() => document.querySelector(".list-set")?.innerText.replace(/\s+/g, " ").trim() || null);
+  check("R1 no \"All set.\" on the List: the List was just opened (SPEC_trip_total P15)", !set, set || "");
   if (empty) {
     const rows = await p.evaluate(() => [...document.querySelectorAll(".list-guide-label")].map((e) => e.innerText.trim()));
     check("R1 empty List: Add items, Plan a meal (no Browse our staples)", JSON.stringify(rows) === JSON.stringify(["Add items", "Plan a meal"]), JSON.stringify(rows));
   } else {
     const st = await txt(".list-status");
-    check("R1 Our list has its status line", /^\d+ (items?|to get) · \d+ /.test(st) || /in the cart$/.test(st), st);
+    check("R1 Our list has its line: the estimate (on from the start, G11), or the counts when it's off", /^(\d+ (items?|to get) · \d+ |Shopping budgetEstimate \$)/.test(st) || /in the cart$/.test(st) || !!(await p.$(".all-done")), st);
   }
 
   // ── V4 Plan: This Week only; + Add opens the Meals feeder; Done comes back ──
@@ -82,7 +84,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
 
   // ── V3 List → + Add → the feeder ──
   await p.evaluate(() => [...document.querySelectorAll(".helm .helm-door")].find((e) => /list/i.test(e.innerText))?.click()); await sleep(1500);
-  const opener = (await p.$('.list-header .hdr-action')) ? ".list-header .hdr-action" : ".list-guide-row.teal";
+  const opener = (await p.$('.list-header .hdr-action')) ? ".list-header .hdr-action" : ".list-guide-row.teal, .list-set-add";
   await p.click(opener); await sleep(900);
   check("V3 + Add opens the feeder", await pickerOpen());
   const focus = await p.evaluate(() => document.activeElement?.name || null);
@@ -115,7 +117,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
     await p.evaluate(() => document.querySelector(".ask-top .ask-done")?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }))); await sleep(1200);
     const back = await p.evaluate(() => ({ run: !!document.querySelector(".ask-run"), hash: location.hash }));
     check("V5 … Close (held) ends it, back on List", !back.run && back.hash === "#/shop", JSON.stringify(back));
-    await p.click((await p.$(".list-header .hdr-action")) ? ".list-header .hdr-action" : ".list-guide-row.teal"); await sleep(900);
+    await p.click((await p.$(".list-header .hdr-action")) ? ".list-header .hdr-action" : ".list-guide-row.teal, .list-set-add"); await sleep(900);
   } else {
     check(`R3 ${asks.length} ask(s): ${asks.length ? "one pill by name" : "no Ask pill"}`, asks.length === 0 || /^Ask \S/.test(asks[0]), JSON.stringify(asks));
   }
@@ -139,18 +141,18 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
   check("R2 … and back to the list", await p.evaluate(() => !document.querySelector(".item-picker .pick-grid")));
 
   // tap adds, ✓ shows
-  const nameOf = (el) => (el.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim();
+  const nameOf = (el) => (el.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim();
   const rowState = (n) => p.evaluate((n) => {
-    const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === n);
+    const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n);
     return r ? { on: r.classList.contains("on"), sub: r.querySelector(".pick-sub")?.innerText.trim() || "", qty: r.querySelector(".pick-qty")?.innerText.trim() || null, plus: !!r.querySelector(".pick-mark:not(.on)"), tick: !!r.querySelector(".pick-mark.on") } : null;
   }, n);
-  const tapRow = (n) => p.evaluate((n) => { const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === n); (r.querySelector(".pick-hit") || r).click(); }, n);
-  const stepRow = (n, label) => p.evaluate((n, label) => { const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === n); r.querySelector(`.pick-step-btn[aria-label="${label}"]`).click(); }, n, label);
+  const tapRow = (n) => p.evaluate((n) => { const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n); (r.querySelector(".pick-hit") || r).click(); }, n);
+  const stepRow = (n, label) => p.evaluate((n, label) => { const r = [...document.querySelectorAll(".item-picker .pick-group .pick-row")].find((e) => (e.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n); r.querySelector(`.pick-step-btn[aria-label="${label}"]`).click(); }, n, label);
   const name = await p.evaluate(`(${nameOf.toString()})([...document.querySelectorAll(".item-picker .pick-group .pick-row:not(.on)")][0])`);
   if (name) touched.add(name);
   await tapRow(name); await sleep(1500);
   const row = await rowState(name);
-  check("V3/R5 a tap adds: \"On the list\" under the name and the stepper on the right at 1, no ✓", !!row && row.on && !row.tick && !row.plus && row.sub === "On the list" && row.qty === "1", JSON.stringify({ name, row }));
+  check("V3/R5 a tap adds: the name and the stepper on the right at 1, no \"On the list\" under it (L10), no ✓", !!row && row.on && !row.tick && !row.plus && row.sub === "" && row.qty === "1", JSON.stringify({ name, row }));
   await stepRow(name, "One more"); await sleep(1500);
   check("R5 the stepper's + makes it 2", (await rowState(name))?.qty === "2");
   await stepRow(name, "One fewer"); await sleep(1500);

@@ -85,7 +85,7 @@ async function calmWalk(p, home) {
     await nav.closeFeeder(p);
     check("calm: … and Done lands on Our list", await p.evaluate(() => !!document.querySelector(".list-header .list-title") && /shop/.test(location.hash)));
   } else if (c && c.state === "shopped") {
-    check("calm, empty after a recent trip (Amendment 3 D + 4): \"All set.\", then \"Add items →\" as a text action (no outline), no filled button", c.title === "All set." && c.fills === 0 && c.outline.length === 0 && JSON.stringify(c.links) === JSON.stringify(["Add items"]), JSON.stringify(c));
+    check("calm, empty after a recent trip (Amendment 3 D + 4): \"All set.\", then \"Add items →\" as a text action (no outline), no filled button; beside it only the last trip's link (trip total P18)", c.title === "All set." && c.fills === 0 && c.outline.length === 0 && c.links[0] === "Add items" && (c.links.length === 1 || (c.links.length === 2 && c.links[1] === "How was the last trip?")), JSON.stringify(c));
   } else log(`SKIP  calm: the empty state — the list is not empty here (${c && c.title})`);
   const added = await nav.feederAdd(p, BASE, 2);
   await home();

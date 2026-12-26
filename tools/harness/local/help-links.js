@@ -34,7 +34,7 @@ const rowsIn = (pg) => pg.evaluate(() => {
   const sheet = document.querySelector('[role="dialog"][aria-label="Account and preferences"]');
   if (!sheet) return null;
   const sr = sheet.getBoundingClientRect(), txt = sheet.textContent;
-  return { order: [txt.search(/Show prices/), txt.indexOf("Help & support"), txt.indexOf("Privacy policy"), txt.indexOf("Terms of service"), txt.indexOf("Sign out")],
+  return { order: [txt.indexOf("Show estimate & goal"), txt.indexOf("Help & support"), txt.indexOf("Privacy policy"), txt.indexOf("Terms of service"), txt.indexOf("Sign out")],
     rows: [...sheet.querySelectorAll(".op-help-row")].map((a) => { const r = a.getBoundingClientRect(); return { h: Math.round(r.height), inside: r.left >= sr.left && r.right <= sr.right }; }),
     top: Math.round(sr.top), wide: sheet.scrollWidth > sheet.clientWidth };
 });

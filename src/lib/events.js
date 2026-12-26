@@ -189,26 +189,24 @@ export function hostChangeLine(eventName, fromName, toName) {
   return [join, leave].filter(Boolean).join(" ");
 }
 
-// E5: a household event shows in its host's combined view from 14 days before it starts until it has ended.
-// E22 (096): the window is the event's own setting, shared by the host household. auto = the event's list has live
-// items, or from starts_on − 14 days; always = from creation; never = not shown. Every one ends when the event ends.
+// E5: a household event shows in its host's combined view until it has ended.
+// E22 (096): when is the event's own setting, shared by the host household. auto = only while the event's own list has a live
+// item, to buy or in the cart (Dan 2026-12-26; it was also from 14 days before the start); always = from creation; never =
+// not shown. Every one ends when the event ends.
 // Past its last day (Dan 2026-12-25) auto and always show it only while its list has something on it: the grace is for
 // leftovers and the last receipt. An item in the cart counts until it is wrapped up, because Wrap up on All closes only
 // the events shown here.
-export const COMBINED_LEAD_DAYS = 14;
 export function inCombinedWindow(ev, today = localToday()) {
   if (!isHouseholdEvent(ev) || isEventEnded(ev, today)) return false;
   const mode = ev.combinedView || "auto";
   if (mode === "never") return false;
-  const start = parseDay(ev.startsOn), end = parseDay(ev.endsOn), t = parseDay(today);
+  const end = parseDay(ev.endsOn), t = parseDay(today);
   if (end && t && serial(t) > serial(end)) return !!ev.hasItems;
-  if (mode === "always" || ev.hasItems) return true;
-  if (!start || !t) return false;
-  return serial(t) >= serial(start) - COMBINED_LEAD_DAYS;
+  return mode === "always" || !!ev.hasItems;
 }
 // E22: Edit event's "Show on <host>'s list" choices, in order.
 export const COMBINED_CHOICES = [
-  { value: "auto", label: "Automatically", line: "When it has items, or 2 weeks before it starts" },
+  { value: "auto", label: "Automatically", line: "When it has items" },
   { value: "always", label: "Always", line: null },
   { value: "never", label: "Never", line: null },
 ];

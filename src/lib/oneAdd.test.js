@@ -150,7 +150,7 @@ describe("the List feeder's search create (flag on)", () => {
     expect(APP).toContain("createSlot={feeder ? addCard : (");
     expect(APP).toContain("long={newItemLink(categoryRailLabel(sec.rawName))} short=\"＋ New item\"");
     expect(APP).toContain("{short ? shortLabel : long}");
-    expect(APP).toContain("const res = await addSearchedItem(rawCategory || \"Other\", text, pickOpts(flag));");
+    expect(APP).toContain("const res = await countAdd(visit, () => addSearchedItem(rawCategory || \"Other\", text, pickOpts(flag)));");
     expect(APP).toContain("createSlot={feeder ? addCard : (");   // the feeder's + Add row after the matches; flag off its create row
   });
 });
@@ -292,7 +292,7 @@ describe("the feeders' progress: Done plain, the subtitle counts, the toasts", (
     expect(progressText(2, "item")).toBe("2 items added");
     expect(progressText(1, "meal")).toBe("1 meal added");
     expect(progressText(2, "meal")).toBe("2 meals added");
-    expect(APP).toContain('subtitle={feeder ? <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" /> : null}');
+    expect(APP).toContain('subtitle={!feeder ? null : money ? <SheetMoney text={money} onOpen={onMoney} /> : <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" />}');
     expect(APP).toContain('subtitle={<FeederProgress n={feeder.added || 0} noun="meal" arrival="What sounds good?" />}');
     expect(APP).not.toContain("doneLabel={");
   });
@@ -477,7 +477,7 @@ describe("R2 — the feeder's aisle sections", () => {
   });
   test("the feeder is wired only with the flag on; the picker without it is today's", () => {
     expect(APP).toContain("const feeder = ONE_ADD_ENABLED ? {");
-    expect(APP).toContain("feeder={feeder} toastHost={toastSlot} />");
+    expect(APP).toContain("feeder={feeder} money={sheetMoney} onMoney={onEventPill ? null : () => {");
     expect(APP).toContain(') : feeder ? feederBody() : letterGroups(items).map((g) => (');
   });
 });
@@ -601,12 +601,12 @@ describe("R5 — one add control, one ✓ mark (this build's flag)", () => {
       expect(act("planned")).not.toContain("This week");
     }
   });
-  test("the feeder's row: \"On the list\" under the name, the stepper alone on the right (no ✓); never an undo tap", () => {
-    expect(APP).toContain('{on && <span className="pick-sub">On the list</span>}');
-    expect(APP).toContain('.pick-frow.on .pick-sub { color: #0A776D; font-weight: 700; }');
+  test("the feeder's row: the name (screen readers hear \"on the list\"), the stepper alone on the right (no ✓); never an undo tap", () => {
     const rowSrc = APP.slice(APP.indexOf("const feederRow = (item) => {"), APP.indexOf("  const row = (item) => {"));
+    expect(rowSrc).toContain('{on && <span className="sr-only">, on the list</span>}');
+    expect(rowSrc).not.toMatch(/pick-sub|pick-price|On the list|Add price/);   // SPEC_calm_list L9, L10
     expect(rowSrc).not.toContain('pick-mark on');
-    expect(APP).toContain('subtitle={feeder ? <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" /> : null}');
+    expect(APP).toContain('subtitle={!feeder ? null : money ? <SheetMoney text={money} onOpen={onMoney} /> : <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" />}');
     // The stepper is + Add's QtyPicker (components/QtyPicker, shared with the item details since prompt c52f7c3).
     expect(rowSrc).toContain('{on && <QtyPicker value={feeder.qtyOf(item)} onMouseDown={keepFocus} onMinus={() => step(item, -1)} onPlus={() => step(item, 1)} />}');
     const PICKER = fs.readFileSync(path.join(__dirname, "..", "components", "QtyPicker.js"), "utf8");

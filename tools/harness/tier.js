@@ -89,11 +89,12 @@ const QUARANTINE = MAP.quarantine || [];
 const isQuarantined = (ref) => QUARANTINE.some((q) => q.walk === ref || q.walk === String(ref).split(":")[0]);
 const readMachine = () => { try { return JSON.parse(fs.readFileSync(MACHINE_FILE, "utf8")); } catch (e) { return []; } };
 // A walk with 2 machine-reason FAILs in the last 7 days goes into walkmap.json's quarantine (this checkout's copy: commit
-// it; the nightly reports it). Returns the walks added.
+// it; the nightly reports it). Returns the walks added. A record marked `cleared` (set by hand when the walk is released:
+// the date and why) stays in the history and no longer counts; later failures do.
 function quarantineCheck(today = new Date()) {
   const week = today.getTime() - 7 * 864e5;
   const by = new Map();
-  for (const e of readMachine()) if (Date.parse(e.at) >= week) { if (!by.has(e.walk)) by.set(e.walk, []); by.get(e.walk).push(e); }
+  for (const e of readMachine()) if (!e.cleared && Date.parse(e.at) >= week) { if (!by.has(e.walk)) by.set(e.walk, []); by.get(e.walk).push(e); }
   const added = [];
   for (const [walk, list] of by) {
     if (list.length < 2 || isQuarantined(walk)) continue;

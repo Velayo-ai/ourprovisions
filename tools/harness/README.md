@@ -83,7 +83,8 @@ lines; every mapped walk on the calm build then runs before the push, the asking
 (it waits until dev serves the head) and appends them to `relay/REPORT.md`. **Quarantine** (`walkmap.json` `quarantine`):
 a walk with 2 machine-reason FAILs in 7 days (`out/tier/machine-fails.json`; `--record-machine-fail` for one tier.js
 can't see) is added by tier.js, left out of smoke, closest and every verdict, and still runs post-push and nightly,
-marked "(quarantined)". Walks with `"simulated"` (the stand-in iOS keyboard) say so in their summary.
+marked "(quarantined)". Releasing one by hand: take it out of the list and give its old records `"cleared": "<date, why>"`; they
+stay in the history and stop counting, later ones count. Walks with `"simulated"` (the stand-in iOS keyboard) say so in their summary.
 
 ```
 node tier.js --pre-push --base origin/dev --run                              # before a dev push (exit 0 PUSH · 4 ASK · 1 RED)

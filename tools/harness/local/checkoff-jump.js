@@ -105,14 +105,14 @@ async function signIn(p) {
     const goList = async () => {
       await p.goto(`${BASE}?cj=${Date.now()}#/shop`, { waitUntil: "load" });
       await p.waitForFunction(() => !document.querySelector("[class*=splash]"), null, { timeout: 30000 });
-      await p.waitForFunction(() => document.querySelector(".list-header .hdr-action, .list-guide-row.teal"), null, { timeout: 30000 }).catch(() => {});
+      await p.waitForFunction(() => document.querySelector(".list-header .hdr-action, .list-guide-row.teal, .list-set-add"), null, { timeout: 30000 }).catch(() => {});
       await sleep(1500);
     };
     await goList();
     // ~40 rows (the picker, as the app adds them)
     const rowsNow = () => p.evaluate(() => document.querySelectorAll(".shop-row-in").length);
     if ((await rowsNow()) < 30) {
-      await p.evaluate(() => (document.querySelector(".list-header .hdr-action:not(:disabled)") || document.querySelector(".list-guide-row.teal"))?.click());
+      await p.evaluate(() => (document.querySelector(".list-header .hdr-action:not(:disabled)") || document.querySelector(".list-guide-row.teal, .list-set-add"))?.click());
       await p.waitForSelector(".item-picker.open", { state: "visible", timeout: 15000 });
       await sleep(600);
       await p.evaluate(async () => {

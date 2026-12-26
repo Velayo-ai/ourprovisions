@@ -35,7 +35,7 @@ export function joinPickLabels(labels) {
 }
 
 // Shop's provenance line (SPEC_ask_slice2 C4; the 11-04 ruling: "Picked by" sits on the "Added by"
-// line). One clay line: "Added by you", "Picked by Easton & Everett", or both joined by " · ",
+// line). One clay line: "Added by Helen", "Picked by Easton & Everett", or both joined by " · ",
 // "Added by" first; null when neither applies. The caller wraps the WHOLE line in .op-name (Dan,
 // 2026-11-07): it carries member names and picker names alike.
 export function provenanceClayLine(contributorNames, pickedByLabels) {
@@ -79,22 +79,20 @@ export function pickInitials(labels, pool = []) {
 // SHOP swipe-to-remove: who the toast names (SPEC_swipe_remove_undo D3, 2026-12-13; was swipeRemoveConfirm, R3
 // 2026-11-03, which decided a confirmation — retired, D2). null for your own item, else { verb, byName }: a row
 // someone picked through an Ask names its picker(s) first (a pick row has no contributor rows, A22); then any
-// other contributor.
+// other contributor. No name for them: null, so the toast says only what left the list (Dan 2026-12-26: never "someone").
 export function swipeRemoveBy(item, myClerkId) {
   const picked = joinPickLabels(item?.pickedByLabels);
   if (picked) return { verb: "picked", byName: picked };
   const contributors = item?.contributors || [];
   const sharedByOther = contributors.some((c) => c.clerkId && c.clerkId !== myClerkId);
   if (!sharedByOther) return null;
-  return {
-    verb: "added",
-    byName: item.addedBy || contributors.find((c) => c.clerkId !== myClerkId)?.fullName || "someone else",
-  };
+  const byName = item.addedBy || contributors.find((c) => c.clerkId !== myClerkId && c.fullName)?.fullName;
+  return byName ? { verb: "added", byName } : null;
 }
 
 // The swipe's toast (D3): "{Item} off the list", and " · added by {First}" / " · picked by {kid}" when it wasn't yours.
 export function swipeRemovedToast(name, by) {
   if (!by) return `${name} off the list`;
-  const who = by.verb === "added" && by.byName !== "someone else" ? String(by.byName).trim().split(/\s+/)[0] : by.byName;
+  const who = by.verb === "added" ? String(by.byName).trim().split(/\s+/)[0] : by.byName;
   return `${name} off the list · ${by.verb} by ${who}`;
 }

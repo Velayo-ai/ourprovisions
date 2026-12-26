@@ -18,13 +18,18 @@ const inputTagWith = (needle) => {
 
 test.each([
   ["the Browse row's inline price", "value={centsToDisplay(priceInput)}"],
-  ["New item's price", "value={centsToDisplay(newItemPrice)}"],
-  ["Edit item's price", "value={centsToDisplay(editModalPrice)}"],
 ])("%s: the digit pad (inputMode numeric), never decimal or type=number", (_, needle) => {
   const tag = inputTagWith(needle);
   expect(tag).toMatch(/inputMode="numeric"/);
   expect(tag).not.toMatch(/inputMode="decimal"/);
   expect(tag).not.toMatch(/type="number"/);
+});
+
+test("New item's and Edit item's price: the same pad, in their one component (SPEC_category_estimates G7, G8)", () => {
+  const src = fs.readFileSync(path.join(__dirname, "components", "PriceForOne.js"), "utf8");
+  expect(src.match(/<input\b/g)).toHaveLength(1);
+  expect(src).toMatch(/<input[^>]*type="text" inputMode="numeric"/);
+  expect(APP.match(/<PriceForOne\b/g)).toHaveLength(2);
 });
 
 test("the budget keeps the pad with a '.': type text, inputMode decimal", () => {
@@ -38,9 +43,7 @@ test("no <input type=number> anywhere", () => {
   expect(APP).not.toMatch(/<input[^>]*\stype="number"/);
 });
 
-test("the parsing is unchanged: price fields keep only digits, the budget is parseFloat", () => {
+test("the parsing is unchanged: the Browse row's price keeps only digits, the budget is parseFloat", () => {
   expect(inputTagWith("value={centsToDisplay(priceInput)}")).toMatch(/replace\(\/\[\^0-9\]\/g, ""\)/);
-  expect(inputTagWith("value={centsToDisplay(newItemPrice)}")).toMatch(/replace\(\/\\D\/g, ""\)/);
-  expect(inputTagWith("value={centsToDisplay(editModalPrice)}")).toMatch(/replace\(\/\[\^0-9\]\/g, ""\)/);
   expect(APP).toMatch(/const saveBudget = \(\) => \{\s*const val = parseFloat\(budgetInput\);/);
 });

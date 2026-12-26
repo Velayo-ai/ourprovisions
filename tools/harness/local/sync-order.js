@@ -97,7 +97,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
         for (const n of group) {
           await p.$eval(".item-picker .item-search-field input", (i) => { i.focus(); i.select(); });
           await p.type(".item-picker .item-search-field input", n, { delay: 10 }); await sleep(700);
-          await p.evaluate((n) => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === n); (r?.querySelector(".pick-hit") || r)?.click(); }, n);
+          await p.evaluate((n) => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n); (r?.querySelector(".pick-hit") || r)?.click(); }, n);
           await sleep(300);
         }
         await sleep(1500); await nav.closeFeeder(p);
@@ -141,7 +141,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
       await nav.openFeeder(p, BASE);
       await p.$eval(".item-picker .item-search-field input", (i) => { i.focus(); i.select(); });
       await p.type(".item-picker .item-search-field input", ITEMS[5], { delay: 10 }); await sleep(700);
-      await p.evaluate((n) => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim() === n); r?.querySelector('.pick-step-btn[aria-label="One fewer"], button[aria-label="One fewer"]')?.click(); window.__carAct(n); }, ITEMS[5]);
+      await p.evaluate((n) => { const r = [...document.querySelectorAll(".item-picker .pick-row")].find((x) => (x.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === n); r?.querySelector('.pick-step-btn[aria-label="One fewer"], button[aria-label="One fewer"]')?.click(); window.__carAct(n); }, ITEMS[5]);
       await sleep(600); await nav.closeFeeder(p);
       await onList();
       await sleep(DELETE_MS + 12000);   // the deletes land, the polls catch up, the holds and Undo windows run out
@@ -213,7 +213,7 @@ const check = (name, ok, detail = "") => { checks++; if (!ok) fails++; log(`${ok
       await p.$eval(".item-picker .item-search-field input", (i) => { i.focus(); i.select(); });
       await p.type(".item-picker .item-search-field input", REVIVE, { delay: 10 }); await sleep(900);
       await p.evaluate((n) => {
-        const nameOf = (r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").trim();
+        const nameOf = (r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim();
         window.__row = () => [...document.querySelectorAll(".item-picker .pick-row")].find((x) => nameOf(x) === n);
         window.__qty = () => { const r = window.__row(); if (!r) return null; if (!r.classList.contains("on")) return 0; const v = r.querySelector(".pick-qty"); return v ? Number(v.textContent.trim()) : null; };
       }, REVIVE);

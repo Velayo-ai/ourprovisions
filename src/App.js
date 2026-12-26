@@ -1,6 +1,6 @@
 import { SignInButton, SignUpButton, useUser, useAuth, useClerk } from '@clerk/clerk-react';
 import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useProvisions, isPendingCatalogId, normalizeOccasion } from './hooks/useProvisions';
 import { useScrollLock, forgetHeldScroll, scrollLockCount } from './hooks/useScrollLock';
 import { keepPlaceAbove, startScrollNote } from './lib/keepPlace';
@@ -22,7 +22,7 @@ import { pickerItems, pickerSections, newItemLink, filterItems, letterGroups, it
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded } from './lib/listTelemetry';
 import { CategorySelect } from './components/CategorySelect';
 import { defaultMoveTarget, deleteCategoryLabel, categoryCountText, categoryDeletePlan, renameInSet } from './lib/deleteCategory';
-import { buildCategoryList, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, typedCategoryName } from './lib/householdCategories';
+import { buildCategoryList, categoryKey, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, typedCategoryName } from './lib/householdCategories';
 import { editCategoryOptions, saveItemEdits } from './lib/itemCategory';
 import { EditItemCategoryField } from './components/EditItemCategoryField';
 import { AskScreen } from './components/AskScreen';
@@ -76,8 +76,9 @@ import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD, motionTap } 
 import { mergeGroups, mergedChecked } from './lib/mergedRows';
 import { stepLine, shownQty, closePlan, removeAllPlan, shownTotal, removedToast } from './lib/itemDetails';
 import { useCheckUndos } from './hooks/useCheckUndos';
-import { listDiff, sinceRead, sinceWrite, slimRows, firstName, othersRemovals, removedLine, ghostRemover, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
+import { listDiff, sinceRead, sinceWrite, slimRows, firstName, othersRemovals, removedLine, ghostRemover, addedByLine, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
+import { newVisit, countAdd, visitResult } from './lib/addVisit';
 import { useLandscapePhone, isTextEntry, LANDSCAPE_PHONE_QUERY, LANDSCAPE_ELIGIBLE_CLASS, LANDSCAPE_MAX_HEIGHT } from './hooks/useLandscapePhone';
 import { landscapeItems, staplesAddedLine } from './lib/landscapeStaples';
 import { LandscapeStaples } from './components/LandscapeStaples';
@@ -95,9 +96,16 @@ import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMat
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
-import { budgetLine, countPriced, coverageLine, cartSplit, allDoneLine } from './lib/budgetLine';
-import BudgetLine from './components/BudgetLine';
-import { FAMILY_NEWS_SELECT, FAMILY_NEWS_POLL_MS, newsRowFromRead, pickFamilyNews, readCleared, writeCleared, startOfToday } from './lib/familyNews';
+import { goalProgress, countPriced, GUESS_LINE, cartSplit, moneyWords, liveRows } from './lib/budgetLine';
+import { formPrices, newItemPrice, editItemPrice } from './lib/itemPrice';
+import { readShowEstimate, writeShowEstimate } from './lib/showEstimate';
+import { PriceForOne } from './components/PriceForOne';
+import { estimatePrice, ownPrice } from './lib/estimate';
+import { GoalProgress, ListMoney, SheetMoney } from './components/BudgetLine';
+import { tripWords, tripQuestion, lastTripQuestion, atOrUnderGoal, groupTrips, earlierTrips } from './lib/tripScore';
+import { lastOwnTrip, asksOnHome, speaksToday, daysSince } from './lib/tripTotal';
+import { AllDone, SheetTotal, ListAllSet, HomeTotal, REVEAL_MS, TRIP_TOTAL_CSS } from './components/TripTotal';
+import { newestTripUnderGoal, FAMILY_NEWS_SELECT, FAMILY_NEWS_POLL_MS, newsRowFromRead, pickFamilyNews, readCleared, writeCleared, startOfToday } from './lib/familyNews';
 import { allViewFigures, calmEventDateLine, calmEventShare, calmLineShowsCount, calmListLine, calmShoppedLine, calmOpenNames, CALM_PLAN_SUB, OWN_HASH_STATE, isOwnHashState, addressNamesDoor, calmLanding, calmReturnsHome, wordmarkLook } from './lib/homeCalm';
 import { LETTERINGS, readLettering, writeLettering, applyLettering, loadLetteringPreview } from './lib/lettering';
 // The staples pseudo-aisle: never a guess for a new item, never one of its aisle pills.
@@ -219,19 +227,20 @@ const filterNameNode = (n) => (typeof n === "string" ? n : <>Ask <span className
 // The spellings are built from CATEGORY_ORDER, categoryLabel and categoryRailLabel on first use (they're defined below).
 const glyphKey = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 const LEADING_ICON = /^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u;
-let builtInGlyphs = null;
-const builtInGlyphOf = (v) => {
-  if (!builtInGlyphs) {
-    builtInGlyphs = new Map();
+let builtInKeys = null;
+const builtInKeyOf = (v) => {
+  if (!builtInKeys) {
+    builtInKeys = new Map();
     for (const raw of [...CATEGORY_ORDER, "Other", "Staples"]) {
-      const icon = CATEGORY_GLYPH[glyphKey(raw)];
-      for (const n of [raw, categoryLabel(raw), categoryRailLabel(raw)]) builtInGlyphs.set(glyphKey(n), icon);
+      for (const n of [raw, categoryLabel(raw), categoryRailLabel(raw)]) builtInKeys.set(glyphKey(n), raw);
     }
   }
-  return builtInGlyphs.get(glyphKey(v)) || null;
+  return builtInKeys.get(glyphKey(v)) || null;
 };
-export const categoryGlyph = (value) =>
-  builtInGlyphOf(value) || builtInGlyphOf(String(value ?? "").replace(LEADING_ICON, "")) || CATEGORY_GLYPH_FALLBACK;
+// The built-in a category means, as its raw name, in any of those spellings; null for a household's own. Its icon and
+// its typical price (lib/estimate) both read it.
+export const builtInOf = (value) => builtInKeyOf(value) || builtInKeyOf(String(value ?? "").replace(LEADING_ICON, ""));
+export const categoryGlyph = (value) => CATEGORY_GLYPH[glyphKey(builtInOf(value))] || CATEGORY_GLYPH_FALLBACK;
 
 // Emoji-free category labels. The glyph renders separately in a fixed-width box,
 // so labels here never carry one. CATEGORY_DISPLAY above keeps the combined
@@ -298,6 +307,8 @@ const SWIPE_THRESHOLD = 60;
 // How long a tap on Edit or an Ask pill waits for the asks to be read again before opening on what
 // this device already has (SPEC_ask_shelf_sync A1). A read is ~0.2 s; this only bounds a slow one.
 const ASK_OPEN_REFRESH_WAIT_MS = 1200;
+// Edit item, off the list: how long its price field waits for the family's price before it says ours.
+const EDIT_PRICE_WAIT_MS = 1500;
 
 // Device-local text-size steps (SPEC_global_text_size: one knob, every surface). Index (0–4)
 // is persisted under the ORIGINAL key op_list_text_size — the key is internal and existing
@@ -319,9 +330,7 @@ const ts = (px, k = 1) =>
 // A touch screen (a phone, a tablet): matchMedia "(pointer: coarse)", false where it can't be read. The staples hint
 // names a swipe there and a mouse drag elsewhere (prompt 81d72ec).
 const coarsePointer = () => { try { return !!window.matchMedia && window.matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } };
-// panelColor: the swipe-to-remove panel behind the row (default the rows' #8A7968; the budget line's is brown #6F5A45,
-// SPEC_budget_line B10 — nothing is lost). swallowClick: a released swipe, finished or not, never reaches the child as a
-// click (the budget line is a button: a mouse drag ends in a click on it). Keyboard clicks (detail 0) always pass.
+// panelColor: the swipe-to-remove panel behind the row (default the rows' #8A7968; Family news's is sand, NEWS_PANEL).
 // The "where am I" bar's anchor (the header's, at the bar's 0.6); the right-hand one mirrored, as the header's.
 function WhereAnchor({ mirror = false }) {
   return (
@@ -339,7 +348,7 @@ const NEWS_PANEL = { bg: "#F1E7D8", ink: "#6F5A45" };
 const NEWS_SQUARE = { borderRadius: 0 };
 const NEWS_SQUARE_PANEL = { borderRadius: 0, paddingRight: "22px" };
 const NEWS_LABEL = { color: NEWS_PANEL.ink };
-function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", panelColor = "#8A7968", panelStyle, labelStyle, swallowClick = false, style: outerStyle, children }) {
+function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, removeLabel = "Hide", panelColor = "#8A7968", panelStyle, labelStyle, style: outerStyle, children }) {
   // Reveal width scales with the number of actions the caller actually wired,
   // at a constant 80px per action. Counting HANDLERS (not rendered buttons) is
   // deliberate: `canEdit` hides the Edit button on non-editable catalog rows,
@@ -355,7 +364,6 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
   const startX = useRef(null);
   const startY = useRef(null);
   const isHoriz = useRef(false);
-  const swiped = useRef(false);   // this gesture went sideways: its click (if any) is not a tap
   const baseOffset = useRef(0);
   // Live mirror of offsetX. The gesture logic MUST NOT read the state value:
   // `mousemove`/`touchmove` are continuous-priority events in React 18, so
@@ -375,7 +383,6 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
     startX.current = clientX;
     startY.current = clientY;
     isHoriz.current = false;
-    swiped.current = false;
     baseOffset.current = offsetXRef.current;
     setSwiping(true);
   };
@@ -387,7 +394,6 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
     if (!isHoriz.current) {
       if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
       isHoriz.current = Math.abs(dx) > Math.abs(dy);
-      if (isHoriz.current) swiped.current = true;
     }
     if (!isHoriz.current) return;
     if (onEdit) {
@@ -400,9 +406,6 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
   const handleEnd = () => {
     startX.current = null;
     setSwiping(false);
-    // The click a mouse-up makes arrives in the same task; clear the mark after it, so a later keyboard or tap click
-    // is never mistaken for this swipe's.
-    if (swiped.current) setTimeout(() => { swiped.current = false; }, 350);
     if (onEdit) {
       // The flat 60px SWIPE_THRESHOLD was tuned when REVEAL_WIDTH was always
       // 240 — a quarter of the travel. On a 1-action row (80px) it becomes
@@ -515,7 +518,6 @@ function SwipeToRemove({ onRemove, onEdit, onStaple, isStaple, canEdit = true, r
         onMouseMove={(e) => { if (e.buttons === 1) handleMove(e.clientX, e.clientY); }}
         onMouseUp={handleEnd}
         onMouseLeave={() => { if (swiping) handleEnd(); }}
-        onClickCapture={swallowClick ? (e) => { if (swiped.current && e.detail !== 0) { e.preventDefault(); e.stopPropagation(); } } : undefined}
       >
         {children}
       </div>
@@ -1087,7 +1089,7 @@ function AisleHead({ name, glyph = null, long, short: shortLabel, empty = false,
     </div>
   );
 }
-export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed, feeder = null, toastHost = null }) {
+export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate, onReveal, onUndo, onTapListed, onClosed, feeder = null, money = null, onMoney = null, toastHost = null }) {
   const [pickedAisle, setPickedAisle] = useState(null);   // one add: the aisle chosen over the guess, for this name
   const [aislePick, setAislePick] = useState(false);      // one add: every aisle shown, to change the guess
   const [query, setQuery] = useState("");
@@ -1160,14 +1162,14 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
   }, [feeder, fresh, statusOf]);   // statusOf is new each render; the guard (only when a fresh row has gone) ends the chain
   // The feeder's row: one add control (the circle +) and one "it's on there" mark — a teal line under the name,
   // "On the list" — with the stepper on the right as the row's one control (no ✓ beside it; meals show the ✓). A div, so the stepper's buttons never sit inside the row's own.
+  // Name and stepper only (SPEC_calm_list L9, L10): the stepper says it's on the list, and screen readers still hear it.
   const feederRow = (item) => {
     const on = statusOf(item.id) === "on";
     const node = (
       <div key={item.id} className={`pick-row pick-frow${on ? " on" : ""}`}>
         <button type="button" className="pick-hit" aria-disabled={on ? "true" : undefined} onMouseDown={keepFocus} onClick={() => tap(item)}>
           <span className="pick-main">
-            <span className="pick-name">{feeder.isStaple?.(item.name) && <span className="pick-star" aria-hidden="true">★ </span>}{item.name}</span>
-            {on && <span className="pick-sub">On the list</span>}
+            <span className="pick-name">{feeder.isStaple?.(item.name) && <span className="pick-star" aria-hidden="true">★ </span>}{item.name}{on && <span className="sr-only">, on the list</span>}</span>
           </span>
           {!on && <span className="pick-mark" aria-hidden="true">+</span>}
         </button>
@@ -1300,7 +1302,7 @@ export function ListPicker({ search, items, statusOf, hiddenFor, onAdd, onCreate
   );
   return (
     <ItemSearchView search={search} onClose={close} query={query} onQuery={setQuery} label="Add to our list" title="Add to our list"
-      subtitle={feeder ? <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" /> : null}
+      subtitle={!feeder ? null : money ? <SheetMoney text={money} onOpen={onMoney} /> : <FeederProgress n={fresh.size} noun="item" arrival="What do we need?" />}
       onSubmit={feeder ? submit : null}
       input={{ className: "modal-input", placeholder: feeder ? "Type anything to add" : "Type, or scroll and tap", name: "list-pick-search", ariaLabel: "Type to find an item" }}
       listTestId="list-picker" className={`item-picker${feeder ? " feeder" : ""}`}
@@ -1924,7 +1926,11 @@ export function EventCountdownCard({ ev, countdown, count, shoppedAt, more = 0, 
 // invite share opens straight from here) while the place has one member. Text actions are leaf buttons with fixed copy;
 // the arrow is CSS (.calm-link::after), so the RUM unmask rule still sees one element.
 export const CALM_LIST_HOLD_MS = 4000;
-export function CalmListSection({ total, open, checked, line = null, shoppedAt, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
+// tripTotal (SPEC_trip_total P1b, P18): this person's last trip still has no total: one link at the end of the section's row of
+// actions, whatever state the list is in. A tap opens the question under the row, the number pad up in that same tap; left with
+// nothing typed it's the link again. Swiped away on this phone ("Clear", as family news); answered here, the result's first line alone. underBudget: "Shopped today, under
+// budget." for anyone with prices on.
+export function CalmListSection({ tripTotal = null, underBudget = false, total, open, checked, line = null, shoppedAt, onAdd, onOpen, onInvite = null, tipEligible = false, isEvent = false }) {
   // Amendment 3 D (gratitude Part A, calm Home only): lib/events listCardState — live, in the cart, shopped ("All set."),
   // build. An empty list whose last trip isn't read yet is not known: its text waits up to CALM_LIST_HOLD_MS (never
   // "Let's build our list." flashed and taken back), then shows Build with the outline button. The splash doesn't wait.
@@ -1938,30 +1944,43 @@ export function CalmListSection({ total, open, checked, line = null, shoppedAt, 
   const state = known || (held ? "build" : null);
   const empty = state === "build" || state === "shopped" || state === null;
   const tip = useLandscapeTip(state === "build" && known === "build" && tipEligible);
+  // P18: the trip whose question is open (its id, so another trip or place starts as the link). flushSync + focus() inside the
+  // tap: iOS raises the pad only for a focus made there.
+  const [askOpen, setAskOpen] = useState(null);
+  const sectionRef = useRef(null);
+  const asks = !!tripTotal && !tripTotal.line;
+  const askLink = asks && askOpen !== tripTotal.id ? (
+    <button type="button" className="calm-link" onClick={() => {
+      flushSync(() => setAskOpen(tripTotal.id));
+      const field = document.getElementById("trip-total-home");
+      if (field) field.focus();
+    }}>How was the last trip?</button>
+  ) : null;
   // Amendment 2 A: the list says one thing (lib/homeCalm calmListLine): "17 things to get, all in budget." — the
   // count, or 1 to 3 names, and the budget in words; no figure, no over colour. Household text, masked in replay.
   const fallback = `${open} thing${open === 1 ? "" : "s"} to get.`;
   return (
-    <section className="calm-sec calm-list" aria-label="Our list" data-state={state || "unknown"}>
+    <section ref={sectionRef} className="calm-sec calm-list" aria-label="Our list" data-state={state || "unknown"}>
       <h2 className="calm-label">Shopping list</h2>
-      {state === null ? null : state === "shopped" ? (
+      {state === null ? (askLink && <div className="calm-actions">{askLink}</div>) : state === "shopped" ? (
         <>
           {/* "All set." — permission to be done: no filled button, no invite, no tip. Its one action is a text action,
               "Add items →", styled as "Open list →" (Dan 2026-12-23, after his walk; was the outline button). calm-add marks
               an add control, calm-add-row a row of nothing else: an ended event hides both (data-op-event-ended, E11). */}
           <h3 className="calm-title calm-done">All set.</h3>
-          <p className="calm-sub calm-shopped">{`Shopped ${shoppedWhen(shoppedAt)}.`}</p>
-          <div className="calm-actions calm-add-row"><button type="button" className="calm-link calm-add" onClick={onAdd}>Add items</button></div>
+          <p className="calm-sub calm-shopped">{`Shopped ${shoppedWhen(shoppedAt)}${underBudget && shoppedWhen(shoppedAt) === "today" ? ", under budget" : ""}.`}</p>
+          <div className={`calm-actions${askLink ? "" : " calm-add-row"}`}><button type="button" className="calm-link calm-add" onClick={onAdd}>Add items</button>{askLink}</div>
         </>
       ) : empty ? (
         <>
           <h3 className="calm-title">Let's build our list.</h3>
           {/* Amendment 1 D2: the line stays when the landscape tip shows; D3: the tip sits under the buttons, no "·". */}
           <p className="calm-sub">{isEvent ? HOME_LIST_EMPTY_SUB_EVENT : HOME_LIST_EMPTY_SUB}</p>
-          <div className={`calm-actions${known === "build" && onInvite ? "" : " calm-add-row"}`}>
+          <div className={`calm-actions${(known === "build" && onInvite) || askLink ? "" : " calm-add-row"}`}>
             {/* Not known after the hold: Build, with the outline button (Amendment 3 D). */}
             <button type="button" className={`${known === "build" ? "calm-fill" : "calm-outline"} calm-add`} onClick={onAdd}>+ Add items</button>
             {known === "build" && onInvite && <button type="button" className="calm-link" onClick={onInvite}>Invite your household</button>}
+            {askLink}
           </div>
           {tip && <p className="home-list-tip calm-tip" role="note"><RotatePhoneIcon /><span>{LANDSCAPE_TIP_HOME}</span></p>}
         </>
@@ -1972,8 +1991,16 @@ export function CalmListSection({ total, open, checked, line = null, shoppedAt, 
           <div className="calm-line-tap" onClick={onOpen}>
             <h3 className="calm-title calm-headline">{open > 0 ? (line || fallback) : `All ${checked} in the cart`}</h3>
           </div>
-          <div className="calm-actions"><button type="button" className="calm-link" onClick={onOpen}>Open list</button></div>
+          <div className="calm-actions"><button type="button" className="calm-link" onClick={onOpen}>Open list</button>{askLink}</div>
         </>
+      )}
+      {tripTotal && tripTotal.line && <HomeTotal ask={tripTotal} />}
+      {asks && !askLink && (
+        <div className="calm-total-wrap" key={tripTotal.id}>
+          <SwipeToRemove onRemove={tripTotal.onClear} removeLabel="Clear" panelColor={NEWS_PANEL.bg} style={NEWS_SQUARE} panelStyle={NEWS_SQUARE_PANEL} labelStyle={NEWS_LABEL}>
+            <HomeTotal ask={{ ...tripTotal, onKeep: (c) => { tripTotal.onKeep(c); setAskOpen(null); } }} blockRef={sectionRef} onClose={() => setAskOpen(null)} />
+          </SwipeToRemove>
+        </div>
       )}
     </section>
   );
@@ -6854,7 +6881,7 @@ function ProvisionsApp({ scrollRootRef }) {
     openSignUp({ initialValues: signUpInitialValues });
   }, [isLoaded, isSignedIn, signUpInitialValues, openSignUp]);
   const { getToken, sessionId } = useAuth();
-  const { activeHouseholdId, myHouseholds, switchHousehold, refreshHouseholds, resolveAfterHouseholdLoss, beginDeliberateLoss, endDeliberateLoss, loadingHouseholds, householdsReadFailed, householdsLoaded, retryHouseholds } = useActiveHousehold();
+  const { activeHouseholdId, myHouseholds, switchHousehold, refreshHouseholds, noteEventItems, resolveAfterHouseholdLoss, beginDeliberateLoss, endDeliberateLoss, loadingHouseholds, householdsReadFailed, householdsLoaded, retryHouseholds } = useActiveHousehold();
 
   const {
     quantities,
@@ -6876,7 +6903,7 @@ function ProvisionsApp({ scrollRootRef }) {
     dismissError,
     adjustQty: adjustQtyUnguarded,
     removeItem,
-    updatePrice,
+    updatePrice, readFamilyPrice,
     toggleChecked: toggleCheckedUnguarded,
     queuedChecks,
     queuedWrap,
@@ -6897,6 +6924,8 @@ function ProvisionsApp({ scrollRootRef }) {
     savedCategories,
     createHouseholdCategory,
     renameHouseholdCategory,
+    categoryPrices,
+    setHouseholdCategoryPrice,
     deleteHouseholdCategory,
     fetchMeals,
     createMeal: createMealUnguarded,
@@ -6933,7 +6962,7 @@ function ProvisionsApp({ scrollRootRef }) {
     setSessionStore,
     recordListEvent,
     eventRows, eventRowsReadFor, toggleEventChecked, wrapUpEvents, adjustEventQty, removeListRows, undoListRemoval,
-    wrapUpTrip,
+    wrapUpTrip, tripTotals, checkedHere, activeCycle,
     fetchTripReality, answerTripReality,
     createHousehold,
     refreshMembers,
@@ -6973,7 +7002,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const headerEnded = isEventEnded(headerEvent);
   // Slice 2: a household event's header adds "at <host>" (from my places, or the via_host profiles for a guest).
   const headerHostName = hostNameFor(headerEvent, myHouseholds, householdMembers);
-  // E5: the host's combined view. On a home that hosts live household events (starts_on − 14 days to ended), the
+  // E5: the host's combined view. On a home that hosts live household events (lib/events inCombinedWindow), the
   // list gains All · Home · <event>; Home is today's list exactly. Event rows come on the same poll
   // (useProvisions eventRows) and keep their own household; a check-off lands on the item's own list.
   // E24 (SPEC_events rev 9, Dan's iPhone 2026-12-07; supersedes E5's "Home by default"): it opens on All, the event's
@@ -6981,6 +7010,11 @@ function ProvisionsApp({ scrollRootRef }) {
   // host, or the next open of the app, starts on All again. Not persisted.
   const hostedEvents = useMemo(() => (household?.id && !headerEvent ? hostedLiveEvents(myHouseholds, household.id) : []),
     [myHouseholds, household?.id, headerEvent]);
+  // E22 (Dan 2026-12-26): an Automatic event shows at home only while its list has something on it, so an item added here, inside
+  // it, is said at once: the 30 s places read is too late for the walk back to the home.
+  const eventHereId = openEvent && household?.id === openEvent.id ? openEvent.id : null;
+  const eventHereLive = !!eventHereId && Object.values(quantities || {}).some((q) => q > 0);
+  useEffect(() => { if (eventHereId) noteEventItems(eventHereId, eventHereLive); }, [eventHereId, eventHereLive, noteEventItems]);
   const [combinedPick, setCombinedPick] = useState({ for: null, filter: "all" });
   useEffect(() => { setCombinedPick({ for: null, filter: "all" }); }, [household?.id]);   // a place switch: All again
   const listFilter = !hostedEvents.length ? "home"
@@ -7029,6 +7063,8 @@ function ProvisionsApp({ scrollRootRef }) {
       adderReadRef.current.set(evId, key);
       supabase.rpc("get_contributor_names", { p_household_id: evId }).then(({ data, error: namesErr }) => {
         if (namesErr) { adderReadRef.current.delete(evId); return; }
+        const got = new Set((data || []).map((d) => d.user_id));
+        if ([...ids].some((id) => !got.has(id))) adderReadRef.current.delete(evId);   // one had no name yet: asked again when the rows change
         setEventAdderNames((prev) => ({ ...prev, [evId]: Object.fromEntries((data || []).map((d) => [d.user_id, d.first_name])) }));
       });
     });
@@ -7340,6 +7376,17 @@ function ProvisionsApp({ scrollRootRef }) {
   const [localPrices, setLocalPrices] = useState({});
   // Merge: supabase prices override local defaults when available
   const prices = useMemo(() => ({ ...localPrices, ...supabasePrices }), [localPrices, supabasePrices]);
+  // A row's price for the estimate, and where it came from (lib/estimate). row: a home or an event row, or an item whose
+  // first + is still on its way ({ name } alone: its category is the catalog's).
+  const estimateOf = useCallback((row) => {
+    const item = catalogMap?.[row.name];
+    const hint = item?.price_hint;
+    const category = row.category || item?.category;
+    return estimatePrice({
+      own: ownPrice({ rowPrice: row.pricePerUnit, hint, told: localPrices[row.name], onScreen: supabasePrices[row.name], onEvent: !!row.householdId }),
+      hint, builtIn: builtInOf(category), categoryPrice: categoryPrices?.[categoryKey(category)],
+    });
+  }, [catalogMap, localPrices, supabasePrices, categoryPrices]);
   // D3 (SPEC_rum_dxa_exposure.md): a door hash in the URL at load wins — reload
   // and Back land on the right door. No hash → Home until the landing rule has
   // spoken (SPEC_auth_state_ui_gating D4/D4a, §Landing — the effect sits below
@@ -7347,7 +7394,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const [view, setView] = useState(() => routeView(entryDoorView()) || "home");
   // E26 (prompt 81d72ec): the countdown card on a place's Home — the events this place hosts, from 14 days out until
   // they end (lib/events countdownEvents; any "Show on <host>'s list" setting). "<n> on its list": an event the poll
-  // already reads (its combined window) counts from eventRows; one it doesn't ("Never") gets one plural read
+  // already reads (its combined window) counts from eventRows; one it doesn't ("Never", or nothing on its list) gets one plural read
   // (get_list_items_for_households, host members are members) each time Home opens. [] with the flag off or on an event.
   const cardEvents = useMemo(() => (EVENTS_ENABLED && household?.id && !openEvent ? countdownEvents(myHouseholds, household.id) : []),
     [myHouseholds, household?.id, openEvent]);
@@ -7927,6 +7974,7 @@ function ProvisionsApp({ scrollRootRef }) {
   );
   const firstNameOf = useCallback((uid) => firstName(householdMembers.find((m) => m.user_id === uid)?.users?.full_name), [householdMembers]);
   const [othersFx, setOthersFx] = useState({ arrivals: {}, ghosts: [] });
+  const arrivalBy = (item) => addedByLine(othersFx.arrivals[item.catalogItemId], null, firstNameOf(othersFx.arrivals[item.catalogItemId]));
   const othersPrevRef = useRef({ hh: null, rows: null });
   const othersTimers = useRef([]);
   useEffect(() => () => othersTimers.current.forEach(clearTimeout), []);
@@ -8835,13 +8883,22 @@ function ProvisionsApp({ scrollRootRef }) {
     return `${n.slice(0, -1).join(", ")} & ${n[n.length - 1]}`;
   };
 
+  // An adder on a home row: a first name (SPEC_calm_list L6), or "Dan H" when two members share one (memberFirstName).
+  // On an event's own list, and for someone who has left: the first name.
+  const adderName = useCallback((c) => {
+    const m = openEvent ? null : householdMembers.find((x) => x.user_id === c.userId);
+    return (m && memberFirstName(m, householdMembers)) || firstName(c.fullName);
+  }, [openEvent, householdMembers]);
+
   const provenanceLines = useCallback((item, extra = null) => {
-    // Facet 1 — who put it on the list directly: the members who added it, and anyone who picked
-    // it through an Ask, on ONE line — "Added by you · Picked by Easton" (SPEC_ask_slice2 C4; the
-    // 11-04 ruling puts "Picked by" on the "Added by" line). The whole line wears .op-name below.
+    // Facet 1 — who else put it on the list directly: the other members who added it, and anyone who picked
+    // it through an Ask, on ONE line — "Added by Helen · Picked by Easton" (SPEC_ask_slice2 C4; the
+    // 11-04 ruling puts "Picked by" on the "Added by" line). Never "you": you know what you added
+    // (SPEC_calm_list L6, Dan 2026-12-25); a row's details still say it. The whole line wears .op-name below.
     // E25 (SPEC_events rev 10): on an event's own list every adder is a first name (095), for host members and guests alike.
     const contributorNames = (item.contributors || [])
-      .map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : openEvent ? firstName(c.fullName) : c.fullName))
+      .filter((c) => !(c.clerkId && c.clerkId === user?.id))
+      .map(adderName)
       .filter(Boolean);
     const catalogLine = provenanceClayLine(contributorNames, item.pickedByLabels);
 
@@ -8870,13 +8927,16 @@ function ProvisionsApp({ scrollRootRef }) {
       <>
         {/* .op-name on the WHOLE clay line (Dan, 2026-11-07): it names members and pickers. */}
         {catalogLine && <div className="op-name" style={{ ...base, color: "#8A5F3A" }}>{catalogLine}{extra}</div>}
+        {!catalogLine && extra}
         {mealLine && <div style={{ ...base, color: "#0A776D" }}>{mealLine}</div>}
       </>
     );
-  }, [mealProvenance, user?.id, openEvent]);
+  }, [mealProvenance, user?.id, adderName]);
 
   const [editModalName, setEditModalName] = useState("");
-  const [editModalPrice, setEditModalPrice] = useState("");
+  // Edit item's price, in cents: had = the family's when it opened, cents = what the field says now (null: ours, in grey).
+  const [editPrice, setEditPrice] = useState({ had: null, cents: null, waiting: false });
+  const editPriceSeqRef = useRef(0);
   const [editModalCategory, setEditModalCategory] = useState("");
   const [editModalError, setEditModalError] = useState(null);
   // Browse's New item sheet (2026-11-13): null while closed; else { fromSearch }. fromSearch: opened
@@ -8886,7 +8946,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const [showBudgetModal, setShowBudgetModal] = useState(false);
   const [budgetInput, setBudgetInput] = useState("");
   const [newItemName, setNewItemName] = useState("");
-  const [newItemPrice, setNewItemPrice] = useState("");
+  const [newItemCents, setNewItemCents] = useState(null);   // what was typed, never our price (lib/itemPrice)
   const [newItemCategory, setNewItemCategory] = useState(CATEGORY_ORDER[0]);
   const [addError, setAddError] = useState("");
   const [addModalResetDone, setAddModalResetDone] = useState(false);
@@ -9147,13 +9207,10 @@ function ProvisionsApp({ scrollRootRef }) {
   useEffect(() => {
     try { localStorage.setItem("op_shop_lens", shopLens); } catch { /* storage unavailable — lens stays in memory */ }
   }, [shopLens]);
-  // Per-trip Shop state (component state, not DB): the tray's expanded flag, the
-  // catalog ids added from the aisle this trip ("added here" tag — the visible
-  // face of the added_in_store event, not a permanent badge), the Add sheet, and
+  // Per-trip Shop state (component state, not DB): the tray's expanded flag, the Add sheet, and
   // the store prompt (explicitly re-opened from the eyebrow / skipped for a
   // session id). Reset on household switch and on Wrap up.
   const [trayOpen, setTrayOpen] = useState(false);
-  const [addedHereIds, setAddedHereIds] = useState(() => new Set());
   // Check motion (presentation only — the database write happens on the tap).
   // list_item.id → { dir: "out" (aisle → tray) | "in" (tray → aisle), phase: "mark" | "collapse" }.
   // Keyed by the ROW's id, not its name: names are not unique (a custom "Milk"
@@ -9228,7 +9285,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // The two doors that open it on Item: a section header's "＋ New item" (the category known,
   // confirmed, not asked) and the search's "Add '<query>'" (the name known, the category asked).
   const openAddItem = ({ category, name = "", fromSearch = false }) => {
-    setNewItemName(name); setNewItemPrice(""); setNewItemCategory(category); setAddError(""); setAddModalResetDone(false);
+    setNewItemName(name); setNewItemCents(null); setNewItemCategory(category); setAddError(""); setAddModalResetDone(false);
     setAddSheet({ fromSearch });
   };
   // Edit Ask {Label} (SPEC_ask_slice4 S4-1, S4-2): opened from an Asks row in View & organize or a
@@ -9366,13 +9423,9 @@ function ProvisionsApp({ scrollRootRef }) {
   // paint; a choice here applies at once and is kept on this device. Calm Home only.
   const [lettering, setLettering] = useState(() => (CALM_HOME_ENABLED ? readLettering() : null));
   const chooseLettering = (id) => { setLettering(applyLettering(writeLettering(id))); };
-  const [showPrices, setShowPrices] = useState(() => {
-    return localStorage.getItem('op_showPrices') === 'true';
-  });
-
-  useEffect(() => {
-    localStorage.setItem('op_showPrices', showPrices);
-  }, [showPrices]);
+  // "Show estimate & goal", this phone's own: on from the start, then the person's choice (lib/showEstimate).
+  const [showPrices, setShowPrices] = useState(() => readShowEstimate());
+  useEffect(() => { writeShowEstimate(showPrices); }, [showPrices]);
 
   // Device-local list text size — persists the index (0–4), not the scale.
   const [textSizeIdx, setTextSizeIdx] = useState(() => {
@@ -9380,7 +9433,7 @@ function ProvisionsApp({ scrollRootRef }) {
     return Number.isInteger(saved) && saved >= 0 && saved < TEXT_STEPS.length ? saved : 1;
   });
 
-  // The Text size row, drawn in Preferences (calm Home: first, under DISPLAY; otherwise after Show prices & budget).
+  // The Text size row, drawn in Preferences (calm Home: first, under DISPLAY; otherwise after Show estimate & goal).
   const textSizeRow = (
     <>
               {/* Text size stepper (SPEC_global_text_size decision 6: one knob, every surface).
@@ -10210,6 +10263,10 @@ function ProvisionsApp({ scrollRootRef }) {
   };
 
 
+  // Our price for an item in a category, for the two forms (SPEC_category_estimates G7, G8): the estimate's own rule.
+  const pricesFor = (category, item = null, own = null) => formPrices({
+    own, hint: item?.price_hint, hintIsOurs: item?.is_global === false, builtIn: builtInOf(category), categoryPrice: categoryPriceOf(category),
+  });
   // eslint-disable-next-line no-unused-vars
   const startEditPrice = (itemName) => {
     setEditingPrice(itemName);
@@ -10228,23 +10285,35 @@ function ProvisionsApp({ scrollRootRef }) {
     setEditModalName(itemName);
     setEditModalCategory(catalogEntry?.category || "");
     setEditModalError(null);
-    const existing = prices[itemName];
-    setEditModalPrice(existing ? String(Math.round(existing * 100)) : "");
+    // The family's price as this phone knows it. Off the list, the row that keeps it isn't in the poll, so it is read once
+    // (G8: a price lasts for later trips): the field waits EDIT_PRICE_WAIT_MS for it, empty, before it says ours. What was
+    // typed meanwhile stays. A read that fails leaves what this phone knows; Save writes nothing that wasn't typed.
+    const row = listRows.find((r) => r.name === itemName);
+    const own = ownPrice({ rowPrice: row?.pricePerUnit, hint: catalogEntry?.price_hint, told: localPrices[itemName], onScreen: supabasePrices[itemName] });
+    const { had } = pricesFor(catalogEntry?.category, catalogEntry, own);
+    const seq = ++editPriceSeqRef.current;
+    const wait = !row && showPrices && !!catalogEntry;
+    setEditPrice({ had, cents: had, waiting: wait });
+    if (!wait) return;
+    const settle = (next) => { if (editPriceSeqRef.current === seq) setEditPrice(next); };
+    const timer = setTimeout(() => settle((p) => ({ ...p, waiting: false })), EDIT_PRICE_WAIT_MS);
+    readFamilyPrice(itemName).then((r) => {
+      clearTimeout(timer);
+      const read = r.ok && r.found ? pricesFor(catalogEntry.category, catalogEntry, r.price).had : had;
+      settle((p) => ({ had: read, cents: p.cents === p.had ? read : p.cents, waiting: false }));
+    });
   };
 
   const commitEditModal = async () => {
     if (!editModalItem) return;
     const oldName = editModalItem.name;
     const newName = editModalItem.isCustom ? editModalName.trim() : oldName;
-    const priceVal = parseFloat(centsToDisplay(editModalPrice));
-
-    if (!isNaN(priceVal) && priceVal >= 0) {
-      setLocalPrices(prev => {
-        const updated = { ...prev };
-        if (newName !== oldName) delete updated[oldName];
-        return { ...updated, [newName]: priceVal };
-      });
-      updatePrice(newName !== oldName ? newName : oldName, priceVal);
+    // Only a price they changed is written (G8): ours in grey never is, and an untouched one of theirs has nothing to say.
+    // Under the old name: the rename below moves the item, not its price.
+    const price = editItemPrice(editPrice);
+    if (price !== undefined) {
+      setLocalPrices((prev) => ({ ...prev, [oldName]: price }));
+      updatePrice(oldName, price);
     }
 
     // Name, then category (src/lib/itemCategory.js): the category lands on the row under its new
@@ -10254,6 +10323,13 @@ function ProvisionsApp({ scrollRootRef }) {
       { rename: renameItem, setCategory: setItemCategory }
     );
     if (!saved.ok) { setEditModalError(saved.error); return; }
+    if (newName !== oldName) {
+      setLocalPrices((prev) => {
+        if (!(oldName in prev)) return prev;
+        const { [oldName]: told, ...rest } = prev;
+        return { ...rest, [newName]: told };
+      });
+    }
 
     setEditModalItem(null);
   };
@@ -10285,13 +10361,13 @@ function ProvisionsApp({ scrollRootRef }) {
     if (!newItemCategory) { setAddError("Pick a category to file it under."); return; }
     const allItems = Object.keys(catalogMap).map(k => k.toLowerCase());
     if (allItems.includes(name.toLowerCase())) { setAddError("That item already exists."); return; }
-    const price = parseFloat(centsToDisplay(newItemPrice)) || 0;
-    if (price > 0) setLocalPrices(prev => ({ ...prev, [name]: price }));
+    const price = newItemPrice(newItemCents);   // undefined unless one was typed
+    if (price) setLocalPrices(prev => ({ ...prev, [name]: price }));
     // adjustQty(+1) auto-creates the catalog item in Supabase if it doesn't exist; the price rides the insert
-    adjustQty(name, 1, newItemCategory, price > 0 ? price : undefined);
+    adjustQty(name, 1, newItemCategory, price);
     // Opened from the search's "Add '<query>'": the search clears, so the new item shows in its aisle.
     if (addSheet?.fromSearch) setSearchQuery("");
-    setNewItemName(""); setNewItemPrice(""); setAddError(""); setAddSheet(null);
+    setNewItemName(""); setNewItemCents(null); setAddError(""); setAddSheet(null);
   };
 
   // ── A household's categories (migration 100, SPEC_household_categories H6): every write is an RPC, so a category is
@@ -10309,6 +10385,7 @@ function ProvisionsApp({ scrollRootRef }) {
     if (!(await canReach())) { showToast(needsSignalLine("category"), null, HEADSUP); return; }
     const r = await createHouseholdCategory(trimmed);
     if (!r.ok && r.error) setCategoryError(categoryWriteError(r.error, "create"));
+    return r.ok;
   };
   // THE CATEGORY SHEET's save (2026-12-20, prompt 11922e9). The sheet has already refused a built-in's name (the red
   // line) and a name the household has, ignoring case and spaces (the calm "{name} already exists.", Dan 2026-12-19);
@@ -10316,15 +10393,27 @@ function ProvisionsApp({ scrollRootRef }) {
   // nobody makes categories in a shop, H6); a server refusal, the write error. On success the sheet closes and the
   // person is back where they were: View & filter with the row scrolled into view ("0 items · + Add item" for a new
   // one), or New item with the new category picked and what they typed kept.
+  // price (SPEC_category_estimates G6): dollars, null for empty, undefined when the card didn't ask. Edit saves it before the
+  // rename, under the old name, so a refusal leaves the card open with nothing half done that a second Save doesn't finish.
+  // Create never waits for it: the category is made, the card closes, and only a failed price says so.
   // Rename: one server call (D5) — the saved name and every item under it, in one transaction; the old name leaves the
   // Browse filter (renameInSet), so no stale selection is left behind.
-  const submitCategorySheet = async (name) => {
+  const categoryPriceOf = (rawName) => categoryPrices?.[categoryKey(rawName)] ?? null;
+  const keepCategoryPrice = async (rawName, price) => {
+    const r = await setHouseholdCategoryPrice(rawName, price);
+    if (!r.ok) showToast("The category was saved, but its price wasn't.", null, HEADSUP);
+  };
+  const submitCategorySheet = async (name, price) => {
     const sheet = categorySheet;
     if (!sheet) return { ok: false };
     setCategoryError(null);
     if (sheet.mode === "rename") {
-      if (!(await canReach())) return { ok: false, line: { kind: "calm", text: needsSignalLine("categoryRename") } };
-      const r = await renameHouseholdCategory(sheet.oldName, name);
+      if (!(await canReach())) return { ok: false, line: { kind: "calm", text: needsSignalLine(price === undefined ? "categoryRename" : "categoryEdit") } };
+      if (price !== undefined && price !== categoryPriceOf(sheet.oldName)) {
+        const p = await setHouseholdCategoryPrice(sheet.oldName, price);
+        if (!p.ok) return { ok: false, line: { kind: "error", text: categoryWriteError(p.error, "change") } };
+      }
+      const r = name === sheet.oldName ? { ok: true } : await renameHouseholdCategory(sheet.oldName, name);
       if (!r.ok) return { ok: false, line: { kind: "error", text: categoryWriteError(r.error, "rename") } };
       setSelectedCategories(prev => renameInSet(prev, sheet.oldName, name));
       setCategorySheet(null);
@@ -10337,6 +10426,7 @@ function ProvisionsApp({ scrollRootRef }) {
     setCategorySheet(null);
     if (sheet.from === "add") { setNewItemCategory(name); setAddModalResetDone(false); }
     else setLandedCategory(name);
+    if (price > 0) keepCategoryPrice(name, price);
     return { ok: true };
   };
   // Back in New item (2026-12-21, prompt 23093b7; Dan's phone): when the Category card it opened closes (Create, Cancel,
@@ -10386,10 +10476,11 @@ function ProvisionsApp({ scrollRootRef }) {
   // makes it again with the same name.
   const deleteEmptyCategory = async (rawName) => {
     setCategoryError(null);
+    const price = categoryPriceOf(rawName);
     const r = await deleteHouseholdCategory(rawName, null);
     if (!r.ok) { if (r.error) setCategoryError(categoryWriteError(r.error, "delete")); return; }
     setSelectedCategories(prev => { if (!prev.has(rawName)) return prev; const s = new Set(prev); s.delete(rawName); return s; });
-    showToast(CATEGORY_COPY.deleted, { label: "Undo", onClick: () => { createCategory(rawName); } }, { ms: 6000 });
+    showToast(CATEGORY_COPY.deleted, { label: "Undo", onClick: async () => { const back = await createCategory(rawName); if (back && price) keepCategoryPrice(rawName, price); } }, { ms: 6000 });
   };
 
   const openBudgetModal = () => {
@@ -10416,13 +10507,13 @@ function ProvisionsApp({ scrollRootRef }) {
     setShowBudgetModal(false);
   };
 
-  // B10: the line's swipe and the sheet's "Hide prices & budget" — the existing Show prices & budget setting off
-  // (op_showPrices, this device only). One switch: the line, the row prices and All done's money line go together; the
-  // goal and every price stay saved. Undo turns it back on; later, Preferences › Show prices & budget.
+  // The goal sheet's "Hide estimate & goal" (SPEC_budget_line B10; words G12): the Show estimate & goal setting off
+  // (op_showPrices, this device only). One switch: the line, the price fields and the trip total go together; the
+  // goal and every price stay saved. Undo turns it back on; later, Preferences › Show estimate & goal.
   const hidePrices = () => {
     setShowBudgetModal(false);
     setShowPrices(false);
-    showToast("Prices & budget hidden. Turn them back on in Preferences.", { label: "Undo", onClick: () => setShowPrices(true) }, { ms: 6000 });
+    showToast("Estimate & goal hidden. Turn them back on in Preferences.", { label: "Undo", onClick: () => setShowPrices(true) }, { ms: 6000 });
   };
 
   const clearBudget = () => {
@@ -10435,19 +10526,27 @@ function ProvisionsApp({ scrollRootRef }) {
   // roll-forward set (empty on the direct path, where nothing is pending), and
   // `snapshot` is passed in rather than read from state so the direct path —
   // which captures and wraps up in one tick — cannot race a pending setState.
+  // The event lists a Wrap up closes with the home's (E5): from All, only the ones shopped on this trip; from an event's own
+  // pill, that event. From Home's pill, none.
+  const boughtAt = (id) => (eventRows || []).some((r) => r.householdId === id && r.status === "bought" && (r.quantity || 0) > 0);
+  const eventsToClose = () => {
+    if (listFilter === "home") return [];
+    return listFilter === "all" ? hostedEvents.map((e) => e.id).filter((id) => (eventRows || []).some((r) => r.householdId === id && r.status === "bought")) : [listFilter];
+  };
   const runWrapUp = async (rollNames, snapshot) => {
     setWrappingUp(true);
+    // The total in the field is kept in this same tap, pad open or not; the trip takes it with it (SPEC_trip_total §2).
+    const justKept = commitTotal();
     // From an event's own pill the home's list isn't on screen: that event's trip closes, and nothing at home is touched
     // (Dan 2026-12-25: it used to close the home's trip too, dropping everything still to get there).
     const eventPill = listFilter !== "home" && listFilter !== "all";
-    const closed = await wrapUpTrip(rollNames, eventPill);
+    const closed = await wrapUpTrip(rollNames, eventPill, tripNow(justKept || (tripAsk ? tripAsk.words : null)));
     // E5: from All (or an event's pill), Wrap up closes each shown event's own cycle too. From All, only the events
     // shopped on this trip (Dan 2026-12-07): a list with no check-off on it is left exactly as it was — a weekly shop
     // on All never closes Christmas Eve's list. An event's pill is unchanged (it closes that event). Offline follows:
     // the queued Wrap up carries only these ids (a check made offline is already "bought" on the phone).
     if (closed && listFilter !== "home") {
-      const shopped = (id) => (eventRows || []).some((r) => r.householdId === id && r.status === "bought");
-      const ids = listFilter === "all" ? hostedEvents.map((e) => e.id).filter(shopped) : [listFilter];
+      const ids = eventsToClose();
       if (ids.length) await wrapUpEvents(ids);
     }
     setWrappingUp(false);
@@ -10462,12 +10561,15 @@ function ProvisionsApp({ scrollRootRef }) {
     // ONE ADD (Dan, 2026-12-01: wrap-up is two motions, not three): All done → "Wrap up trip" → the List resets in
     // place to its empty state with a light, self-dismissing "Trip wrapped" toast. No card, no Done, no modal — the
     // card only repeated All done's summary. Flag off keeps the card until one add is promoted.
-    if (ONE_ADD_ENABLED) { if (closed) showToast("Trip wrapped", null, CONFIRM); }
+    // Kept in the Wrap up's own tap: the reveal plays on the empty List instead (P11); with things carried forward there is no
+    // empty List, so the toast says the result's first line.
+    if (closed && justKept) playReveal();
+    const line = closed && justKept && rollNames.length ? justKept.line1 : null;
+    if (ONE_ADD_ENABLED) { if (closed) showToast(line ? `Trip wrapped. ${line}` : "Trip wrapped", null, CONFIRM); }
     else setTripSummary(closed && snapshot && snapshot.itemCount > 0 ? { ...snapshot, carriedCount: rollNames.length } : null);
     // The trip is over: the tray, the "added here" tags and the prompt state
     // were all scoped to it.
     setTrayOpen(false);
-    setAddedHereIds(new Set());
     setStorePromptOpen(false);
     setStorePromptSkippedFor(null);
     // The next trip that loses signal gets its own calm note (C3).
@@ -10718,6 +10820,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const picker = useItemSearch();
   const pickerDoorRef = useRef("list");
   const pickerScrollRef = useRef(null);
+  const addVisitRef = useRef(newVisit());   // what this visit to the add sheet added (lib/addVisit)
   const hasStaples = useMemo(() => Object.values(catalogMap).some((i) => i && i.is_staple), [catalogMap]);
   const [feederHint, setFeederHint] = useState(false);
   const openPicker = (from) => {
@@ -10725,11 +10828,23 @@ function ProvisionsApp({ scrollRootRef }) {
     if (ONE_ADD_ENABLED) { let s = null; try { s = window.localStorage; } catch { s = null; } setFeederHint(!hasStaples && !!s && staplesHintVisit(s)); }
     pickerDoorRef.current = from === "guide" ? "guide" : view === "input" ? "browse" : "list";
     pickerScrollRef.current = { y: window.scrollY, root: scrollRootRef.current ? scrollRootRef.current.scrollTop : 0 };
+    addVisitRef.current = newVisit();
     picker.show();
     pickerOpened(from, household?.id);
   };
   const onPickerClosed = ({ added, ids, openMs }) => {
     pickerClosed(added, openMs, household?.id);
+    // The pills are filters only (E24, Dan 2026-12-26): an add always goes to the home's list, so if anything was added with
+    // an event's pill picked, the List goes to All and the new row is brought on screen. Nothing added: the pill stays.
+    const visit = addVisitRef.current;
+    const result = visitResult(visit, ids, pickerStatus);
+    if (onEventPill && result.added) {
+      visit.moved = true;
+      setListFilter("all");
+      glowArrivals(result.ids);
+      showArrivalRef.current = Date.now() + 8000;   // a slow add's row too: its answer glows it (addAnswered)
+      return;   // the old offset was the event's list's
+    }
     if (ONE_ADD_ENABLED) glowArrivals(ids);   // the rows added this visit glow on the list Done lands on
     const at = pickerScrollRef.current;
     if (!at) return;
@@ -10743,6 +10858,23 @@ function ProvisionsApp({ scrollRootRef }) {
     requestAnimationFrame(back);
     setTimeout(back, 400);   // again after the keyboard has gone down
   };
+  // An add answered after the sheet closed and the List went to All: its row glows now.
+  const addAnswered = (visit, id) => { if (visit.moved && id) glowArrivals([id]); };
+  // After that move, the first glowing row is brought on screen, once: now, and again when the keyboard has gone down.
+  const showArrivalRef = useRef(0);
+  useEffect(() => {
+    if (Date.now() > showArrivalRef.current || arrive.ids.size === 0) return undefined;
+    const show = () => {
+      const row = document.querySelector(".list-item.op-arrive");
+      if (!row) return;
+      showArrivalRef.current = 0;
+      const at = row.getBoundingClientRect();
+      if (at.top < 140 || at.bottom > window.innerHeight - 180) row.scrollIntoView({ block: "center" });
+    };
+    const frame = requestAnimationFrame(show);
+    const later = setTimeout(show, 400);
+    return () => { cancelAnimationFrame(frame); clearTimeout(later); };
+  }, [arrive]);
   // D11 — the + does the DOOR's add. List → the Add sheet; Browse → the same
   // sheet ("added here" on either only during this person's trip: noteAddedHere,
   // SPEC_one_list R5); Plan → what the switch row's
@@ -10763,16 +10895,12 @@ function ProvisionsApp({ scrollRootRef }) {
   // "Added here" means added DURING YOUR TRIP, and an add never starts one (SPEC_one_list R5, 2026-11-26).
   // Not a door rule any more: an add from List or Browse while this person's session is open is tagged
   // and logged as added_in_store; with no open session it is a plain add (no tag, no event, no session).
-  // The tag shows at once from this phone's activeSession; the event is written through adoptOnly,
-  // which re-reads the open sessions and never calls startSession. If that read finds no open session
-  // (the trip was wrapped up on another phone, or passed the 8 h expiry), no event is written and the
-  // tag comes off again: it was a plain add after all.
+  // Recorded only: the "added here" tag left the screen (SPEC_calm_list L11). Written through adoptOnly, which
+  // re-reads the open sessions and never calls startSession; if that read finds no open session (the trip was
+  // wrapped up on another phone, or passed the 8 h expiry), no event is written: it was a plain add after all.
   const noteAddedHere = async (res) => {
     if (!res || !activeSession) return;
-    const cid = res.catalogItemId;
-    setAddedHereIds(prev => { const n = new Set(prev); n.add(cid); return n; });
-    const session = await recordListEvent("added_in_store", { ...res, adoptOnly: true });
-    if (!session) setAddedHereIds(prev => { if (!prev.has(cid)) return prev; const n = new Set(prev); n.delete(cid); return n; });
+    await recordListEvent("added_in_store", { ...res, adoptOnly: true });
   };
   // The picker's adds (SPEC_one_list R8 revised, R14). A catalog hit is the change Browse's row makes: +1
   // through adjustQty; adds land unchecked (D6); on a row already in the cart the server makes it a NEW need
@@ -10793,9 +10921,12 @@ function ProvisionsApp({ scrollRootRef }) {
   const pickerAdd = async (item, status) => {
     if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
-    const res = await adjustQty(item.name, 1, item.rawCategory, undefined, pickOpts(flag));
+    const visit = addVisitRef.current;
+    const res = await countAdd(visit, () => adjustQty(item.name, 1, item.rawCategory, undefined, pickOpts(flag)));
     if (!res) return pickFailed(flag);
     noteAddedHere(res);
+    addAnswered(visit, res.catalogItemId);
+    if (status === "cart") visit.again.add(item.id);
     if (status === "cart") return { kind: "renewed", text: PICKER_COPY.renewed(item.name) };
     return { kind: "added", id: res.catalogItemId };
   };
@@ -10813,9 +10944,11 @@ function ProvisionsApp({ scrollRootRef }) {
   const pickerCreate = async (text, rawCategory = "Other") => {
     if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
-    const res = await addSearchedItem(rawCategory || "Other", text, pickOpts(flag));
+    const visit = addVisitRef.current;
+    const res = await countAdd(visit, () => addSearchedItem(rawCategory || "Other", text, pickOpts(flag)));
     if (!res) return pickFailed(flag);
     noteAddedHere(res);
+    addAnswered(visit, res.catalogItemId);
     return { kind: "added", id: res.catalogItemId };
   };
   // The reveal card (F1b): live → un-hide only (it is on the list already: its row reads "On the list");
@@ -10824,9 +10957,11 @@ function ProvisionsApp({ scrollRootRef }) {
     if (m.live) { unhideItem(m.item.id); return { kind: "revealed" }; }
     if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
-    const res = await addSearchedItem(m.item.category, text, pickOpts(flag));
+    const visit = addVisitRef.current;
+    const res = await countAdd(visit, () => addSearchedItem(m.item.category, text, pickOpts(flag)));
     if (!res) return pickFailed(flag);
     noteAddedHere(res);
+    addAnswered(visit, res.catalogItemId);
     return { kind: "added", id: res.catalogItemId };
   };
   const pickerTapListed = () => {
@@ -10846,7 +10981,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const feederSections = useMemo(() => (ONE_ADD_ENABLED ? pickerSections(categoryBlocks, catalogMap) : []), [categoryBlocks, catalogMap]);
   const feederFlat = useMemo(() => feederSections.flatMap((sec) => sec.items).sort((a, b) => a.name.localeCompare(b.name)), [feederSections]);
   // A sheet the feeder opened is up (it lives below the portal): the feeder steps aside until it closes.
-  const feederSuspended = !!(addSheet || browseFilterOpen || moreAsksOpen || newAskOpen || editAskId || deleteAskId || deletingCategory || editModalItem);
+  const feederSuspended = !!(addSheet || browseFilterOpen || moreAsksOpen || newAskOpen || editAskId || deleteAskId || deletingCategory || editModalItem || showBudgetModal);
   // THE RAIL (R3): [ ★ Staples ] [ Ask… ] | [ categories ]. Staples and the ONE Ask pill are shortcuts; every
   // pill after the divider is a filter (Browse's category chips). 0 asks → no Ask pill; 1 → "Ask {name}", a tap
   // hands over (the feeder closes first: the run sits under its portal); 2+ → "Ask…", the chooser of every ask
@@ -11039,7 +11174,6 @@ function ProvisionsApp({ scrollRootRef }) {
   // Per-trip Shop state does not survive a household switch.
   useEffect(() => {
     setTrayOpen(false);
-    setAddedHereIds(new Set());
     setStorePromptOpen(false);
     setStorePromptSkippedFor(null);
   }, [activeHouseholdId]);
@@ -11323,6 +11457,9 @@ function ProvisionsApp({ scrollRootRef }) {
     // identical on every client. catalogMap is no longer in the display path,
     // so a stale/incomplete local catalog can never drop a synced item.
     const groups = {}; // rawCategory -> items[]
+    // subtotal: its part of the estimate. price: what the family or the catalog says it costs, 0 with only a typical price
+    // (the trip records' sense of "priced"). No row says either (SPEC_calm_list L4): they count in the line at the top.
+    const costOf = (e, qty) => ({ subtotal: (qty || 0) * e.price, price: e.kind === "typical" ? 0 : e.price, guessed: e.kind === "typical" });
     // E23: the parts of a merged row are drawn once, as the merged row (built below from their own items).
     const inGroup = new Set(mergedGroups.flatMap((g) => g.parts.map((p) => p.id)));
     const partItems = new Map();   // list_items id → its row as drawn alone
@@ -11334,9 +11471,7 @@ function ProvisionsApp({ scrollRootRef }) {
     for (const row of (EVENTS_ENABLED && listFilter !== "home" && listFilter !== "all" ? [] : listRows)) {
       if ((row.quantity || 0) <= 0) continue;
       const rawCat = row.category || "Household";
-      const realPrice = prices[row.name] && supabasePrices[row.name]
-        ? prices[row.name]
-        : (localPrices[row.name] || 0);
+      const est = estimateOf(row);
       // added_by is a stale scalar — set once at row creation and never updated, so a
       // remove→re-add can leave it naming a user who is no longer the contributor.
       // Derive the name-line from the contributor ledger instead (the source of truth).
@@ -11345,8 +11480,7 @@ function ProvisionsApp({ scrollRootRef }) {
       const isOwnItem = !soleContributor || soleContributor.clerkId === user?.id;
       put(rawCat, {
         name: row.name, catalogItemId: row.catalogItemId, listItemId: row.id, qty: row.quantity,
-        price: realPrice,
-        subtotal: (row.quantity || 0) * realPrice,
+        ...costOf(est, row.quantity),
         category: CATEGORY_DISPLAY[rawCat] || rawCat,
         isOwnItem,
         contributors,
@@ -11359,13 +11493,9 @@ function ProvisionsApp({ scrollRootRef }) {
     // every row is the event's.
     for (const row of shownEventRows) {
       const rawCat = row.category || "Household";
-      // One item, one price everywhere (SPEC_trip_records Step 0, Dan 2026-12-23): the row's own price, else the catalog's
-      // price_hint (as a home row has, and as record_trip counts), else what this phone was just told.
-      const hint = catalogMap?.[row.name]?.price_hint;
-      const price = row.pricePerUnit != null ? row.pricePerUnit : (hint != null ? parseFloat(hint) : (localPrices[row.name] || 0));
       put(rawCat, {
         name: row.name, catalogItemId: row.catalogItemId, listItemId: row.id, qty: row.quantity,
-        price, subtotal: (row.quantity || 0) * price, category: CATEGORY_DISPLAY[rawCat] || rawCat,
+        ...costOf(estimateOf(row), row.quantity), category: CATEGORY_DISPLAY[rawCat] || rawCat,
         isOwnItem: true, contributors: [], pickedByLabels: null,
         eventHouseholdId: row.householdId, eventName: row.eventName, addedBy: row.addedBy || null,
         eventTag: listFilter === "all" ? row.eventName : null,
@@ -11379,7 +11509,7 @@ function ProvisionsApp({ scrollRootRef }) {
       // A home part reads the hook's live number (quantities[row id], as qtyFor does), so a stepper in the details moves
       // it at once, not at the next poll (the − stays enabled after a +). An event part's is already live (adjustEventQty).
       const parts = g.parts.map((p) => partItems.get(p.id)).filter(Boolean)
-        .map((p) => (!p.eventHouseholdId && quantities[p.listItemId] != null ? { ...p, qty: quantities[p.listItemId] } : p));
+        .map((p) => { const n = p.eventHouseholdId ? null : quantities[p.listItemId]; return n == null || n === p.qty ? p : { ...p, qty: n, subtotal: p.qty ? (p.subtotal / p.qty) * n : 0 }; });
       if (parts.length < 2) continue;
       const lead = parts[0];
       const qty = parts.reduce((s, p) => s + (p.qty || 0), 0);
@@ -11387,7 +11517,7 @@ function ProvisionsApp({ scrollRootRef }) {
       const homePart = parts.find((p) => !p.eventHouseholdId) || null;
       put(lead.rawCat, {
         ...lead, rawCat: undefined, listItemId: g.id, qty,
-        subtotal: parts.reduce((s, p) => s + (p.qty || 0) * (p.price || 0), 0),
+        subtotal: parts.reduce((s, p) => s + p.subtotal, 0), guessed: parts.some((p) => p.guessed),
         parts, merged: true, eventHouseholdId: null, eventTag: null, eventTags: evNames,
         provenanceOf: homePart ? { ...homePart, rawCat: undefined } : null,
         rowKey: g.id,
@@ -11404,7 +11534,7 @@ function ProvisionsApp({ scrollRootRef }) {
       rawCategory: rawCat,
       items: groups[rawCat].sort((a, b) => a.name.localeCompare(b.name)),
     }));
-  }, [listRows, prices, supabasePrices, localPrices, catalogMap, contributorsMap, user?.id, listFilter, shownEventRows, mergedGroups, quantities]);
+  }, [listRows, estimateOf, contributorsMap, user?.id, listFilter, shownEventRows, mergedGroups, quantities]);
   // "See" after an Ask (2026-11-15, revised): the landed rows get the soft teal tint; once the scroll to
   // the first one settles it holds, then fades over the last ~1.2s of ~5.2s. Leaving Shop clears it; a
   // check drops its own row. The rules are in hooks/useLandedHighlight.
@@ -11797,31 +11927,39 @@ function ProvisionsApp({ scrollRootRef }) {
   // The Budget sheet's "In the cart" (B6.4): the checked rows' subtotals, from the same rows as totalCost.
   const checkedCost = shoppingList.reduce((acc, c) =>
     acc + c.items.reduce((a, i) => a + (checked[i.listItemId] ? i.subtotal : 0), 0), 0);
-  // The List's budget line (SPEC_budget_line B2): the same rows as totalItems; "priced" = a price above 0, a merged
-  // row only when every part is. On an event's own pill the home's goal doesn't apply (B5): no goal, no "Set a goal".
-  // When the open place IS an event, budgetNum is already that place's own goal.
+  // The List's budget (SPEC_budget_line B2): the same rows as totalItems; guessed = how many took a typical price. On an
+  // event's own pill the home's goal doesn't apply (B5): no goal, no "Set a goal". When the open place IS an event,
+  // budgetNum is already that place's own goal. Two readers: the goal sheet draws listGoal; the line under "Our list"
+  // says listMoney (SPEC_calm_list), null when the counts line stands (prices off, or nothing on the list).
   const onEventPill = EVENTS_ENABLED && listFilter !== "home" && listFilter !== "all";
-  const listBudget = budgetLine({
-    total: totalCost, priced: countPriced(shoppingList.flatMap((c) => c.items)), items: totalItems,
+  const listFigures = {
+    total: totalCost, guessed: shoppingList.flatMap((c) => c.items).filter((i) => i.guessed).length, items: totalItems,
     goal: budgetNum, offerGoal: !onEventPill,
-  });
+  };
+  const listGoal = goalProgress(listFigures);
+  const listMoney = showPrices ? moneyWords(listFigures) : null;
   // CALM HOME's figures (prompt cd20625): always the List's All view — the home rows and every hosted live event's, the
   // same item drawn once — whichever pill the List was left on, so an event's own total is never read against the home
-  // goal. The prices are the List's own (a home row's as shoppingList prices it, an event row's pricePerUnit).
-  const calmFigures = useMemo(() => {
-    if (!CALM_HOME_ENABLED) return null;
-    const homePrice = (name) => (prices[name] && supabasePrices[name] ? prices[name] : (localPrices[name] || 0));
-    return allViewFigures({
-      homeRows: (listRows || []).map((r) => ({ ...r, price: homePrice(r.name) })),
-      // One item, one price (SPEC_trip_records Step 0): an event row with no price of its own takes the catalog's hint.
-      eventRows: (eventRows || []).map((r) => {
-        const hint = catalogMap?.[r.name]?.price_hint;
-        return { ...r, price: r.pricePerUnit != null ? r.pricePerUnit : (hint != null ? parseFloat(hint) : (localPrices[r.name] || 0)) };
-      }),
-      hostedIds: hostedEvents.map((e) => e.id),
-      checkedHome,
+  // goal. The prices are the List's own (estimateOf).
+  const withEstimate = useCallback((rows) => (rows || []).map((r) => { const e = estimateOf(r); return { ...r, price: e.price, guessed: e.kind === "typical" }; }), [estimateOf]);
+  const eventPriced = useMemo(() => withEstimate(eventRows), [withEstimate, eventRows]);
+  const calmFigures = useMemo(() => (CALM_HOME_ENABLED ? allViewFigures({
+    homeRows: withEstimate(listRows), eventRows: eventPriced, hostedIds: hostedEvents.map((e) => e.id), checkedHome,
+  }) : null), [listRows, withEstimate, eventPriced, hostedEvents, checkedHome]);
+  // THE ADD SHEET'S LINE (SPEC_calm_list section 3): the same words for the list being added to, moving with every tap
+  // (liveRows: the numbers the steppers show, not the server's a moment later). The List's own rule for All (the hosted
+  // events' rows count, the same item once); with an event's pill picked it is the home's list alone, because that is
+  // where + adds, and it says no goal and opens nothing: the Budget sheet is about the pill's list. A tap opens that sheet
+  // (L7); the add sheet steps aside (feederSuspended) with its search and scroll kept. null (prices off, or nothing on the
+  // list on an event's pill): the sheet's subtitle as it was.
+  const sheetMoney = useMemo(() => {
+    if (!picker.open || !showPrices) return null;
+    const f = allViewFigures({
+      homeRows: withEstimate(liveRows(listRows, quantities, pickerList)), eventRows: eventPriced,
+      hostedIds: EVENTS_ENABLED && listFilter === "all" ? hostedEvents.map((e) => e.id) : [],
     });
-  }, [listRows, eventRows, hostedEvents, checkedHome, prices, supabasePrices, localPrices, catalogMap]);
+    return moneyWords({ total: f.cost, guessed: f.guessed, items: f.total, goal: budgetNum, offerGoal: !onEventPill, sheet: true });
+  }, [onEventPill, picker.open, showPrices, listRows, quantities, pickerList, withEstimate, eventPriced, listFilter, hostedEvents, budgetNum]);
   // Its one line (SPEC_home_calm Amendment 2 A, prompt ad59504): what's left to get, and the budget in words — never a
   // figure on Home (the figures live on the List). 1 to 3 open: their names, newest first, exactly as the List
   // shows them (Dan 2026-12-24).
@@ -11833,7 +11971,7 @@ function ProvisionsApp({ scrollRootRef }) {
     }) : [];
     return {
       line: calmListLine({
-        open: calmFigures.open, names, cost: calmFigures.cost, priced: calmFigures.priced, items: calmFigures.total,
+        open: calmFigures.open, names, cost: calmFigures.cost, guessed: calmFigures.guessed,
         goal: budgetNum, showPrices,
       }),
       count: calmLineShowsCount(calmFigures.open, names) ? calmFigures.open : null,
@@ -11874,7 +12012,7 @@ function ProvisionsApp({ scrollRootRef }) {
   // FAMILY NEWS (SPEC_trip_records §4, calm Home only): "Dan went shopping at Market Basket." — the newest trip someone
   // else in the place wrapped up today (trip_records, 102), for the open place: an event its own rows, a home its own
   // and the live events it hosts. Read when Home shows and on the slow poll's pace while it stays (FAMILY_NEWS_POLL_MS);
-  // never the money columns (lib/familyNews FAMILY_NEWS_SELECT). Cleared per record on this phone (a swipe, no Undo).
+  // whether a trip came in at or under its goal, never a figure (lib/familyNews). Cleared per record on this phone (a swipe, no Undo).
   const newsPlaces = CALM_HOME_ENABLED && view === "home" && household?.id
     ? (openEvent ? [household.id] : [household.id, ...hostedEvents.map((e) => e.id)]).join(",") : "";
   const [newsRead, setNewsRead] = useState({ key: "", rows: [] });
@@ -11899,6 +12037,121 @@ function ProvisionsApp({ scrollRootRef }) {
     rows: newsRead.rows, me: _internalUserId?.current || null, firstOf: firstNameOf, cleared: newsCleared,
     places: newsPlaces.split(","),
   }) : null;
+  // ── WHAT THE TRIP CAME TO (SPEC_trip_total) ──
+  // Judged by lib/tripScore, kept by hooks/useTripTotals, shown by components/TripTotal.
+  const me = _internalUserId?.current || null;
+  const totalFieldRef = useRef(null);
+  // The reveal in progress: a new token each time a total is kept, over after REVEAL_MS; anything drawn later is still.
+  const [reveal, setReveal] = useState({ n: 0, until: 0 });
+  const playReveal = () => setReveal((p) => ({ n: p.n + 1, until: Date.now() + REVEAL_MS + 200 }));
+  const revealing = reveal.until > Date.now() ? reveal.n : 0;
+  // The trip in the cart now. The total goes on the home's record, or on the event's when only it had something in the cart;
+  // one receipt over more than one list is a combined trip, and isn't measured against a goal (§5).
+  // words: what it says back, settled for this trip as it is wrapped up.
+  const tripNow = (words = null) => {
+    const places = [
+      // from an event's own pill the home's trip isn't the one being wrapped up, whatever is in its cart
+      ...((listFilter === "home" || listFilter === "all") && (listRows || []).some((x) => checkedHome[x.id] && (x.quantity || 0) > 0) ? [household?.id] : []),
+      ...eventsToClose().filter(boughtAt),
+    ];
+    if (!household?.id || !places.length) return null;
+    const combined = places.length > 1;
+    return {
+      place: places[0], combined, goalC: !combined && places[0] === household.id && budgetNum ? Math.round(budgetNum * 100) : null,
+      plannedC: !combined && boughtItems.length > 0 && countPriced(boughtItems) === boughtItems.length ? Math.round(boughtItems.reduce((a, x) => a + x.subtotal, 0) * 100) : null,
+      store: activeSession?.store_name_raw || null, words,
+    };
+  };
+  const currentTrip = tripNow();
+  // P13: asked with prices on, when this person has a trip of their own open here or checked off something now in the cart.
+  const boughtIds = boughtItems.map((x) => x.listItemId);
+  // On THIS trip: a session stays open when someone else wraps up, and it doesn't make its owner the next trip's shopper.
+  const sessionIsThisTrip = !!activeSession && !(activeSession.cycle_id && activeCycle?.id && activeSession.cycle_id !== activeCycle.id);
+  const askTotal = showPrices && !!currentTrip && (sessionIsThisTrip || boughtIds.some((id) => !!me && checkedByMap[id] === me) || checkedHere(boughtIds));
+  const openTotal = tripTotals.openFor(activeCycle);
+  const myTrip = tripTotals.totals.trips[0] || null;
+  const listStayRef = useRef({ place: null, since: 0 });
+
+  // The last 30 days' trips here and at the events this home hosts, for "it holds up", Home's question and combined trips.
+  // Read once each time a screen that needs them opens and when a trip of mine lands; never polled.
+  const tripsOn = showPrices && !!household?.id && ((CALM_HOME_ENABLED && view === "home") || (view === "list" && (shopAllDone || showWrapUpModal || totalItems === 0)));
+  const tripPlaces = household?.id ? (openEvent ? [household.id] : [household.id, ...(myHouseholds || []).filter((h) => h.hostHouseholdId === household.id).map((h) => h.id)]).join(",") : "";
+  const tripsKey = tripPlaces ? `${tripPlaces}|${myTrip ? `${myTrip.at}:${myTrip.landed}:${myTrip.send}` : ""}` : "";
+  const [tripsRead, setTripsRead] = useState({ places: "", key: "", at: 0, rows: null });
+  const readTrips = tripTotals.readTrips;
+  useEffect(() => {
+    if (!tripsOn || !tripsKey) return undefined;
+    let live = true;
+    const places = tripsKey.split("|")[0];
+    const read = () => { const at = Date.now(); readTrips(places.split(",")).then((rows) => { if (live && rows) setTripsRead({ places, key: tripsKey, at, rows }); }); };
+    read();
+    const stopRefresh = subscribeRefresh(read);
+    return () => { live = false; stopRefresh(); };
+  }, [tripsOn, tripsKey, readTrips]);
+  const tripRows = tripsRead.places === tripPlaces ? tripsRead.rows : null;
+  const wordsFor = (cents, trip, { before = new Date().toISOString(), skipCycle = activeCycle?.id || null } = {}) => tripWords({
+    paidC: cents, goalC: trip.goalC, combined: trip.combined, our: hasEarnedOur,
+    earlier: tripRows ? earlierTrips(tripRows, { place: trip.place, before, skipCycle }) : null,
+  });
+
+  // All done and the Wrap up sheet: kept on this phone, for the open trip; the words are settled now and never change (§3).
+  // Only a change to the trip itself (another list's item checked, a new goal) is worded again: basis.
+  const keptNowRef = useRef(null);
+  const basis = currentTrip ? `${currentTrip.goalC}|${currentTrip.combined}` : "";
+  const openWords = (cents) => ({ ...wordsFor(cents, currentTrip || { place: household.id, goalC: null }), basis });
+  const settledWords = !openTotal?.cents ? null : openTotal.words?.basis === basis ? openTotal.words : openWords(openTotal.cents);
+  const keepOpenTotal = (cents, changed) => {
+    const words = !cents ? null : changed || !settledWords ? openWords(cents) : settledWords;
+    tripTotals.keep(household.id, { cents, words, cycleId: activeCycle?.id || null });
+    keptNowRef.current = words;
+    if (words && changed) playReveal();
+  };
+  // Wrap up reads the field itself. → the words when they were kept in this tap or their reveal was still playing, else null.
+  const commitTotal = () => {
+    const el = totalFieldRef.current;
+    if (!el) return null;
+    keptNowRef.current = null;
+    const now = el.commit();
+    el.blur();
+    if (now && keptNowRef.current) return keptNowRef.current;
+    return revealing ? settledWords : null;
+  };
+  const tripAsk = askTotal ? {
+    place: household.id, question: tripQuestion({ scored: !!currentTrip.goalC, our: hasEarnedOur }), scored: !!currentTrip.goalC, our: hasEarnedOur,
+    cents: openTotal ? openTotal.cents : null, draft: openTotal ? openTotal.draft : undefined,
+    words: settledWords, play: revealing, onKeep: keepOpenTotal,
+    onDraft: (cents) => tripTotals.draft(household.id, { cents, cycleId: activeCycle?.id || null }),
+  } : null;
+
+  // After the Wrap up: this person's last trip here, from this phone or from its record.
+  const tripGroups = useMemo(() => (tripRows ? groupTrips(tripRows) : null), [tripRows]);
+  const lastTripRead = household?.id && showPrices ? lastOwnTrip({ totals: tripTotals.totals, groups: tripGroups, me, place: household.id, readAt: tripsRead.key === tripsKey ? tripsRead.at : 0 }) : null;
+  const lastTrip = lastTripRead && lastTripRead.recordOnly && activeSession && Date.parse(activeSession.started_at) > Date.parse(lastTripRead.at) ? { ...lastTripRead, over: true } : lastTripRead;
+  const wordsOf = (trip, cents) => (cents ? wordsFor(cents, trip, { before: trip.at, skipCycle: trip.cycleId }) : null);
+  const lastWords = lastTrip ? lastTrip.words || wordsOf(lastTrip, lastTrip.paidC) : null;
+  const enterTotalOf = (trip, cents, home) => {
+    tripTotals.enter(household.id, trip, { cents, home, words: wordsOf(trip, cents) });
+    if (cents) playReveal();
+    tripTotals.flush();
+  };
+  // "All set." on the empty List is a one-time ending (P15): only over a trip wrapped up on this phone, with a total, during this
+  // stay on the List, on a pill that trip was for. Another tab, another place or a reopened app starts a new stay, so the guide
+  // shows; another app for a moment doesn't (the page is still here). Known at once: nothing is held back for anyone.
+  if (view !== "list") listStayRef.current = { place: null, since: 0 };
+  else if (household?.id && listStayRef.current.place !== household.id) listStayRef.current = { place: household.id, since: Date.now() };
+  const endingTrip = myTrip && speaksToday(myTrip) && showPrices && listStayRef.current.since && Date.parse(myTrip.at) >= listStayRef.current.since
+    && (listFilter === "all" || myTrip.combined || myTrip.place === (listFilter === "home" ? household.id : listFilter)) ? myTrip : null;
+  const listTripResult = endingTrip ? { place: household.id, words: endingTrip.words || wordsOf(endingTrip, endingTrip.paidC), cents: endingTrip.paidC, play: revealing, onKeep: (c) => enterTotalOf(endingTrip, c, false) } : null;
+  const homeTripTotal = !lastTrip ? null
+    : asksOnHome(lastTrip) ? {
+      id: lastTrip.at, place: household.id, question: lastTripQuestion({ scored: !!lastTrip.goalC && !lastTrip.combined, our: hasEarnedOur, store: lastTrip.store }),
+      onKeep: (c) => enterTotalOf(lastTrip, c, true), onClear: () => tripTotals.clearQuestion(household.id, lastTrip),
+    }
+      : lastTrip.home && speaksToday(lastTrip) && lastWords ? { id: lastTrip.at, line: lastWords.line1, play: revealing } : null;
+  // "Shopped today, under budget." (§3, never a figure): the family's read, or my own trip before the read has it.
+  const mineIsNewest = lastTrip && lastTrip.paidC && daysSince(lastTrip.at) <= 0 && !(newsRead.key === newsPlaces && newsRead.rows.some((x) => x.closed && Date.parse(x.wrappedAt) > Date.parse(lastTrip.at) + 1000));
+  const underBudget = showPrices && (mineIsNewest ? lastTrip.place === household.id && atOrUnderGoal(lastTrip) : newsRead.key === newsPlaces && newestTripUnderGoal(newsRead.rows, household?.id));
+
   const clearFamilyNews = (ids) => setNewsCleared((prev) => writeCleared(window.localStorage, prev, ids));
 
   // ── OurBanner header state (migration 024) ──
@@ -12285,6 +12538,17 @@ function ProvisionsApp({ scrollRootRef }) {
         /* One add: List's status line. */
         .list-title-wrap { min-width: 0; }
         .list-status { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; margin-top: 4px; }
+        /* The money line in that spot (SPEC_calm_list; components/BudgetLine ListMoney), and on the add sheet (SheetMoney): the
+           status line's own size, no bold, no red, in the ×3's brown (#7A6650, 5.0:1; Dan 2026-12-25); only "Set a goal" is teal (L14). The button is as tall
+           as its text; its 44px tap area is an unseen box around it, so the header keeps its height. With it the title block may be as narrow as "Our list", so a long
+           line wraps under itself beside the list tools instead of pushing them down. */
+        .list-title-wrap:has(.list-money) { flex: 1 1 0; min-width: min-content; }
+        .list-status.list-money, .item-search-sub .sheet-money { color: #7A6650; }
+        .money-set { color: #0A776D; }
+        button.sheet-money { font: inherit; }
+        .list-money, .sheet-money { display: block; position: relative; box-sizing: border-box; padding: 0; border: 0; background: none; text-align: left; font-weight: 400; line-height: 1.25; overflow-wrap: break-word; -webkit-tap-highlight-color: transparent; }
+        button.list-money, button.sheet-money { cursor: pointer; }
+        button.list-money::after, button.sheet-money::after { content: ""; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; min-height: 100%; transform: translateY(-50%); }
         /* "add to the list →" — the subtitle's tap target at N ≥ 2. Prose-sized, underlined, espresso. 15px vertical padding gives a ≥44px
            hit box; the matching negative margins keep the line box exactly where it was. Not a bar, not teal. */
         .plan-addall { display: inline-block; vertical-align: baseline; border: none; background: none; color: #6f5a45; cursor: pointer;
@@ -12395,7 +12659,7 @@ function ProvisionsApp({ scrollRootRef }) {
           font-family: 'Lato', sans-serif; font-size: max(16px, calc(14px * var(--op-text-scale))); color: #2C1A0E; }
         .rate-note:focus { outline: 2px solid var(--op-ring); outline-offset: 0; }
         /* Teal text sweep (ruling 2026-10-07): text at body size and below is #0A776D; the border is a
-           stroke and keeps brand #0D9488. Same split on .deck-primary.done, .added-here-tag, .wrapbar-a. */
+           stroke and keeps brand #0D9488. Same split on .deck-primary.done, .wrapbar-a. */
         .board-cook.done, .board-cook.done:disabled { background: transparent; color: #0A776D; border-color: #0D9488; opacity: 1; cursor: default; }
         .board-lock:disabled, .board-see:disabled, .board-cook:disabled { opacity: 0.5; cursor: default; }
         .board-more { flex: none; width: 30px; height: 30px; border-radius: 50%; border: none; background: transparent; color: #8a7a60; cursor: pointer;
@@ -13076,6 +13340,7 @@ function ProvisionsApp({ scrollRootRef }) {
            text's; a link stacked under another link (Review → over the actions) reaches up instead — no tap area overlaps. */
         .home.calm .calm-sec, .home.calm .deck.calm-sec { margin: 0; padding: 0 0 20px; background: none; border: none; border-radius: 0; outline: none; }
         .home.calm .calm-sec:first-of-type { margin-top: 28px; }
+        ${TRIP_TOTAL_CSS}
         /* Family news (SPEC_trip_records §4): Newsreader 18 (the headlines' growth), normal ink, up to two lines; 20 px
            under the date, 24 px above "Shopping list". The cream ground covers the swipe's Clear panel until it moves.
            The swipe band (Dan 2026-12-23) is 44 px for one line, edge to edge: --news-pad above and below the line comes
@@ -13198,39 +13463,20 @@ function ProvisionsApp({ scrollRootRef }) {
            the arrival sheet's Open it sat under the pill. The same six surfaces as the Wrap Up bar's rule below. */
         .container { max-width: 680px; margin: 0 auto; padding: 24px 16px; }
 
-        /* The List's budget line (SPEC_budget_line B1 / B4, components/BudgetLine). No card, no background: one line
-           under the List's header that scrolls away with the list. Left and right share one baseline row that wraps
-           (at XXL the right side drops below). The bar is clay (#A0724A), never teal: teal is the Wrap up bar's trip
-           progress. Over is #A3452C (no ⚠). Every text colour measures ≥ 4.5:1 on the cream page. */
-        .budget-line { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 10px 0 12px; min-height: 44px; background: none; border: 0; border-radius: 0; text-align: left; font-family: 'Lato', sans-serif; color: #6E5A4A; -webkit-tap-highlight-color: transparent; }
-        button.budget-line { cursor: pointer; }
-        .budget-line .bl-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; row-gap: 2px; }
-        .budget-line .bl-left { font-size: calc(15px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; min-width: 0; overflow-wrap: anywhere; }
-        .budget-line .bl-total { font-size: calc(19px * var(--op-text-scale)); font-weight: 700; color: #2C1A0E; }
-        .budget-line .bl-right { font-size: calc(15px * var(--op-text-scale)); font-weight: 400; color: #6E5A4A; overflow-wrap: anywhere; }
-        .budget-line .bl-right.spare { color: #0A776D; }
-        .budget-line .bl-right.over { color: #A3452C; font-weight: 700; }
-        .budget-line .bl-right.link { color: #0A776D; font-weight: 700; }
-        .budget-line .bl-bar { display: block; height: 4px; border-radius: 2px; margin-top: 9px; background: #E8DDCE; overflow: hidden; }
-        .budget-line .bl-fill { display: block; height: 100%; border-radius: 2px; background: #A0724A; transition: width 0.4s ease; }
+        /* The goal sheet (SPEC_calm_list L15 to L17): with a goal, the List's words (16) and a 6px bar, the cart split and a
+           hairline; then the goal field (48px, #D8BF94 border, #FFFDF9 fill, text 18), Save (48px pill, espresso), Remove
+           goal (a 44px text button) and the best-guess line. The bar is clay (#A0724A), never teal: teal is the Wrap up
+           bar's trip progress; over is #A3452C. Every text colour measures ≥ 4.5:1 on the sheet. */
+        .budget-line { display: block; width: 100%; box-sizing: border-box; margin: 2px 0 0; padding: 4px 0 2px; text-align: left; font-family: 'Lato', sans-serif; color: #6E5A4A; }
+        .budget-line .bl-words { display: block; font-size: calc(16px * var(--op-text-scale)); overflow-wrap: anywhere; }
+        .budget-line .bl-bar { display: block; height: 6px; border-radius: 3px; margin-top: 10px; background: #E8DDCE; overflow: hidden; }
+        .budget-line .bl-fill { display: block; height: 100%; border-radius: 3px; background: #A0724A; transition: width 0.4s ease; }
         .budget-line .bl-bar.over .bl-fill { background: #A3452C; }
         @media (prefers-reduced-motion: reduce) { .budget-line .bl-fill { transition: none; } }
-        /* The Budget sheet (B6): the line's state larger (total 28, side text 16, bar 6px), then coverage, the cart
-           split, a hairline, the goal field (48px, #D8BF94 border, #FFFDF9 fill, text 18), Save (48px pill, espresso)
-           and Remove goal (a 44px text button). */
-        .budget-line.sheet { margin-top: 2px; padding: 4px 0 2px; min-height: 0; }
-        /* The line slides over its brown Hide panel (B10): it carries the page's own cream, so the panel shows only
-           where the line has moved away, never through the figures. */
-        .budget-line:not(.sheet) { background: #FAF4EC; }
-        .budget-line.sheet .bl-total { font-size: calc(28px * var(--op-text-scale)); }
-        .budget-line.sheet .bl-left, .budget-line.sheet .bl-right { font-size: calc(16px * var(--op-text-scale)); }
-        .budget-line.sheet .bl-bar { height: 6px; border-radius: 3px; margin-top: 10px; }
-        .budget-line.sheet .bl-fill { border-radius: 3px; }
-        .budget-sheet .bs-coverage { margin: 10px 0 0; font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #6E5A4A; }
+        .budget-sheet .bs-guess { margin: 12px 0 0; text-align: center; font-family: 'Lato', sans-serif; font-size: calc(13px * var(--op-text-scale)); color: #6E5A4A; }
         .budget-sheet .bs-split { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
         .budget-sheet .bs-split-row { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); color: #6E5A4A; }
         .budget-sheet .bs-split-row b { color: #2C1A0E; font-weight: 700; }
-        .budget-sheet .bs-split-none { color: #6E5A4A; font-weight: 400; }
         .budget-sheet .bs-rule { height: 1px; background: #E8DDCE; margin: 18px 0 16px; }
         .budget-sheet .bs-label { display: block; margin-bottom: 8px; font-family: 'Lato', sans-serif; font-weight: 700; font-size: calc(14px * var(--op-text-scale)); color: #2C1A0E; }
         .budget-sheet .bs-field { display: flex; align-items: center; height: 48px; box-sizing: border-box; border: 1.5px solid #D8BF94; border-radius: 10px; background: #FFFDF9; padding: 0 12px; }
@@ -13537,7 +13783,6 @@ function ProvisionsApp({ scrollRootRef }) {
         .list-item.az { padding: 13px 4px; gap: 12px; border-bottom: 1px solid #F0E6D6; }
         .list-item.az .checkbox { width: 18px; height: 18px; }
         .list-item.az .li-name { font-size: calc(0.9rem * var(--op-text-scale)); }
-        .added-here-tag { display: inline-block; margin-left: 6px; font-family: 'Lato', sans-serif; font-size: 0.62rem; font-weight: 700; color: #0A776D; border: 1px solid #0D9488; border-radius: 4px; padding: 1px 5px; vertical-align: middle; letter-spacing: .3px; }
         .in-cart-tray { margin-top: 26px; border-radius: 12px; background: #fff; border: 1px solid #E3D4BC; overflow: hidden; }
         .tray-head { display: flex; align-items: center; gap: 10px; padding: 13px 14px; cursor: pointer; background: none; border: none; width: 100%; text-align: left; }
         .tray-cb { width: 22px; height: 22px; border-radius: 50%; background: #c8973a; color: #fff; font-size: 0.78rem; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -13751,7 +13996,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .pick-star { color: #B8862F; }
         /* R5 — the feeder's row: the hit area (name + the circle +), then, once on the list, the stepper and the ✓. */
         .pick-frow { cursor: default; }
-        .pick-hit { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; align-self: stretch; padding: 0; border: none; background: none;
+        .pick-hit { position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; align-self: stretch; padding: 0; border: none; background: none;
                     text-align: left; font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
         .pick-frow.on .pick-hit { cursor: default; }
         .pick-step { flex: none; display: inline-flex; align-items: center; gap: 2px; border: 1.5px solid #E8D5B7; border-radius: 999px; padding: 2px; background: #fff; }
@@ -13760,7 +14005,6 @@ function ProvisionsApp({ scrollRootRef }) {
         .pick-grid .pick-frow { flex-wrap: wrap; row-gap: 8px; }
         .pick-grid .pick-frow .pick-hit { flex-basis: 100%; }
         .pick-grid .pick-frow.on .pick-step { margin-left: auto; }
-        .pick-frow.on .pick-sub { color: #0A776D; font-weight: 700; }
         /* R5 on meal cards (matching the List feeder's row): the teal subtitle under the name ("This week", readiness
            after it in quiet ink), the teal ✓ alone on the right, and the outlined circle + before it's on. */
         .lib-onsub { display: block; margin-top: 2px; font: 700 calc(12px * var(--op-text-scale)) 'Lato', sans-serif; color: #0A776D; }
@@ -13905,10 +14149,12 @@ function ProvisionsApp({ scrollRootRef }) {
         .checkbox.checked { background: #c8973a; border-color: #c8973a; }
         .checkmark { color: white; font-size: 0.7rem; font-weight: bold; }
         .li-name { font-family: 'Lato', sans-serif; font-size: calc(0.95rem * var(--op-text-scale)); flex: 1; cursor: pointer; }
-        .li-qty { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #8a7a60; }
-        /* Row prices go quiet (SPEC_budget_line B7): Lato 400 14, #6E5A4A, right-aligned — money is never gold. */
-        .li-subtotal { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #6E5A4A; font-weight: 400; text-align: right; flex-shrink: 0; }
-        .li-subtotal.done { color: #a89878; }
+        /* The ×3, a row's only figure (SPEC_calm_list L4). #7A6650 is 5.0:1 on the page (its old #8a7a60 was 3.8:1). */
+        .li-main { flex: 1; min-width: 0; }
+        /* The name's line, the 3px and the "Added by" line under it (provenanceLines), at Lato's own 1.2. */
+        .li-two { display: flex; flex-direction: column; justify-content: center; min-height: calc((0.95rem + 14px) * 1.2 * var(--op-text-scale) + 3px); }
+        .li-two > .li-name { flex: none; }
+        .li-qty { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #7A6650; font-weight: 400; }
         .clear-btn { font-family: 'Lato', sans-serif; font-size: 0.75rem; letter-spacing: 1px; text-transform: uppercase; padding: 8px 16px; border: 1.5px solid #c8b89a; background: transparent; color: #8a7a60; cursor: pointer; border-radius: 4px; transition: all 0.2s; }
         .clear-btn:hover { border-color: #e05c5c; color: #e05c5c; }
         /* All done card (mockup_shop_all_done.html) — the arc is the ONLY ornament: one 1.6px teal stroke. */
@@ -13922,10 +14168,6 @@ function ProvisionsApp({ scrollRootRef }) {
         .all-done-sub { font-family: 'Playfair Display', serif; font-style: italic; font-size: calc(16px * var(--op-text-scale)); color: #8A5F3A; margin: 0 0 16px; }
         .all-done-meta { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; letter-spacing: 0.5px; }
         .all-done-meta b { color: #2C1A0E; font-weight: 700; }
-        .all-done-money { margin: 8px auto 0; font-family: 'Lato', sans-serif; font-weight: 400; font-size: calc(15px * var(--op-text-scale)); color: #6E5A4A; text-align: center; overflow-wrap: anywhere; }
-        .all-done-money b { color: #2C1A0E; font-weight: 700; }
-        .all-done-money .under { color: #0A776D; }
-        .all-done-learn { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; margin-top: 6px; }
         .all-done-btn { display: inline-block; margin-top: 20px; background: #0D9488; color: #fff; border: none; cursor: pointer;
                         font-family: 'Lato', sans-serif; font-size: calc(12.5px * (1 + (var(--op-text-scale) - 1) * 0.8)); letter-spacing: 1.6px; text-transform: uppercase; font-weight: 900;
                         padding: 13px 26px; border-radius: 24px; box-shadow: 0 6px 16px rgba(13,148,136,0.28); }
@@ -15212,7 +15454,7 @@ function ProvisionsApp({ scrollRootRef }) {
             calm={calmFigures ? {
               list: {
                 total: calmFigures.total, open: calmFigures.open, checked: calmFigures.checked, line: calmLine,
-                shoppedAt: homeShoppedAt, tipEligible, isEvent: !!openEvent,
+                shoppedAt: homeShoppedAt, tipEligible, isEvent: !!openEvent, tripTotal: homeTripTotal, underBudget,
                 onAdd: () => { goToDoor("list"); openPicker("home"); },
                 onOpen: () => goToDoor("list"),
                 // Q5: today's invite share opens straight from Home; offered while the place has one member.
@@ -15705,7 +15947,7 @@ function ProvisionsApp({ scrollRootRef }) {
             {storePromptVisible && !shopAllDone && (
               <StorePrompt chips={storeChips} onPick={handleStorePick} onSkip={handleStoreSkip} busy={storeSaving} />
             )}
-            {/* Rendered for the null store too ("Set store") — Skip must leave a
+            {/* Rendered for the null store too ("Where are you shopping?", L12) — Skip must leave a
                 way back to the prompt. Setting writes store_name_raw on the
                 EXISTING open session, never a new row. */}
             {!storePromptVisible && activeSession && (
@@ -15714,9 +15956,9 @@ function ProvisionsApp({ scrollRootRef }) {
                 {/* The name and its chevron are ONE flex item: with flex-wrap on the line, a long
                     name drops below "Shopping at" at XXL and the chevron stays on the name's last
                     word instead of landing alone on a line of its own. */}
-                Shopping at <span>{activeSession.store_name_raw
-                  ? <b>{activeSession.store_name_raw}</b>
-                  : <span className="store-set">Set store</span>} <span className="chev">▾</span></span>
+                {activeSession.store_name_raw
+                  ? <>Shopping at <span><b>{activeSession.store_name_raw}</b> <span className="chev">▾</span></span></>
+                  : <span><span className="store-set">Where are you shopping?</span> <span className="chev">▾</span></span>}
               </div>
             )}
             {totalItems === 0 ? (
@@ -15731,8 +15973,9 @@ function ProvisionsApp({ scrollRootRef }) {
                     stays, so an event with items is one tap away. */}
                 {hostedEvents.length > 0 && <ListFilterPills events={hostedEvents} value={listFilter} onChange={setListFilter} />}
                 {/* THE GUIDE (R10): the empty list's three ways in. It goes with the first item and returns
-                    whenever the list is empty again. */}
-                <ListGuide hasStaples={hasStaples} onAdd={guideAdd} onBrowse={guideBrowse} onPlan={guidePlan} {...(ONE_ADD_ENABLED ? { tip: <ListLandscapeTip eligible={tipEligible} /> } : {})} />
+                    whenever the list is empty again. In its place, straight after a wrap-up with a total: "All set." (P15). */}
+                {listTripResult ? <ListAllSet result={listTripResult} onAdd={guideAdd} />
+                  : <ListGuide hasStaples={hasStaples} onAdd={guideAdd} onBrowse={guideBrowse} onPlan={guidePlan} {...(ONE_ADD_ENABLED ? { tip: <ListLandscapeTip eligible={tipEligible} /> } : {})} />}
               </>
             ) : (
               <>
@@ -15747,28 +15990,24 @@ function ProvisionsApp({ scrollRootRef }) {
                     /* One add (R1): the results title gets a status line under it. Counts only (draft copy, flagged). */
                     <div className="list-title-wrap">
                       <h2 className="list-title results-title">Our list</h2>
-                      <div className="list-status results-status">{listStatusLine({ open: totalItems - checkedCount, cart: checkedCount, aisles: shopAisles.length })}</div>
+                      {/* Not on All done (SPEC_trip_total P12): the In cart row has the count. Prices on: the one quiet
+                          line about money (SPEC_calm_list L1); a tap opens the Budget sheet, plain text on an event's pill. */}
+                      {!shopAllDone && (listMoney
+                        ? <ListMoney text={listMoney} onOpen={onEventPill ? null : openBudgetModal} />
+                        : <div className="list-status results-status">{listStatusLine({ open: totalItems - checkedCount, cart: checkedCount, aisles: shopAisles.length })}</div>)}
                     </div>
                   ) : (
-                    <h2 className="list-title">Our list</h2>
+                    <div className="list-title-wrap">
+                      <h2 className="list-title">Our list</h2>
+                      {!shopAllDone && listMoney && <ListMoney text={listMoney} onOpen={onEventPill ? null : openBudgetModal} />}
+                    </div>
                   )}
                   <div className="list-controls">
-                    <ShopLensSegment lens={shopLens} onChange={setShopLens} />
+                    {/* Nothing is left to sort on All done (SPEC_trip_total P17); + Add stays. */}
+                    {!shopAllDone && <ShopLensSegment lens={shopLens} onChange={setShopLens} />}
                     <HeaderAction verb="add" label="Add something" onClick={() => openPicker("list_add")} />
                   </div>
                 </div>
-                {/* THE BUDGET LINE (SPEC_budget_line B1): the List's one budget surface, between the header and what
-                    follows (event pills, notes, aisles). Prices on and a non-empty list only; Aisles and A–Z alike;
-                    gone while the All done card shows (B11 says it there, once). Tap → the Budget sheet; on an
-                    event's own pill it is plain text with no goal (B5). */}
-                {/* B10: swipe the line left to hide prices & budget (this device's Show prices & budget setting); the
-                    panel is brown, not a delete colour: the goal and every price stay saved. Undo in the toast. */}
-                {showPrices && !shopAllDone && listBudget.state !== "none" && (
-                  <SwipeToRemove onRemove={hidePrices} removeLabel="Hide" panelColor="#6F5A45" swallowClick
-                    style={{ borderRadius: 0, background: "transparent", marginTop: "14px" }}>
-                    <BudgetLine line={listBudget} onOpen={onEventPill ? null : openBudgetModal} />
-                  </SwipeToRemove>
-                )}
                 {hostedEvents.length > 0 && <ListFilterPills events={hostedEvents} value={listFilter} onChange={setListFilter} />}
                 {ONE_ADD_ENABLED && removedNoteText && (
                   <div className="op-since" role="status">
@@ -15780,57 +16019,10 @@ function ProvisionsApp({ scrollRootRef }) {
                     {removedNote.open && <ul className="op-since-details op-name">{removedNoteText.details.map((d) => <li key={d}>{d}</li>)}</ul>}
                   </div>
                 )}
-                {shopAllDone && (() => {
-                  /* All done (mockup_shop_all_done.html) — the one earned moment on
-                     Shop; typography does the celebrating. States 1 and 2 built:
-                     minutes = now − session.started_at (rounded), omitted with no
-                     open session (a delivery-style check-off reads "N items" alone);
-                     the learning line only when the session has store_name_raw —
-                     omitted otherwise, never reworded. State 3 (learned order in
-                     use, teal) is the same slot later, once the Phase 2 query
-                     applies for this (household, store) — reserved, not built. */
-                  const startedAt = activeSession?.started_at ? new Date(activeSession.started_at).getTime() : null;
-                  // Under a minute reads as words, never "0 minutes" (mockup_shop_wrapup_bar.html, state 4).
-                  const minutes = startedAt ? Math.max(0, Math.round((Date.now() - startedAt) / 60000)) : null;
-                  const learning = !!activeSession?.store_name_raw;
-                  // Offline or not, this is the same card with the same Wrap up (SPEC_offline_calm C6): an
-                  // offline Wrap up is queued behind the checks and finishes the trip when signal returns.
-                  return (
-                    <div className="all-done">
-                      <svg className="all-done-arc" viewBox="0 0 150 12" aria-hidden="true"><path d="M4 10 Q75 -6 146 10" /></svg>
-                      <h2>All done.</h2>
-                      <p className="all-done-sub">Everything on your list is in the cart.</p>
-                      <div className="all-done-meta">
-                        <b>{totalItems}</b> {totalItems === 1 ? "item" : "items"}
-                        {minutes !== null && (minutes < 1
-                          ? <>&nbsp;&nbsp;·&nbsp;&nbsp;<b>under a minute</b></>
-                          : <>&nbsp;&nbsp;·&nbsp;&nbsp;<b>{minutes}</b> {minutes === 1 ? "minute" : "minutes"}</>)}
-                      </div>
-                      {/* B11 (SPEC_budget_line): one money line, under the count and above the learning line. Every
-                          item priced and prices on, or nothing. Under the goal: "About $112 · $38 under our goal";
-                          over, exactly on it, no goal, or an event's own pill: the amount only (this is the
-                          celebration — the List already said "over" while there was time to act). Status text. */}
-                      {(() => {
-                        const m = allDoneLine({ total: totalCost, priced: listBudget.priced, items: totalItems, goal: onEventPill ? null : budgetNum, prices: showPrices });
-                        if (!m) return null;
-                        return (
-                          <p className="all-done-money">
-                            About <b>${m.amount}</b>
-                            {m.under && <> · <span className="under">${m.under} under {hasEarnedOur ? "our" : "your"} goal</span></>}
-                          </p>
-                        );
-                      })()}
-                      {learning && <div className="all-done-learn">We're learning how you shop this store.</div>}
-                      {/* At 100% there is nothing to roll forward, so this goes
-                          straight to the wrap-up with no modal (openWrapUp) —
-                          which also means this button carries the in-flight
-                          state the modal's confirm used to show. */}
-                      <button type="button" className="all-done-btn" onClick={openWrapUp} disabled={wrappingUp}>
-                        {wrappingUp ? "Wrapping up…" : "Wrap up trip →"}
-                      </button>
-                    </div>
-                  );
-                })()}
+                {/* ALL DONE (SPEC_trip_total P11, P12): "All done.", one question for whoever shopped, one button. At 100% there is
+                    nothing to roll forward, so Wrap up goes straight through with no sheet (openWrapUp). Offline or not, the same
+                    card and the same Wrap up. The line about money is gone while it shows. */}
+                {shopAllDone && <AllDone ref={totalFieldRef} ask={tripAsk} busy={wrappingUp} onWrapUp={openWrapUp} />}
                 {shopLens === "aisles" ? (
                   /* ── AISLES — today's grouped render, minus the phase machinery. Checked rows are in the tray. ── */
                   shopAisles.map((cat) => (
@@ -15840,12 +16032,12 @@ function ProvisionsApp({ scrollRootRef }) {
                         <SwipeToRemove key={item.rowKey || item.name} onRemove={() => handleSwipeRemove(item)} removeLabel="Remove" style={{ borderRadius: 0, background: "transparent" }}>
                           <div className={`list-item shop-row-in${rowMotionClass(item.listItemId)}${landed.hl?.ids.has(item.catalogItemId) ? ` ask-landed-hl${landed.hl.fading ? " fading" : ""}` : ""}${arrive.ids.has(item.catalogItemId) ? " op-arrive" : ""}`}>
                             <ShopCheckbox checked={!!checked[item.listItemId]} unsynced={!checked[item.listItemId] && unsynced(item.listItemId)} name={item.name} onToggle={() => handleShopToggle(item)} />
-                            <div style={{ flex: 1 }} {...rowDetailsProps(item)}>
+                            {/* li-two: every row, the home's, an event's or merged, keeps the height of two lines when it has only the name, centred. */}
+                            <div className="li-main li-two" {...rowDetailsProps(item)}>
                               <div className="li-name">
                                 {item.name}
                                 <EventTags item={item} />
-                                {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
-                                {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
+                                {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <>{arrivalBy(item) && <span className="op-by op-name">{arrivalBy(item)}</span>}<span className="op-new">New</span></>}
                               </div>
                               {(() => {
                                 // E25 revised: a lone event row has no second line; a merged row shows its home part's own lines.
@@ -15856,8 +16048,6 @@ function ProvisionsApp({ scrollRootRef }) {
                             {item.qty > 1 && (
                               <span className="li-qty">×{item.qty}</span>
                             )}
-                            {/* B7 (SPEC_budget_line): one figure, the row's subtotal, beside the ×3; the "@ $1.50" line went. */}
-                            {showPrices && item.price > 0 && <span className="li-subtotal">${item.subtotal.toFixed(2)}</span>}
                           </div>
                         </SwipeToRemove>
                       ))}
@@ -15875,8 +16065,7 @@ function ProvisionsApp({ scrollRootRef }) {
                           <div className="li-name" {...rowDetailsProps(item)}>
                             {item.name}
                             <EventTags item={item} />
-                            {addedHereIds.has(item.catalogItemId) && <span className="added-here-tag">added here</span>}
-                            {othersFx.arrivals[item.catalogItemId] && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
+                            {othersFx.arrivals[item.catalogItemId] && <>{arrivalBy(item) && <span className="op-by op-name">{arrivalBy(item)}</span>}<span className="op-new">New</span></>}
                           </div>
                           {item.qty > 1 && (
                             <span className="li-qty">×{item.qty}</span>
@@ -16095,12 +16284,8 @@ function ProvisionsApp({ scrollRootRef }) {
                     onChange={(e) => setNewItemName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
                 </div>
                 {showPrices && (
-                <div className="modal-field" style={{ opacity: newItemName.trim() ? 1 : 0.4, transition: "opacity 0.15s" }}>
-                  <label className="modal-label">Price ($)</label>
-                  {/* inputMode numeric (prompt c75e58a, Dan 12-21): the digit pad, no "." key; the entry is cents (450 reads $4.50). */}
-                  <input className="modal-input" type="text" inputMode="numeric" autoComplete="off" placeholder="0.00" value={centsToDisplay(newItemPrice)}
-                    onChange={(e) => newItemName.trim() && setNewItemPrice(e.target.value.replace(/\D/g, "").replace(/^0+/, "") || "")} onKeyDown={(e) => e.key === "Enter" && handleAddItem()} />
-                </div>
+                  <PriceForOne id="new-item-price" cents={newItemCents} onChange={setNewItemCents} onEnter={handleAddItem}
+                    ours={newItemCategory ? pricesFor(newItemCategory).ours : null} />
                 )}
                 <div className="modal-field">
                   {/* No "tap below to unhide" hint here (removed 2026-10-06): the "Unhide N hidden
@@ -16184,6 +16369,7 @@ function ProvisionsApp({ scrollRootRef }) {
           onClose={() => setCategorySheet(null)}
           closeButton={<SheetClose onClose={() => setCategorySheet(null)} />}
           onSubmit={submitCategorySheet}
+          price={showPrices && categoryPrices ? { dollars: categoryPriceOf(categorySheet.oldName) } : null}
         />
       )}
       {browseFilterOpen && (
@@ -16501,31 +16687,27 @@ function ProvisionsApp({ scrollRootRef }) {
       })()}
 
       {/* THE BUDGET SHEET (SPEC_budget_line B6, 2026-12-21): the line's tap target, restyled from the old "Set Budget
-          Goal" modal (same state: openBudgetModal, saveBudget, clearBudget). Top to bottom: the title, the line's own
-          state larger, coverage, the cart split when anything is checked, then the goal field, who shares it, Save and
-          Remove goal. The field autofocuses only with no goal set: with one, people open this to look, and the keyboard
+          Goal" modal (same state: openBudgetModal, saveBudget, clearBudget); "Our goal" since SPEC_calm_list L15 to L17.
+          With a goal: the List's words, the bar, and the cart split when anything is checked. Always: the goal field, who
+          shares it, Save, Remove goal (with one), the best-guess line when a typical price is in it, and Hide. The field autofocuses only with no goal set: with one, people open this to look, and the keyboard
           would cover the numbers. No Cancel: the × and the backdrop close it. No amount in any attribute. */}
       {showBudgetModal && (
         <div className="modal-overlay" onClick={() => setShowBudgetModal(false)}>
-          <div className="modal budget-sheet" role="dialog" aria-modal="true" aria-label="Shopping budget" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
+          <div className="modal budget-sheet" role="dialog" aria-modal="true" aria-label="Our goal" onClick={(e) => e.stopPropagation()} style={KB_MODAL_STYLE}>
             <SheetClose onClose={() => setShowBudgetModal(false)} />
-            <h2>Shopping budget</h2>
-            <BudgetLine line={listBudget} size="sheet" idBase="budget-sheet-line" />
-            <p className="bs-coverage">{coverageLine(listBudget.priced, listBudget.items)}</p>
-            {checkedCost > 0 && (() => {
-              const split = cartSplit({ total: totalCost, checked: checkedCost, whole: listBudget.whole, left: totalItems - checkedCount });
+            <h2>Our goal</h2>
+            <GoalProgress progress={listGoal} />
+            {listGoal && checkedCost > 0 && (() => {
+              const split = cartSplit({ total: totalCost, checked: checkedCost, whole: listGoal.whole });
               return (
                 <div className="bs-split">
                   <div className="bs-split-row"><span>In the cart</span><b>${split.cart}</b></div>
-                  {/* Items left and none priced: "No prices yet", quiet, not "$0.00" (Dan's budget walk 2026-12-21). */}
-                  <div className="bs-split-row"><span>Still to get</span>{split.still === null
-                    ? <span className="bs-split-none">No prices yet</span>
-                    : <b>${split.still}</b>}</div>
+                  <div className="bs-split-row"><span>Still to get</span><b>${split.still}</b></div>
                 </div>
               );
             })()}
-            <div className="bs-rule" aria-hidden="true" />
-            <label className="bs-label" htmlFor="budget-goal-input">{hasEarnedOur ? "Our goal for a trip" : "Your goal for a trip"}</label>
+            {listGoal && <div className="bs-rule" aria-hidden="true" />}
+            <label className="bs-label" htmlFor="budget-goal-input">For each shopping trip</label>
             <div className="bs-field">
               <span className="bs-dollar" aria-hidden="true">$</span>
               {/* type text + inputMode decimal (2026-12-21, prompt 23093b7): type="number" brought up iOS's full keyboard
@@ -16533,7 +16715,7 @@ function ProvisionsApp({ scrollRootRef }) {
                   parseFloat reads the text as before (min / step were only type="number"'s spinner and went with it). */}
               <input
                 id="budget-goal-input" className="modal-input-inner" autoComplete="off"
-                type="text" inputMode="decimal" placeholder="e.g. 150.00"
+                type="text" inputMode="decimal" placeholder="150"
                 value={budgetInput}
                 onChange={(e) => setBudgetInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") saveBudget(); if (e.key === "Escape") setShowBudgetModal(false); }}
@@ -16542,7 +16724,8 @@ function ProvisionsApp({ scrollRootRef }) {
             {hasEarnedOur && <p className="bs-shared">Everyone in <span className="op-name">{household?.name || "this place"}</span> shares this goal.</p>}
             <button type="button" className="bs-save" onClick={saveBudget}>Save</button>
             {budgetNum !== null && <button type="button" className="bs-remove" onClick={clearBudget}>Remove goal</button>}
-            <button type="button" className="bs-hide" onClick={hidePrices}>Hide prices &amp; budget</button>
+            {listFigures.guessed > 0 && <p className="bs-guess">{GUESS_LINE}</p>}
+            <button type="button" className="bs-hide" onClick={hidePrices}>Hide estimate &amp; goal</button>
           </div>
         </div>
       )}
@@ -16560,11 +16743,8 @@ function ProvisionsApp({ scrollRootRef }) {
         const me = _internalUserId?.current || null;
         const homeName = household?.name || "Home";
         const byLine = (p) => {
-          if (p.eventHouseholdId) {
-            const nm = p.addedBy && p.addedBy === me ? "you" : (eventAdderNames[p.eventHouseholdId] || {})[p.addedBy];
-            return `Added by ${nm || "someone"}`;
-          }
-          const names = (p.contributors || []).map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : firstName(c.fullName))).filter(Boolean);
+          if (p.eventHouseholdId) return addedByLine(p.addedBy, me, (eventAdderNames[p.eventHouseholdId] || {})[p.addedBy]);
+          const names = (p.contributors || []).map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : adderName(c))).filter(Boolean);
           return names.length ? `Added by ${joinNames(names)}` : null;
         };
         const save = (p, d) => (p.eventHouseholdId ? adjustEventQty(p.listItemId, d) : adjustQty(p.name, d));
@@ -16648,22 +16828,9 @@ function ProvisionsApp({ scrollRootRef }) {
             />
 
             {showPrices && (
-              <div className="modal-field">
-                <label className="modal-label">Price</label>
-                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                  <span style={{ fontFamily: "'Lato', sans-serif", fontSize: "0.82rem", color: "#8a7a60" }}>$</span>
-                  <input
-                    className="modal-input"
-                    type="tel"
-                    inputMode="numeric"   // the digit pad, no "." (prompt c75e58a): cents entry, 450 reads $4.50
-                    autoComplete="off"
-                    value={centsToDisplay(editModalPrice)}
-                    onChange={e => setEditModalPrice(e.target.value.replace(/[^0-9]/g, ""))}
-                    onKeyDown={e => { if (e.key === "Enter") commitEditModal(); if (e.key === "Escape") setEditModalItem(null); }}
-                    autoFocus={!editModalItem.isCustom}
-                  />
-                </div>
-              </div>
+              <PriceForOne id="edit-item-price" cents={editPrice.cents} onChange={(cents) => setEditPrice((p) => ({ ...p, cents }))}
+                ours={editPrice.waiting ? null : pricesFor(editModalCategory, catalogMap[editModalItem.name]).ours}
+                onEnter={commitEditModal} onEscape={() => setEditModalItem(null)} autoFocus={!editModalItem.isCustom} />
             )}
 
             {!editModalItem.isCustom && showPrices && (
@@ -16805,7 +16972,7 @@ function ProvisionsApp({ scrollRootRef }) {
       )}
       <ListPicker search={picker} items={pickerList} statusOf={pickerStatus} hiddenFor={pickerHidden}
         onAdd={pickerAdd} onCreate={pickerCreate} onReveal={pickerReveal} onUndo={pickerUndo} onTapListed={pickerTapListed} onClosed={onPickerClosed}
-        feeder={feeder} toastHost={toastSlot} />
+        feeder={feeder} money={sheetMoney} onMoney={onEventPill ? null : () => { picker.inputRef.current?.blur(); openBudgetModal(); }} toastHost={toastSlot} />
       {EVENTS_ENABLED && createEventOpen && (
         <CreateEventSheet
           homes={placesSplit ? placesSplit.places : []}
@@ -16902,7 +17069,7 @@ function ProvisionsApp({ scrollRootRef }) {
             <div style={{ padding: "14px 20px 8px" }}>
               <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), letterSpacing: "2px", textTransform: "uppercase", color: "#8A5F3A", marginBottom: "12px" }}>{CALM_HOME_ENABLED ? "Display" : "Preferences"}</div>
 
-              {/* Calm Home (SPEC_home_calm C4): DISPLAY holds Text size and Lettering; Show prices & budget moves under
+              {/* Calm Home (SPEC_home_calm C4): DISPLAY holds Text size and Lettering; Show estimate & goal moves under
                   SHOPPING, below. Without the flag: today's Preferences, prices first. */}
               {CALM_HOME_ENABLED && textSizeRow}
               {CALM_HOME_ENABLED && (
@@ -16924,8 +17091,8 @@ function ProvisionsApp({ scrollRootRef }) {
               {/* Show prices toggle */}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: "12px", borderBottom: CALM_HOME_ENABLED ? undefined : "0.5px solid #e8ddd0" }}>
                 <div>
-                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#2C1A0E" }}>Show prices &amp; budget</div>
-                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), color: "#8A5F3A", marginTop: "2px" }}>Display item prices and estimated total</div>
+                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(14), color: "#2C1A0E" }}>Show estimate &amp; goal</div>
+                  <div style={{ fontFamily: "'Lato', sans-serif", fontSize: ts(12.5), color: "#8A5F3A", marginTop: "2px" }}>About what your list will cost</div>
                 </div>
                 <div
                   onClick={() => setShowPrices(p => !p)}
@@ -16970,7 +17137,7 @@ function ProvisionsApp({ scrollRootRef }) {
 
       {showWrapUpModal && (
         <div className="modal-overlay" onClick={() => !wrappingUp && closeWrapUp()}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Wrap up this trip" onClick={e => e.stopPropagation()} style={{ maxWidth: "360px" }}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Wrap up this trip" onClick={e => e.stopPropagation()} style={{ ...KB_MODAL_STYLE, maxWidth: "360px" }}>
             <SheetClose onClose={closeWrapUp} disabled={wrappingUp} />
 
             {/* Header */}
@@ -17058,6 +17225,7 @@ function ProvisionsApp({ scrollRootRef }) {
               </div>
             )}
 
+            {/* The trip's total (SPEC_trip_total §1): All done never shows with things still on the list, so the same box is here. */}
             {/* Action buttons — deliberately NOT .modal-actions (ruling 2026-10-06): the sheet is
                 short enough not to need a sticky footer. A wrapping flex row on the Hold-a-night
                 pattern, with an auto basis rather than min-content: the confirm's label is three
@@ -17065,6 +17233,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 every width (harnessed 2026-10-06). With basis auto and no-wrap labels, Cancel and
                 the confirm share a row when both fit and the confirm drops to a full-width line of
                 its own at XXL on a narrow phone instead of overrunning the sheet. */}
+            <SheetTotal ref={totalFieldRef} ask={tripAsk}>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", justifyContent: "flex-end" }}>
               <button
                 className="modal-cancel"
@@ -17088,6 +17257,7 @@ function ProvisionsApp({ scrollRootRef }) {
                 }
               </button>
             </div>
+            </SheetTotal>
           </div>
         </div>
       )}
