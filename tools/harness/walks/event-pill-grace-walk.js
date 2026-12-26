@@ -16,6 +16,7 @@
 const lib = require("../lib");
 const houses = require("../houses");
 const { restFor } = require("../local/rest");
+const nav = require("../oneadd-nav");
 const { log, sleep, connect, firstPage, applyView } = lib;
 const BASE = lib.DEV_URL;
 const day = (n) => { const t = new Date(); t.setHours(12, 0, 0, 0); t.setDate(t.getDate() + n); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
@@ -103,7 +104,9 @@ const waitFor = async (fn, ms = 10000, step = 200) => { const t0 = Date.now(); l
     const place = async (name) => {
       await p.evaluate(() => document.querySelector('button[aria-label="Manage place"]').click()); await sleep(900);
       await p.evaluate((n) => [...document.querySelectorAll(".op-places-sheet button")].find((x) => x.textContent.trim().toLowerCase().startsWith(n.toLowerCase()))?.click(), name);
-      return waitFor(async () => (await header()).toLowerCase().includes(name.toLowerCase()), 15000, 50);
+      const there = await waitFor(async () => (await header()).toLowerCase().includes(name.toLowerCase()), 15000, 50);
+      await p.evaluate(() => document.querySelector('.op-places-sheet button[aria-label="Close"]')?.click());   // the sheet stays open over the new place
+      return there;
     };
     const card = () => p.evaluate((n) => { const x = [...document.querySelectorAll(".home section, .home .deck")].find((e) => e.textContent.includes(n)); return x ? x.innerText.replace(/\s+/g, " ").trim() : null; }, NAME);
     await go(); await waitFor(async () => (await rows()).length > 0); await sleep(2500);
@@ -114,9 +117,7 @@ const waitFor = async (fn, ms = 10000, step = 200) => { const t0 = Date.now(); l
     await p.evaluate(() => { window.location.hash = "#/shop"; }); await sleep(800);
     check("6: into the event", await place(NAME), await header());
     await sleep(2500);
-    await p.evaluate(() => document.querySelector('button[aria-label="Add items"], .shop-add-btn, .add-items-btn')?.click());
-    if (!(await waitFor(() => p.evaluate(() => !!document.querySelector(".item-picker.open")), 1500))) await lib.clickText(p, /^\+ Add/).catch(() => {});
-    await p.waitForSelector(".item-picker.open", { visible: true, timeout: 8000 });
+    await nav.openFeeder(p, BASE);
     await p.type('.item-picker.open input[name="list-pick-search"]', "Rice"); await sleep(1200);
     const readsAtAdd = reads;
     const hit = await p.evaluate(() => { const row = [...document.querySelectorAll(".item-picker.open .pick-row")].find((r) => (r.querySelector(".pick-name")?.innerText || "").replace(/^★\s*/, "").replace(/, on the list$/, "").trim() === "Rice"); (row?.querySelector(".pick-hit") || row)?.click(); return !!row; });
