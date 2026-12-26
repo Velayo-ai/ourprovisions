@@ -1,37 +1,42 @@
-Reported: 2026-12-26 14:48 ET · dev aed5598 · main f864c15 · re: post-push walks for dev aed5598
+Reported: 2026-12-26 15:59 ET · dev b55f8dd · main ab03767 · re: Dan's go and the money round to prod · prompt 77756c8
 
-## Post-push walks — dev aed5598 · 2026-12-26 14:48 ET · 4 PASS, 0 FAIL
+# The money round is live on prod
 
-**Tier: FAST-DEV POST-PUSH — the rest of the mapped walks (4), against dev, one view (phone)** · build calm · target remote · 8e7577c..aed5598 · 4 workers
-Why: after the push: fixed forward on dev, never blocking
-Mapped on other builds (the nightly covers them): --build one-add: new-meal, meal-sections, polish:phone, meal-confirm-timing, sync-order, undo-loop:phone, return-add
-Covers 2 commits (8e7577c..aed5598): aed5598, 222eed0
-Changed files (3): src/App.js, tools/harness/walkmap.json, tools/harness/walks/event-adder-walk.js
-Notes: src/App.js: 4 hunk(s) by line rules; tools/harness/walkmap.json: harness (Jest); tools/harness/walks/event-adder-walk.js: harness (Jest)
+**Rollback target: `dpl_H6hLUdpymtkjKyMqGq1TFBwtPhwN`** (main f864c15, main.234346a7.js), by Vercel Instant Rollback. Leave 105 and 107 in place; the old app ignores them.
 
-| # | walk | view | Chrome | why chosen |
-|---|---|---|---|---|
-| 1 | calm-home | — | usual | src/App.js:8880 → calm Home in App.js (SPEC_home_calm; exp/calm-home): its CSS and sections, the front door (calm landing, the hash mark, the 60-minute return), the wordmark looks, the list section’s states and last-trip read |
-| 2 | swipe-undo | — | usual | src/App.js:16029 → swipe-to-remove: the toast, its Undo, the removal queue (SPEC_swipe_remove_undo) (by its context) |
-| 3 | checkoff-jump | phone | usual | src/App.js:16029 → check-off / undo / the In cart tray (by its context) |
-| 4 | ask-offline | phone | usual | src/App.js:16029 → Ask (by its context) |
+**No gate, by Dan's decision, for this release only:** no nightly, no same-day gate, no extra walks (B1 skipped). His advance yes covered 105, 107, the privacy words and main. What had passed before: the full test at a7c6e85, then each later change's own walks.
 
-- dev serves aed5598 (static/js/main.d65db6c3.js)
+## Live
+- main `ab03767b2e3902ff19c80da2c18be42d87f24759` on f864c15, one commit, fast-forward; its tree equals b55f8dd (empty diff). Pushed 15:57:34 ET, serving by 15:58:40.
+- `dpl_9xNQ7nxT7Wghn5n7WHYryXMk6hBo`, READY, `main.d3e92795.js`.
+- Bundle: op-ask, op-one-add, op-events, op-where-bar and op-calm-home are "on", once each; REACT_APP_VERCEL_ 0 times.
+- Signed-out load: no errors, no failed requests; Privacy, Terms and Support answer 200.
 
-**Ran 4 walks in 8.0 min on 4 workers (their summed walk time 17.1 min) — 4 PASS, 0 FAIL.** The whole run: 8.8 min (Jest first).
+## A1, read only
+- Migrations in the diff: 105 and 107 only (104 isn't on dev's branch). No new environment setting.
+- f864c15 never names the new columns or functions. It has no select *; its two bare .select() calls are on provision_cycles and shopping_sessions.
+- Newest prod backup: 2026-12-26 06:56 ET, completed.
+- **Leftover prices: 2, in one home, neither on a live list. Nothing changed.** Counted as ours when a built-in item's saved price equals our catalog price exactly. That home has 63 saved prices: 52 on its own items (we have no price for those), 9 different from ours, 2 the same. Not certain: a person could have typed the same figure.
 
-| walk | worker · house | Chrome | result | summary | retry | speed | time |
-|---|---|---|---|---|---|---|---|
-| calm-home | w2 · Harness B | usual | PASS | 79/79 ALL PASS |  |  | 6.8 min |
-| swipe-undo | w1 · Harness A | usual | PASS | 60/60 ALL PASS |  |  | 2.5 min |
-| checkoff-jump · phone | w4 · Harness D | usual | PASS | 15/15 ALL PASS |  |  | 4 min |
-| ask-offline · phone | w3 · Harness C | usual | PASS | 31/31 PASS |  | ok | 3.8 min |
+## 105 and 107 on prod
+| | 105 (15:53 ET) | 107 (15:55 ET) |
+|---|---|---|
+| New function, prod = dev = file | set_trip_paid 48fa372f… | set_household_category_price ca3f9c44… |
+| Existing functions | record_trip 0c876fef… unchanged | create, rename, delete unchanged |
+| Table grants | authenticated=SELECT | authenticated=SELECT |
+| Function grants | authenticated only | authenticated only |
+| Rows using it | totals 0 | priced 0 |
 
-Waits with no baseline for remote calm (not judged for speed; `--baseline`): ask-offline:phone .item-picker.open, ask-offline:phone L201, ask-offline:phone L377
+Each had a rolled-back dry run first. A non-member call is refused (42501), rolled back. No user was created or impersonated. No database errors after either.
 
-**Final read-back (a reset per house):**
+## Privacy page, live before the app (velayo-web main 3747b2d)
+- Before: "…what it came to, from the prices on your list, with the budget you had set."
+- After: "…what it came to, from the prices on your list **or the total you enter**, with the budget you had set."
+- Only those words changed. The page still says "Last updated December 24, 2026". The README note (readme-build-retry) went with it.
 
-- w1 · 19:47:49 reset: PASS  Harness A bed555d7… at dev.ourprovisions.velayo.ai — the app shows "HARNESS A" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
-- w2 · 19:48:01 reset: PASS  Harness B c5efe7a7… at dev.ourprovisions.velayo.ai — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
-- w3 · 19:48:11 reset: PASS  Harness C 8a80f811… at dev.ourprovisions.velayo.ai — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
-- w4 · 19:48:24 reset: PASS  Harness D 83258dab… at dev.ourprovisions.velayo.ai — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
+## Still open
+- **First 15 minutes:** being watched now; this report is updated when it ends.
+- **Dan's phone check on prod:** the estimate under "Our list" and no price on any row; a new goal on a second phone within about 20 seconds; a real shop's total.
+- **The record retry is paused,** committed on a local branch (179250e), not pushed and not in this release.
+- **Tonight's 02:30 nightly** runs on b55f8dd as planned; anything it finds is reported in the morning.
+- **For the next SESSION END:** the skipped gate as a one-off decision; 106 after calm Plan.
