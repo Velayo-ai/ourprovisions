@@ -75,7 +75,7 @@ describe("the app (flag on): in place, never a toast per change", () => {
   const APP = fs.readFileSync(path.join(__dirname, "..", "App.js"), "utf8");
   test("arrivals glow with \"Added by {name}\" + \"New\"; someone else's removal leaves a ghost naming them; the arrival line", () => {
     expect(APP).toContain("glowArrivals(added.map((r) => r.catalogItemId));");
-    expect(APP).toContain('<span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span>');
+    expect(APP).toContain('{arrivalBy(item) && <span className="op-by op-name">{arrivalBy(item)}</span>}<span className="op-new">New</span>');
     // E25 revised (prompt 81d72ec): the row's own lines, or a merged row's home part's (src); the same New rule.
     expect(APP).toContain('provenanceLines(src, othersFx.arrivals[src.catalogItemId] && (src.contributors || []).length ? <span className="op-new">New</span> : null)');
     // 090: the ghost names the remover (deleted_by), and only someone else's removal gets one
@@ -135,5 +135,58 @@ describe("currentAdder — the newest contribution names who put the row on the 
   test("the hook builds addedBy from the ledger, not added_by alone", () => {
     const hook = fs.readFileSync(path.join(__dirname, "../hooks/useProvisions.js"), "utf8");
     expect(hook).toMatch(/addedBy: currentAdder\(contributorRows\.filter\(\(c\) => c\.list_item_id === item\.id\), item\.added_by\)/);
+  });
+});
+
+// Dan's phone 2026-12-26: Bananas on Christmas Eve, removed and added back by another member, read "Added by someone".
+describe("eventAdder / addedByLine — who added an event's row, on the host's list", () => {
+  const A = "user-a", B = "user-b";
+  const names = { [A]: "Dan", [B]: "Paige" };
+  const bananas = { id: "li1", added_by: A };   // A made the row on Dec 7; added_by never moves
+  const ledger = (rows, ids = ["li1", "li2"]) => ({ ids: new Set(ids), rows });
+  const line = (l, row, me) => { const u = oc.eventAdder(l, row); return oc.addedByLine(u, me, names[u]); };
+  const back = ledger([{ list_item_id: "li1", user_id: B, added_at: "2026-12-26T14:48:45Z" }]);
+
+  test("A adds, removes; B adds it back: A sees B's name, B sees you", () => {
+    expect(line(back, bananas, A)).toBe("Added by Paige");
+    expect(line(back, bananas, B)).toBe("Added by you");
+  });
+  test("the same with another of A's items on that event: still B, never A", () => {
+    const l = ledger([...back.rows, { list_item_id: "li2", user_id: A, added_at: "2026-12-26T15:00:00Z" }]);
+    expect(line(l, bananas, A)).toBe("Added by Paige");
+    expect(line(l, bananas, B)).toBe("Added by you");
+    expect(line(l, { id: "li2", added_by: A }, B)).toBe("Added by Dan");
+  });
+  test("two contributions: the newest, as the home's rows", () => {
+    const l = ledger([...back.rows, { list_item_id: "li1", user_id: A, added_at: "2026-12-26T15:00:00Z" }]);
+    expect(line(l, bananas, B)).toBe("Added by Dan");
+  });
+  test("not known: no line — before the read, a row it didn't cover, no contribution, no name", () => {
+    expect(line(null, bananas, A)).toBeNull();
+    expect(line(ledger([], ["li2"]), bananas, A)).toBeNull();
+    expect(line(ledger([]), bananas, A)).toBeNull();
+    expect(oc.addedByLine(B, A, null)).toBeNull();
+    expect(oc.addedByLine(B, A, "  ")).toBeNull();
+    expect(oc.addedByLine(null, null, "Paige")).toBeNull();
+  });
+  test("the first name only", () => { expect(oc.addedByLine(B, A, "Paige Holmes")).toBe("Added by Paige"); });
+  test("what makes an empty home read again: a row in, out or a new quantity, not a quiet poll", () => {
+    const p = (rows, hh = "h1") => oc.eventRowsPrint(hh, rows);
+    const x = { id: "x", quantity: 1 }, y = { id: "y", quantity: 2 };
+    expect(p([x, y])).toBe(p([y, x]));
+    expect(p([x])).not.toBe(p([x, y]));
+    expect(p([x])).not.toBe(p([{ ...x, quantity: 2 }]));
+    expect(p([x])).not.toBe(p([x], "h2"));
+  });
+  test("wiring: one contributions request, the events' rows in it; nothing in the app says someone as an adder", () => {
+    const read = (...q) => fs.readFileSync(path.join(__dirname, "..", ...q), "utf8").replace(/\r\n/g, "\n");
+    const hook = read("hooks", "useProvisions.js"), app = read("App.js");
+    expect(hook).toContain('.in("list_item_id", [...listItemIds, ...eventIds]);');
+    expect(hook).toContain("if (listItemIds.length > 0 || (eventIds.length > 0 && eventLedgerRef.current?.print !== eventPrint)) {");
+    expect(hook).toContain("addedBy: eventAdder(eventLedgerRef.current, r),");
+    expect(app).toContain("if (p.eventHouseholdId) return addedByLine(p.addedBy, me, (eventAdderNames[p.eventHouseholdId] || {})[p.addedBy]);");
+    for (const src of [app, read("lib", "askPicks.js"), read("lib", "memberCatchUp.js")]) {
+      expect(src).not.toMatch(/[Aa]dded by (\{[^}]*\|\| )?["']?someone|\|\| "someone( else)?"|= "someone who left"/);
+    }
   });
 });

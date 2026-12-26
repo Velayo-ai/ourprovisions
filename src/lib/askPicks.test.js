@@ -88,7 +88,8 @@ describe("swipeRemoveBy — who the swipe's toast names (SPEC_swipe_remove_undo 
   test("someone else's item names them", () => {
     expect(swipeRemoveBy({ contributors: [mine, paige] }, me)).toEqual({ verb: "added", byName: "Paige" });
     expect(swipeRemoveBy({ addedBy: "Paige H", contributors: [paige] }, me)).toEqual({ verb: "added", byName: "Paige H" });
-    expect(swipeRemoveBy({ contributors: [{ clerkId: "user_x" }] }, me)).toEqual({ verb: "added", byName: "someone else" });
+    expect(swipeRemoveBy({ contributors: [{ clerkId: "user_x" }] }, me)).toBeNull();   // no name: the toast names no one
+    expect(swipeRemoveBy({ contributors: [{ clerkId: "user_x" }, paige] }, me)).toEqual({ verb: "added", byName: "Paige" });
   });
 });
 
@@ -98,7 +99,6 @@ describe("swipeRemovedToast — the swipe's toast copy (D3)", () => {
   });
   test("someone else's: their first name; an Ask pick: the picker's label as given", () => {
     expect(swipeRemovedToast("Milk", { verb: "added", byName: "Helen Holmes" })).toBe("Milk off the list · added by Helen");
-    expect(swipeRemovedToast("Milk", { verb: "added", byName: "someone else" })).toBe("Milk off the list · added by someone else");
     expect(swipeRemovedToast("Gum", { verb: "picked", byName: "Easton & Everett" })).toBe("Gum off the list · picked by Easton & Everett");
   });
 });

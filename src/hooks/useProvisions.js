@@ -14,7 +14,7 @@ import { activeKeyFor } from "../lib/rememberedHousehold";
 import { createQtyQueue, adoptQtyResult, seedRowKey, isListEntry, guessChange, adoptCheckedResult } from "../lib/qtyWrites";
 import { applyRemovalHolds } from "../lib/removeHolds";
 import { makeHolds, holdValue, settleHold, releaseHold, readMark, freshRead, applyHoldsToMap } from "../lib/pendingHolds";
-import { currentAdder } from "../lib/othersChanges";
+import { currentAdder, eventAdder, eventRowsPrint } from "../lib/othersChanges";
 import { rollbackQty } from "../lib/qtyRollback";
 import { inviteFailureNotice } from "../lib/inviteFailure";
 import { readHeld, clearHeld, heldStore, INVITE_KEY, REF_KEY, INVITE_MAX_AGE_MS, REF_MAX_AGE_MS } from "../lib/preRum";
@@ -159,6 +159,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // Home polish (prompt dc1e776): the event ids the last applied read covered ("a,b"), so Home can tell an event whose
   // list is empty from one not read yet (both have no rows). Set in the same batch as eventRows; "" until then.
   const [eventRowsReadFor, setEventRowsReadFor] = useState("");
+  const eventLedgerRef = useRef(null);   // who added what on the events' rows, as last read (lib/othersChanges eventAdder)
   const eventCheckPendingRef = useRef(new Map());   // list item id → the status a check-off is writing (or queued)
   // E23: list item id → { q, after } — the quantity a split stepper wrote on an event row, shown over the polls until a
   // read started after its answer lands (after: the read sequence at the answer; null while it is in flight).
@@ -774,13 +775,19 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
 
     const listItemIds = items.map(i => i.id);
 
+    // The events' rows go in the same request (who added each one now: othersChanges eventAdder), never one of their own on
+    // every poll: with nothing on the home's list there's none to join, so it is sent only when the events' rows changed.
+    const eventIds = (polledEvents || []).filter((r) => (r.quantity || 0) > 0).map((r) => r.id);
+    const eventPrint = eventRowsPrint(householdId, polledEvents);
     let contributorRows = [];
-    if (listItemIds.length > 0) {
+    if (listItemIds.length > 0 || (eventIds.length > 0 && eventLedgerRef.current?.print !== eventPrint)) {
       const { data: contribs } = await db
         .from("list_item_contributors")
         .select("list_item_id, user_id, quantity_added, added_at")
-        .in("list_item_id", listItemIds);
-      contributorRows = contribs || [];
+        .in("list_item_id", [...listItemIds, ...eventIds]);
+      const onEvent = new Set(eventIds);
+      contributorRows = (contribs || []).filter((c) => !onEvent.has(c.list_item_id));
+      if (contribs) eventLedgerRef.current = { print: eventPrint, ids: onEvent, rows: contribs.filter((c) => onEvent.has(c.list_item_id)) };
     }
 
     // Trigger 1: a contributor nobody here knows (someone joined since the switch, or left) → catch up, throttled.
@@ -829,7 +836,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
           const profile = householdMembersRef.current?.find(m => m.user_id === c.user_id);
           return {
             userId: c.user_id,
-            fullName: contributorName(c.user_id, profile, cu.names, cu.unnamed),
+            fullName: contributorName(c.user_id, profile, cu.names),
             clerkId: profile?.users?.clerk_id || null,
             quantityAdded: c.quantity_added,
           };
@@ -859,7 +866,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const evRows = (polledEvents || []).filter((r) => (r.quantity || 0) > 0 && !evHide.has(r.id) && !eventRemovedRef.current.has(r.id)).map((r) => ({
         id: r.id, householdId: r.household_id, catalogItemId: r.catalog_item_id, name: r.name, category: r.category,
         isStaple: r.is_staple, quantity: r.quantity, pricePerUnit: r.price_per_unit != null ? parseFloat(r.price_per_unit) : null,
-        status: pending.has(r.id) ? pending.get(r.id) : r.status, addedBy: r.added_by,
+        status: pending.has(r.id) ? pending.get(r.id) : r.status, addedBy: eventAdder(eventLedgerRef.current, r),
       })).map((r) => (eventQtyPendingRef.current.has(r.id) ? { ...r, quantity: eventQtyPendingRef.current.get(r.id).q } : r));
       eventQtyPendingRef.current.forEach((v, id) => { if (v.after != null && readNo > v.after) eventQtyPendingRef.current.delete(id); });
       eventRemovedRef.current.forEach((v, id) => { if (v.after != null && readNo > v.after) eventRemovedRef.current.delete(id); });

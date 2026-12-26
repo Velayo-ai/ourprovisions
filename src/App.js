@@ -76,7 +76,7 @@ import { CHECK_HOLD_MS, undoAllIds, undoSettling, UNDO_CAP_ONE_ADD, motionTap } 
 import { mergeGroups, mergedChecked } from './lib/mergedRows';
 import { stepLine, shownQty, closePlan, removeAllPlan, shownTotal, removedToast } from './lib/itemDetails';
 import { useCheckUndos } from './hooks/useCheckUndos';
-import { listDiff, sinceRead, sinceWrite, slimRows, firstName, othersRemovals, removedLine, ghostRemover, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
+import { listDiff, sinceRead, sinceWrite, slimRows, firstName, othersRemovals, removedLine, ghostRemover, addedByLine, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
 import { useLandscapePhone, isTextEntry, LANDSCAPE_PHONE_QUERY, LANDSCAPE_ELIGIBLE_CLASS, LANDSCAPE_MAX_HEIGHT } from './hooks/useLandscapePhone';
 import { landscapeItems, staplesAddedLine } from './lib/landscapeStaples';
@@ -7062,6 +7062,8 @@ function ProvisionsApp({ scrollRootRef }) {
       adderReadRef.current.set(evId, key);
       supabase.rpc("get_contributor_names", { p_household_id: evId }).then(({ data, error: namesErr }) => {
         if (namesErr) { adderReadRef.current.delete(evId); return; }
+        const got = new Set((data || []).map((d) => d.user_id));
+        if ([...ids].some((id) => !got.has(id))) adderReadRef.current.delete(evId);   // one had no name yet: asked again when the rows change
         setEventAdderNames((prev) => ({ ...prev, [evId]: Object.fromEntries((data || []).map((d) => [d.user_id, d.first_name])) }));
       });
     });
@@ -7971,6 +7973,7 @@ function ProvisionsApp({ scrollRootRef }) {
   );
   const firstNameOf = useCallback((uid) => firstName(householdMembers.find((m) => m.user_id === uid)?.users?.full_name), [householdMembers]);
   const [othersFx, setOthersFx] = useState({ arrivals: {}, ghosts: [] });
+  const arrivalBy = (item) => addedByLine(othersFx.arrivals[item.catalogItemId], null, firstNameOf(othersFx.arrivals[item.catalogItemId]));
   const othersPrevRef = useRef({ hh: null, rows: null });
   const othersTimers = useRef([]);
   useEffect(() => () => othersTimers.current.forEach(clearTimeout), []);
@@ -15989,7 +15992,7 @@ function ProvisionsApp({ scrollRootRef }) {
                               <div className="li-name">
                                 {item.name}
                                 <EventTags item={item} />
-                                {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
+                                {othersFx.arrivals[item.catalogItemId] && !(item.contributors || []).length && <>{arrivalBy(item) && <span className="op-by op-name">{arrivalBy(item)}</span>}<span className="op-new">New</span></>}
                               </div>
                               {(() => {
                                 // E25 revised: a lone event row has no second line; a merged row shows its home part's own lines.
@@ -16017,7 +16020,7 @@ function ProvisionsApp({ scrollRootRef }) {
                           <div className="li-name" {...rowDetailsProps(item)}>
                             {item.name}
                             <EventTags item={item} />
-                            {othersFx.arrivals[item.catalogItemId] && <><span className="op-by op-name">Added by {firstNameOf(othersFx.arrivals[item.catalogItemId]) || "someone"}</span><span className="op-new">New</span></>}
+                            {othersFx.arrivals[item.catalogItemId] && <>{arrivalBy(item) && <span className="op-by op-name">{arrivalBy(item)}</span>}<span className="op-new">New</span></>}
                           </div>
                           {item.qty > 1 && (
                             <span className="li-qty">×{item.qty}</span>
@@ -16695,10 +16698,7 @@ function ProvisionsApp({ scrollRootRef }) {
         const me = _internalUserId?.current || null;
         const homeName = household?.name || "Home";
         const byLine = (p) => {
-          if (p.eventHouseholdId) {
-            const nm = p.addedBy && p.addedBy === me ? "you" : (eventAdderNames[p.eventHouseholdId] || {})[p.addedBy];
-            return `Added by ${nm || "someone"}`;
-          }
+          if (p.eventHouseholdId) return addedByLine(p.addedBy, me, (eventAdderNames[p.eventHouseholdId] || {})[p.addedBy]);
           const names = (p.contributors || []).map((c) => (c.clerkId && c.clerkId === user?.id ? "you" : firstName(c.fullName))).filter(Boolean);
           return names.length ? `Added by ${joinNames(names)}` : null;
         };

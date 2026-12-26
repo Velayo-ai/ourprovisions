@@ -7,10 +7,9 @@
 //   2. the 30 s presence read (get_my_households, 097's member_count) disagrees with the member list this phone holds
 //      for the open place (a join and a leave between two reads still disagree with the held list), once per new count.
 // A contributor who has left is still named ("Added by <first name>", first name only, from get_contributor_names);
-// "someone who left" only when no name exists.
+// no line when no name exists.
 
 export const CATCH_UP_GAP_MS = 10000;
-export const LEFT_LABEL = "someone who left";
 
 // Contributor user ids that neither the members nor the contributor-name lookup account for.
 export function unknownContributors(contributorRows, members, names = new Map(), unnamed = new Set()) {
@@ -29,12 +28,10 @@ export function catchUpDue(lastAt, now = Date.now(), gap = CATCH_UP_GAP_MS) {
 }
 
 // The name an "Added by" shows for a contributor: the member profile's, then the contributor-name lookup's first name,
-// then "someone who left" once the lookup has answered without one; null while still unknown (nothing shown, as today).
-export function contributorName(userId, profile, names = new Map(), unnamed = new Set()) {
+// else null: nothing shown (it said "someone who left" until Dan 2026-12-26: never "someone").
+export function contributorName(userId, profile, names = new Map()) {
   if (profile && profile.users && profile.users.full_name) return profile.users.full_name;
-  if (names.has(userId)) return names.get(userId);
-  if (unnamed.has(userId)) return LEFT_LABEL;
-  return null;
+  return names.get(userId) || null;
 }
 
 // Trigger 2: the presence read's head count for the open place disagrees with the members held here, and this count
