@@ -150,7 +150,7 @@ describe("the List feeder's search create (flag on)", () => {
     expect(APP).toContain("createSlot={feeder ? addCard : (");
     expect(APP).toContain("long={newItemLink(categoryRailLabel(sec.rawName))} short=\"＋ New item\"");
     expect(APP).toContain("{short ? shortLabel : long}");
-    expect(APP).toContain("const res = await addSearchedItem(rawCategory || \"Other\", text, pickOpts(flag));");
+    expect(APP).toContain("const res = await countAdd(visit, () => addSearchedItem(rawCategory || \"Other\", text, pickOpts(flag)));");
     expect(APP).toContain("createSlot={feeder ? addCard : (");   // the feeder's + Add row after the matches; flag off its create row
   });
 });
