@@ -14,6 +14,7 @@ import { activeKeyFor } from "../lib/rememberedHousehold";
 import { createQtyQueue, adoptQtyResult, seedRowKey, isListEntry, guessChange, adoptCheckedResult } from "../lib/qtyWrites";
 import { applyRemovalHolds } from "../lib/removeHolds";
 import { makeHolds, holdValue, settleHold, releaseHold, readMark, freshRead, applyHoldsToMap } from "../lib/pendingHolds";
+import { noteLanded, retireLanded, eventStatus } from "../lib/landedChecks";
 import { currentAdder, eventAdder, eventRowsPrint } from "../lib/othersChanges";
 import { rollbackQty } from "../lib/qtyRollback";
 import { inviteFailureNotice } from "../lib/inviteFailure";
@@ -161,6 +162,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const [eventRowsReadFor, setEventRowsReadFor] = useState("");
   const eventLedgerRef = useRef(null);   // who added what on the events' rows, as last read (lib/othersChanges eventAdder)
   const eventCheckPendingRef = useRef(new Map());   // list item id → the status a check-off is writing (or queued)
+  const landedChecksRef = useRef(new Map());   // what a check-off landed as, until a read that began after it (lib/landedChecks)
   // E23: list item id → { q, after } — the quantity a split stepper wrote on an event row, shown over the polls until a
   // read started after its answer lands (after: the read sequence at the answer; null while it is in flight).
   const eventQtyPendingRef = useRef(new Map());
@@ -858,6 +860,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     newListRows = hideForWrap(newListRows, wrapOverHere(householdId) || wrapAtStart).filter((r) => !landedIds?.has(r.id));
     listRowsRef.current = newListRows;
     listReadyForRef.current = householdId;
+    retireLanded(landedChecksRef.current, readNo);
     if (EVENTS_ENABLED && householdRef.current?.id === householdId) {
       const pending = eventCheckPendingRef.current;
       // A queued Wrap up from All keeps the event rows it finished off screen until it lands (as hideForWrap does).
@@ -866,7 +869,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const evRows = (polledEvents || []).filter((r) => (r.quantity || 0) > 0 && !evHide.has(r.id) && !eventRemovedRef.current.has(r.id)).map((r) => ({
         id: r.id, householdId: r.household_id, catalogItemId: r.catalog_item_id, name: r.name, category: r.category,
         isStaple: r.is_staple, quantity: r.quantity, pricePerUnit: r.price_per_unit != null ? parseFloat(r.price_per_unit) : null,
-        status: pending.has(r.id) ? pending.get(r.id) : r.status, addedBy: eventAdder(eventLedgerRef.current, r),
+        status: eventStatus(r, pending, landedChecksRef.current), addedBy: eventAdder(eventLedgerRef.current, r),
       })).map((r) => (eventQtyPendingRef.current.has(r.id) ? { ...r, quantity: eventQtyPendingRef.current.get(r.id).q } : r));
       eventQtyPendingRef.current.forEach((v, id) => { if (v.after != null && readNo > v.after) eventQtyPendingRef.current.delete(id); });
       eventRemovedRef.current.forEach((v, id) => { if (v.after != null && readNo > v.after) eventRemovedRef.current.delete(id); });
@@ -1261,6 +1264,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     checkQueueRef.current = { clerkId: null, householdId: null, entries: {} };
     eventQueueRef.current = { clerkId: null, householdId: null, entries: {} };
     eventCheckPendingRef.current = new Map();
+    landedChecksRef.current = new Map();
     removeQueueRef.current = { clerkId: null, householdId: null, entries: {} };
     eventRemovedRef.current = new Map();
     setQueuedChecks({});
@@ -3260,10 +3264,13 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       if (res.transient) reportTransientFailure();
       return "queued";
     }
-    eventCheckPendingRef.current.delete(listItemId);
+    if (!res.queued && !res.refused) noteLanded(landedChecksRef.current, listItemId, res.status || to, !!res.status, listReadSeqRef.current);
+    // A newer tap on this row, on its way or waiting, keeps its own hold.
+    const newer = eventChecksInFlightRef.current.has(listItemId) || !!q.entries[listItemId];
+    if (!newer) eventCheckPendingRef.current.delete(listItemId);
     if (res.queued || res.refused) {
       console.warn("toggleEventChecked failed:", res.refused?.message || "no signal");
-      flip(row.status);
+      if (!newer) flip(row.status);
       return false;
     }
     reportSuccess();
@@ -3502,7 +3509,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       const cur = eventQueueRef.current;
       cur.entries = settleEntry(cur.entries, id, e.tapAt);
       persistEventQueue();
-      if (!cur.entries[id]) eventCheckPendingRef.current.delete(id);   // the next poll shows the server's row
+      if (!res.refused) noteLanded(landedChecksRef.current, id, res.status || to, !!res.status, listReadSeqRef.current);
+      if (!cur.entries[id]) eventCheckPendingRef.current.delete(id);   // a read that began after this shows the server's row
       publishQueuedChecks();
       if (res.refused) { console.warn("[events] queued check dropped:", res.refused?.code || "unknown"); continue; }
       reportSuccess();

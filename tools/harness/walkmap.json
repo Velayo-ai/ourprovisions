@@ -1079,6 +1079,20 @@
       "mins": 2,
       "note": "2026-12-26 (Dan, E24): the event pills are filters only. Add from an event's pill saves to the home and goes to All with the item on screen; nothing added stays; Done before a slow add answers; no signal; the empty event list's link; Home and All don't move. Creates and deletes its own event"
     },
+    "event-check-hold": {
+      "cmd": "walks/event-check-hold-walk.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_VIEW": "phone"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 2,
+      "note": "2026-12-26 (the Butter flip): a list read that began before a check-off landed never shows it undone, on an event's row and a home row, with a normal signal and after none; someone else's uncheck shows with the first read after; a refused check goes back at once. Creates and deletes its own event"
+    },
     "event-pill-grace": {
       "cmd": "walks/event-pill-grace-walk.js",
       "builds": [
@@ -1316,6 +1330,7 @@
       "event-pill-grace",
       "event-adder",
       "event-add-view",
+      "event-check-hold",
       "poll-pace"
     ],
     "calm": [
@@ -1343,6 +1358,7 @@
       "event-pill-grace",
       "event-adder",
       "event-add-view",
+      "event-check-hold",
       "poll-pace",
       "estimates",
       "estimates-pair",
@@ -1979,6 +1995,16 @@
         "src/lib/eventItems.js",
         "src/contexts/ActiveHouseholdContext.js",
         "tools/harness/walks/event-pill-grace-walk.js"
+      ]
+    },
+    {
+      "why": "an event row's check-off held over older list reads (lib/landedChecks)",
+      "walks": [
+        "event-check-hold"
+      ],
+      "files": [
+        "src/lib/landedChecks.js",
+        "tools/harness/walks/event-check-hold-walk.js"
       ]
     },
     {
