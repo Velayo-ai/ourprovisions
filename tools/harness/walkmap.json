@@ -1933,7 +1933,7 @@
           "swipe-undo",
           "budget-goal"
         ],
-        "lines": "panelColor|isHoriz\\.current"
+        "lines": "swiped\\b|swallowClick|panelColor|isHoriz\\.current"
       },
       {
         "why": "feeder / picker / item search",
