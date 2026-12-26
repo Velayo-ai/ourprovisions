@@ -1,11 +1,11 @@
-Reported: 2026-12-25 23:25 ET · dev 5926c89 · main a15a8b7 · re: look-and-feel batch, SPEC_calm_list L14 to L17 (spec 809a540)
+Reported: 2026-12-25 23:34 ET · dev 7cc1524 · main a15a8b7 · re: look-and-feel batch, SPEC_trip_total P18 (spec 9edd626)
 
-**L14 to L17 are pushed to dev (5926c89), without asking, under the look-and-feel rules.** Build green (warnings as errors), 847 related tests green, no walks. The filed spec copy is replaced with 809a540's.
+**P18 is pushed to dev (7cc1524), without asking, under the look-and-feel rules.** Build green (warnings as errors); tests for the changed files and every test that reads App.js green (1,348). No walks. The filed spec copy is replaced with 9edd626's.
 
-- L14: "Set a goal" is teal #0A776D on the List and the add sheet; "Estimate $10 ·" and the › stay brown. With a goal the whole line is brown.
-- L15: the sheet is titled "Our goal", label "For each shopping trip", placeholder "150". With no goal: no total, no item count, no "Set a goal →", no cart split.
-- L16: with a goal: the List's own words, the bar, "In the cart" / "Still to get" once something is checked. No "~", no "to spare".
-- L17: "All N items have a price" is gone. The best-guess line sits above "Hide prices & budget", only when a typical price is used.
+- Home: one teal link, "How was the last trip? →", last in the Shopping list section's own row, in every state of the list ("Open list →", "Add items →" or "+ Add items" before it). It wraps under them at large text sizes.
+- A tap opens today's question and amount line just under the row; the field takes the focus inside that same tap, which is what iOS needs to raise the pad. The link leaves the row while the question is open.
+- Left with nothing typed, it's the link again 0.4 s later, and never while a finger is down, so nothing moves under a tap or mid-swipe. A typed number is kept as before and shows line 1. Swiping the open question away works as before.
+- When it asks and who it asks: unchanged. All done and the Wrap up sheet: unchanged.
 
-Choices: the title says "Our goal" for someone alone in a place too (the label used to say "Your goal"); "Everyone in {place} shares this goal." still shows only when the place has more than one person. Over the goal, the words stay brown as on the List and only the bar turns red-brown.
-Owed at "settled": the walks that read the old sheet.
+The pad rising on the first tap needs a real iPhone to confirm.
+Owed at "settled": the trip-total and budget-goal walks, which look for the open box.
