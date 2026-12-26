@@ -338,8 +338,13 @@ export const TRIP_TOTAL_CSS = `
   .list-set-add:focus-visible, .tt-amount:focus-visible { outline: 2px solid var(--op-ring); outline-offset: 2px; }
   /* Home: the page's own type, edge to edge for the swipe as family news is. */
   .home.calm .calm-total-wrap { margin: 14px -22px 0; }
-  .home.calm .calm-total { padding: 4px 22px 8px; background: #FAF4EC; }
+  .home.calm .calm-total { padding: 4px 22px 14px; background: #FAF4EC; }
   .home.calm .calm-total-q { margin: 0; font-family: 'Newsreader', Georgia, serif; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.3; color: #2B211B; }
-  .home.calm .calm-total .tt-field { margin-left: 0; font-family: 'Newsreader', Georgia, serif; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.45)); color: #2B211B; }
+  /* P19: the amount is its question's size, never under 16 px (iOS zooms), its line close under it: 1 px, 1.5 px turquoise while
+     typing (the half pixel is held, so nothing moves). An unseen box keeps the tap area 44 px, behind the field itself. */
+  .home.calm .calm-total .tt-field { margin: 6px 0 0; font-family: 'Newsreader', Georgia, serif; font-size: max(16px, calc(18px * (1 + (var(--op-text-scale) - 1) * 0.45))); color: #2B211B; }
+  .home.calm .calm-total .tt-field::before { content: ""; position: absolute; left: -6px; right: -6px; top: 50%; height: 44px; min-height: 100%; transform: translateY(-50%); }
+  .home.calm .calm-total .tt-room, .home.calm .calm-total .tt-rule { gap: 2px; min-height: 0; padding: 0 0 0.5px; border-bottom-width: 1px; }
+  .home.calm .calm-total .tt-field:focus-within .tt-rule { padding-bottom: 0; border-bottom-width: 1.5px; box-shadow: none; }
   .home.calm .calm-total-line { margin: 14px 0 0; font-family: 'Newsreader', Georgia, serif; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.3; color: #2B211B; }
 `;

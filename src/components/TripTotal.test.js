@@ -181,5 +181,12 @@ describe("the empty List and Home", () => {
     rerender(<HomeTotal ask={{ line: "Great trip.", play: 0 }} />);
     expect(container.textContent).toBe("Great trip.");
   });
+  test("Home's amount is its question's size, 16 px at least, with a 44 px tap area (P19); the others keep the large one", () => {
+    const size = (sel) => TRIP_TOTAL_CSS.split("\n").find((l) => l.trim().startsWith(sel + " {")).match(/calc\((\d+)px \* \(1 \+ \(var\(--op-text-scale\) - 1\) \* ([\d.]+)\)\)/).slice(1);
+    expect(size(".home.calm .calm-total .tt-field")).toEqual(size(".home.calm .calm-total-q"));
+    expect(TRIP_TOTAL_CSS).toContain(".home.calm .calm-total .tt-field { margin: 6px 0 0; font-family: 'Newsreader', Georgia, serif; font-size: max(16px,");
+    expect(TRIP_TOTAL_CSS).toMatch(/\.calm-total \.tt-field::before \{[^}]*height: 44px; min-height: 100%;/);
+    expect(TRIP_TOTAL_CSS).toMatch(/\n  \.tt-field \{[^}]*font-size: calc\(28px \* \(1 \+ \(var\(--op-text-scale\) - 1\) \* 0\.4\)\)/);
+  });
   test("Reduce Motion: nothing moves", () => expect(TRIP_TOTAL_CSS).toMatch(/prefers-reduced-motion: reduce\) \{ \.tt-draw path, \.tt-in \{ animation: none; \} \.tt-gone\.tt-fade \{ transition: none; \} \}/));
 });
