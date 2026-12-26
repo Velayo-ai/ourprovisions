@@ -6,22 +6,19 @@ test("the table Dan approved (2026-12-25), whole dollars", () => {
 
 describe("which price an item uses: first match wins", () => {
   const all = { own: 14, hint: 9, builtIn: "Meat & Seafood" };
-  test("the family's own, shown", () => expect(estimatePrice(all)).toEqual({ price: 14, kind: "own", shown: true }));
-  test("else the catalog's: a shared item's is a guess, not shown", () => {
-    expect(estimatePrice({ ...all, own: null })).toEqual({ price: 9, kind: "catalog", shown: false });
+  test("the family's own", () => expect(estimatePrice(all)).toEqual({ price: 14, kind: "own" }));
+  test("else the catalog's", () => {
+    expect(estimatePrice({ ...all, own: null })).toEqual({ price: 9, kind: "catalog" });
   });
-  test("…on the household's own item it is their price, shown", () => {
-    expect(estimatePrice({ ...all, own: null, hintIsOurs: true })).toEqual({ price: 9, kind: "catalog", shown: true });
-  });
-  test("else its category's typical price, never shown", () => {
-    expect(estimatePrice({ builtIn: "Meat & Seafood", hintIsOurs: true })).toEqual({ price: 8, kind: "typical", shown: false });
+  test("else its category's typical price", () => {
+    expect(estimatePrice({ builtIn: "Meat & Seafood" })).toEqual({ price: 8, kind: "typical" });
   });
   test("0 is none, whoever saved it (Edit item saves 0 for an empty field); so is anything that isn't a price", () => {
     for (const own of [0, "0.00", "", undefined, null, NaN, -2]) expect(estimatePrice({ ...all, own }).kind).toBe("catalog");
-    expect(estimatePrice({ own: 0, hint: 0, builtIn: "Produce" })).toEqual({ price: 3, kind: "typical", shown: false });
+    expect(estimatePrice({ own: 0, hint: 0, builtIn: "Produce" })).toEqual({ price: 3, kind: "typical" });
   });
   test("the household's figure for its own category in place of the table's, still a guess", () => {
-    expect(estimatePrice({ categoryPrice: 25 })).toEqual({ price: 25, kind: "typical", shown: false });
+    expect(estimatePrice({ categoryPrice: 25 })).toEqual({ price: 25, kind: "typical" });
     expect(estimatePrice({ own: 14, categoryPrice: 25 }).price).toBe(14);
     for (const categoryPrice of [null, undefined, 0]) expect(estimatePrice({ categoryPrice }).price).toBe(4);
   });

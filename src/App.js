@@ -95,7 +95,7 @@ import { routeView, helmDoors, listStatusLine, progressText, wordRank, rankedMat
 import { trace } from '@opentelemetry/api';
 import { emitAskEvent, emitAskTimedEvent } from './lib/askTelemetry';
 import { assertNotTruncated } from './lib/readCap';
-import { goalProgress, countPriced, GUESS_LINE, cartSplit, moneyWords, rowCost, liveRows } from './lib/budgetLine';
+import { goalProgress, countPriced, GUESS_LINE, cartSplit, moneyWords, liveRows } from './lib/budgetLine';
 import { formPrices, newItemPrice, editItemPrice } from './lib/itemPrice';
 import { PriceForOne } from './components/PriceForOne';
 import { estimatePrice, ownPrice } from './lib/estimate';
@@ -7375,7 +7375,7 @@ function ProvisionsApp({ scrollRootRef }) {
     const category = row.category || item?.category;
     return estimatePrice({
       own: ownPrice({ rowPrice: row.pricePerUnit, hint, told: localPrices[row.name], onScreen: supabasePrices[row.name], onEvent: !!row.householdId }),
-      hint, hintIsOurs: item?.is_global === false, builtIn: builtInOf(category), categoryPrice: categoryPrices?.[categoryKey(category)],
+      hint, builtIn: builtInOf(category), categoryPrice: categoryPrices?.[categoryKey(category)],
     });
   }, [catalogMap, localPrices, supabasePrices, categoryPrices]);
   // D3 (SPEC_rum_dxa_exposure.md): a door hash in the URL at load wins — reload
@@ -11408,8 +11408,8 @@ function ProvisionsApp({ scrollRootRef }) {
     // so a stale/incomplete local catalog can never drop a synced item.
     const groups = {}; // rawCategory -> items[]
     // subtotal: its part of the estimate. price: what the family or the catalog says it costs, 0 with only a typical price
-    // (the trip records' sense of "priced"). shown: the row may say its cost (SPEC_category_estimates G2).
-    const costOf = (e, qty) => ({ subtotal: (qty || 0) * e.price, price: e.kind === "typical" ? 0 : e.price, guessed: e.kind === "typical", shown: e.shown });
+    // (the trip records' sense of "priced"). No row says either (SPEC_calm_list L4): they count in the line at the top.
+    const costOf = (e, qty) => ({ subtotal: (qty || 0) * e.price, price: e.kind === "typical" ? 0 : e.price, guessed: e.kind === "typical" });
     // E23: the parts of a merged row are drawn once, as the merged row (built below from their own items).
     const inGroup = new Set(mergedGroups.flatMap((g) => g.parts.map((p) => p.id)));
     const partItems = new Map();   // list_items id → its row as drawn alone
@@ -11467,7 +11467,7 @@ function ProvisionsApp({ scrollRootRef }) {
       const homePart = parts.find((p) => !p.eventHouseholdId) || null;
       put(lead.rawCat, {
         ...lead, rawCat: undefined, listItemId: g.id, qty,
-        subtotal: parts.reduce((s, p) => s + p.subtotal, 0), guessed: parts.some((p) => p.guessed), shown: parts.every((p) => p.shown),
+        subtotal: parts.reduce((s, p) => s + p.subtotal, 0), guessed: parts.some((p) => p.guessed),
         parts, merged: true, eventHouseholdId: null, eventTag: null, eventTags: evNames,
         provenanceOf: homePart ? { ...homePart, rawCat: undefined } : null,
         rowKey: g.id,
@@ -12489,7 +12489,7 @@ function ProvisionsApp({ scrollRootRef }) {
         .list-title-wrap { min-width: 0; }
         .list-status { font-family: 'Lato', sans-serif; font-size: calc(14px * var(--op-text-scale)); color: #8a7a60; margin-top: 4px; }
         /* The money line in that spot (SPEC_calm_list; components/BudgetLine ListMoney), and on the add sheet (SheetMoney): the
-           status line's own size, no bold, no red, in the row cost's brown (#7A6650, 5.0:1; Dan 2026-12-25); only "Set a goal" is teal (L14). The button is as tall
+           status line's own size, no bold, no red, in the ×3's brown (#7A6650, 5.0:1; Dan 2026-12-25); only "Set a goal" is teal (L14). The button is as tall
            as its text; its 44px tap area is an unseen box around it, so the header keeps its height. With it the title block may be as narrow as "Our list", so a long
            line wraps under itself beside the list tools instead of pushing them down. */
         .list-title-wrap:has(.list-money) { flex: 1 1 0; min-width: min-content; }
@@ -14099,14 +14099,12 @@ function ProvisionsApp({ scrollRootRef }) {
         .checkbox.checked { background: #c8973a; border-color: #c8973a; }
         .checkmark { color: white; font-size: 0.7rem; font-weight: bold; }
         .li-name { font-family: 'Lato', sans-serif; font-size: calc(0.95rem * var(--op-text-scale)); flex: 1; cursor: pointer; }
-        /* The ×3 and the row's cost read as one: the same size and the same brown (SPEC_calm_list L4). #7A6650 is 5.0:1 on
-           the page; the ×3's old #8a7a60 was 3.8:1, under the 4.5:1 a row's cost needs. */
+        /* The ×3, a row's only figure (SPEC_calm_list L4). #7A6650 is 5.0:1 on the page (its old #8a7a60 was 3.8:1). */
         .li-main { flex: 1; min-width: 0; }
         /* The name's line, the 3px and the "Added by" line under it (provenanceLines), at Lato's own 1.2. */
         .li-two { display: flex; flex-direction: column; justify-content: center; min-height: calc((0.95rem + 14px) * 1.2 * var(--op-text-scale) + 3px); }
         .li-two > .li-name { flex: none; }
-        .li-qty, .li-subtotal { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #7A6650; font-weight: 400; }
-        .li-subtotal { text-align: right; flex-shrink: 0; }
+        .li-qty { font-family: 'Lato', sans-serif; font-size: calc(0.75rem * var(--op-text-scale)); color: #7A6650; font-weight: 400; }
         .clear-btn { font-family: 'Lato', sans-serif; font-size: 0.75rem; letter-spacing: 1px; text-transform: uppercase; padding: 8px 16px; border: 1.5px solid #c8b89a; background: transparent; color: #8a7a60; cursor: pointer; border-radius: 4px; transition: all 0.2s; }
         .clear-btn:hover { border-color: #e05c5c; color: #e05c5c; }
         /* All done card (mockup_shop_all_done.html) — the arc is the ONLY ornament: one 1.6px teal stroke. */
@@ -16000,8 +15998,6 @@ function ProvisionsApp({ scrollRootRef }) {
                             {item.qty > 1 && (
                               <span className="li-qty">×{item.qty}</span>
                             )}
-                            {/* The row's cost, quantity × price, as quiet as the ×3 beside it: "$15", "$4.99" (SPEC_calm_list L4). */}
-                            {showPrices && item.shown && <span className="li-subtotal">{rowCost(item.subtotal)}</span>}
                           </div>
                         </SwipeToRemove>
                       ))}

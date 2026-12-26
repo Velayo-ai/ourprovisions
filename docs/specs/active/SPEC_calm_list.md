@@ -14,7 +14,7 @@ Dan, looking at three items on the List: "should expense be so loud in this view
 | L1 | **One line under "Our list", in the spot of today's status line.** Prices on: the estimate and what's left. Prices off: "3 items · 1 aisle", as today (Dan). | One spot, and it says whichever is useful. |
 | L2 | **Quiet:** the status line's own size and brown. No bold, no teal, no red, no bar. | Aware, not stressed (Dan, 2026-12-22). |
 | L3 | **The same money words on the add sheet,** in place of its subtitle, changing as items are added. | That's where every choice is still open. |
-| L4 | **Each row keeps its cost, quieter** (Dan, 2026-12-25; an earlier draft removed it): "$15", not "$15.00", in the same size and brown as the ×3. Cents show only when there are any ("$4.99"). The add sheet's rows show none (L9). | The total says there's a problem; the row says where. In 1.0 people typed these prices and need to see them. |
+| L4 | **No price on any row of Our list** (Dan, 2026-12-26; replaces the quiet row cost of 2026-12-25). A row is its name, "Added by" when it's someone else, and the ×3. The money is the one line at the top. A price is seen and changed in Edit item. | "When Elly looks at it she will likely wonder why does this item show a price and others don't." Most prices are now our guesses, so a price column would be mostly gaps, or mostly guesses that look like facts. Prices stay in the background in 1.0. |
 | L5 | **The full picture is one tap away:** the line opens the Budget sheet, which keeps its bar, its split and "to spare". | Nothing is lost. |
 | L6 | **"Added by" shows only when it was someone else** (Dan): "Added by Helen", never "Added by you". | You know what you added. |
 | L7 | **The goal can be changed from either place** (Dan, 2026-12-25). The money line is a button on the add sheet as well as on the List, and both open the same Budget sheet. A small "›" at its end says it can be tapped. | You think about the goal while you build the list, not only afterwards. A quiet brown line doesn't look like a button without the mark. |
@@ -57,7 +57,7 @@ First match wins. The goal is $200.
 - **The swipe to hide prices goes** with the big line. "Hide prices & budget" stays in the Budget sheet and in Preferences.
 - **Added by (L6):** a row you added has no second line, and its name sits centred on the row. A merged row that you and someone else both added names only the others. The item's details can still say who added it, you included. Row height and tap areas don't shrink.
 - While All done shows there's no line (`SPEC_trip_total` P12).
-- **A row's cost (L4)** is the row's total, quantity × price, as now. Its text stays at 4.5:1 or more on the page. An item with no price shows nothing there. Prices off: none.
+- **No row cost (L4),** in Aisles, A–Z, the In cart row, an event's rows or a merged row, whoever set the price. Every price still counts in the line at the top. The ×3 keeps its place at the right edge, and screen readers hear no price.
 - Prices off: `listStatusLine` exactly as today.
 
 ## 3. The add sheet
@@ -92,12 +92,12 @@ If any of these contradicts the spec, report before building. Otherwise go on.
 
 | Case | Expect |
 |---|---|
-| Three items at $5, goal 200 | "Estimate $15 · $185 remaining"; no bar; "$5" on each row |
+| Three items at $5, goal 200 | "Estimate $15 · $185 remaining"; no bar; no price on any row |
 | Add an item with no price | "Estimate $15 so far" on both |
 | On the add sheet, + on a $28 item | The line changes at once; Done shows the same words on the List |
 | Pass the goal | "Estimate $213 · $13 over goal", same colour as before |
 | Three at $5, and one at $4.99 | "×3 $15" and "$4.99" |
-| On the add sheet, swipe an item, Edit, price 4.99, save | The row looks the same; the line at the top counts it; the List's row shows $4.99 |
+| On the add sheet, swipe an item, Edit, price 4.99, save | The row looks the same; the line at the top counts it; the List's row looks the same too |
 | An iPhone, portrait, then turned sideways and back | The same sizes as before turning; names match the List's |
 | A trip open, no store | "Where are you shopping?"; tapping it picks a store |
 | On the add sheet, tap the line, change the goal to 150, Save | Back on the add sheet as it was; the line uses 150; the List and a partner's phone do too |

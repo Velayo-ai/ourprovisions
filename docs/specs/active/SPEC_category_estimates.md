@@ -14,14 +14,14 @@ The estimate only worked for people who typed prices, and few will. Now it works
 | # | Decision | Why |
 |---|---|---|
 | G1 | **Every item has a price for the estimate:** the family's own if there is one, else the catalog's, else its category's typical price. | Every tap moves the line. |
-| G2 | **A typical price is never shown on an item.** Our list's rows show a cost only when the family set it. | "$3" beside bananas would look like a fact. |
+| G2 | **No price is shown on an item's row,** ours or the family's (Dan, 2026-12-26; before, a family's own price showed). Prices are seen and changed in Edit item, and count in the estimate. | One price among blank rows made people ask why that one. "$3" beside bananas would look like a fact. |
 | G3 | **"so far" and "3 items · $200 goal" go.** With anything on the list there's always an estimate. | Nothing is ever missing a price. |
 | G4 | **One short table in the code,** whole dollars, the same for every household, for the built-in categories. | Easy to read, check and change. |
 | G5 | **The app never says how rough it is on the line.** The Budget sheet does, once, and says how to fix it. | "Estimate" is already the honest word. |
 | G6 | **A family can set the typical price of its own categories** (Dan). Built-in categories keep the table's. | "Boat Stores" isn't $4 an item. |
 | G7 | **New item's price shows the category's price** (Dan, 2026-12-25). The field shows our price in grey, "8.00" for Meat & Seafood, and it changes as they pick another category. Under it: **"Our best guess. Type yours to change it."** The first digit typed replaces it, in the normal ink. With no category picked yet: empty, no line under it, never "0.00". The label is "Price for one", and the field isn't greyed out before there's a name. | They see what will be counted, and leaving it alone is a fine answer. |
-| G8 | **Edit item is where a price is changed** (swipe an item on the add sheet, tap Edit), and works the same way: the family's own price in normal ink, or ours in grey (the catalog's or the category's, whichever counts now) with the same line under it. Clearing the field goes back to ours. The change is for the whole family and lasts for later trips. **The grey price is never saved as the family's:** saved untouched, the item keeps following our price, and its row on Our list shows no cost (G2). | One rule for both forms. If our guess were saved as theirs, it would look like a price they set, and wouldn't move when a category's price does. |
-| G9 | **The estimate never shows ".00"**: "Estimate $5", not "Estimate $5.00". Cents show only when there are any and the total takes no typical price ("$4.99"). The same for remaining and over goal. | It's an estimate; ".00" looks exact, and rows already say "$5". |
+| G8 | **Edit item is where a price is changed** (swipe an item on the add sheet, tap Edit), and works the same way: the family's own price in normal ink, or ours in grey (the catalog's or the category's, whichever counts now) with the same line under it. Clearing the field goes back to ours. The change is for the whole family and lasts for later trips. **The grey price is never saved as the family's:** saved untouched, the item keeps following our price. | One rule for both forms. If our guess were saved as theirs, it would look like a price they set, and wouldn't move when a category's price does. |
+| G9 | **The estimate never shows ".00"**: "Estimate $5", not "Estimate $5.00". Cents show only when there are any and the total takes no typical price ("$4.99"). The same for remaining and over goal. | It's an estimate; ".00" looks exact. |
 | G10 | **On New category and Edit category the price is an ordinary field, quieter than the name** (Dan, on his phone, 2026-12-25; replaces the large underlined amount). "About how much is one item?" is a small label in Lato, the size of the line under the name. Below it, the same bordered field as the name's, with the same text size and height, about a third of the card's width, "$" at its start and "4" in grey. 16 px or more, or iOS zooms. The large underlined amount belongs to the end of a trip only (All done, the Wrap up sheet, Home's opened question). | The name is what they came to type; the price is optional. A big number there looks like the main question. |
 
 ## 1. The table (approved by Dan, 2026-12-25)
@@ -46,7 +46,7 @@ First match wins, for the estimate:
 2. A price on the catalog item (`price_hint`).
 3. Its category's typical price: the family's own figure for its own category (G6), else the table's. Any spelling of a built-in counts (use the app's one category resolver); anything else is "Other".
 
-- Shown on Our list's row: only 1, and 2 when the item is the household's own (that's where New item saves its price). A shared catalog item's hint is a guess, so it isn't shown.
+- None of the three is shown on Our list's rows (G2). Which one it was still decides the ink in Edit item: the family's in normal ink, ours in grey (G8).
 - Quantity × price, as today. A price of 0 set by the family counts as free, if the app can tell it from "none"; otherwise as none.
 - One function gives the price and says which of the three it was. The line, the add sheet, the Budget sheet and Home's calm line all use it. **Browse's $3.00 fallback** is a different, known problem: leave it.
 
@@ -97,7 +97,7 @@ So 2.0 can say how accurate we were, a finished trip needs the estimate people s
 
 **Database (rolled-back proofs), when Dan says go:** a member sets, changes and clears; a non-member and `anon` are refused; zero, negative and 10,000 refused; a built-in's name refused; rename keeps it; delete drops it.
 
-**Dan's phone:** a new list with no prices typed: every + moves the line. Swipe Salmon, Edit, $14, save: the line moves and Our list shows "$14" on that row only. Wrap up, add Salmon again: still $14.
+**Dan's phone:** a new list with no prices typed: every + moves the line. Swipe Salmon, Edit, $14, save: the line moves and no row shows a price. Wrap up, add Salmon again: Edit still says $14.
 
 ## Out of scope
 

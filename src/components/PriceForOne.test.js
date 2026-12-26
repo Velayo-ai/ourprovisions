@@ -96,7 +96,7 @@ test("cents entry: digits only, leading zeros dropped, nothing for zero", () => 
   expect([450, 5, 1400, null, 0].map(centsText)).toEqual(["4.50", "0.05", "14.00", "", ""]);
 });
 
-test("a price kept on the household's own item is theirs, as on Our list's row", () => {
+test("a price kept on the household's own item is theirs", () => {
   expect(formPrices({ ...MEAT, hint: 6, hintIsOurs: true })).toEqual({ had: 600, ours: 800 });
 });
 

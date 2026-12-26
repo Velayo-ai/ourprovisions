@@ -11,12 +11,13 @@ export const typedCents = (text) => { const n = parseInt(String(text ?? "").repl
 export const centsText = (cents) => (cents > 0 ? (cents / 100).toFixed(2) : "");
 
 // The two prices an item has, in cents: theirs (what the field starts with, or null) and ours (the grey one).
-//   item  { hint, hintIsOurs, builtIn, categoryPrice }, as lib/estimate reads them;  own  the family's price for it, if any
-// A hint on the household's own item is theirs (New item's price, where one was kept there), as on Our list's row.
+//   item  { hint, builtIn, categoryPrice }, as lib/estimate reads them;  own  the family's price for it, if any
+// hintIsOurs: the item is the household's own, so a hint on it is their price, not our guess.
 export function formPrices({ own = null, hint = null, hintIsOurs = false, builtIn = null, categoryPrice = null } = {}) {
-  const now = estimatePrice({ own, hint, hintIsOurs, builtIn, categoryPrice });
+  const now = estimatePrice({ own, hint, builtIn, categoryPrice });
+  const theirs = now.kind === "own" || (hintIsOurs && now.kind === "catalog");
   const ours = estimatePrice({ own: null, hint: hintIsOurs ? null : hint, builtIn, categoryPrice });
-  return { had: now.shown ? toCents(now.price) : null, ours: toCents(ours.price) };
+  return { had: theirs ? toCents(now.price) : null, ours: toCents(ours.price) };
 }
 
 // What New item saves with the item, in dollars: only what was typed. undefined: no price goes with it.

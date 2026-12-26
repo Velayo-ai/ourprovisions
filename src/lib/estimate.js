@@ -32,19 +32,18 @@ export function ownPrice({ rowPrice = null, hint = null, told = null, onScreen =
   return onEvent && hint != null ? null : told;
 }
 
-// estimatePrice({ own, hint, hintIsOurs, builtIn, categoryPrice }) → { price, kind, shown }, first match wins:
+// estimatePrice({ own, hint, builtIn, categoryPrice }) → { price, kind }, first match wins:
 //   "own"      the price the family set for it
 //   "catalog"  the catalog item's price_hint
 //   "typical"  its category's typical price, the household's figure for its own category (categoryPrice, G6) or the table's:
-//              a guess, never shown on an item
-// shown: whether the item's row may say it. The family's own price, or a hint on the household's own item (New item saves
-// its price there); a shared item's hint is a guess. A price of 0 counts as none: Edit item saves 0 for an empty field.
-export function estimatePrice({ own = null, hint = null, hintIsOurs = false, builtIn = null, categoryPrice = null } = {}) {
+//              a guess
+// None is shown on an item's row (G2). A price of 0 counts as none: Edit item saves 0 for an empty field.
+export function estimatePrice({ own = null, hint = null, builtIn = null, categoryPrice = null } = {}) {
   const o = priced(own);
-  if (o !== null) return { price: o, kind: "own", shown: true };
+  if (o !== null) return { price: o, kind: "own" };
   const h = priced(hint);
-  if (h !== null) return { price: h, kind: "catalog", shown: !!hintIsOurs };
-  return { price: priced(categoryPrice) ?? typicalPrice(builtIn), kind: "typical", shown: false };
+  if (h !== null) return { price: h, kind: "catalog" };
+  return { price: priced(categoryPrice) ?? typicalPrice(builtIn), kind: "typical" };
 }
 
 // The estimate as it is said, in dollars: whole when any item in it is a typical price, so every place that compares it

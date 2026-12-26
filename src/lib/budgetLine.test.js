@@ -1,4 +1,4 @@
-import { goalProgress, splitSetGoal, countPriced, isPriced, figures, cartSplit, moneyWords, rowCost, liveRows } from "./budgetLine";
+import { goalProgress, splitSetGoal, countPriced, isPriced, figures, cartSplit, moneyWords, liveRows } from "./budgetLine";
 
 describe("moneyWords: SPEC_category_estimates section 3, the List and the add sheet", () => {
   test.each([
@@ -50,9 +50,13 @@ describe("moneyWords: SPEC_category_estimates section 3, the List and the add sh
   });
 });
 
-test("rowCost: whole dollars bare, cents only when there are any, nothing with no price", () => {
-  expect([15, 4.99, 4.5, 0.1 + 0.2, 15.000001].map(rowCost)).toEqual(["$15", "$4.99", "$4.50", "$0.30", "$15"]);
-  expect([0, null, undefined, NaN].map(rowCost)).toEqual([null, null, null, null]);
+test("no price on any row of Our list, whoever set it (SPEC_calm_list L4): the rows' markup never reads one", () => {
+  const APP = require("fs").readFileSync(require("path").join(__dirname, "..", "App.js"), "utf8");
+  expect(APP).not.toMatch(/li-subtotal|rowCost/);
+  const at = APP.indexOf('{shopLens === "aisles" ? ('), rows = APP.slice(at, APP.indexOf("li-qty", APP.indexOf("li-qty", at) + 1) + 200);
+  expect(at).toBeGreaterThan(-1);
+  expect(rows).toContain("×{item.qty}");
+  expect(rows).not.toMatch(/item\.(subtotal|price|guessed)|showPrices/);
 });
 
 describe("liveRows: the add sheet's rows move with each tap", () => {

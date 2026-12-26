@@ -109,12 +109,6 @@ export function moneyWords({ total = 0, guessed = 0, items = 0, goal = null, off
   return `${about} · $${f.diff} ${totalC > goalC ? "over goal" : "remaining"}`;
 }
 
-// A row's cost on the List (SPEC_calm_list L4; only a price the family set, SPEC_category_estimates G2): "$15", cents only when there are any ("$4.99"). null with no price.
-export function rowCost(subtotal) {
-  const c = toCents(subtotal);
-  return c > 0 ? `$${goalAmount(c / 100)}` : null;
-}
-
 // The add sheet's line moves with every tap, before the server answers (SPEC_calm_list section 3): the list's rows at
 // the quantities this phone is showing, plus the items whose first + is still on its way (the "pre:<catalog id>" keys).
 // They are read as lib/listPicker itemStatus reads them, so the line and a row's stepper never disagree.
