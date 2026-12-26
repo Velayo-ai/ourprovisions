@@ -1,40 +1,33 @@
-Reported: 2026-12-25 19:03 ET · dev d268d16 · main a15a8b7 · re: calm List, one quiet line about money (SPEC_calm_list) · prompt 4fc31fb
+Reported: 2026-12-25 19:20 ET · dev ee36509 · main a15a8b7 · re: trip total change (spec f7529f3) and calm List L7–L9 (spec 4b3a15a), on Dan's look-and-feel rules
 
-# Pushed to dev without asking: calm List
+# Both changes are on dev, for Dan's phone
 
-Wording, layout and styling only; tier.js's verdict was PUSH. Nothing in saving, syncing, the database, sign-in or masking changed.
+**New rule from Dan (2026-12-25), until "settled":** for wording, layout, styling and motion: build, tests for the changed files only, push to dev. No walks before or after, no full Jest, no walk updates. Dan is the test. Saving, syncing, the database and sign-in still get proper checks and an ask first. This replaces the "one or two closest walks" step in PROMPT.md 4fc31fb.
 
-**Checks before the push**
-- Jest: 2,288 of 2,288, with calm Home on.
-- Clean calm build.
-- Closest walk, budget-goal: 35 of 35 on that build.
-- Looked at it at 375 px, at normal and the largest text size. The line fits beside Aisles / A–Z and + Add, wraps under itself when the figures are long, and nothing clips.
-- The other 21 mapped walks are running against dev now; their results are appended below.
+## Pushed
+1. `6fbaeaf` Trip total (f7529f3): the answer takes the question's place; the "guessed" line is gone; the "$" stays at the start of the line; Aisles / A–Z hides on All done; the page goes back when the number pad closes.
+2. `ee36509` Calm List L7–L9 (4b3a15a, which replaces da1052b): "Estimate $60 · $140 remaining"; the money line opens the Budget sheet from the List and the add sheet, with a ›; "On the list · $5" or "· Add price" on the add sheet; the money line in #7A6650.
 
-**Step 0's answers**
-1. **Ways to set a price today:** Edit item (from a row's swipe in the add sheet or Browse), and the New item sheet's price. A List row's own swipe only removes. Nothing changed there.
-2. **What reads the big line or a row's cost:** the walks budget-goal and calm-home (both updated). No analytics and no landscape view.
-3. **Can the add sheet read the List's own total?** Not quite. The List's rows show the server's numbers, about one request behind a tap. So the add sheet uses the same prices, the same merging of shared items and the same words, on the quantities its steppers show. It moves within 60 ms of a tap, and the List says the same after Done.
+## Checks
+- Trip total: build, full Jest 2,291/2,291 (before the new rule). No walks.
+- Calm List L7–L9: build, lint, tests for the changed files 189/189. No walks, and nobody has looked at it on a screen yet.
+- Calm List's first push (d268d16): 21/21 post-push walks passed; only the run's closing read-back was cut off.
 
-**For the design chat**
-- **The ×3's brown was 3.8:1 on the page, and L4 asks for 4.5:1.** So the ×3 and the cost now share a slightly darker brown, #7A6650 (5.0:1). The ×3 in the In cart row uses the same style, so it darkened too.
-- **The new line keeps the status line's brown, as L2 says, and that is 3.8:1.** Using #7A6650 there too would be a one-line change.
-- **With an event's pill picked, + Add still adds to the home's list.** So the sheet's line is about the home's list and its goal there.
-- Totals under $10, or within $1 of the goal, show cents ("About $4.50 · $145.50 left"). That's the existing rounding (B3).
-- A row with only its name keeps the height of two lines, with the name centred.
+## Saving a price
+Nothing new: the tap opens today's Edit item sheet at the price field and uses its save unchanged. "Add price" appears only once the item's own row is on the list, because that save makes a quantity-0 row when there isn't one.
 
-**Removed**
-- The big line on the List, its bar and its styles. The Budget sheet keeps its own.
-- The swipe to hide prices, and the code in the swipe row that only it used.
-- "Getting to know your prices" and "8 of 9 priced", on the List only.
-- "Added by you" under a List row.
+## Choices to know about
+- When the open place is itself an event, the line uses that event's own goal, as the List already does, so it can say "Set a goal" there. The spec says never when adding to an event. With an event's pill picked, it never does.
+- While someone corrects the trip total, the heading goes back to "All done." too.
+- The old estimate is still stored with the trip on the phone, though no words read it; removing it touches saving.
 
-**Walks still to write, once the look is settled:** the add sheet's line with + and −; an unpriced item on both; passing the goal; two people's "Added by"; an event's pill; the largest text size.
+## Owed at "settled"
+- Walks with the old words: budget-goal, calm-home, trip-total. New: the goal from the add sheet; a price from a row.
+- Then the full battery, once. Nothing from this round goes to prod before that. Migration 105 goes to prod before the trip total app; 106 stays a draft.
 
-**Dan's phone walk**
-1. Prices on, a goal set: open the List. One quiet line under "Our list"; tap it and the Budget sheet opens.
-2. + Add, then tap + and − on a few items. The line under "Add to our list" follows. Done: the List says the same.
-3. Your own items have no second line; someone else's say "Added by" and their name.
-4. Turn prices off in Preferences: "3 items · 1 aisle", and no money anywhere.
+## Dan's phone
+1. Add sheet: add items; the line moves; tap it, change the goal, Save: back where you were.
+2. Tap "Add price", type 499, Save: "On the list · $4.99".
+3. Finish a trip: type the total; the answer takes the question's place; the page goes back when the pad closes.
 
-**Next:** the trip total change from f7529f3, as its own push.
+The release tests (f864c15) still run overnight.
