@@ -32,12 +32,14 @@ One tap now ends a trip, and Dan likes having fewer steps. Two things are missin
 | P7 | **A receipt fills in the same number later.** No scan button until scanning works. | A dead button teaches people to ignore that spot. |
 | P8 | **The goal is for one shopping trip** (Dan, 2026-12-25), as the Budget sheet already says. Weekly, monthly and yearly budgets come later (`IDEA_budget_periods`). `trip_records.goal` always means a per-trip goal; a later period gets its own column, never a new meaning for this one. | Start with what the app does today. |
 | P9 | **A quick trip is 30% of the goal or less** (Dan), judged to the cent; exactly 30% is quick. It says "Quick trip." and isn't measured against the goal anywhere: one shared rule for the shopper's words and Home. **Between 30% and half** it can be great, never magnificent, and doesn't count as an earlier trip in "it holds up". | A $24 milk run isn't "under budget", and saying why it isn't scored stops people guessing. An $80 trip could be a lean shop or a top-up; it mustn't hide two trips that ran over. |
-| P10 | **One score: the actual against the goal** (Dan). The estimate is never scored against the actual. It may appear once, last and quietly, as the list's guess (P11). | Actual against goal is how the family did. Actual against estimate is how well OurProvisions estimated, which is our job. |
+| P10 | **Estimates while you set up, the actual against the goal when you finish** (Dan, on his phone, 2026-12-25). The estimate doesn't appear on All done, on the sheet's result, or on "All set." "Our list guessed about $190." is gone. | One score. A guess of $25 beside $100 fell flat, and nobody can act on it. How accurate our estimates are is for 2.0 ("our estimates were 90% accurate"). |
 | P11 | **Invite, then reveal** (Dan). Before a total: one question, no figures. After: the result, then the detail. | Entering the total should feel like fun, not accounting. |
 | P12 | **All done says only what earns its place** (Dan asked about the item count). The item count, the minutes, "Everything on your list is in the cart." and "We're learning how you shop this store." all go, for everyone. So does "9 items in the cart" under "Our list" while All done shows: the In cart row below still has the count. | The shopper just put every item in the cart. None of these can be acted on. |
 | P13 | **Who is asked on All done:** anyone with an open session of their own on this trip, **or** who checked off something now in the cart (Dan, after Step 0). Whoever taps Wrap up owns the record; anyone else's typed total is refused (`42501`) and dropped quietly. | With no signal, after 8 hours, or if starting it failed, the shopper has no open session and would never be asked. |
 | P14 | **A total whose trip has no record is dropped,** once the wrap-up has landed and `set_trip_paid` still answers false (Dan, after Step 0). A failed or unanswered call isn't "false": that one is retried. What the shopper already sees stays on screen (P15). | `record_trip` gets 3 seconds and no retry, so the record can be missing for good. Finishing a trip in one database step fixes the cause and comes next, before this goes to prod. |
 | P15 | **"All set." on the empty List is a one-time ending** (Dan, on dev, 2026-12-25): only for the shopper, only with a total entered, and only until they leave the List. After that, and for everyone else, the start-a-list guide. | It ends the trip for someone who took part. Seen again later, it stands in the way of starting the next list. |
+| P16 | **The answer takes the question's place** (Dan, on his phone, 2026-12-25). | "Great trip." followed by "How did we do?" read backwards. |
+| P17 | **All done hides Aisles / A–Z.** "+ Add" and "Shopping at" stay. | Nothing is left to sort. |
 
 ## 1. Where the box is
 
@@ -54,7 +56,8 @@ One tap now ends a trip, and Dan likes having fewer steps. Two things are missin
 - Shown to whoever P13 names, with prices on (P3). Anyone else sees "All done." and the button.
 - **The keyboard never opens by itself.** The box waits; focusing it on arrival would cover "Wrap up trip".
 - The question stays visible once a number is in.
-- **The amount is centred on its underline,** "$" and digits together, as they're typed. Money's "$" beside a Playfair number is set in Lato: Playfair's has hairlines that break into coloured lines on some screens.
+- **The "$" sits at the start of the underline and never moves** (Dan, on his phone, 2026-12-25; this replaces centring it). The digits follow it from the left, as you'd write them on a line. The underline itself is centred on the page and only as wide as "$" and five digits need, so a three-digit total doesn't look lopsided. Cents still fit: the line may grow to the right for them, never the "$" to the left. The Wrap up sheet, the List and Home use the same field.
+- Money's "$" beside a Playfair number is set in Lato: Playfair's has hairlines that break into coloured lines on some screens.
 - The underline is at least 3:1 against the page, turquoise when focused, and the whole line is a 44 px tap area. At large text sizes the amount drops under the question.
 - **B11's money line ("About $190 · $10 under our goal") goes from All done.** The estimate stays on the List, where there's still time to act. Remove `allDoneLine` if nothing else uses it.
 
@@ -111,12 +114,14 @@ When an earlier trip ran over and this one brings the total back to or under the
 - Read once from `trip_records`, which members can already select. No answer, or no signal: "Great trip." It never changes afterwards while it's on screen.
 - "Over" and the 10% are judged to the cent, as `lib/homeCalm` `calmListLine` does.
 
-- **The reveal** (P11), once the total is kept, in this order: the teal arc draws itself and line 1 replaces "All done."; then line 2; then, quietest, "Our list guessed about $190." **Approved by Dan in the mockup, 2026-12-25;** his phone is the final check.
-  - **Where it goes, top to bottom, as in the approved mockup:** the arc, the heading, the question, the amount, line 2, the guess, "Wrap up trip". The room held for line 2 and the guess is **under the amount**, so before a total there's no gap between "All done." and the question.
+- **The reveal** (P11, P16), once the total is kept: the teal arc draws itself and line 1 replaces "All done."; the question fades out and line 2's first sentence takes its place. **The motion is as Dan approved it, 2026-12-25.**
+  - **Where it goes, top to bottom:** the arc, the heading, the question *or* line 2's first sentence, the amount, then a second sentence when there is one ("That's close.", "Let's work on it together.", "That makes up for last time."), then "Wrap up trip". Room for one line under the amount is held from the start. With no line 2 ("Quick trip.", "Good to know.") the question's place stays empty.
+  - A correction: while the field has focus again, the question comes back in its place; the new result replaces it.
+  - **On the Wrap up sheet,** which has no "All done.": line 1 takes the question's place, and all of line 2 goes under the amount.
   - The arc: drawn left to right by its stroke, 0.9 s, ease-out. Same arc, same teal.
-  - Lines 1, 2 and the guess: each fades in while rising 8 px, 0.5 s, ease-out, starting at 0, 0.45 and 0.9 s. The whole reveal ends at 1.4 s.
-  - Space for the lines is held from the start, so the question and "Wrap up trip" never move. Wrap up works throughout.
-  - The guess shows only when every item had a price, and never on a quick trip, a combined trip, or more than 10% over the goal. No difference is ever stated.
+  - Line 1, line 2's first sentence and the second sentence: each fades in while rising 8 px, 0.5 s, ease-out, starting at 0, 0.45 and 0.9 s. The question is gone before line 2 arrives. The whole reveal ends at 1.4 s.
+  - Space for the lines is held from the start, so the amount and "Wrap up trip" never move. Wrap up works throughout.
+  - **When the number pad closes, the page goes back** to where it was before it opened, in one smooth move and never under a tap on Wrap up. On Dan's phone it stayed scrolled up, with the header under the clock.
   - With Reduce Motion on, everything appears at once. Screen readers hear the result once, as one sentence.
   - It plays once per kept total; coming back to the screen shows it still. A corrected total plays it again.
   - If Wrap up is tapped with the pad open, the trip ends in that one tap and the reveal plays on the List instead.
@@ -158,7 +163,7 @@ One receipt can cover the home list and an event's list, and those are two recor
 
 **Database (rolled-back proofs):** the shopper sets, changes and clears; another member and a non-member get `42501`; no record yet returns false; zero, negative and 100,000 are refused; `record_trip` run again keeps the total; direct update refused; `anon` has nothing.
 
-**Jest:** every row of section 3 and both edges of each 10% (180.00 / 179.99, 220.00 / 220.01) of the quick trip line (60.00 / 60.01) and of the half (100.00 / 99.99), for the shopper's words and Home's family words, with and without all items priced (lines 1 and 2 must be the same; only the guess differs), a cents goal, exactly on the goal, no goal, a combined trip; nothing judged while typing; each way the Home box goes away; the end of the following day.
+**Jest:** every row of section 3 and both edges of each 10% (180.00 / 179.99, 220.00 / 220.01) of the quick trip line (60.00 / 60.01) and of the half (100.00 / 99.99), for the shopper's words and Home's family words, with and without all items priced (the words must be the same), a cents goal, exactly on the goal, no goal, a combined trip; nothing judged while typing; each way the Home box goes away; the end of the following day.
 
 **Walks**
 
@@ -168,7 +173,9 @@ One receipt can cover the home list and an event's list, and those are two recor
 | Type 185, then check off or add another item | The total is still there |
 | Type 185, close the app before wrapping up, reopen | Still there |
 | Arrive at All done | No keyboard; Wrap up trip is visible |
-| Goal 200, list 190, enter 185 | "Great trip." · "$15 under our goal." · "Our list guessed about $190." |
+| Goal 200, list 190, enter 185 | "Great trip." · "$15 under our goal.", where the question was. The $190 is nowhere |
+| Enter 208 | "Good trip." · "$8 over our goal." · under the amount, "That's close." |
+| Tap out of the amount | The page is back where it started; the header is clear of the clock |
 | Never answer | Nothing blocks; the box is on the shopper's Home, and gone after the following day |
 | Two people: A shops | Only A is asked. After A enters 185, B's Home says "Shopped today, under budget.", with no figure |
 | A enters 208 | A sees "Good trip." and "$8 over our goal. That's close." B's Home says "Shopped today." |

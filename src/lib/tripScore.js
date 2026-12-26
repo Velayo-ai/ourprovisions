@@ -77,38 +77,36 @@ const LINE1 = { nogoal: "Good to know.", quick: "Quick trip.", life: "Life happe
 
 // The words for a kept total, or null with none.
 //   earlier   earlierTrips(…), or null when they couldn't be read ("Great trip.", never "Magnificent.")
-//   plannedC  the cart's total by the List's prices, or null unless EVERY item in the cart had a price
 //   our       the earned-Our rule
-// → { kind, line1, line2, guess, amount, sentence }
+// The List's estimate is never here (P10): the finish says the actual against the goal, and nothing else.
+// → { kind, line1, line2, parts, amount, sentence }
 //   line1     takes the place of "All done." on All done, whichever it is
+//   line2     all of it; parts, its sentences: on All done the first takes the question's place (P16), a second ("That's
+//             close.") goes under the amount
 //   amount    "$185", for the List afterwards ("$185. Great trip.")
 //   sentence  the whole result, once, for a screen reader
-export function tripWords({ paidC = null, goalC = null, combined = false, earlier = null, plannedC = null, our = false } = {}) {
+export function tripWords({ paidC = null, goalC = null, combined = false, earlier = null, our = false } = {}) {
   const paid = positive(paidC);
   let kind = tripKind({ paidC, goalC, combined });
   if (kind === "none") return null;
   const scored = kind !== "nogoal";
   const f = figures(paid, scored ? goalC : null);
   const goalWord = `${our ? "our" : "your"} goal`;
-  let line2 = null;
-  if (kind === "life") line2 = `$${f.diff} over ${goalWord}. Let's work on it together.`;
-  else if (kind === "good") line2 = `$${f.diff} over ${goalWord}. That's close.`;
+  let parts = [];
+  if (kind === "life") parts = [`$${f.diff} over ${goalWord}.`, "Let's work on it together."];
+  else if (kind === "good") parts = [`$${f.diff} over ${goalWord}.`, "That's close."];
   else if (kind === "great") {
-    line2 = paid === goalC ? `Right on ${goalWord}.` : `$${f.diff} under ${goalWord}.`;
+    parts = [paid === goalC ? `Right on ${goalWord}.` : `$${f.diff} under ${goalWord}.`];
     if (paid * 10 < goalC * 9 && paid * 2 >= goalC) {
       const h = holdsUp({ paidC: paid, goalC, earlier: earlier || [] });
       if (h.ok) kind = "magnificent";
-      if (h.makesUp) line2 += " That makes up for last time.";
+      if (h.makesUp) parts.push("That makes up for last time.");
     }
   }
-  // The estimate, once, last and quietly (P10): the list's guess, never a difference.
-  const planned = positive(plannedC);
-  const guess = planned !== null && !combined && kind !== "quick" && kind !== "life"
-    ? `${our ? "Our" : "Your"} list guessed about $${figures(planned, null).total}.` : null;
   const line1 = LINE1[kind];
   return {
-    kind, line1, line2, guess, amount: `$${f.total}`,
-    sentence: [line1, line2, guess].filter(Boolean).join(" "),
+    kind, line1, line2: parts.join(" ") || null, parts, amount: `$${f.total}`,
+    sentence: [line1, ...parts].join(" "),
   };
 }
 

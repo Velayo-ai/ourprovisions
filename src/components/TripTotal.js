@@ -14,9 +14,10 @@ export const REVEAL_MS = 1400;
 // The field (P1c): "$" and the amount on a simple underline. Not judged while typing: onDraft keeps the number safe,
 // onKeep is the tap away, the pad's Done, a Return, leaving the screen, or Wrap up (ref.commit). Each kept once.
 //   cents / draft   what the phone has; a draft found on arrival (the app was closed on it) is kept now
-export const AmountField = forwardRef(function AmountField({ id, cents = null, draft, onKeep, onDraft, blockRef = null }, ref) {
+//   onEditing(bool)  the field has the focus, or has just lost it: the question comes back for a correction (P16)
+export const AmountField = forwardRef(function AmountField({ id, cents = null, draft, onKeep, onDraft, onEditing = null, blockRef = null }, ref) {
   const input = useRef(null), sizer = useRef(null);
-  // The box is as wide as what's in it, so "$" and the digits stay centred together: an unseen copy sizes it. (Text, masked in a
+  // The box is as wide as what's in it, so the line can grow to the right for cents: an unseen copy sizes it. (Text, masked in a
   // replay like every price; never an attribute.) The scroll goes back to the start: the box grew after the digit went in.
   const fit = () => { if (sizer.current && input.current) { sizer.current.textContent = input.current.value; input.current.scrollLeft = 0; } };
   const kept = useRef(cents);
@@ -51,11 +52,14 @@ export const AmountField = forwardRef(function AmountField({ id, cents = null, d
   useAboveKeyboard(focused, input, blockRef);
   return (
     <label className="tt-field" htmlFor={id}>
+      {/* the line's own width, "$" and five digits: unseen, so it is the same before and after a number (P1c) */}
+      <span className="tt-room" aria-hidden="true"><span className="tt-cur">$</span>00000</span>
+      <span className="tt-rule">
       <span className="tt-cur" aria-hidden="true">$</span>
       <span className="tt-box">
         <span className="tt-size" ref={sizer} aria-hidden="true" />
         <input id={id} ref={input} type="text" inputMode="decimal" autoComplete="off" autoCorrect="off" enterKeyHint="done" aria-label="Trip total, in dollars"
-          onFocus={() => setFocused(true)}
+          onFocus={() => { setFocused(true); if (onEditing) onEditing(true); }}
           onInput={(e) => {
             const el = e.currentTarget, clean = cleanAmount(el.value);
             if (clean !== el.value) el.value = clean;
@@ -64,26 +68,35 @@ export const AmountField = forwardRef(function AmountField({ id, cents = null, d
             fns.current.onDraft(amountCents(clean));
           }}
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-          onBlur={() => { setFocused(false); commit(); }} />
+          onBlur={() => { setFocused(false); if (onEditing) onEditing(false); commit(); }} />
+      </span>
       </span>
     </label>
   );
 });
 
 // While the pad is up, the question, the field and the button under it stay above it (iOS scrolls only the field into
-// view). A sheet is fitted by useKeyboardLift; here its scroller, or the page, moves the rest of the way. The room it adds
-// under the block goes 400 ms after the pad does, so nothing moves under a tap.
+// view). A sheet is fitted by useKeyboardLift; here its scroller, or the page, moves the rest of the way.
+// When the pad closes, the page goes back to where it was before it opened, in one smooth move (Dan's iPhone, 2026-12-25: it
+// stayed scrolled up, the header under the clock). It waits BACK_MS first, and again after any touch, so nothing moves under
+// a tap on Wrap up; the room added under the block goes once it has landed. The pad opening again keeps the first place.
+const BACK_MS = 400;
 function useAboveKeyboard(focused, input, blockRef) {
+  const back = useRef(null);   // a return still to come: { from, cancel }
   useEffect(() => {
     const vv = typeof window !== "undefined" ? window.visualViewport : null;
     const block = blockRef && blockRef.current;
     if (!focused || !vv || !block) return undefined;
     const sheet = block.closest(".modal");
-    let frame = null;
+    const from = back.current ? back.current.from : sheet ? sheet.scrollTop : window.scrollY;
+    if (back.current) { back.current.cancel(); back.current = null; }
+    const field = input.current;
+    let frame = null, seen = false;
     const place = () => {
       frame = null;
       const kb = keyboardBox(window);
       if (!kb.up || !input.current) return;
+      seen = true;
       if (!sheet) block.style.paddingBottom = `${kb.inset + 16}px`;
       const last = block.querySelector("[data-tt-end]") || block;
       // the lowest point that shows: the keyboard, or a sheet's own edge, which ends a little above it
@@ -101,7 +114,23 @@ function useAboveKeyboard(focused, input, blockRef) {
     return () => {
       vv.removeEventListener("resize", schedule);
       if (frame !== null) cancelAnimationFrame(frame);
-      setTimeout(() => { block.style.paddingBottom = ""; }, 400);
+      if (!seen) return;
+      let timer = null;
+      const wait = () => { clearTimeout(timer); timer = setTimeout(go, BACK_MS); };
+      const stop = () => { clearTimeout(timer); window.removeEventListener("pointerdown", wait, true); };
+      const go = () => {
+        stop();
+        back.current = null;
+        // still on the same screen: the block itself, or the List after its Wrap up
+        if (block.isConnected || (!sheet && document.querySelector(".list-set"))) {
+          const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          (sheet || window).scrollTo({ top: from, behavior: still ? "auto" : "smooth" });
+        }
+        setTimeout(() => { if (!back.current && document.activeElement !== field) block.style.paddingBottom = ""; }, 600);
+      };
+      window.addEventListener("pointerdown", wait, true);
+      back.current = { from, cancel: stop };
+      wait();
     };
   }, [focused, input, blockRef]);
 }
@@ -111,35 +140,26 @@ const Arc = ({ play }) => (
   <svg className={`all-done-arc${play ? " tt-draw" : ""}`} viewBox="0 0 150 12" aria-hidden="true"><path pathLength="1" d="M4 10 Q75 -6 146 10" /></svg>
 );
 
-// THE RESULT UNDER THE AMOUNT, above the button (Dan's approved mockup, spec cf672bb): line 2, then the guess. The room for the
-// longest answer is held there from the start by unseen copies of it (fixed words, no amounts), so nothing moves and there is
-// no gap above the question. play: a token while a result is being revealed, else 0.
-//   line1Here   the Wrap up sheet, which has no "All done." for line 1 to replace: it leads here instead
-function Result({ words, play, our, scored, guess, line1Here }) {
-  const goal = our ? "our goal" : "your goal";
-  const cls = (step) => `tt-line${play ? ` tt-in tt-in-${step}` : ""}`;
+// WHERE THE QUESTION IS (P16): the question, or once there's an answer, what takes its place: on All done line 2's first
+// sentence, on the Wrap up sheet line 1. One grid cell, with the room for either held from the start by unseen words, so
+// the amount never moves. play: a token while a result is being revealed, else 0; only then does the question fade.
+function Asked({ question, answer, play, hold, one = false }) {
+  return (
+    <div className="tt-asked">
+      <p className={`tt-q${answer !== undefined ? ` tt-gone${play ? " tt-fade" : ""}` : ""}`} aria-hidden={answer !== undefined || undefined}>{question}</p>
+      {hold && <span className={`tt-hold${one ? " tt-one" : " tt-said"}`} aria-hidden="true">{hold}</span>}
+      {answer && <span key={play || "still"} className={`tt-shown ${one ? "tt-one" : "tt-said"}${play ? ` tt-in ${one ? "tt-in-q" : "tt-in-2"}` : ""}`} aria-hidden="true">{answer}</span>}
+    </div>
+  );
+}
+// UNDER THE AMOUNT, above the button: on All done a second sentence when there is one, on the sheet all of line 2. Its room
+// is held from the start, too.
+function Under({ text, play, step, hold }) {
+  if (!hold) return null;
   return (
     <div className="tt-result">
-      {scored && (
-        <div className="tt-hold" aria-hidden="true">
-          {line1Here && <span className="tt-one">Life happens.</span>}
-          <span>$000.00 over {goal}. Let’s work on it together.</span>
-        </div>
-      )}
-      {(line1Here || scored || guess) && (
-        <div className="tt-hold" aria-hidden="true">
-          {line1Here && <span className="tt-one">Magnificent.</span>}
-          {scored && <span>$000 under {goal}. That makes up for last time.</span>}
-          {guess && <span className="tt-guess">Our list guessed about $000.</span>}
-        </div>
-      )}
-      {words && (
-        <div className="tt-shown" key={play || "still"} aria-hidden="true">
-          {line1Here && <span className={`${cls(1)} tt-one`}>{words.line1}</span>}
-          {words.line2 && <span className={cls(2)}>{words.line2}</span>}
-          {words.guess && <span className={`${cls(3)} tt-guess`}>{words.guess}</span>}
-        </div>
-      )}
+      <span className="tt-hold" aria-hidden="true">{hold}</span>
+      {text && <span key={play || "still"} className={`tt-shown${play ? ` tt-in tt-in-${step}` : ""}`} aria-hidden="true">{text}</span>}
     </div>
   );
 }
@@ -148,16 +168,18 @@ const Spoken = ({ words, play }) => <p className="sr-only" role="status">{words 
 // ALL DONE (P11, P12): the arc, "All done.", one question, one amount, one button. ask: null for anyone who isn't asked.
 export const AllDone = forwardRef(function AllDone({ ask = null, busy, onWrapUp }, ref) {
   const block = useRef(null);
-  const words = ask ? ask.words : null, play = ask ? ask.play : 0;
+  // A correction: while the field has the focus the screen asks again, "All done." and all; what's kept answers it (P16).
+  const [editing, setEditing] = useState(false);
+  const words = ask && !editing ? ask.words : null, play = ask ? ask.play : 0;
   return (
     <div className="all-done" ref={block}>
       <Arc key={`arc-${play}`} play={play} />
       <h2 key={`head-${play}`} className={words && play ? "tt-in tt-in-1" : undefined}>{words ? words.line1 : "All done."}</h2>
       {ask && (
         <>
-          <p className="tt-q">{ask.question}</p>
-          <AmountField ref={ref} key={ask.place} id="trip-total-input" blockRef={block} cents={ask.cents} draft={ask.draft} onKeep={ask.onKeep} onDraft={ask.onDraft} />
-          <Result {...ask} />
+          <Asked question={ask.question} answer={words ? words.parts[0] || null : undefined} play={play} hold={ask.scored ? `$000.00 under ${ask.our ? "our" : "your"} goal.` : null} />
+          <AmountField ref={ref} key={ask.place} id="trip-total-input" blockRef={block} cents={ask.cents} draft={ask.draft} onKeep={ask.onKeep} onDraft={ask.onDraft} onEditing={setEditing} />
+          <Under text={words && words.parts[1]} play={play} step={3} hold={ask.scored ? "That makes up for last time." : null} />
           <Spoken words={words} play={play} />
         </>
       )}
@@ -166,17 +188,20 @@ export const AllDone = forwardRef(function AllDone({ ask = null, busy, onWrapUp 
   );
 });
 
-// THE SAME BOX ON THE WRAP UP SHEET (things still on the list), above its buttons (children).
+// THE SAME BOX ON THE WRAP UP SHEET (things still on the list), above its buttons (children). It has no "All done.", so line 1
+// takes the question's place and all of line 2 goes under the amount.
 export const SheetTotal = forwardRef(function SheetTotal({ ask, children }, ref) {
   const block = useRef(null);
+  const [editing, setEditing] = useState(false);
+  const words = ask && !editing ? ask.words : null;
   return (
     <div className="tt-sheet" ref={block}>
       {ask && (
         <>
-          <p className="tt-q">{ask.question}</p>
-          <AmountField ref={ref} key={ask.place} id="trip-total-input" blockRef={block} cents={ask.cents} draft={ask.draft} onKeep={ask.onKeep} onDraft={ask.onDraft} />
-          <Result {...ask} line1Here />
-          <Spoken words={ask.words} play={ask.play} />
+          <Asked question={ask.question} answer={words ? words.line1 : undefined} play={ask.play} hold="Magnificent." one />
+          <AmountField ref={ref} key={ask.place} id="trip-total-input" blockRef={block} cents={ask.cents} draft={ask.draft} onKeep={ask.onKeep} onDraft={ask.onDraft} onEditing={setEditing} />
+          <Under text={words && words.line2} play={ask.play} step={2} hold={ask.scored ? `$000.00 over ${ask.our ? "our" : "your"} goal. Let’s work on it together.` : null} />
+          <Spoken words={words} play={ask.play} />
         </>
       )}
       <div data-tt-end>{children}</div>
@@ -211,7 +236,6 @@ export function ListAllSet({ result, onAdd }) {
             <p className={`tt-one${play ? " tt-in tt-in-1" : ""}`}><button type="button" className="tt-amount" aria-label="Change the trip total" onClick={() => setEditing(true)}><span className="tt-cur">{words.amount.slice(0, 1)}</span>{words.amount.slice(1)}</button>. {words.line1}</p>
           )}
           {!editing && words.line2 && <p className={cls(2)}>{words.line2}</p>}
-          {!editing && words.guess && <p className={`tt-guess${play ? " tt-in tt-in-3" : ""}`}>{words.guess}</p>}
         </div>
       )}
       <Spoken words={words} play={play} />
@@ -246,10 +270,15 @@ export function HomeTotal({ ask }) {
 export const TRIP_TOTAL_CSS = `
   .tt-q { margin: 0; font-family: 'Playfair Display', serif; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.6)); line-height: 1.3; color: #2C1A0E; }
   /* The amount on a simple underline (P1c), 3:1 or more on the page (#8A5F3A on cream 4.9:1); turquoise while it's typed in.
-     The whole line is the tap area. 16 px or more, or iOS zooms. */
-  .tt-field { display: inline-flex; align-items: baseline; justify-content: center; gap: 3px; min-width: 7ch; max-width: 100%; min-height: 48px; margin: 4px auto 0; padding: 4px 6px 2px; box-sizing: border-box; cursor: text;
-              border-bottom: 1.5px solid #8A5F3A; font-family: 'Playfair Display', serif; font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4)); line-height: 1.3; color: #2C1A0E; font-variant-numeric: lining-nums; }
-  .tt-field:focus-within { border-bottom-color: #0D9488; box-shadow: 0 1px 0 #0D9488; }
+     The whole line is the tap area. 16 px or more, or iOS zooms.
+     The "$" starts the line and never moves: .tt-field is as wide as "$" and five digits (.tt-room) and centred; the line itself
+     (.tt-rule) lies over it from the same left edge, at least as wide, and grows to the right for cents. */
+  .tt-field { display: block; position: relative; width: max-content; max-width: 100%; margin: 4px auto 0; cursor: text;
+              font-family: 'Playfair Display', serif; font-size: calc(28px * (1 + (var(--op-text-scale) - 1) * 0.4)); line-height: 1.3; color: #2C1A0E; font-variant-numeric: lining-nums; }
+  .tt-room, .tt-rule { display: flex; align-items: baseline; gap: 3px; min-height: 48px; padding: 4px 6px 2px; box-sizing: border-box; border-bottom: 1.5px solid #8A5F3A; white-space: nowrap; }
+  .tt-room { visibility: hidden; }
+  .tt-rule { position: absolute; left: 0; top: 0; width: max-content; min-width: 100%; }
+  .tt-field:focus-within .tt-rule { border-bottom-color: #0D9488; box-shadow: 0 1px 0 #0D9488; }
   /* Playfair's "$" has hairlines that break up on some screens */
   .tt-cur { font-family: 'Lato', sans-serif; }
   .tt-box { display: inline-grid; min-width: 3px; }
@@ -258,27 +287,32 @@ export const TRIP_TOTAL_CSS = `
   .tt-size::before { content: "\\200b"; }   /* an empty box stands as tall as a filled one: nothing under it moves at the first digit */
   .tt-field input { width: 0; min-width: 100%; padding: 0; margin: 0; border: none; outline: none; background: transparent; border-radius: 0; -webkit-appearance: none; appearance: none;
                     font: inherit; color: inherit; font-variant-numeric: inherit; text-align: left; }
-  /* The result, over the room held for it: unseen copies of the longest answers and the answer share one grid cell. */
-  .tt-result { display: grid; justify-items: center; margin-top: 10px; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.4; color: #5E4636; }
-  .tt-hold, .tt-shown { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  /* The question's place and the line under the amount (P16): in each, the unseen words that hold the room and the words shown
+     share one grid cell. */
+  .tt-asked, .tt-result { display: grid; justify-items: center; align-items: center; }
+  .tt-asked > *, .tt-result > * { grid-area: 1 / 1; }
+  .tt-gone { opacity: 0; visibility: hidden; }
+  .tt-gone.tt-fade { transition: opacity 0.2s ease-out, visibility 0s 0.2s; }
+  .tt-result { margin-top: 10px; }
+  .tt-result, .tt-said { font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.4; color: #5E4636; }
   .tt-hold { visibility: hidden; }
   .tt-one { font-variant-numeric: lining-nums; font-family: 'Playfair Display', serif; font-size: calc(19px * (1 + (var(--op-text-scale) - 1) * 0.6)); line-height: 1.3; color: #2C1A0E; }
-  .tt-guess { font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; }
-  /* THE REVEAL (P11, approved by Dan): the arc by its stroke, then each line fading in as it rises 8 px. 1.4 s in all. */
+  /* THE REVEAL (P11, approved by Dan): the arc by its stroke, then each line fading in as it rises 8 px. 1.4 s in all. The
+     question has faded by 0.2 s; on the sheet line 1 waits for that (tt-in-q), as they share a place. */
   .tt-draw path { stroke-dasharray: 1; animation: tt-draw 0.9s ease-out both; }
   .tt-in { animation: tt-in 0.5s ease-out both; }
+  .tt-in-q { animation-delay: 0.2s; }
   .tt-in-2 { animation-delay: 0.45s; }
   .tt-in-3 { animation-delay: 0.9s; }
   @keyframes tt-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes tt-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { .tt-draw path, .tt-in { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .tt-draw path, .tt-in { animation: none; } .tt-gone.tt-fade { transition: none; } }
   .tt-sheet { text-align: center; }
   .tt-sheet .tt-result { margin-bottom: 16px; }
   .list-set { text-align: center; padding: 34px 12px 26px; }
   .list-set h3 { margin: 0; font-family: 'Playfair Display', serif; font-weight: 400; font-size: calc(30px * (1 + (var(--op-text-scale) - 1) * 0.4)); letter-spacing: -0.01em; color: #2C1A0E; }
   .list-set p { margin: 6px 0 0; font-family: 'Lato', sans-serif; font-size: calc(15px * var(--op-text-scale)); line-height: 1.4; color: #5E4636; }
   .list-set p.tt-one { font-family: 'Playfair Display', serif; font-size: calc(21px * (1 + (var(--op-text-scale) - 1) * 0.6)); color: #2C1A0E; }
-  .list-set p.tt-guess { font-size: calc(14px * var(--op-text-scale)); color: #8A5F3A; }
   .list-set-result { margin-top: 18px; }
   .tt-amount { display: inline; padding: 12px 0; margin: -12px 0; border: none; background: none; font: inherit; color: inherit; cursor: pointer; }
   .list-set-actions { margin-top: 14px; }
@@ -289,6 +323,6 @@ export const TRIP_TOTAL_CSS = `
   .home.calm .calm-total-wrap { margin: 14px -22px 0; }
   .home.calm .calm-total { padding: 4px 22px 8px; background: #FAF4EC; }
   .home.calm .calm-total-q { margin: 0; font-family: 'Newsreader', Georgia, serif; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.3; color: #2B211B; }
-  .home.calm .calm-total .tt-field { font-family: 'Newsreader', Georgia, serif; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.45)); color: #2B211B; }
+  .home.calm .calm-total .tt-field { margin-left: 0; font-family: 'Newsreader', Georgia, serif; font-size: calc(24px * (1 + (var(--op-text-scale) - 1) * 0.45)); color: #2B211B; }
   .home.calm .calm-total-line { margin: 14px 0 0; font-family: 'Newsreader', Georgia, serif; font-size: calc(18px * (1 + (var(--op-text-scale) - 1) * 0.45)); line-height: 1.3; color: #2B211B; }
 `;

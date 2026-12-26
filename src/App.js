@@ -11983,14 +11983,14 @@ function ProvisionsApp({ scrollRootRef }) {
   }, [tripsOn, tripsKey, readTrips]);
   const tripRows = tripsRead.places === tripPlaces ? tripsRead.rows : null;
   const wordsFor = (cents, trip, { before = new Date().toISOString(), skipCycle = activeCycle?.id || null } = {}) => tripWords({
-    paidC: cents, goalC: trip.goalC, combined: trip.combined, plannedC: trip.plannedC, our: hasEarnedOur,
+    paidC: cents, goalC: trip.goalC, combined: trip.combined, our: hasEarnedOur,
     earlier: tripRows ? earlierTrips(tripRows, { place: trip.place, before, skipCycle }) : null,
   });
 
   // All done and the Wrap up sheet: kept on this phone, for the open trip; the words are settled now and never change (§3).
   // Only a change to the trip itself (another list's item checked, a new goal) is worded again: basis.
   const keptNowRef = useRef(null);
-  const basis = currentTrip ? `${currentTrip.goalC}|${currentTrip.combined}|${currentTrip.plannedC}` : "";
+  const basis = currentTrip ? `${currentTrip.goalC}|${currentTrip.combined}` : "";
   const openWords = (cents) => ({ ...wordsFor(cents, currentTrip || { place: household.id, goalC: null }), basis });
   const settledWords = !openTotal?.cents ? null : openTotal.words?.basis === basis ? openTotal.words : openWords(openTotal.cents);
   const keepOpenTotal = (cents, changed) => {
@@ -12011,7 +12011,7 @@ function ProvisionsApp({ scrollRootRef }) {
   };
   const tripAsk = askTotal ? {
     place: household.id, question: tripQuestion({ scored: !!currentTrip.goalC, our: hasEarnedOur }), scored: !!currentTrip.goalC, our: hasEarnedOur,
-    guess: currentTrip.plannedC !== null, cents: openTotal ? openTotal.cents : null, draft: openTotal ? openTotal.draft : undefined,
+    cents: openTotal ? openTotal.cents : null, draft: openTotal ? openTotal.draft : undefined,
     words: settledWords, play: revealing, onKeep: keepOpenTotal,
     onDraft: (cents) => tripTotals.draft(household.id, { cents, cycleId: activeCycle?.id || null }),
   } : null;
@@ -15905,7 +15905,8 @@ function ProvisionsApp({ scrollRootRef }) {
                     </div>
                   )}
                   <div className="list-controls">
-                    <ShopLensSegment lens={shopLens} onChange={setShopLens} />
+                    {/* Nothing is left to sort on All done (SPEC_trip_total P17); + Add stays. */}
+                    {!shopAllDone && <ShopLensSegment lens={shopLens} onChange={setShopLens} />}
                     <HeaderAction verb="add" label="Add something" onClick={() => openPicker("list_add")} />
                   </div>
                 </div>

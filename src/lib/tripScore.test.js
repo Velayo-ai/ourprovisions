@@ -20,14 +20,13 @@ describe("section 3's table (goal $200)", () => {
   test("no goal: Good to know., nothing about a goal", () => {
     [null, 0].forEach((goalC) => expect(say(185, { goalC })).toEqual(["Good to know.", null]));
   });
-  test("a combined trip: Good to know., whatever the goal, and no guess", () => {
-    const x = w(240, { combined: true, plannedC: 23000 });
-    expect([x.line1, x.line2, x.guess, x.amount]).toEqual(["Good to know.", null, null, "$240"]);
+  test("a combined trip: Good to know., whatever the goal", () => {
+    const x = w(240, { combined: true });
+    expect([x.line1, x.line2, x.parts, x.amount]).toEqual(["Good to know.", null, [], "$240"]);
   });
   test("no total: nothing", () => { [null, 0, undefined].forEach((paidC) => expect(tripWords({ paidC, goalC: G })).toBeNull()); });
   test("your goal until Our is earned", () => {
     expect(say(208, { our: false })[1]).toBe("$8 over your goal. That's close.");
-    expect(w(185, { our: false, plannedC: 19000 }).guess).toBe("Your list guessed about $190.");
   });
 });
 
@@ -80,22 +79,21 @@ describe("it holds up", () => {
   });
 });
 
-describe("the list's guess", () => {
-  test("every item priced: last, quietly; lines 1 and 2 the same with and without it", () => {
-    [185, 208, 172, 200, 80].forEach((p) => {
-      const a = w(p), b = w(p, { plannedC: 19000 });
-      expect([a.line1, a.line2, a.guess]).toEqual([b.line1, b.line2, null]);
-      expect(b.guess).toBe("Our list guessed about $190.");
-    });
-    expect(w(185, { goalC: null, plannedC: 19000 }).guess).toBe("Our list guessed about $190.");
+describe("the finish has no estimate (P10), and line 2 comes in its sentences (P16)", () => {
+  test("whatever the list's prices came to, the words are the same", () => {
+    [185, 208, 231, 172, 200, 80, 24].forEach((p) => expect(w(p, { plannedC: 19000 })).toEqual(w(p)));
+    expect(JSON.stringify(w(185, { plannedC: 19000 }))).not.toMatch(/guess|190/);
   });
-  test("never on a quick trip, a combined one, or more than 10 % over", () => {
-    expect(w(24, { plannedC: 2000 }).guess).toBeNull();
-    expect(w(231, { plannedC: 19000 }).guess).toBeNull();
-    expect(w(220, { plannedC: 19000 }).guess).not.toBeNull();
+  test("the first sentence takes the question's place, a second goes under the amount", () => {
+    expect(w(185).parts).toEqual(["$15 under our goal."]);
+    expect(w(208).parts).toEqual(["$8 over our goal.", "That's close."]);
+    expect(w(231).parts).toEqual(["$31 over our goal.", "Let's work on it together."]);
+    expect(w(172, { earlier: e(215, 195) }).parts).toEqual(["$28 under our goal.", "That makes up for last time."]);
+    expect(w(24).parts).toEqual([]);
   });
-  test("one sentence for a screen reader; where line 1 goes", () => {
-    expect(w(185, { plannedC: 19000 }).sentence).toBe("Great trip. $15 under our goal. Our list guessed about $190.");
+  test("one sentence for a screen reader", () => {
+    expect(w(208).sentence).toBe("Good trip. $8 over our goal. That's close.");
+    expect(w(24).sentence).toBe("Quick trip.");
   });
 });
 

@@ -5,9 +5,10 @@ import { AmountField, AllDone, SheetTotal, ListAllSet, HomeTotal, TRIP_TOTAL_CSS
 import { tripWords } from "../lib/tripScore";
 
 const type = (el, v) => { fireEvent.focus(el); fireEvent.input(el, { target: { value: v } }); };
-const ask = (o = {}) => ({ place: "home", question: "How did we do?", scored: true, our: true, guess: true, cents: null, draft: undefined, words: null, play: 0, onKeep: jest.fn(), onDraft: jest.fn(), ...o });
-const words = (paidC, o) => tripWords({ paidC, goalC: 20000, plannedC: 19000, our: true, ...o });
-const shown = (c) => [...c.querySelectorAll(".tt-shown span")].map((x) => x.textContent);
+const ask = (o = {}) => ({ place: "home", question: "How did we do?", scored: true, our: true, cents: null, draft: undefined, words: null, play: 0, onKeep: jest.fn(), onDraft: jest.fn(), ...o });
+const words = (paidC, o) => tripWords({ paidC, goalC: 20000, our: true, ...o });
+const shown = (c) => [...c.querySelectorAll(".tt-shown")].map((x) => x.textContent);
+const asking = (c) => !c.querySelector(".tt-q").classList.contains("tt-gone");
 
 describe("the amount field", () => {
   test("nothing is said while typing: every keystroke is a draft, one keep on the way out", () => {
@@ -80,16 +81,18 @@ describe("All done", () => {
     expect(shown(container)).toEqual([]);
     expect(container.querySelector("[role=status]").textContent).toBe("");
   });
-  test("great takes the heading's place; the question stays; one spoken sentence, only while it is revealed", () => {
+  test("the answer: line 1 for the heading, line 2 for the question (P16); one spoken sentence, only while it is revealed", () => {
     const a = ask({ cents: 18500, words: words(18500), play: 3 });
     const { container, rerender } = render(<AllDone ask={a} onWrapUp={() => {}} />);
-    expect(text(container)).toEqual(["Great trip.", "How did we do?", "Wrap up trip →"]);
-    expect(shown(container)).toEqual(["$15 under our goal.", "Our list guessed about $190."]);
-    expect(container.querySelector("[role=status]").textContent).toBe("Great trip. $15 under our goal. Our list guessed about $190.");
-    expect(container.querySelectorAll(".tt-in").length).toBe(3);
+    expect(container.querySelector("h2").textContent).toBe("Great trip.");
+    expect(asking(container)).toBe(false);
+    expect(container.querySelector(".tt-asked .tt-shown").textContent).toBe("$15 under our goal.");
+    expect(shown(container)).toEqual(["$15 under our goal."]);
+    expect(container.querySelector("[role=status]").textContent).toBe("Great trip. $15 under our goal.");
+    expect(container.querySelectorAll(".tt-in").length).toBe(2);
     expect(container.querySelector(".tt-draw")).not.toBeNull();
     rerender(<AllDone ask={{ ...a, play: 0 }} onWrapUp={() => {}} />);
-    expect(container.querySelectorAll(".tt-in, .tt-draw").length).toBe(0);
+    expect(container.querySelectorAll(".tt-in, .tt-draw, .tt-fade").length).toBe(0);
     expect(container.querySelector("[role=status]").textContent).toBe("");
   });
   test.each([[23100, "Life happens."], [2400, "Quick trip."], [20800, "Good trip."]])("%p cents: \"%s\" takes the place of All done.", (c, line) => {
@@ -97,6 +100,28 @@ describe("All done", () => {
     expect(container.querySelector("h2").textContent).toBe(line);
     expect(container.textContent).not.toContain("All done.");
     expect(shown(container)).not.toContain(line);
+  });
+  test("a second sentence goes under the amount; with no line 2 the question's place stays empty", () => {
+    const { container, rerender } = render(<AllDone ask={ask({ cents: 20800, words: words(20800) })} onWrapUp={() => {}} />);
+    expect(container.querySelector(".tt-asked .tt-shown").textContent).toBe("$8 over our goal.");
+    expect(container.querySelector(".tt-result .tt-shown").textContent).toBe("That's close.");
+    rerender(<AllDone ask={ask({ cents: 2400, words: words(2400) })} onWrapUp={() => {}} />);
+    expect(asking(container)).toBe(false);
+    expect(shown(container)).toEqual([]);
+  });
+  test("a correction: the question is back while the field has the focus, then the result again", () => {
+    const { container } = render(<AllDone ask={ask({ cents: 20800, words: words(20800) })} onWrapUp={() => {}} />);
+    const el = container.querySelector("input");
+    fireEvent.focus(el);
+    expect([container.querySelector("h2").textContent, asking(container), shown(container)]).toEqual(["All done.", true, []]);
+    fireEvent.blur(el);
+    expect([container.querySelector("h2").textContent, asking(container), shown(container)]).toEqual(["Good trip.", false, ["$8 over our goal.", "That's close."]]);
+  });
+  test("the \"$\" starts the line: the field is as wide as \"$\" and five digits, whatever is in it", () => {
+    const { container } = render(<AllDone ask={ask()} onWrapUp={() => {}} />);
+    expect(container.querySelector(".tt-room").textContent).toBe("$00000");
+    expect(container.querySelector(".tt-rule").firstElementChild).toHaveClass("tt-cur");
+    expect(TRIP_TOTAL_CSS).toMatch(/\.tt-rule \{ position: absolute; left: 0; top: 0; width: max-content; min-width: 100%; \}/);
   });
   test("no goal: Good to know. takes the heading's place", () => {
     const { container } = render(<AllDone ask={ask({ cents: 18500, scored: false, question: "What did it come to?", words: words(18500, { goalC: null }) })} onWrapUp={() => {}} />);
@@ -107,7 +132,7 @@ describe("All done", () => {
     const want = ["all-done-arc", "H2", "tt-q", "tt-field", "tt-result", "all-done-btn"];
     const { container, rerender } = render(<AllDone ask={ask()} onWrapUp={() => {}} />);
     expect(order(container)).toEqual(want);
-    expect(container.querySelectorAll(".tt-result .tt-hold").length).toBe(2);
+    expect(container.querySelectorAll(".tt-asked .tt-hold, .tt-result .tt-hold").length).toBe(2);
     rerender(<AllDone ask={ask({ cents: 18500, words: words(18500) })} onWrapUp={() => {}} />);
     expect(order(container)).toEqual(want);
     const sheet = render(<SheetTotal ask={ask()}><button className="all-done-btn">x</button></SheetTotal>).container;
@@ -117,9 +142,11 @@ describe("All done", () => {
     const { container } = render(<AllDone ask={ask()} onWrapUp={() => {}} />);
     container.querySelectorAll(".tt-hold").forEach((h) => { expect(h.textContent).not.toMatch(/[1-9]/); expect(h.getAttribute("aria-hidden")).toBe("true"); });
   });
-  test("the Wrap up sheet: the same question and field over its own buttons; line 1 is always there", () => {
+  test("the Wrap up sheet: the same question and field over its own buttons; line 1 for the question, line 2 under the amount", () => {
     const { container } = render(<SheetTotal ask={ask({ cents: 18500, words: words(18500) })}><button>Roll 2 forward</button></SheetTotal>);
-    expect(shown(container)).toEqual(["Great trip.", "$15 under our goal.", "Our list guessed about $190."]);
+    expect(asking(container)).toBe(false);
+    expect(container.querySelector(".tt-asked .tt-shown").textContent).toBe("Great trip.");
+    expect(container.querySelector(".tt-result .tt-shown").textContent).toBe("$15 under our goal.");
     expect(render(<SheetTotal ask={null}><button>x</button></SheetTotal>).container.querySelector("input")).toBeNull();
   });
 });
@@ -154,5 +181,5 @@ describe("the empty List and Home", () => {
     rerender(<HomeTotal ask={{ line: "Great trip.", play: 0 }} />);
     expect(container.textContent).toBe("Great trip.");
   });
-  test("Reduce Motion: nothing moves", () => expect(TRIP_TOTAL_CSS).toMatch(/prefers-reduced-motion: reduce\) \{ \.tt-draw path, \.tt-in \{ animation: none; \} \}/));
+  test("Reduce Motion: nothing moves", () => expect(TRIP_TOTAL_CSS).toMatch(/prefers-reduced-motion: reduce\) \{ \.tt-draw path, \.tt-in \{ animation: none; \} \.tt-gone\.tt-fade \{ transition: none; \} \}/));
 });
