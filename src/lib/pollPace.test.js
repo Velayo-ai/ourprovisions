@@ -188,8 +188,8 @@ describe("every poll asks here", () => {
   test("list, trip, catalog, asks, meals, placements, photos, family news, presence, version", () => {
     const hook = src("hooks/useProvisions.js"), app = src("App.js"), place = src("contexts/ActiveHouseholdContext.js"), ver = src("hooks/useVersionCheck.js");
     expect(hook).toContain("const listTick = listPoll.tick;");
-    expect(hook).toContain("const catalogTick = () => { if (!readsOpen()) return; refreshCatalogRef.current(); refreshAsksRef.current(); };");
-    expect(hook).toContain("subscribeRefresh(() => Promise.all([listPoll.refresh(), refreshCatalogRef.current(), refreshAsksRef.current()]))");
+    expect(hook).toContain("const catalogTick = () => { if (!readsOpen()) return; refreshCatalogRef.current(); refreshAsksRef.current(); refreshGoalRef.current(); };");
+    expect(hook).toContain("subscribeRefresh(() => Promise.all([listPoll.refresh(), refreshCatalogRef.current(), refreshAsksRef.current(), refreshGoalRef.current()]))");
     expect(app).toContain("if (!readsOpen()) return;");
     expect(app).toContain("subscribeRefresh(() => Promise.all([refreshMeals(), loadMealPhotosRef.current()]))");
     expect(app).toContain("setInterval(() => { if (readsOpen()) read(); }, FAMILY_NEWS_POLL_MS)");

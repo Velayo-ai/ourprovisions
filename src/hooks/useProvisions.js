@@ -20,6 +20,7 @@ import { inviteFailureNotice } from "../lib/inviteFailure";
 import { readHeld, clearHeld, heldStore, INVITE_KEY, REF_KEY, INVITE_MAX_AGE_MS, REF_MAX_AGE_MS } from "../lib/preRum";
 import { inviteConsumedAttributes, inviteWorkflowName } from "../lib/inviteLink";
 import { updateItemCategory, applyItemCategory } from "../lib/itemCategory";
+import { readGoal, withReadGoal } from "../lib/budgetGoal";
 import { createSavedCategoriesStore, createCategoryRpc, renameCategoryRpc, deleteCategoryRpc, setCategoryPriceRpc, readCategories } from "../lib/householdCategories";
 import { useConnectivity } from "../contexts/ConnectivityContext";
 import { normalizeHouseholdPhoto, renderMealPhoto, mealPhotoPaths } from "../lib/image";
@@ -222,6 +223,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const hiddenIdsRef = useRef(new Set());
   const deletedIdsRef = useRef(new Set());
   const refreshCatalogRef = useRef(() => {});
+  const refreshGoalRef = useRef(() => {});
+  const goalWritesRef = useRef({ started: 0, open: 0 });   // this phone's own goal saves: a read that met one is dropped
   const refreshAsksRef = useRef(() => {});   // refreshAsks (Ask shelf sync A1), for the catalog tick
   // Part 3 (passive-viewer provenance sync). The 2s poll is the only thing
   // that knows the shared list moved, but mealProvenance lives in App.js —
@@ -1627,8 +1630,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
         // The flush runs whatever the pace; the reads stop while hidden and slow down while untouched (lib/pollPace).
         const listPoll = makeListPoll({ flush: () => flushQueuedChecksRef.current(), readList: () => loadListItems(db, hh.id), readCycle: () => pollActiveCycle(db, hh.id) });
         const listTick = listPoll.tick;
-        const catalogTick = () => { if (!readsOpen()) return; refreshCatalogRef.current(); refreshAsksRef.current(); };
-        stopRefresh = subscribeRefresh(() => Promise.all([listPoll.refresh(), refreshCatalogRef.current(), refreshAsksRef.current()]));
+        const catalogTick = () => { if (!readsOpen()) return; refreshCatalogRef.current(); refreshAsksRef.current(); refreshGoalRef.current(); };
+        stopRefresh = subscribeRefresh(() => Promise.all([listPoll.refresh(), refreshCatalogRef.current(), refreshAsksRef.current(), refreshGoalRef.current()]));
         pollInterval = setInterval(listTick, 2000);
         catalogPollInterval = setInterval(catalogTick, 20000);
         onlineTick = () => { listTick(); catalogTick(); };
@@ -3676,6 +3679,8 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     const hh = householdRef.current;
     if (!hh || !db) return;
 
+    goalWritesRef.current.started += 1;
+    goalWritesRef.current.open += 1;
     try {
       const { error: budgetErr } = await db
         .from("households")
@@ -3688,8 +3693,23 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     } catch (err) {
       console.error("updateBudgetGoal error:", err.message);
       setError(`Could not update budget: ${err.message}`);
+    } finally {
+      goalWritesRef.current.open -= 1;
     }
   }, []);
+
+  // The goal is the place's, so a change made on another phone shows here too (SPEC_calm_list L7): read with the catalog,
+  // every 20 s and on return to the app. Until 2026-12-26 it was read only when the place loaded.
+  refreshGoalRef.current = async () => {
+    const db = supabaseRef.current, id = householdRef.current?.id, before = goalWritesRef.current.started;
+    if (!db || !id || goalWritesRef.current.open > 0) return;
+    const read = await readGoal(db, id);
+    if (goalWritesRef.current.started !== before) return;
+    const next = withReadGoal(householdRef.current, id, read);
+    if (next === householdRef.current) return;
+    householdRef.current = next;
+    setHousehold(next);
+  };
 
   // ─────────────────────────────────────────────────────────────
   // updatePrice: updates price_per_unit WITHOUT touching quantity.
