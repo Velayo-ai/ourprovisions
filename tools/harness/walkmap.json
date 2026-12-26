@@ -1050,6 +1050,21 @@
       "needsPair": true,
       "note": "2026-12-25 (Dan; lib/pollPace): no reads while hidden (a real hidden tab, 2 minutes), one refresh on return with no flash, a check made with no signal sent while hidden, quick hides don't stack, one list check a minute after 30 untouched minutes (the page's clock moved on). Two people on Harness A. `measure` prints requests a minute instead. Puts the name back; reset-state.js does it after a killed run."
     },
+    "event-adder": {
+      "cmd": "walks/event-adder-walk.js",
+      "builds": [
+        "events",
+        "calm"
+      ],
+      "env": {
+        "OP_VIEW": "phone"
+      },
+      "timeout": 420,
+      "tee": true,
+      "mins": 3,
+      "needsPair": true,
+      "note": "2026-12-26 (Dan): an event item's \"Added by\" follows the newest contribution: A adds, takes off, B adds back; A with another item on the event; the merged row on All; an empty home list with no contributions read per poll; never \"someone\". Creates and deletes its own event"
+    },
     "event-pill-grace": {
       "cmd": "walks/event-pill-grace-walk.js",
       "builds": [
@@ -1290,6 +1305,7 @@
       "help-links",
       "event-dates",
       "event-pill-grace",
+      "event-adder",
       "poll-pace"
     ],
     "calm": [
@@ -1315,6 +1331,7 @@
       "help-links",
       "event-dates",
       "event-pill-grace",
+      "event-adder",
       "poll-pace",
       "estimates",
       "estimates-pair",
@@ -1731,6 +1748,7 @@
       "why": "changes by others / list polling",
       "walks": [
         "others",
+        "event-adder",
         "sync-order"
       ],
       "files": [
@@ -1950,6 +1968,15 @@
         "src/lib/eventItems.js",
         "src/contexts/ActiveHouseholdContext.js",
         "tools/harness/walks/event-pill-grace-walk.js"
+      ]
+    },
+    {
+      "why": "who an event's item was added by",
+      "walks": [
+        "event-adder"
+      ],
+      "files": [
+        "tools/harness/walks/event-adder-walk.js"
       ]
     },
     {
