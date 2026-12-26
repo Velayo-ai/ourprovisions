@@ -83,7 +83,7 @@ describe("App wiring", () => {
   test("an empty category's trash deletes at once with an Undo toast (fixed text); one with items opens the confirm", () => {
     const body = APP.slice(APP.indexOf("const deleteEmptyCategory = async"), APP.indexOf("const openBudgetModal"));
     expect(body).toContain("await deleteHouseholdCategory(rawName, null)");
-    expect(body).toContain('showToast(CATEGORY_COPY.deleted, { label: "Undo", onClick: () => { createCategory(rawName); } }, { ms: 6000 });');
+    expect(body).toContain('showToast(CATEGORY_COPY.deleted, { label: "Undo", onClick: async () => { const back = await createCategory(rawName); if (back && price) keepCategoryPrice(rawName, price); } }, { ms: 6000 });');
     expect(APP).toContain("if (n === 0) { deleteEmptyCategory(cat.rawName); return; }");
   });
 

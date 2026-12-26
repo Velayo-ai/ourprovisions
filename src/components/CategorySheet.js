@@ -1,4 +1,7 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { FieldCard } from "./FieldCard";
+import { TYPICAL_PRICES } from "../lib/estimate";
+import { amountCents, amountText, cleanAmount } from "../lib/tripScore";
 import { existingCategoryFor, CATEGORY_EXISTS_TAIL } from "../lib/householdCategories";
 
 // THE CATEGORY SHEET (2026-12-20, prompt 11922e9; Dan's ruling): New category and Rename category get their own sheet,
@@ -39,10 +42,17 @@ import { existingCategoryFor, CATEGORY_EXISTS_TAIL } from "../lib/householdCateg
 //   - whatever the host's onSubmit answers ({ ok: false, line: { kind: "error" | "calm", text } }): the offline notice,
 //     a server refusal.
 // On { ok: true } the host closes the card (and takes the person back where they were).
+//
+// THE PRICE (SPEC_category_estimates G6, Dan 2026-12-25): with `price` given, "About how much is one item?" under the name,
+// optional, in the trip total's field style, the app's own figure for such a category as the faint placeholder. Create and
+// Save never wait for it. Rename is then "Edit category", and Save also takes a changed price alone. No `price` (prices off,
+// a database that can't keep it, or a name typed for a meal's item): the card as it was.
+//   price  { dollars: number | null };  onSubmit(name, dollars | null) then also gets the price, null for empty
 export const CATEGORY_MAX = 40;
 export const CATEGORY_PLACEHOLDER = "e.g. Boat Stores";
 export const CATEGORY_SHEET_COPY = {
   new: { title: "New category", button: "Create", busy: "Creating…", help: "A shelf of your own, for things that don't fit the usual aisles." },
+  edit: { title: "Edit category" },
   rename: { title: "Rename category", button: "Save", busy: "Saving…", help: null },
 };
 
@@ -58,20 +68,73 @@ export function categorySheetProblem(text, { mode = "new", initial = "", names =
   return null;
 }
 
-export function CategorySheet({ mode = "new", initial = "", names = [], isBuiltIn, builtInLine, closeButton, onClose, onSubmit }) {
+export const CATEGORY_PRICE_QUESTION = "About how much is one item?";
+const PRICE_MAX_CENTS = 999999;   // the table takes under 10,000
+const PRICE_CSS = `
+.op-cat-price { margin-top: 18px; }
+.op-cat-price .tt-field { margin-left: 0; }
+.op-cat-price .tt-field input::placeholder { color: #8a7a60; opacity: 1; }
+.op-cat-price .is-empty .tt-rule .tt-cur { color: #8a7a60; }
+`;
+
+// Uncontrolled, as the trip total's AmountField: the amount is a property, never a value attribute a replay would copy. The
+// look is TripTotal's .tt-* rules. A figure the table would refuse can't be typed.
+function PriceField({ cents, onChange }) {
+  const input = useRef(null), sizer = useRef(null), last = useRef("");
+  const [empty, setEmpty] = useState(!cents);
+  const hint = String(TYPICAL_PRICES.Other);
+  const show = (text) => { last.current = text; sizer.current.textContent = text || hint; setEmpty(!text); };
+  useLayoutEffect(() => {
+    input.current.value = amountText(cents);
+    show(input.current.value);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className="op-cat-price">
+      <label className="tt-q" htmlFor="op-cat-price">{CATEGORY_PRICE_QUESTION}</label>
+      <label className={`tt-field${empty ? " is-empty" : ""}`} htmlFor="op-cat-price">
+        <span className="tt-room" aria-hidden="true"><span className="tt-cur">$</span>00000</span>
+        <span className="tt-rule">
+          <span className="tt-cur" aria-hidden="true">$</span>
+          <span className="tt-box">
+            <span className="tt-size" ref={sizer} aria-hidden="true" />
+            <input id="op-cat-price" ref={input} type="text" inputMode="decimal" autoComplete="off" autoCorrect="off" enterKeyHint="done"
+              aria-label={`${CATEGORY_PRICE_QUESTION} In dollars, optional`} placeholder={hint}
+              onInput={(e) => {
+                const el = e.currentTarget, clean = cleanAmount(el.value);
+                const text = (amountCents(clean) || 0) > PRICE_MAX_CENTS ? last.current : clean;
+                if (text !== el.value) el.value = text;
+                show(text);
+                el.scrollLeft = 0;
+                onChange(amountCents(text));
+              }} />
+          </span>
+        </span>
+      </label>
+      <style>{PRICE_CSS}</style>
+    </div>
+  );
+}
+
+export function CategorySheet({ mode = "new", initial = "", names = [], isBuiltIn, builtInLine, closeButton, onClose, onSubmit, price = null }) {
+  const [had] = useState(() => (price && price.dollars > 0 ? Math.round(price.dollars * 100) : null));
+  const [cents, setCents] = useState(had);
   const copy = CATEGORY_SHEET_COPY[mode] || CATEGORY_SHEET_COPY.new;
   // The card's check: empty / unchanged wait; a built-in's name and a name the household has show their line on a tap.
   const check = (text) => {
     const pr = categorySheetProblem(text, { mode, initial, names, isBuiltIn });
+    if (pr && pr.kind === "unchanged" && price && cents !== had) return null;
     if (pr && pr.kind === "builtIn") return { line: { kind: "error", text: builtInLine } };
     if (pr && pr.kind === "exists") return { line: { kind: "calm", name: pr.name, tail: CATEGORY_EXISTS_TAIL } };
     return pr;
   };
   return (
-    <FieldCard classPrefix="op-cat" titleId={`op-cat-sheet-title-${mode}`} title={copy.title} label="Category"
+    <FieldCard classPrefix="op-cat" titleId={`op-cat-sheet-title-${mode}`} title={mode === "rename" && price ? CATEGORY_SHEET_COPY.edit.title : copy.title} label="Category"
       placeholder={CATEGORY_PLACEHOLDER} initial={mode === "rename" ? initial : ""} selectOnOpen={mode === "rename"}
       maxLength={CATEGORY_MAX} help={copy.help} button={copy.button} busyLabel={copy.busy} check={check}
-      closeButton={closeButton} onClose={onClose} onSubmit={onSubmit} />
+      closeButton={closeButton} onClose={onClose}
+      onSubmit={price ? (name) => onSubmit(name, cents === null ? null : cents / 100) : onSubmit}
+      extra={price ? <PriceField cents={had} onChange={setCents} /> : null} />
   );
 }
 

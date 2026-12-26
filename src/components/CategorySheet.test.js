@@ -208,6 +208,72 @@ test("Escape and the ✕ close; nothing is sent", () => {
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
+describe("About how much is one item? (SPEC_category_estimates G6)", () => {
+  const price = () => screen.getByRole("textbox", { name: /About how much is one item/ });
+  const put = (v) => fireEvent.input(price(), { target: { value: v } });
+  const press = async (name) => { await act(async () => { fireEvent.click(screen.getByRole("button", { name })); }); };
+  const NONE = { price: { dollars: null } };
+
+  test("not asked without a price prop (prices off, a database without 107, a meal's new item)", () => {
+    mount();
+    expect(sheet().textContent).not.toMatch(/About how much/);
+  });
+  test("New: under the name, optional, \"$4\" as the faint placeholder; the name keeps the focus; empty never holds Create up", async () => {
+    const { onSubmit } = mount(NONE);
+    expect(sheet().textContent).toContain("About how much is one item?");
+    expect(field().compareDocumentPosition(price()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.activeElement).toBe(field());
+    expect(price().getAttribute("placeholder")).toBe("4");
+    expect(price().getAttribute("inputmode")).toBe("decimal");
+    for (const a of ["id", "name", "placeholder", "aria-label"]) expect(String(price().getAttribute(a) || "")).not.toMatch(/name/i);
+    type("Pet Supplies");
+    await press("Create");
+    expect(onSubmit).toHaveBeenCalledWith("Pet Supplies", null);
+  });
+  test("a price goes with it, in dollars; a price alone doesn't make a category; no amount in any attribute", async () => {
+    const { onSubmit } = mount(NONE);
+    put("12.5");
+    expect(screen.getByRole("button", { name: "Create" }).disabled).toBe(true);
+    type("Pet Supplies");
+    await act(async () => { fireEvent.keyDown(price(), { key: "Enter" }); });
+    expect(onSubmit).toHaveBeenCalledWith("Pet Supplies", 12.5);
+    expect(price().getAttribute("value")).toBeNull();
+    expect([...sheet().querySelectorAll("*")].flatMap((n) => [...n.attributes].map((a) => a.value)).join(" ")).not.toMatch(/12\.5/);
+  });
+  test("only what the table takes can be typed: no letters, under 10,000; 0 is empty", async () => {
+    const { onSubmit } = mount(NONE);
+    put("$1x2"); expect(price().value).toBe("12");
+    put("9999.99"); expect(price().value).toBe("9999.99");
+    put("10000"); expect(price().value).toBe("9999.99");
+    put("0");
+    type("Pet Supplies");
+    await press("Create");
+    expect(onSubmit).toHaveBeenCalledWith("Pet Supplies", null);
+  });
+  test("Edit category: the figure filled in; Save takes a changed price alone, and clearing it", async () => {
+    const { onSubmit } = mount({ mode: "rename", initial: "Boat Stores", price: { dollars: 25 } });
+    expect(sheet().querySelector("h2").textContent).toBe("Edit category");
+    expect(price().value).toBe("25");
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save.disabled).toBe(true);
+    put("30"); expect(save.disabled).toBe(false);
+    put("25"); expect(save.disabled).toBe(true);
+    put("");
+    await press("Save");
+    expect(onSubmit).toHaveBeenLastCalledWith("Boat Stores", null);
+    type("Marina"); put("30.25");
+    await press("Save");
+    expect(onSubmit).toHaveBeenLastCalledWith("Marina", 30.25);
+  });
+  test("App: asked only with prices on and where they can be kept; the price before the rename; the card closes before a new one's price", () => {
+    const APP = require("fs").readFileSync(require("path").join(__dirname, "..", "App.js"), "utf8");
+    expect(APP).toContain("price={showPrices && categoryPrices ? { dollars: categoryPriceOf(categorySheet.oldName) } : null}");
+    const body = APP.slice(APP.indexOf("const submitCategorySheet = async"), APP.indexOf("// Back in New item (2026-12-21"));
+    expect(body.indexOf("await setHouseholdCategoryPrice(sheet.oldName, price)")).toBeLessThan(body.indexOf("await renameHouseholdCategory("));
+    expect(body.indexOf("if (price > 0) keepCategoryPrice(name, price);")).toBeGreaterThan(body.lastIndexOf("setCategorySheet(null)"));
+  });
+});
+
 describe("where it opens from (App, 2026-12-20)", () => {
   const APP = require("fs").readFileSync(require("path").join(__dirname, "..", "App.js"), "utf8");
   test("View & filter's + New category and a row's tap; New item's grid; MealSheet's grid — and no inline category field is left", () => {
@@ -222,7 +288,7 @@ describe("where it opens from (App, 2026-12-20)", () => {
   test("the save: off grid is the calm line, a refusal the write error; New item gets the new category picked, View & filter the row in view", () => {
     const body = APP.slice(APP.indexOf("const submitCategorySheet = async"), APP.indexOf("// Back in View & filter: the new (or renamed) row"));
     expect(body).toContain('if (!(await canReach())) return { ok: false, line: { kind: "calm", text: needsSignalLine("category") } };');
-    expect(body).toContain('if (!(await canReach())) return { ok: false, line: { kind: "calm", text: needsSignalLine("categoryRename") } };');
+    expect(body).toContain('if (!(await canReach())) return { ok: false, line: { kind: "calm", text: needsSignalLine(price === undefined ? "categoryRename" : "categoryEdit") } };');
     expect(body).toContain("const r = await createHouseholdCategory(name);");
     expect(body).toContain('if (!r.ok) return { ok: false, line: { kind: "error", text: categoryWriteError(r.error, "create") } };');
     expect(body).toContain('if (sheet.from === "add") { setNewItemCategory(name); setAddModalResetDone(false); }');

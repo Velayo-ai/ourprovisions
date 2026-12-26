@@ -26,6 +26,7 @@ import { createPortal } from "react-dom";
 // the placeholder (iOS's AutoFill Contact reads it and ignores autocomplete="off"); autocomplete / autocorrect off.
 // classPrefix names the parts for the walks and tests: {p}-scrim, {p}-sheet, {p}-sheet-body / -field / -help / -line /
 // -btns / -cancel / -go; their look is the shared .op-card-* rules.
+//   extra: a second, optional field under the first and its lines (Category's typical price); Return in it submits too.
 //   check(text) → null, { kind: "empty" | "unchanged" } (the primary waits), or { line } (shown on a tap, nothing sent);
 //   onSubmit(text) → { ok: true } (the host closes the card) or { ok: false, line? };
 //   a line is { kind: "error" | "calm", text } or { kind: "calm", name, tail } (the name as visible text in .op-name,
@@ -70,7 +71,7 @@ function useVisibleArea() {
 
 export function FieldCard({
   classPrefix = "op-card", titleId, title, label, placeholder, initial = "", selectOnOpen = false, maxLength,
-  autoCapitalize = "words", help = null, button, busyLabel, check = () => null, closeButton, onClose, onSubmit,
+  autoCapitalize = "words", help = null, button, busyLabel, check = () => null, closeButton, onClose, onSubmit, extra = null,
 }) {
   const p = classPrefix;
   const [text, setText] = useState(initial);
@@ -146,6 +147,7 @@ export function FieldCard({
             onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
           {help && <div id={helpId} className={`op-card-help ${p}-sheet-help`}>{help}</div>}
           {lineNode}
+          {extra && <div onKeyDown={(e) => { if (e.key === "Enter") submit(); }}>{extra}</div>}
         </div>
         <div className={`op-card-btns ${p}-sheet-btns`}>
           <button type="button" className={`modal-cancel ${p}-sheet-cancel`} onClick={onClose}>Cancel</button>

@@ -20,7 +20,7 @@ import { inviteFailureNotice } from "../lib/inviteFailure";
 import { readHeld, clearHeld, heldStore, INVITE_KEY, REF_KEY, INVITE_MAX_AGE_MS, REF_MAX_AGE_MS } from "../lib/preRum";
 import { inviteConsumedAttributes, inviteWorkflowName } from "../lib/inviteLink";
 import { updateItemCategory, applyItemCategory } from "../lib/itemCategory";
-import { createSavedCategoriesStore, createCategoryRpc, renameCategoryRpc, deleteCategoryRpc } from "../lib/householdCategories";
+import { createSavedCategoriesStore, createCategoryRpc, renameCategoryRpc, deleteCategoryRpc, setCategoryPriceRpc, readCategories } from "../lib/householdCategories";
 import { useConnectivity } from "../contexts/ConnectivityContext";
 import { normalizeHouseholdPhoto, renderMealPhoto, mealPhotoPaths } from "../lib/image";
 import { trace } from "@opentelemetry/api";
@@ -143,6 +143,10 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // started before a write of ours is dropped (lib/householdCategories createSavedCategoriesStore), so a poll never
   // undoes a fresh create.
   const [savedCategories, setSavedCategories] = useState([]);
+  // Their typical prices (migration 107): { [categoryKey]: dollars }, only the ones set. null: this database can't keep them
+  // (or nothing is read yet), so the app doesn't ask.
+  const [categoryPrices, setCategoryPrices] = useState(null);
+  const categoriesPricedRef = useRef(null);   // whether it can: null until a read says
   const catsRef = useRef(null);
   if (!catsRef.current) catsRef.current = createSavedCategoriesStore();
   const [listRows, setListRows] = useState([]); // raw surviving RPC rows — source of truth for the SHOP list
@@ -507,15 +511,15 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   // standard set and every category found on an item. A read that a write of ours overtook is dropped.
   function showSavedCategories() {
     setSavedCategories(catsRef.current.shown());
+    setCategoryPrices(categoriesPricedRef.current ? catsRef.current.prices() : null);
   }
   async function fetchSavedCategories(db, householdId) {
     const startedAt = catsRef.current.readStarted();
-    const { data, error } = await db
-      .from("household_categories")
-      .select("name")
-      .eq("household_id", householdId);
+    const { rows, priced, error } = await readCategories(db, householdId, categoriesPricedRef.current !== false);
     if (error || householdRef.current?.id !== householdId) return;
-    if (catsRef.current.applyRead((data || []).map((r) => r.name), startedAt)) showSavedCategories();
+    categoriesPricedRef.current = priced;
+    if (catsRef.current.applyRead(rows, startedAt)) showSavedCategories();
+    else setCategoryPrices(priced ? catsRef.current.prices() : null);   // the same object: nothing is drawn again
   }
 
   // Tray attribution — who last checked each bought row, read back from the
@@ -1288,6 +1292,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     catalogRef.current = {};
     catsRef.current.reset();
     setSavedCategories([]);
+    setCategoryPrices(null);
     setPrices({});
     setCategoryAvgPrices({});
     setActiveCycle(null);
@@ -4260,6 +4265,16 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     return r;
   }, [refreshCatalog]);
 
+  // What one item of an own category typically costs (migration 107); null clears it. Waits for the server, as a rename.
+  const setHouseholdCategoryPrice = useCallback(async (name, price) => {
+    const db = supabaseRef.current;
+    const hh = householdRef.current;
+    if (!db || !hh || !name) return { ok: false, value: null, error: null };
+    const r = await setCategoryPriceRpc(db, hh.id, name, price);
+    if (r.ok && householdRef.current?.id === hh.id) { catsRef.current.priced(name, r.value); showSavedCategories(); }
+    return r;
+  }, []);
+
   const deleteHouseholdCategory = useCallback(async (name, moveTo) => {
     const db = supabaseRef.current;
     const hh = householdRef.current;
@@ -6320,7 +6335,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
     queuedChecks: shown.queuedChecks, queuedWrap, needsSignal, clearNeedsSignal,
     landAskPicks, asks, fetchAsks, refreshAsks, createAsk, updateAsk, deleteAsk, fetchAskDeleter, fetchListRemovals, itemPhotos, setItemPhoto,
     hideItem, deleteItem, removeFromList, createInvite, acceptInvite, restoreHiddenByCategory, unhideItem, toggleStaple, renameItem, setItemCategory, refreshCatalog,
-    savedCategories, createHouseholdCategory, renameHouseholdCategory, deleteHouseholdCategory,
+    savedCategories, createHouseholdCategory, renameHouseholdCategory, deleteHouseholdCategory, categoryPrices, setHouseholdCategoryPrice,
     createHousehold, renameHousehold, refreshMembers,
     referralCode, joinHouseholdByCode, discardUnclaimedHousehold,
     fetchMeals, createMeal, updateMeal, setMealOccasion, deleteMeal, requestMealSuggestion, requestRecipeImport, removeMealFromList, decrementMealBatch, createCatalogItem, materializePendingIngredients, createCatalogItemNow, addMealToList, fetchMealProvenance, onListChangedRef, onItemAddedRef,

@@ -22,7 +22,7 @@ import { pickerItems, pickerSections, newItemLink, filterItems, letterGroups, it
 import { pickerOpened, pickerClosed, pickerTapOnListed, listGuideCta, firstItemAdded } from './lib/listTelemetry';
 import { CategorySelect } from './components/CategorySelect';
 import { defaultMoveTarget, deleteCategoryLabel, categoryCountText, categoryDeletePlan, renameInSet } from './lib/deleteCategory';
-import { buildCategoryList, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, typedCategoryName } from './lib/householdCategories';
+import { buildCategoryList, categoryKey, categoryWriteError, CATEGORY_COPY, isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, typedCategoryName } from './lib/householdCategories';
 import { editCategoryOptions, saveItemEdits } from './lib/itemCategory';
 import { EditItemCategoryField } from './components/EditItemCategoryField';
 import { AskScreen } from './components/AskScreen';
@@ -6903,6 +6903,8 @@ function ProvisionsApp({ scrollRootRef }) {
     savedCategories,
     createHouseholdCategory,
     renameHouseholdCategory,
+    categoryPrices,
+    setHouseholdCategoryPrice,
     deleteHouseholdCategory,
     fetchMeals,
     createMeal: createMealUnguarded,
@@ -7351,11 +7353,12 @@ function ProvisionsApp({ scrollRootRef }) {
   const estimateOf = useCallback((row) => {
     const item = catalogMap?.[row.name];
     const hint = item?.price_hint;
+    const category = row.category || item?.category;
     return estimatePrice({
       own: ownPrice({ rowPrice: row.pricePerUnit, hint, told: localPrices[row.name], onScreen: supabasePrices[row.name], onEvent: !!row.householdId }),
-      hint, hintIsOurs: item?.is_global === false, builtIn: builtInOf(row.category || item?.category),
+      hint, hintIsOurs: item?.is_global === false, builtIn: builtInOf(category), categoryPrice: categoryPrices?.[categoryKey(category)],
     });
-  }, [catalogMap, localPrices, supabasePrices]);
+  }, [catalogMap, localPrices, supabasePrices, categoryPrices]);
   // D3 (SPEC_rum_dxa_exposure.md): a door hash in the URL at load wins — reload
   // and Back land on the right door. No hash → Home until the landing rule has
   // spoken (SPEC_auth_state_ui_gating D4/D4a, §Landing — the effect sits below
@@ -10325,6 +10328,7 @@ function ProvisionsApp({ scrollRootRef }) {
     if (!(await canReach())) { showToast(needsSignalLine("category"), null, HEADSUP); return; }
     const r = await createHouseholdCategory(trimmed);
     if (!r.ok && r.error) setCategoryError(categoryWriteError(r.error, "create"));
+    return r.ok;
   };
   // THE CATEGORY SHEET's save (2026-12-20, prompt 11922e9). The sheet has already refused a built-in's name (the red
   // line) and a name the household has, ignoring case and spaces (the calm "{name} already exists.", Dan 2026-12-19);
@@ -10332,15 +10336,27 @@ function ProvisionsApp({ scrollRootRef }) {
   // nobody makes categories in a shop, H6); a server refusal, the write error. On success the sheet closes and the
   // person is back where they were: View & filter with the row scrolled into view ("0 items · + Add item" for a new
   // one), or New item with the new category picked and what they typed kept.
+  // price (SPEC_category_estimates G6): dollars, null for empty, undefined when the card didn't ask. Edit saves it before the
+  // rename, under the old name, so a refusal leaves the card open with nothing half done that a second Save doesn't finish.
+  // Create never waits for it: the category is made, the card closes, and only a failed price says so.
   // Rename: one server call (D5) — the saved name and every item under it, in one transaction; the old name leaves the
   // Browse filter (renameInSet), so no stale selection is left behind.
-  const submitCategorySheet = async (name) => {
+  const categoryPriceOf = (rawName) => categoryPrices?.[categoryKey(rawName)] ?? null;
+  const keepCategoryPrice = async (rawName, price) => {
+    const r = await setHouseholdCategoryPrice(rawName, price);
+    if (!r.ok) showToast("The category was saved, but its price wasn't.", null, HEADSUP);
+  };
+  const submitCategorySheet = async (name, price) => {
     const sheet = categorySheet;
     if (!sheet) return { ok: false };
     setCategoryError(null);
     if (sheet.mode === "rename") {
-      if (!(await canReach())) return { ok: false, line: { kind: "calm", text: needsSignalLine("categoryRename") } };
-      const r = await renameHouseholdCategory(sheet.oldName, name);
+      if (!(await canReach())) return { ok: false, line: { kind: "calm", text: needsSignalLine(price === undefined ? "categoryRename" : "categoryEdit") } };
+      if (price !== undefined && price !== categoryPriceOf(sheet.oldName)) {
+        const p = await setHouseholdCategoryPrice(sheet.oldName, price);
+        if (!p.ok) return { ok: false, line: { kind: "error", text: categoryWriteError(p.error, "change") } };
+      }
+      const r = name === sheet.oldName ? { ok: true } : await renameHouseholdCategory(sheet.oldName, name);
       if (!r.ok) return { ok: false, line: { kind: "error", text: categoryWriteError(r.error, "rename") } };
       setSelectedCategories(prev => renameInSet(prev, sheet.oldName, name));
       setCategorySheet(null);
@@ -10353,6 +10369,7 @@ function ProvisionsApp({ scrollRootRef }) {
     setCategorySheet(null);
     if (sheet.from === "add") { setNewItemCategory(name); setAddModalResetDone(false); }
     else setLandedCategory(name);
+    if (price > 0) keepCategoryPrice(name, price);
     return { ok: true };
   };
   // Back in New item (2026-12-21, prompt 23093b7; Dan's phone): when the Category card it opened closes (Create, Cancel,
@@ -10402,10 +10419,11 @@ function ProvisionsApp({ scrollRootRef }) {
   // makes it again with the same name.
   const deleteEmptyCategory = async (rawName) => {
     setCategoryError(null);
+    const price = categoryPriceOf(rawName);
     const r = await deleteHouseholdCategory(rawName, null);
     if (!r.ok) { if (r.error) setCategoryError(categoryWriteError(r.error, "delete")); return; }
     setSelectedCategories(prev => { if (!prev.has(rawName)) return prev; const s = new Set(prev); s.delete(rawName); return s; });
-    showToast(CATEGORY_COPY.deleted, { label: "Undo", onClick: () => { createCategory(rawName); } }, { ms: 6000 });
+    showToast(CATEGORY_COPY.deleted, { label: "Undo", onClick: async () => { const back = await createCategory(rawName); if (back && price) keepCategoryPrice(rawName, price); } }, { ms: 6000 });
   };
 
   const openBudgetModal = () => {
@@ -16271,6 +16289,7 @@ function ProvisionsApp({ scrollRootRef }) {
           onClose={() => setCategorySheet(null)}
           closeButton={<SheetClose onClose={() => setCategorySheet(null)} />}
           onSubmit={submitCategorySheet}
+          price={showPrices && categoryPrices ? { dollars: categoryPriceOf(categorySheet.oldName) } : null}
         />
       )}
       {browseFilterOpen && (

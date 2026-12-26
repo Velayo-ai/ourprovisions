@@ -2,7 +2,7 @@
 // its roll-back, the empty-delete Undo (H6), and the wiring that replaced the 11-10 prune. CATEGORY_ORDER is read from
 // App.js itself, so the list is tested against the order that ships.
 import {
-  buildCategoryList, compareCategoryNames, categoryKey, mergeSavedCategories, createSavedCategoriesStore,
+  buildCategoryList, compareCategoryNames, categoryKey, mergeSavedCategories, createSavedCategoriesStore, readCategories, setCategoryPriceRpc,
   categoryWriteError, createCategoryRpc, renameCategoryRpc, deleteCategoryRpc, CATEGORY_COPY,
   isBuiltInCategoryName, BUILT_IN_CATEGORY_LINE, builtInCategoryFor, typedCategoryName,
   existingCategoryFor, categoryMatchKey, CATEGORY_EXISTS_TAIL,
@@ -114,6 +114,46 @@ describe("the optimistic create and its roll-back (H6)", () => {
     expect(s.shown()).toEqual([]);
   });
 
+  test("prices (migration 107): read with the names, kept by a rename, dropped by a delete and a reset", () => {
+    const s = createSavedCategoriesStore();
+    const rows = [{ name: "Boat Stores", typical_price: "25.00" }, { name: "Shed", typical_price: null }];
+    expect(s.applyRead(rows, s.readStarted())).toBe(true);
+    expect(s.shown()).toEqual(["Boat Stores", "Shed"]);
+    expect(s.prices()).toEqual({ "boat stores": 25 });
+    const same = s.prices();
+    expect(s.applyRead(rows, s.readStarted())).toBe(false);
+    expect(s.prices()).toBe(same);                                     // nothing to draw again
+    expect(s.applyRead([{ ...rows[0], typical_price: 30 }, rows[1]], s.readStarted())).toBe(true);   // someone else changed it
+    const startedAt = s.readStarted();
+    s.priced("Shed", 3);
+    expect(s.applyRead(rows, startedAt)).toBe(false);                  // a read from before the write
+    s.renamed("Boat Stores", "BOAT stores"); s.renamed("Shed", "Garage");
+    expect(s.prices()).toEqual({ "boat stores": 30, garage: 3 });
+    s.priced("garage", null);
+    s.beginRemove("BOAT stores"); s.endRemove("BOAT stores", { ok: false, error: {} });
+    expect(s.prices()).toEqual({ "boat stores": 30 });
+    s.beginRemove("BOAT stores"); s.endRemove("BOAT stores", { ok: true, value: 0 });
+    expect(s.prices()).toEqual({});
+    s.priced("Garage", 4); s.reset();
+    expect(s.prices()).toEqual({});
+  });
+  test("a database without 107: read again by name alone, and it says it has no prices", async () => {
+    const asked = [];
+    const db = (has) => ({ from: () => ({ select: (cols) => ({ eq: async () => { asked.push(cols);
+      return !has && cols.includes("typical_price") ? { data: null, error: { code: "42703" } } : { data: [{ name: "Shed" }], error: null }; } }) }) });
+    expect(await readCategories(db(false), "H")).toEqual({ rows: [{ name: "Shed" }], priced: false, error: null });
+    expect(asked).toEqual(["name, typical_price", "name"]);
+    expect((await readCategories(db(true), "H")).priced).toBe(true);
+    const down = { from: () => ({ select: () => ({ eq: async () => ({ data: null, error: { message: "Failed to fetch" } }) }) }) };
+    expect((await readCategories(down, "H")).error).toBeTruthy();       // any other failure is a failure, not "no prices"
+  });
+  test("setCategoryPriceRpc: the price in dollars, null to clear, the stored one back", async () => {
+    const rpc = jest.fn(async (_, a) => ({ data: a.p_price === null ? null : "12.35", error: null }));
+    expect(await setCategoryPriceRpc({ rpc }, "H", "Shed", 12.35)).toEqual({ ok: true, value: 12.35, error: null });
+    expect(rpc).toHaveBeenCalledWith("set_household_category_price", { p_household_id: "H", p_name: "Shed", p_price: 12.35 });
+    expect(await setCategoryPriceRpc({ rpc }, "H", "Shed", null)).toEqual({ ok: true, value: null, error: null });
+  });
+
   test("mergeSavedCategories: in-flight adds join, in-flight removes leave, no key twice", () => {
     expect(mergeSavedCategories(["A", "B"], { adding: ["a", "C"], removing: ["b"] })).toEqual(["A", "C"]);
   });
@@ -132,7 +172,7 @@ describe("the optimistic create and its roll-back (H6)", () => {
     expect(create).toContain("store.endAdd(trimmed, r)");
     const refresh = HOOK.slice(HOOK.indexOf("const refreshCatalog = useCallback"), HOOK.indexOf("refreshCatalogRef.current = refreshCatalog;"));
     expect(refresh).toContain("await fetchSavedCategories(db, hh.id);");
-    expect(HOOK).toContain('.from("household_categories")');
+    expect(HOOK).toContain("await readCategories(db, householdId, categoriesPricedRef.current !== false)");
   });
 });
 
@@ -141,7 +181,7 @@ describe("the empty-delete Undo (H6)", () => {
     expect(APP).toContain("if (n === 0) { deleteEmptyCategory(cat.rawName); return; }");
     const body = APP.slice(APP.indexOf("const deleteEmptyCategory = async"), APP.indexOf("const openBudgetModal"));
     expect(body).toContain("await deleteHouseholdCategory(rawName, null)");
-    expect(body).toContain('showToast(CATEGORY_COPY.deleted, { label: "Undo", onClick: () => { createCategory(rawName); } }, { ms: 6000 });');
+    expect(body).toContain('showToast(CATEGORY_COPY.deleted, { label: "Undo", onClick: async () => { const back = await createCategory(rawName); if (back && price) keepCategoryPrice(rawName, price); } }, { ms: 6000 });');
     expect(CATEGORY_COPY.deleted).toBe("Category deleted");
   });
 });

@@ -75,19 +75,32 @@ export function createSavedCategoriesStore() {
   let server = [];
   let adding = [];
   let removing = [];
+  let prices = {};   // categoryKey → what the household says one item costs (migration 107); only the ones set
   let seq = 0;
   const dropOne = (list, name) => { const i = list.indexOf(name); return i < 0 ? list : list.filter((_, j) => j !== i); };
   return {
     shown: () => mergeSavedCategories(server, { adding, removing }),
+    prices: () => prices,
     readStarted: () => seq,
-    // true when the shown list changed
-    applyRead(names, startedAt) {
+    // rows: names, or { name, typical_price }. true when the shown list or a price changed
+    applyRead(rows, startedAt) {
       if (startedAt !== seq) return false;
-      const next = (names || []).filter(Boolean);
-      if (next.length === server.length && next.every((n, i) => n === server[i])) return false;
+      const next = [], nextPrices = {};
+      (rows || []).forEach((r) => {
+        const name = typeof r === "string" ? r : r?.name;
+        if (!name) return;
+        next.push(name);
+        if (Number(r.typical_price) > 0) nextPrices[categoryKey(name)] = Number(r.typical_price);
+      });
+      const keys = Object.keys(nextPrices);
+      const samePrices = keys.length === Object.keys(prices).length && keys.every((k) => prices[k] === nextPrices[k]);
+      if (samePrices && next.length === server.length && next.every((n, i) => n === server[i])) return false;
       server = next;
+      if (!samePrices) prices = nextPrices;
       return true;
     },
+    // the server kept (or, null, cleared) a category's price
+    priced(name, price) { seq += 1; const { [categoryKey(name)]: _, ...rest } = prices; prices = price > 0 ? { ...rest, [categoryKey(name)]: Number(price) } : rest; },
     beginAdd(name) { seq += 1; adding = [...adding, name]; removing = removing.filter((n) => categoryKey(n) !== categoryKey(name)); },
     endAdd(name, r) {
       seq += 1;
@@ -98,10 +111,14 @@ export function createSavedCategoriesStore() {
     endRemove(name, r) {
       seq += 1;
       removing = dropOne(removing, name);
-      if (r && r.ok) server = server.filter((n) => categoryKey(n) !== categoryKey(name));
+      if (r && r.ok) { server = server.filter((n) => categoryKey(n) !== categoryKey(name)); this.priced(name, null); }
     },
-    renamed(oldName, newName) { seq += 1; server = server.map((n) => (categoryKey(n) === categoryKey(oldName) ? newName : n)); },
-    reset() { seq += 1; server = []; adding = []; removing = []; },
+    renamed(oldName, newName) {
+      const price = prices[categoryKey(oldName)];
+      seq += 1; server = server.map((n) => (categoryKey(n) === categoryKey(oldName) ? newName : n));
+      this.priced(oldName, null); this.priced(newName, price);
+    },
+    reset() { seq += 1; server = []; adding = []; removing = []; prices = {}; },
   };
 }
 
@@ -159,6 +176,18 @@ export async function renameCategoryRpc(db, householdId, oldName, newName) {
 export async function deleteCategoryRpc(db, householdId, name, moveTo) {
   const { data, error } = await db.rpc("delete_household_category", { p_household_id: householdId, p_name: name, p_move_to: moveTo || null });
   return error ? { ok: false, value: null, error } : { ok: true, value: data, error: null };
+}
+// Migration 107: what one item of a household's own category typically costs, in dollars; null clears it.
+export async function setCategoryPriceRpc(db, householdId, name, price) {
+  const { data, error } = await db.rpc("set_household_category_price", { p_household_id: householdId, p_name: name, p_price: price });
+  return error ? { ok: false, value: null, error } : { ok: true, value: data == null ? null : Number(data), error: null };
+}
+// The household's categories, with their prices where the database has them. { rows, priced, error }. One without 107 refuses
+// the whole read (42703, no such column): it is read again by name alone, and the price field isn't offered.
+export async function readCategories(db, householdId, withPrices = true) {
+  const { data, error } = await db.from("household_categories").select(withPrices ? "name, typical_price" : "name").eq("household_id", householdId);
+  if (error && error.code === "42703" && withPrices) return readCategories(db, householdId, false);
+  return { rows: data || [], priced: withPrices, error };
 }
 
 // The empty-delete toast and the empty row's link: fixed text, never the category's name (telemetry / privacy).

@@ -20,6 +20,11 @@ describe("which price an item uses: first match wins", () => {
     for (const own of [0, "0.00", "", undefined, null, NaN, -2]) expect(estimatePrice({ ...all, own }).kind).toBe("catalog");
     expect(estimatePrice({ own: 0, hint: 0, builtIn: "Produce" })).toEqual({ price: 3, kind: "typical", shown: false });
   });
+  test("the household's figure for its own category in place of the table's, still a guess", () => {
+    expect(estimatePrice({ categoryPrice: 25 })).toEqual({ price: 25, kind: "typical", shown: false });
+    expect(estimatePrice({ own: 14, categoryPrice: 25 }).price).toBe(14);
+    for (const categoryPrice of [null, undefined, 0]) expect(estimatePrice({ categoryPrice }).price).toBe(4);
+  });
   test("the server's text prices read as numbers", () => expect(estimatePrice({ hint: "4.50" }).price).toBe(4.5));
 });
 
