@@ -6,6 +6,7 @@
 //   3  someone else's uncheck right after mine: shown by the first read that began after my check landed
 //   4  a refused check goes back at once, with an old read still out; 5  and a refused one that had waited for signal
 //   7  on then quickly off, both still being sent
+//   6  checked with signal, unchecked right after losing it: the uncheck still reaches the server
 // Creates and deletes its own event; clears the house's list. Phone view, one house, the other person is a REST call.
 //   OP_HOUSE="Harness B" OP_USER=B node -r ./local/use-local.js walks/event-check-hold-walk.js
 const lib = require("../lib");
@@ -140,6 +141,15 @@ const waitFor = async (fn, ms = 10000, step = 50) => { const t0 = Date.now(); le
     l = await seen();
     check("7: on then quickly off, the event's row: off stays on screen, and is what the server has", two.length === 2 && l[EV].length === 3 && (await now(EV)) === false && (await row(EV, ev)).status === "pending", JSON.stringify({ sent: two.length, log: l[EV], server: (await row(EV, ev)).status }));
 
+    // 6 — checked with signal, then the signal goes and it is unchecked before any newer read
+    for (const [n, id, place] of [[EV, "the event's", ev], [HOME, "the home's", HH]]) {
+      await fresh(); await holdOldRead(); await waitFor(() => net.read, 25000);
+      await tap(n); await waitFor(() => net.landed >= 1, 10000); await sleep(300);
+      await p.setOfflineMode(true); await sleep(300); await tap(n); await sleep(500); await releaseRead(); await sleep(500);
+      await p.setOfflineMode(false);
+      const off = await waitFor(async () => (await row(n, place)).status === "pending", 20000, 500); await sleep(3000);
+      check(`6: ${id} row, checked with signal and unchecked just after losing it: the uncheck isn't lost`, !!off && (await now(n)) === false, JSON.stringify({ server: (await row(n, place)).status, shown: await now(n) }));
+    }
   } finally {
     net.refuse = false; net.holdSend = false; await releaseRead();
     await p.setOfflineMode(false).catch(() => {}); await p.setRequestInterception(false).catch(() => {});

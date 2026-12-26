@@ -15,3 +15,12 @@ export function eventStatus(row, pending, landed) {
   if (pending.has(row.id)) return pending.get(row.id);
   return landed.has(row.id) ? landed.get(row.id).status : row.status;
 }
+
+// What the server is known to have (true = bought, null = not known), for a tap made with no signal: a tap back to it is
+// dropped as "nothing changed". The last read alone is not enough: checked with signal, then unchecked with none before the
+// next read, it still said "to buy", and the uncheck was lost (home and event rows, 2026-12-26). readSays: that read's word.
+export function syncedStatus(id, landed, readSays) {
+  const x = landed.get(id);
+  if (!x) return readSays;
+  return x.sure ? x.status === "bought" : null;
+}

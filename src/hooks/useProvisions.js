@@ -14,7 +14,7 @@ import { activeKeyFor } from "../lib/rememberedHousehold";
 import { createQtyQueue, adoptQtyResult, seedRowKey, isListEntry, guessChange, adoptCheckedResult } from "../lib/qtyWrites";
 import { applyRemovalHolds } from "../lib/removeHolds";
 import { makeHolds, holdValue, settleHold, releaseHold, readMark, freshRead, applyHoldsToMap } from "../lib/pendingHolds";
-import { noteLanded, retireLanded, eventStatus } from "../lib/landedChecks";
+import { noteLanded, retireLanded, eventStatus, syncedStatus } from "../lib/landedChecks";
 import { currentAdder, eventAdder, eventRowsPrint } from "../lib/othersChanges";
 import { rollbackQty } from "../lib/qtyRollback";
 import { inviteFailureNotice } from "../lib/inviteFailure";
@@ -390,7 +390,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
   const syncedWantOf = (id) => {
     if (heldByLanding(id, listRowsRef.current, askQueueRef.current.list)) return false;
     const row = listRowsRef.current.find((r) => r.id === id);
-    return row ? row.status === "bought" : null;
+    return syncedStatus(id, landedChecksRef.current, row ? row.status === "bought" : null);
   };
   // The cached list (slice 1 item 5): the last loaded list, rewritten when it moves; restored when the app
   // has been up CACHE_RESTORE_AFTER_MS without its list (a reload on weak signal: the shell loaded, the
@@ -2496,6 +2496,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
 
     reportSuccess();
     const rows = res.value;
+    noteLanded(landedChecksRef.current, listItemId, rows?.[0]?.status || newStatus, !!rows?.length, listReadSeqRef.current);
     if (!rows || rows.length === 0) {
       // No transition: the row was already at newStatus, a newer check change won (088), or the row is
       // gone. Reconcile the optimistic flip to the server's truth, silently (Decision 3), and resolve to
@@ -3256,7 +3257,7 @@ export function useProvisions({ getToken, userId, clerkId, email, fullName, acti
       persistEventQueue(); publishQueuedChecks();
     }
     if (res.queued && q.householdId && q.householdId === householdRef.current?.id) {
-      const synced = eventServerStatusRef.current.has(listItemId) ? eventServerStatusRef.current.get(listItemId) === "bought" : null;
+      const synced = syncedStatus(listItemId, landedChecksRef.current, eventServerStatusRef.current.has(listItemId) ? eventServerStatusRef.current.get(listItemId) === "bought" : null);
       q.entries = putEventEntry(q.entries, listItemId, to === "bought", tapAt, synced, { hh: row.householdId, cid: row.catalogItemId, sess });
       persistEventQueue();
       if (!q.entries[listItemId]) eventCheckPendingRef.current.delete(listItemId);   // the change cancelled itself out

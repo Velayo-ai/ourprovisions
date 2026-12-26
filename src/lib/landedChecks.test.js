@@ -1,4 +1,4 @@
-import { noteLanded, retireLanded, eventStatus } from "./landedChecks";
+import { noteLanded, retireLanded, eventStatus, syncedStatus } from "./landedChecks";
 const fs = require("fs"), path = require("path");
 const SRC = fs.readFileSync(path.join(__dirname, "../hooks/useProvisions.js"), "utf8").replace(/\r\n/g, "\n");
 // what the poll does with one event row: retire, then show
@@ -26,4 +26,13 @@ test("useProvisions: retired before the rows are shown; noted on both event path
   expect(tap).toMatch(/if \(!res\.queued && !res\.refused\) noteLanded\(/);
   const flush = SRC.slice(SRC.indexOf("async function sendQueuedEventChecks"), SRC.indexOf("const wrapUpEvents ="));
   expect(flush).toMatch(/if \(!res\.refused\) noteLanded\(/);
+});
+
+test("a tap with no signal is compared with what just landed, not the older read; unknown when the server changed nothing", () => {
+  const landed = new Map(); noteLanded(landed, "butter", "bought", true, 7);
+  expect(syncedStatus("butter", landed, false)).toBe(true);
+  noteLanded(landed, "butter", "bought", false, 7);
+  expect(syncedStatus("butter", landed, false)).toBe(null);
+  retireLanded(landed, 8);
+  expect(syncedStatus("butter", landed, false)).toBe(false);
 });
