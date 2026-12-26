@@ -78,6 +78,7 @@ import { stepLine, shownQty, closePlan, removeAllPlan, shownTotal, removedToast 
 import { useCheckUndos } from './hooks/useCheckUndos';
 import { listDiff, sinceRead, sinceWrite, slimRows, firstName, othersRemovals, removedLine, ghostRemover, addedByLine, ARRIVAL_LABEL_MS, GHOST_MS, SINCE_SETTLE_MS } from './lib/othersChanges';
 import { useLandedHighlight } from './hooks/useLandedHighlight';
+import { newVisit, countAdd, visitResult } from './lib/addVisit';
 import { useLandscapePhone, isTextEntry, LANDSCAPE_PHONE_QUERY, LANDSCAPE_ELIGIBLE_CLASS, LANDSCAPE_MAX_HEIGHT } from './hooks/useLandscapePhone';
 import { landscapeItems, staplesAddedLine } from './lib/landscapeStaples';
 import { LandscapeStaples } from './components/LandscapeStaples';
@@ -10812,6 +10813,7 @@ function ProvisionsApp({ scrollRootRef }) {
   const picker = useItemSearch();
   const pickerDoorRef = useRef("list");
   const pickerScrollRef = useRef(null);
+  const addVisitRef = useRef(newVisit());   // what this visit to the add sheet added (lib/addVisit)
   const hasStaples = useMemo(() => Object.values(catalogMap).some((i) => i && i.is_staple), [catalogMap]);
   const [feederHint, setFeederHint] = useState(false);
   const openPicker = (from) => {
@@ -10819,11 +10821,23 @@ function ProvisionsApp({ scrollRootRef }) {
     if (ONE_ADD_ENABLED) { let s = null; try { s = window.localStorage; } catch { s = null; } setFeederHint(!hasStaples && !!s && staplesHintVisit(s)); }
     pickerDoorRef.current = from === "guide" ? "guide" : view === "input" ? "browse" : "list";
     pickerScrollRef.current = { y: window.scrollY, root: scrollRootRef.current ? scrollRootRef.current.scrollTop : 0 };
+    addVisitRef.current = newVisit();
     picker.show();
     pickerOpened(from, household?.id);
   };
   const onPickerClosed = ({ added, ids, openMs }) => {
     pickerClosed(added, openMs, household?.id);
+    // The pills are filters only (E24, Dan 2026-12-26): an add always goes to the home's list, so if anything was added with
+    // an event's pill picked, the List goes to All and the new row is brought on screen. Nothing added: the pill stays.
+    const visit = addVisitRef.current;
+    const result = visitResult(visit, ids, pickerStatus);
+    if (onEventPill && result.added) {
+      visit.moved = true;
+      setListFilter("all");
+      glowArrivals(result.ids);
+      showArrivalRef.current = Date.now() + 8000;   // a slow add's row too: its answer glows it (addAnswered)
+      return;   // the old offset was the event's list's
+    }
     if (ONE_ADD_ENABLED) glowArrivals(ids);   // the rows added this visit glow on the list Done lands on
     const at = pickerScrollRef.current;
     if (!at) return;
@@ -10837,6 +10851,23 @@ function ProvisionsApp({ scrollRootRef }) {
     requestAnimationFrame(back);
     setTimeout(back, 400);   // again after the keyboard has gone down
   };
+  // An add answered after the sheet closed and the List went to All: its row glows now.
+  const addAnswered = (visit, id) => { if (visit.moved && id) glowArrivals([id]); };
+  // After that move, the first glowing row is brought on screen, once: now, and again when the keyboard has gone down.
+  const showArrivalRef = useRef(0);
+  useEffect(() => {
+    if (Date.now() > showArrivalRef.current || arrive.ids.size === 0) return undefined;
+    const show = () => {
+      const row = document.querySelector(".list-item.op-arrive");
+      if (!row) return;
+      showArrivalRef.current = 0;
+      const at = row.getBoundingClientRect();
+      if (at.top < 140 || at.bottom > window.innerHeight - 180) row.scrollIntoView({ block: "center" });
+    };
+    const frame = requestAnimationFrame(show);
+    const later = setTimeout(show, 400);
+    return () => { cancelAnimationFrame(frame); clearTimeout(later); };
+  }, [arrive]);
   // D11 — the + does the DOOR's add. List → the Add sheet; Browse → the same
   // sheet ("added here" on either only during this person's trip: noteAddedHere,
   // SPEC_one_list R5); Plan → what the switch row's
@@ -10883,9 +10914,12 @@ function ProvisionsApp({ scrollRootRef }) {
   const pickerAdd = async (item, status) => {
     if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
-    const res = await adjustQty(item.name, 1, item.rawCategory, undefined, pickOpts(flag));
+    const visit = addVisitRef.current;
+    const res = await countAdd(visit, () => adjustQty(item.name, 1, item.rawCategory, undefined, pickOpts(flag)));
     if (!res) return pickFailed(flag);
     noteAddedHere(res);
+    addAnswered(visit, res.catalogItemId);
+    if (status === "cart") visit.again.add(item.id);
     if (status === "cart") return { kind: "renewed", text: PICKER_COPY.renewed(item.name) };
     return { kind: "added", id: res.catalogItemId };
   };
@@ -10903,9 +10937,11 @@ function ProvisionsApp({ scrollRootRef }) {
   const pickerCreate = async (text, rawCategory = "Other") => {
     if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
-    const res = await addSearchedItem(rawCategory || "Other", text, pickOpts(flag));
+    const visit = addVisitRef.current;
+    const res = await countAdd(visit, () => addSearchedItem(rawCategory || "Other", text, pickOpts(flag)));
     if (!res) return pickFailed(flag);
     noteAddedHere(res);
+    addAnswered(visit, res.catalogItemId);
     return { kind: "added", id: res.catalogItemId };
   };
   // The reveal card (F1b): live → un-hide only (it is on the list already: its row reads "On the list");
@@ -10914,9 +10950,11 @@ function ProvisionsApp({ scrollRootRef }) {
     if (m.live) { unhideItem(m.item.id); return { kind: "revealed" }; }
     if (await pickerOffGrid()) return pickNeedsSignal;
     const flag = {};
-    const res = await addSearchedItem(m.item.category, text, pickOpts(flag));
+    const visit = addVisitRef.current;
+    const res = await countAdd(visit, () => addSearchedItem(m.item.category, text, pickOpts(flag)));
     if (!res) return pickFailed(flag);
     noteAddedHere(res);
+    addAnswered(visit, res.catalogItemId);
     return { kind: "added", id: res.catalogItemId };
   };
   const pickerTapListed = () => {
