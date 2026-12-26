@@ -25,3 +25,46 @@ Reported: 2026-12-26 11:21 ET · dev 8be3669 · main f864c15 · re: "Added by so
 
 ## Open
 - calm-home is still in quarantine (two dropped connections); release it now, or after 3 clean nightlies?
+
+## Post-push walks — dev 8be3669 · 2026-12-26 11:26 ET · 6 PASS, 0 FAIL
+
+**Tier: FAST-DEV POST-PUSH — the rest of the mapped walks (6), against dev, one view (phone)** · build calm · target remote · 8b9b164..8be3669 · 4 workers
+Why: after the push: fixed forward on dev, never blocking
+Simulated keyboard (not evidence for look and feel — Dan's phone): sheet-frame:phone, sheet-keyboard, list-scroll:phone
+Mapped on other builds (the nightly covers them): --build one-add: feeder-rail, rail-swipe, aisle-sheet, rail-desktop, return-add, search-rank, view-filter
+Covers 3 commits (8b9b164..8be3669): 8be3669, f4d591b, 49402a9
+Changed files (7): src/App.js, src/lib/addVisit.js, src/lib/addVisit.test.js, src/lib/oneAdd.test.js, src/lib/qtyCallers.test.js, tools/harness/walkmap.json, tools/harness/walks/event-add-view-walk.js
+Notes: src/App.js:75 imports only; src/App.js: 5 hunk(s) by line rules; src/lib/addVisit.test.js: tests (Jest); src/lib/oneAdd.test.js: tests (Jest); src/lib/qtyCallers.test.js: tests (Jest); tools/harness/walkmap.json: harness (Jest); tools/harness/walks/event-add-view-walk.js: harness (Jest)
+
+| # | walk | view | Chrome | why chosen |
+|---|---|---|---|---|
+| 1 | sheet-frame | phone | usual | src/App.js:10810 → sheets / modals / the desktop frame<br>src/App.js:10848 → sheets / modals / the desktop frame |
+| 2 | sheet-keyboard | — | usual | src/App.js:10810 → sheets / modals / the desktop frame<br>src/App.js:10848 → sheets / modals / the desktop frame |
+| 3 | list-scroll | phone | usual | src/App.js:10810 → sheets / modals / the desktop frame<br>src/App.js:10848 → sheets / modals / the desktop frame |
+| 4 | header-top | phone | usual | src/App.js:10810 → sheets / modals / the desktop frame<br>src/App.js:10848 → sheets / modals / the desktop frame |
+| 5 | checkoff-jump | phone | usual | src/App.js:10810 → sheets / modals / the desktop frame<br>src/App.js:10848 → sheets / modals / the desktop frame |
+| 6 | event-add-view | — | usual | src/lib/addVisit.js — adding from an event's pill goes to All (E24, lib/addVisit) |
+
+- dev serves 8be3669 (static/js/main.ccbfd43e.js)
+
+**Ran 6 walks in 5.2 min on 4 workers (their summed walk time 12.9 min) — 6 PASS, 0 FAIL.**
+
+| walk | worker · house | Chrome | result | summary | retry | speed | time |
+|---|---|---|---|---|---|---|---|
+| sheet-frame · phone | w1 · Harness A | usual | PASS | [simulated keyboard] 55/55 ALL PASS |  | ok | 2.9 min |
+| sheet-keyboard | w3 · Harness C | usual | PASS | [simulated keyboard] 89/89 ALL PASS |  | ok | 1.1 min |
+| list-scroll · phone | w3 · Harness C | usual | PASS | [simulated keyboard] 18/18 ALL PASS |  |  | 2.2 min |
+| header-top · phone | w4 · Harness D | usual | PASS | 27/27 ALL PASS |  |  | 1.7 min |
+| checkoff-jump · phone | w2 · Harness B | usual | PASS | 15/15 ALL PASS |  |  | 4.1 min |
+| event-add-view | w4 · Harness D | usual | PASS | 15/15 ALL PASS |  | ok | 1 min |
+
+Waits with no baseline for remote calm (not judged for speed; `--baseline`): sheet-frame:phone .meals-feeder.open, sheet-frame:phone .rv-edit, sheet-frame:phone .item-picker.open, sheet-keyboard:phone .item-picker.open, sheet-keyboard:phone .meals-feeder.open, event-add-view:phone .item-picker.open
+
+**Final read-back (a reset per house):**
+
+- w1 · 16:25:24 reset: PASS  Harness A bed555d7… at dev.ourprovisions.velayo.ai — the app shows "HARNESS A" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
+- w2 · 16:25:36 reset: PASS  Harness B c5efe7a7… at dev.ourprovisions.velayo.ai — the app shows "HARNESS B" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
+- w3 · 16:25:46 reset: PASS  Harness C 8a80f811… at dev.ourprovisions.velayo.ai — the app shows "HARNESS C" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
+- w4 · 16:25:56 reset: PASS  Harness D 83258dab… at dev.ourprovisions.velayo.ai — the app shows "HARNESS D" ✓ · open trips 0 · list rows 0 · meals 0 · open placements 0 · custom items 0 · hidden 0 · saved categories 0 · hosted events 0 · asks ["Five","Kid","Test","Wa
+
+In quarantine (walkmap.json): household-events-walk since 2026-12-22, calm-home since 2026-12-26
